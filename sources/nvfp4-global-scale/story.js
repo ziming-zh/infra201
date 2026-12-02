@@ -10,7 +10,8 @@ function chapter(n) { return ""; }
 /* Every number shown or said is computed here. */
 const FP4 = [0, 0.5, 1, 1.5, 2, 3, 4, 6];
 const FP4L = ["0", "0.5", "1", "1.5", "2", "3", "4", "6"];
-const q4 = v => { const a = Math.min(Math.abs(v), 6); let b = 0; for (const g of FP4) if (Math.abs(g - a) < Math.abs(b - a)) b = g; return Math.sign(v) * b; };
+// round to the nearest E2M1 value, ties to even (the code with mantissa bit 0), as the OCP spec requires
+const q4 = v => { const a = Math.min(Math.abs(v), 6); let k = 0; for (let i = 1; i < 8; i++) { const d = Math.abs(FP4[i] - a), e = Math.abs(FP4[k] - a); if (d < e || (d === e && i % 2 === 0)) k = i; } return Math.sign(v) * FP4[k]; };
 const e4m3 = v => { let e = Math.floor(Math.log2(v)), m = v / 2 ** e; m = Math.round((m - 1) * 8) / 8 + 1; if (m >= 2) { m = 1; e++; } return Math.min(m * 2 ** e, 448); };
 const AV = [0.4, 1.1, 1.9, 2.4, 3.3, 4.2, 5];          // a row of request A's activations
 const AMAX = 5, SCALE = AMAX / 6, VAL = 2.0875;

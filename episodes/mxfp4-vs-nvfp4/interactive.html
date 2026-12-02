@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MXFP4 与 NVFP4</title>
+<meta name="description" content="同样是 4 bit 的 E2M1，MXFP4 和 NVFP4 的精度差在缩放怎么存、几个值共用一个缩放。">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
+<link rel="stylesheet" href="../../assets/infra201.css">
+</head>
+<body>
+<main class="ep">
+<a class="back" href="../../">← Infra 201</a>
+<h1>MXFP4 与 NVFP4：同样 4 bit，精度差在哪</h1>
+<p class="lede">两种格式的每个元素都是同一种 4 bit 浮点（E2M1）。差别全在缩放：缩放用什么格式存，以及几个值共用一个缩放。拖动上面的滑块看格点落在哪里，拖动下面的滑块看一个离群值会拖累多少别的值。</p>
+
+<div class="widget">
+<h2 class="sr-only">Interactive comparison of MXFP4 and NVFP4: how a power-of-two block scale versus an FP8 block scale places the 4-bit grid relative to the block maximum, and how a block size of 32 versus 16 limits the damage from one outlier.</h2>
+<div style="padding:0.5rem 0">
+<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
+<label for="am" style="font-size:14px;color:var(--text-secondary)">块内最大绝对值 amax</label>
+<input type="range" id="am" min="1" max="16" step="0.1" value="7" style="flex:1">
+<span id="amv" style="font-size:14px;font-weight:500;min-width:40px">7.0</span>
+</div>
+<svg id="nl" width="100%" viewBox="0 0 680 230" role="img"><title>4-bit grids under two scale formats</title><desc>Representable values of MXFP4 and NVFP4 for one block, with the block maximum marked.</desc></svg>
+<div id="rd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:4px 0 18px"></div>
+<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px;flex-wrap:wrap">
+<span style="font-size:14px;color:var(--text-secondary)">32 个值，第 6 个是离群值</span>
+<label for="ov" style="font-size:14px;color:var(--text-secondary);margin-left:auto">离群值</label>
+<input type="range" id="ov" min="1" max="24" step="0.5" value="12" style="width:160px">
+<span id="ovv" style="font-size:14px;font-weight:500;min-width:32px">12</span>
+<button id="rs">换一组 ↻</button>
+</div>
+<svg id="bk" width="100%" viewBox="0 0 680 250" role="img"><title>Quantization error with one outlier</title><desc>Per-element absolute error for MXFP4 with one block of 32 and NVFP4 with two blocks of 16.</desc></svg>
+<div id="rd2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:4px"></div>
+</div>
+</div>
+
+<section class="notes">
+<p>两种格式的元素都是 E2M1：1 位符号、2 位指数、1 位尾数，只能表示 ±{0, 0.5, 1, 1.5, 2, 3, 4, 6}。精度差异来自缩放的存法和块的大小：</p>
+<table>
+<tr><th></th><th>MXFP4（OCP MX）</th><th>NVFP4</th></tr>
+<tr><td>元素</td><td>E2M1</td><td>E2M1</td></tr>
+<tr><td>几个元素共用一个缩放（块大小）</td><td>32</td><td>16</td></tr>
+<tr><td>缩放格式</td><td>E8M0：只能是 2 的幂</td><td>E4M3（FP8）：有尾数</td></tr>
+<tr><td>额外缩放</td><td>无</td><td>每个张量一个 FP32 缩放</td></tr>
+<tr><td>每元素存储</td><td>4 + 8/32 = 4.25 bit</td><td>4 + 8/16 = 4.5 bit</td></tr>
+</table>
+
+<h2>差异一：2 的幂缩放没法让块最大值对准顶端格点</h2>
+<p>最大的格点是 6。理想情况下，缩放应该让块里的最大值正好落在 6 上。MXFP4 的缩放只能取 2<sup>k</sup>。OCP 规范用 2<sup>⌊log₂ amax⌋ − 2</sup>，把 amax 映射到 [4, 8)，超过 6 的部分被截断：把 amax 拖到 7，6 到 7 那一段显示为红色。另一种做法是把缩放向上取，避免截断，但这样 amax 只落在 2 到 4 之间，顶端的格点用不上：把 amax 拖到 4.1 左右，amax 右边的灰色区域就是浪费掉的范围。所以 MXFP4 只能在截断和浪费最多约 1 bit 范围之间二选一。</p>
+<p>NVFP4 的缩放是 amax / 6，用带 3 位尾数的 E4M3 存储，amax 能落在离 6 很近的地方，几乎用满整个网格。</p>
+
+<h2>差异二：块小一点，离群值的影响就小一点</h2>
+<p>块里有一个 12 这样的离群值时，MXFP4 的 32 个值共用缩放 2，最小非零值变成 1，所有绝对值小于 0.5 的小值都被量化成 0（图里的红点）。NVFP4 把同样的 32 个值分成两个 16 的块：离群值只放大它自己那块的缩放，另一块最大值不到 1，拿到一个很细的缩放，误差几乎为 0。拖动离群值滑块，离群值越大，MXFP4 量化成 0 的值越多。</p>
+
+<h2>代价</h2>
+<p>NVFP4 每个元素多 0.25 bit（4.5 对 4.25）。E4M3 缩放的范围比 E8M0 小得多，所以 NVFP4 还需要每个张量一个 FP32 缩放，先把整个张量的范围拉进来。MXFP4 的 2 的幂缩放在硬件上更便宜：重新缩放只是指数相加。</p>
+
+<blockquote>格式固定的是“解码”：这些 bit 代表哪个数。“编码”还有自由度：缩放怎么选、元素怎么舍入、全局缩放从哪里来。两个实现都合规，量化出的 bit 也可能不同。下一集讲其中最容易出问题的一处。</blockquote>
+<p><a href="../nvfp4-global-scale/">下一集：NVFP4 的全局缩放为什么会破坏 batch 不变性 →</a></p>
+</section>
+</main>
+<script>
+const G=[0,.5,1,1.5,2,3,4,6],NS='http://www.w3.org/2000/svg',COR='#D85A30',PUR='#7F77DD',RED='#E24B4A',GRY='#888780';
+const am=document.getElementById('am'),amv=document.getElementById('amv'),ov=document.getElementById('ov'),ovv=document.getElementById('ovv'),rd=document.getElementById('rd'),rd2=document.getElementById('rd2'),rs=document.getElementById('rs');
+const mk=(t,a,x)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;return e};
+const q2=v=>{const s=Math.sign(v),a=Math.min(Math.abs(v),6);let k=0;for(let i=1;i<8;i++){const d=Math.abs(G[i]-a),e=Math.abs(G[k]-a);if(d<e||(d===e&&i%2===0))k=i}return s*G[k]};
+const e4m3=v=>{if(v<=0)return 0;let e=Math.floor(Math.log2(v)),m=v/2**e;m=Math.round((m-1)*8)/8+1;if(m>=2){m=1;e++}return m*2**e};
+const mxS=a=>2**(Math.floor(Math.log2(a))-2);
+const nvS=a=>e4m3(a/6);
+const card=(c,t,lines)=>`<div style="background:var(--bg-neutral);border-radius:var(--radius);padding:10px 14px"><div style="font-size:13px;color:${c};font-weight:500;margin-bottom:4px">${t}</div>${lines.map(l=>`<div style="font-size:13px;color:var(--text-secondary)">${l}</div>`).join('')}</div>`;
+function draw1(){const a=+am.value;amv.textContent=a.toFixed(1);const X=mxS(a),s=nvS(a);const vmax=Math.max(a,6*X,6*s)*1.08;const px=v=>60+v/vmax*570;const sv=document.getElementById('nl');sv.innerHTML='';
+const row=(y,sc,col,lab,sub)=>{sv.appendChild(mk('text',{class:'th',x:60,y:y-34},lab));sv.appendChild(mk('text',{class:'ts',x:620,y:y-34,'text-anchor':'end'},sub));sv.appendChild(mk('line',{x1:60,y1:y,x2:630,y2:y,stroke:'var(--b)','stroke-width':1}));const top=6*sc;if(a>top){sv.appendChild(mk('rect',{x:px(top),y:y-14,width:px(a)-px(top),height:28,fill:RED,opacity:.18}));sv.appendChild(mk('text',{class:'ts',x:(px(top)+px(a))/2,y:y+26,'text-anchor':'middle'},'被截断'))}else if(top-a>0.01*vmax){sv.appendChild(mk('rect',{x:px(a),y:y-14,width:px(top)-px(a),height:28,fill:GRY,opacity:.15}))}G.forEach(g=>{const v=g*sc;sv.appendChild(mk('circle',{cx:px(v),cy:y,r:5,fill:col}));});sv.appendChild(mk('text',{class:'ts',x:px(top),y:y-14,'text-anchor':'middle'},(top).toFixed(2)))};
+row(80,X,COR,'MXFP4',`块 32 · 缩放 E8M0 = 2^${Math.log2(X)}`);row(178,s,PUR,'NVFP4',`块 16 · 缩放 E4M3 = ${s.toPrecision(4)}`);
+sv.appendChild(mk('line',{x1:px(a),y1:30,x2:px(a),y2:205,stroke:'var(--t)','stroke-width':1,'stroke-dasharray':'4 4'}));sv.appendChild(mk('text',{class:'ts',x:px(a),y:222,'text-anchor':'middle'},'amax = '+a.toFixed(1)));
+const r=sc=>{const top=6*sc;return a>top?`amax 被截到 ${top.toFixed(2)}，误差 ${(a-top).toFixed(2)}`:`最大格点 ${top.toFixed(2)}，用到网格的 ${Math.round(a/top*100)}%`};
+rd.innerHTML=card(COR,'MXFP4：缩放只能是 2 的幂',[r(X),`顶部间距 ${(2*X).toFixed(2)}，最小非零 ${(0.5*X).toFixed(3)}`])+card(PUR,'NVFP4：缩放是 FP8，可以是分数',[r(s),`顶部间距 ${(2*s).toFixed(2)}，最小非零 ${(0.5*s).toFixed(3)}`])}
+let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};let vals=[];
+function gen(){vals=[];for(let i=0;i<32;i++){let v=(rnd()+rnd()+rnd()-1.5)*0.9;vals.push(v)}}
+function draw2(){const o=+ov.value;ovv.textContent=o;const v=vals.slice();v[5]=o;const aAll=Math.max(...v.map(Math.abs));const X=mxS(aAll);const h1=v.slice(0,16),h2=v.slice(16);const s1=nvS(Math.max(...h1.map(Math.abs))),s2=nvS(Math.max(...h2.map(Math.abs)));
+const mx=v.map(x=>q2(x/X)*X),nv=v.map((x,i)=>{const s=i<16?s1:s2;return q2(x/s)*s});const eM=v.map((x,i)=>Math.abs(x-mx[i])),eN=v.map((x,i)=>Math.abs(x-nv[i]));
+const sv=document.getElementById('bk');sv.innerHTML='';const em=Math.max(...eM,...eN,0.05);const H=150,y0=190;
+sv.appendChild(mk('rect',{x:40,y:20,width:300,height:182,fill:'none',stroke:PUR,'stroke-width':.5,'stroke-dasharray':'4 3',rx:4}));sv.appendChild(mk('rect',{x:340,y:20,width:300,height:182,fill:'none',stroke:PUR,'stroke-width':.5,'stroke-dasharray':'4 3',rx:4}));
+sv.appendChild(mk('text',{class:'ts',x:190,y:12,'text-anchor':'middle'},'NVFP4 块 1（含离群值）'));sv.appendChild(mk('text',{class:'ts',x:490,y:12,'text-anchor':'middle'},'NVFP4 块 2（自己的缩放）'));
+for(let i=0;i<32;i++){const x=46+i*18.6;const hm=eM[i]/em*H,hn=eN[i]/em*H;sv.appendChild(mk('rect',{x,y:y0-hm,width:7,height:Math.max(hm,0.5),fill:COR,rx:1}));sv.appendChild(mk('rect',{x:x+8,y:y0-hn,width:7,height:Math.max(hn,0.5),fill:PUR,rx:1}));if(mx[i]==0&&v[i]!=0)sv.appendChild(mk('circle',{cx:x+3.5,cy:y0+8,r:2.5,fill:RED}))}
+sv.appendChild(mk('line',{x1:40,y1:y0,x2:640,y2:y0,stroke:'var(--b)'}));sv.appendChild(mk('text',{class:'ts',x:340,y:228,'text-anchor':'middle'},'柱高 = 每个元素的量化误差　珊瑚：MXFP4　紫：NVFP4　红点：被量化成 0'));
+const mean=a=>(a.reduce((p,c)=>p+c,0)/a.length);const z=a=>a.filter((x,i)=>x==0&&v[i]!=0).length;
+rd2.innerHTML=card(COR,'MXFP4：32 个值共用一个缩放',[`缩放 2^${Math.log2(X)}，最小非零 ${(0.5*X).toFixed(3)}`,`被量化成 0：${z(mx)} 个`,`平均误差 ${mean(eM).toFixed(3)}`])+card(PUR,'NVFP4：离群值只影响自己那 16 个',[`块 1 缩放 ${s1.toPrecision(3)}，块 2 缩放 ${s2.toPrecision(3)}`,`被量化成 0：${z(nv)} 个`,`平均误差 ${mean(eN).toFixed(3)}`])}
+am.oninput=draw1;ov.oninput=draw2;rs.onclick=()=>{gen();draw2()};gen();draw1();draw2();
+</script>
+</body>
+</html>
