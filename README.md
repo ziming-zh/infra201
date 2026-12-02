@@ -34,8 +34,11 @@ Quick version: [English](topics/kernels-memory/) · [中文](topics/kernels-memo
 
 ### Parallelism and communication · 并行与通信
 
+Quick version: [English](topics/parallelism-communication/) · [中文](topics/parallelism-communication/zh/)
+
 - [PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?](episodes/interconnects-pcie-nvlink-rdma/) · [中文](episodes/interconnects-pcie-nvlink-rdma/zh/) — Follow one gradient all-reduce across two GPU nodes: PCIe joins the CPU to the GPUs and network cards, NVLink joins GPUs, RDMA joins nodes, and the bottleneck is the slowest link for the bytes it carries.
 - [A step is slow and one GPU is behind: is it tensor or expert parallelism?](episodes/tp-vs-ep-imbalance/) · [中文](episodes/tp-vs-ep-imbalance/zh/) — A tensor-parallel straggler is slow at equal work, while expert-parallel imbalance follows the tokens the router sends, so comparing each GPU's compute time with its token count, step by step, tells them apart.
+- [Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?](episodes/pd-disaggregation-parallelism/) · [中文](episodes/pd-disaggregation-parallelism/zh/) — Make the model fit first, then size each pool from its own bottleneck: prefill takes the smallest TP that meets the first-token target, decode a TP that leaves room for a large KV batch and, for MoE, a wide expert-parallel group; data-parallel copies and pool sizes follow the traffic.
 
 ### Hardware portability · 硬件可移植性
 

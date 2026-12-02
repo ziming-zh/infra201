@@ -4,7 +4,7 @@ You are one of several workers, each building one or two Infra 201 episodes at t
 
 ## Read first
 
-1. `~/Desktop/infra201/plugin/skills/infra201/SKILL.md`: what an Infra 201 episode is, and the rules learned so far (§4). Follow it, except for §6 (register) and §7 (publish), which the lead does.
+1. `~/Desktop/infra201/plugin/skills/infra201/SKILL.md`: what an Infra 201 episode is, and the rules learned so far (§4). Follow it, except for §6 (the quick version), §7 (register) and §8 (publish), which the lead does.
 2. `~/.claude/skills/animated-talk/SKILL.md`, then its references `story.md`, `scenes.md` (§5 Transitions), `narration.md`, `chinese.md`, `engine.md`.
 3. The finished reference episode: `episodes/nvfp4-global-scale/` (English `index.html`, `zh/`, `voice/`, `zh/voice/`, `music.m4a`) and its sources `sources/nvfp4-global-scale/`:
    - `story.js`: the story section (ACTS, RAIL, shared drawing functions, scenes). Note how a carried element is drawn by one function at one place, and how `cont: true` scenes open on it and move it aside with `m`.

@@ -1,0 +1,91 @@
+{
+ "start": {
+  "title": "prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？",
+  "steps": [
+   "有一种 LLM 服务把 prefill 和 decode 拆开，放在两组不同的 GPU 上跑，叫 PD 分离。这一集只问一个问题：每一组的张量并行、数据并行和专家并行，各该开多大？我们拿一个模型，把两组 GPU 从头走一遍。"
+  ]
+ },
+ "pools": {
+  "title": "一个模型，两组 GPU",
+  "steps": [
+   "拿一个模型，用两组 GPU 来服务。prefill 这一组一次读完整个 prompt，算出它的 KV cache，也就是每个 prompt token 的 key 和 value，并给出第一个输出 token。decode 这一组接过这份 cache，一次一个 token 地写完剩下的回答。",
+   "两组各有自己的延迟目标。prefill 决定首 token 时间，decode 决定之后每个输出 token 的时间。既然两组是分开的，各自就可以用自己的方式切到多块 GPU 上。",
+   "这一集的数字都是示意用的整数。模型有 70B 参数，用 BF16 存，权重就是 140 GB；KV cache 每个 token 占 0.25 MB。每个请求的 prompt 有 3000 个 token，回答有 1000 个 token。",
+   "每块 GPU 有 80 GB 显存，读带宽 3 TB/s，算力 1000 TFLOP/s，大致相当于近几年的一块数据中心 GPU。八块 GPU 组成一个节点，节点内的高速互联每块 GPU 400 GB/s。"
+  ]
+ },
+ "bound": {
+  "title": "prefill 受限于算力，decode 受限于显存带宽",
+  "steps": [
+   "两组读的是同一份权重，拿它干的活却差得很远。一个 BF16 权重占 2 个字节，每个 token 用它做 2 次浮点运算，所以每读一个字节，每个用到它的 token 就做一次 FLOP。这块 GPU 读一个字节的工夫，能算 333 次 FLOP。",
+   "prefill 把每个权重用在全部 3000 个 prompt token 上：每字节 3000 次 FLOP，远远越过这个平衡点。所以它的时间由算力决定：满速下，每个 prompt 要 0.42 GPU·秒。",
+   "decode 每一步给每个序列只生成一个 token，却要把 140 GB 权重全读一遍。只有一个序列时，每字节只做一次 FLOP，GPU 就在等显存：按 3 TB/s 读 140 GB 要 47 ms，换来的只是一个 token。"
+  ]
+ },
+ "batch": {
+  "title": "decode 需要大 batch，而 KV cache 卡住了它",
+  "steps": [
+   "所以 decode 要把很多序列放进一个 batch。读一遍权重，就能服务里面所有的序列：每多一个序列，每步就多出一个 token，不用再多读一遍权重。到大约 333 个序列为止，算力都跟得上。",
+   "可是每个序列都带着自己的 KV cache。它一直留在显存里，每一步都要再读一遍。按满长 4000 个 token 算，每个序列就是 1 GB。",
+   "所以 batch 最多只能长到权重之外剩下的那部分显存。而在一块 80 GB 的 GPU 上，一点都不剩：光 140 GB 权重就放不下。"
+  ]
+ },
+ "fit": {
+  "title": "先装得下：张量并行把权重和 KV cache 一起切开",
+  "steps": [
+   "所以两组 GPU 的第一步，都是先把模型装下。张量并行把每个权重矩阵切到一组 GPU 上。TP4 时，每块 GPU 拿每个矩阵的四分之一，也拿每个序列 KV cache 的四分之一，也就是分给它的那几个 attention head。",
+   "这是每块 GPU 的显存，先不算激活和运行时要用的几 GB。TP2 时，每块 GPU 放 70 GB 权重，剩 10 GB。TP4 时，35 GB 权重，剩 45 GB；TP8 时，17.5 GB 权重，剩 62.5 GB。",
+   "代价是通信。张量并行每一层都要做两次 all-reduce，每块 GPU 都得等它做完。所以 TP 只放在一个节点的高速互联里：这里最多八块 GPU。"
+  ]
+ },
+ "prefill": {
+  "title": "prefill：选满足首 token 目标的最小 TP",
+  "steps": [
+   "先看 prefill 这一组。从 TP2 起，每种切法都装得下，因为一个 prompt 的 KV cache 不大，所以要比的是速度。GPU 越多，计算分得越开：一个 3000 token 的 prompt，满速下 TP2 要 210 ms，TP4 要 105，TP8 要 53。",
+   "可是 TP 分掉的是计算，分不掉 all-reduce：每层两次，每块 GPU 交换的至少还是整份激活。如果不和计算重叠，它要多花 20、29 和 34 ms。所以 TP 每翻一倍，省下的时间越来越少，每个 prompt 花的 GPU 时间却越来越多：0.46、0.54，再到 0.70 GPU·秒。",
+   "假设首 token 的目标是 500 ms。TP2 就能达到，还给排队留了余量，而且每个 prompt 花的 GPU 时间最少。所以这一组 prefill 用 TP2；流量再大，就多开几份 TP2，这就是数据并行。"
+  ]
+ },
+ "longprompt": {
+  "title": "长 prompt 把 prefill 的 TP 往上推，再往上用上下文并行",
+  "steps": [
+   "长 prompt 就不一样了。一个 30000 token 的 prompt，计算量至少是十倍：TP2 要 2.1 秒，TP8 也要 0.53 秒，还没算 all-reduce，就超过了 500 ms 的目标。而且 attention 的开销随长度的平方增长。",
+   "所以，要服务的最长 prompt 决定了 prefill 的 TP，最多到一个节点的八块 GPU。再往上，就用上下文并行，把 prompt 的 token 切到多块 GPU 上，甚至跨节点。每块 GPU 只算自己那一段 token，attention 要用的 key 和 value 沿着一个环传过去：和长 prompt 的计算量比，这点流量不算什么。"
+  ]
+ },
+ "decode": {
+  "title": "decode：选能给大 batch 留出空间的 TP",
+  "steps": [
+   "再看 decode 这一组，这里由显存说了算。回到每块 GPU 的显存：权重之外剩下的部分，用来放 batch 的 KV cache，每个序列 1 GB。",
+   "TP2 每个实例只放得下 20 个序列，每块 GPU 10 个。TP4 放得下 180 个，每块 GPU 45 个；TP8 放得下 500 个，每块 GPU 62.5 个。",
+   "cache 放满时，每一步差不多要把每块 GPU 的 80 GB 全读一遍：大约 27 ms，在每 token 50 ms 的目标以内。所以每块 GPU 每秒产出的 token 数，跟着它装下的序列数走：TP4 大约是 TP2 的四倍。",
+   "TP8 每块 GPU 比 TP4 多装 39%，可它的 all-reduce 要跨八块 GPU，每一步的每一层都要做。所以这里 decode 选 TP8，前提是 all-reduce 不贵；TP4 留作对照，一起去实测。流量再大，就多开几份 TP8，也就是数据并行。"
+  ]
+ },
+ "experts": {
+  "title": "换成 MoE，decode 要把 expert 摊到很多 GPU 上",
+  "steps": [
+   "现在把这个 500 个序列的 decode 实例，换到一个 MoE 模型上。假设每个 feed-forward 层有 256 个 expert，每个 token 用其中 8 个。那每个 expert 只看到 32 个 token 里的一个：每步只有大约 16 个 token。",
+   "一个 expert 的权重，要接近平衡点，每读一次服务 333 个 token，才算用得好。这需要每一步大约 10700 个 token：按 TP8 每块 GPU 62.5 个序列算，大约要 170 块 GPU。所以 attention 用数据并行，每块 GPU 管自己的序列和 KV cache，expert 则分散到所有这些 GPU 上：这就是专家并行。",
+   "一次 all-to-all 把每个 token 发到它那 8 个 expert 所在的 GPU，再发回来。和 TP 的 all-reduce 不同，它常常跨节点：每块 GPU 只发自己的 token，而且这次交换可以和另一个 micro-batch 的计算重叠。",
+   "prefill 需要的少得多：一个 3000 token 的 prompt，就能给每个 expert 大约 94 个 token，一步里放 4 个 prompt 就过了平衡点。所以 prefill 这一组的专家并行可以开得小一些，decode 这一组要开得更大，常常大好几倍。"
+  ]
+ },
+ "ratio": {
+  "title": "每组开多大，看长度和请求速率",
+  "steps": [
+   "回到我们的稠密模型，还剩最后一个问题：每组开几个实例？一个 TP2 的 prefill 实例，每个 prompt 要 230 ms，每秒大约 4.4 个 prompt。一个 TP8 的 decode 实例同时放 500 个序列，每个要走 1000 步、每步 32 ms：每秒大约处理 15 个请求。",
+   "假设每秒来 50 个请求。满载时，prefill 要 23 块 GPU，decode 要 26 块，还得再留余量，因为在队列里等的时间，也算进首 token 时间。prompt 越长，GPU 越往 prefill 偏；回答越长，越往 decode 偏。",
+   "每个请求的 KV cache 有 0.75 GB，要经过网络从一组传到另一组：按这个速率，每秒 37.5 GB。它离开 prefill 时切成两份，到 decode 却要切成八份，所以传的时候得重新切分。",
+   "这些估算假设满速，也没算排队和长短不一的请求，所以只能缩小候选范围：prefill 用 TP2 还是 TP4，decode 用 TP4 还是 TP8，再加上几种不同的规模。每个候选都用真实流量跑一遍，留下两个延迟目标都满足时，每块 GPU 服务请求最多的那个。"
+  ]
+ },
+ "takeaways": {
+  "title": "每组按自己的瓶颈和自己的目标来选",
+  "steps": [
+   "回到开头的问题。两组分开决定，各看各的瓶颈和延迟目标。先装得下：权重加 KV cache，决定了张量并行或专家并行的最小规模，而张量并行不出节点。",
+   "然后，受限于算力的 prefill，选满足首 token 目标的最小 TP，prompt 长就再加大，超出一个节点就用上下文并行。受限于显存的 decode，选能给大 batch 留出空间的 TP；如果是 MoE，就用很宽的专家并行，配上数据并行的 attention。",
+   "最后，数据并行开几份、每组多大，跟着长度和请求速率走。再把候选方案拿去实测，留下两个目标都满足时，每块 GPU 服务请求最多的那个。"
+  ]
+ }
+}
