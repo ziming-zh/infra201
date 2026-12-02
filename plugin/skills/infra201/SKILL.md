@@ -1,5 +1,5 @@
 ---
-name: episode
+name: infra201
 description: Make, update or publish an Infra 201 episode, a short animated explainer of one AI-infrastructure problem (quantization and number formats, precision, storage, communication, kernels, training and inference systems), stored in the infra201 repository and published to its site. Use whenever the user wants to add something to Infra 201, turn an explanation, a chat animation or a topic into an Infra 201 episode, fix an existing episode, or publish the collection.
 ---
 
