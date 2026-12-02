@@ -1,0 +1,1571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A step is slow and one GPU is behind: is it tensor or expert parallelism? · Infra 201</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="How to tell a slow GPU from unbalanced expert routing: record compute, wait and tokens per GPU and step, and compare time per token.">
+<meta property="og:title" content="A step is slow and one GPU is behind: is it tensor or expert parallelism?">
+<meta property="og:description" content="Four GPUs over four steps: a tensor-parallel straggler is slow at equal work, while expert-parallel imbalance follows the tokens the router sends, so time per token tells them apart. A narrated, animated story.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a href="../../">← Infra 201</a>
+  <span class="meta"><span class="date">December 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
+</header>
+<main>
+  <section class="player" id="player" aria-label="A step is slow and one GPU is behind: is it tensor or expert parallelism? An animated story">
+    <nav class="rail" id="rail" aria-label="Scenes"></nav>
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
+      <div class="tick" id="tick"></div>
+      <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
+      <div class="hint" id="hint">click to continue →</div>
+      <p class="narr" id="narr" aria-hidden="true"></p>
+    </div>
+    <div class="below">
+      <div class="cap">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h2 id="title"></h2>
+        <p class="sr" id="narrFull" aria-live="polite"></p>
+      </div>
+      <div class="ctrl">
+        <button id="prev" type="button" aria-label="Previous sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
+        <button id="next" type="button" aria-label="Next sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="snd" type="button" aria-label="Sound on" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button id="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="count" id="count"></span>
+      </div>
+      <p class="rotate">Turn your phone sideways for a bigger stage. Swipe or tap to step.</p>
+      <p class="keys"><kbd>→</kbd> or click: next sentence &nbsp;·&nbsp; <kbd>←</kbd> back &nbsp;·&nbsp; <kbd>P</kbd> play or pause &nbsp;·&nbsp; <kbd>M</kbd> sound on or off &nbsp;·&nbsp; <kbd>C</kbd> subtitles on or off &nbsp;·&nbsp; <kbd>F</kbd> full screen</p>
+    </div>
+  </section>
+  <div class="after">
+    <footer class="foot">
+      <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
+      <a href="../../">Infra 201</a>
+    </footer>
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["Waiting at a collective", "Tensor parallelism", "Expert parallelism", "Telling them apart", "Fixing each one", "The answer"];
+const RAIL = ["Waiting", "Tensor", "Expert", "Tell apart", "Fix", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The example is made up: four GPUs, four steps, times in ms. */
+const GPUS = [0, 1, 2, 3];
+const nf = v => String(+v.toFixed(2));                    // 12.5 -> "12.5", 10 -> "10"
+const msL = v => nf(v) + " ms";
+const sum = a => a.reduce((x, y) => x + y, 0);
+const late = c => c.indexOf(Math.max(...c));              // the GPU that finishes computing last
+const COLL = 1.5;                                          // the collective's own transfer, once every GPU has joined
+const W1 = [9.5, 11, 12.5, 10];                            // any four compute times, to show the wait
+const M1 = Math.max(...W1), INC1 = W1.map(v => M1 - v + COLL);   // what a profiler shows as time in the collective
+// tensor parallel: every GPU multiplies all of the step's tokens by its quarter of the weights
+const TPTOK = [4000, 3200, 4800, 3600];                    // tokens in each of four steps
+const TPRATE = 2.5;                                        // ms per 1000 tokens for a quarter of the layer, healthy GPU
+const SPEED = 0.8, SLOW = 2;                               // GPU 2 runs at 80% of the others' speed
+const TPC = TPTOK.map(n => GPUS.map(g => n * TPRATE / 1000 / (g === SLOW ? SPEED : 1)));
+const TP1 = TPC[0], TPW = Math.max(...TP1) - TP1[0];       // step 1, and how long the healthy GPUs wait
+const EXTRA = (1 / SPEED - 1) * 100;                       // percent more time for the same work
+// expert parallel: eight experts, two per GPU, one expert per token; tokens per expert in four steps
+const EPRATE = 10;                                         // ms per 1000 tokens, the same on every GPU
+const TOTAL = 4000, NEXP = 8, EVEN = TOTAL / GPUS.length;
+const MOVE = [[450, 450, 880, 520, 500, 500, 350, 350], [520, 480, 430, 420, 400, 400, 560, 790],
+              [820, 480, 450, 450, 520, 480, 420, 380], [430, 420, 500, 450, 650, 800, 380, 370]];   // the popular expert changes
+const STAY = [[480, 500, 470, 500, 600, 800, 330, 320], [520, 480, 430, 420, 600, 750, 420, 380],
+              [470, 480, 450, 450, 580, 720, 400, 450], [430, 420, 500, 450, 650, 800, 380, 370]];   // expert 5 stays popular
+const HOT = 5, HG = Math.floor(HOT / 2);                   // the popular expert, and the GPU that holds it
+const perGpu = ex => GPUS.map(g => ex[2 * g] + ex[2 * g + 1]);
+const epC = ex => perGpu(ex).map(n => n * EPRATE / 1000);
+const MOVEC = MOVE.map(epC), STAYC = STAY.map(epC), EP1 = MOVEC[0], TOK1 = perGpu(MOVE[0]);
+const EPW = EP1.map(v => Math.max(...EP1) - v);            // how long each GPU waits in step 1
+// the first all-to-all, in dots of 100 tokens: row = the GPU a token starts on, column = the GPU of its expert
+const DOT = 100, DM = [[3, 3, 2, 2], [2, 4, 3, 1], [2, 3, 3, 2], [2, 4, 2, 2]];
+// the fixes, on step 1 of the stay-popular pattern
+const EX = STAY[0], GT = perGpu(EX), RG = GT.indexOf(Math.min(...GT));   // RG: the GPU with the most room
+const CF = 1.25, CAP = TOTAL / NEXP * CF, DROP = EX[HOT] - CAP, GT_CAP = GT[HG] - DROP;
+const HALF = EX[HOT] / 2, GT_REP = GT.map((n, g) => g === HG ? n - HALF : g === RG ? n + HALF : n);
+
+/* the timeline: one row per GPU */
+const TX0 = 310, PX = 42, RY = [140, 235, 330, 425], BH = 20;
+const tx = t => TX0 + t * PX;
+const dur = c => Math.max(...c) + COLL;
+const stg = (o, i, k = 0.12) => (o.s != null ? { ...o, d: (o.d || 0) + i * k } : o);   // stagger entrances
+// a bar whose stroke width is set on the rect, so a bar drawn small matches a big one scaled down
+const bar = (x, y, w, h, k, z, o = {}) =>
+  `<g${at(o, "k-" + k)}><rect x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" width="${+w.toFixed(2)}" height="${+h.toFixed(2)}" rx="${+(4 * z).toFixed(2)}" style="stroke-width:${+(1.5 * z).toFixed(2)}px"/></g>`;
+const BIG = { x: tx, y: g => RY[g], z: 1 };
+function stepBars(c, t0 = 0, oc = {}, ow = {}, ox = {}, geo = BIG) {   // compute, then waiting in the collective, then its transfer
+  const M = Math.max(...c), z = geo.z, h = 2 * BH * z, X = geo.x;
+  let s = "";
+  c.forEach((v, g) => {
+    const y = geo.y(g) - BH * z;
+    s += bar(X(t0), y, X(t0 + v) - X(t0), h, "solid-blue", z, stg(oc, g));
+    if (M - v > 1e-9) s += bar(X(t0 + v), y, X(t0 + M) - X(t0 + v), h, "amber", z, stg(ow, g));
+    s += bar(X(t0 + M), y, X(t0 + M + COLL) - X(t0 + M), h, "solid-ink", z, stg(ox, g));
+  });
+  return s;
+}
+const cLab = (c, o = {}) => c.map((v, g) => T(tx(v) - 10, RY[g] + 7, msL(v), { a: "end", size: 19, w: 700, col: "paper", ...stg(o, g) })).join("");
+const wLab = (c, o = {}) => {
+  const M = Math.max(...c);
+  return c.map((v, g) => M - v > 1e-9 ? T(tx((v + M) / 2), RY[g] + 6, nf(M - v), { a: "middle", size: 17, w: 700, col: "amber-ink", ...stg(o, g) }) : "").join("");
+};
+const syncL = (M, o = {}) => L(tx(M), 106, tx(M), 452, { col: "ink3", dash: true, ...o }) + T(tx(M), 96, "last GPU joins", { a: "middle", size: 16, col: "ink3", ...o });
+function axis(o = {}) {
+  let s = L(tx(0), 468, tx(16), 468, { col: "line2", ...o });
+  [0, 5, 10, 15].forEach(t => { s += L(tx(t), 462, tx(t), 474, { col: "line2", ...o }) + T(tx(t), 494, String(t), { a: "middle", size: 16, col: "ink3", ...o }); });
+  return s + T(tx(16) + 8, 494, "ms", { size: 16, col: "ink3", ...o });
+}
+function legend(o = [{}, {}, {}]) {
+  const it = (x, k, label, oo) => G(B(x, 51, 18, 18, "", { k, r: 3 }) + T(x + 26, 66, label, { size: 17, col: "ink2" }), oo);
+  return it(310, "solid-blue", "compute", o[0]) + it(430, "amber", "waiting", o[1]) + it(545, "solid-ink", "data transfer", o[2]);
+}
+const chips = (o = {}) => GPUS.map(g => B(40, RY[g] - 30, 130, 60, "GPU " + g, { k: "card", size: 21, ...stg(o, g, 0.1) })).join("");
+const slowMark = (o = {}) => G(P(`M34 ${RY[SLOW] - 36}h142v72h-142z`, { col: "orange", sw: 3 }) +
+  T(240, RY[SLOW] + 6, `${nf(SPEED * 100)}% speed`, { a: "middle", size: 17, w: 700, col: "orange-ink" }), o);
+const VANISH = { m: 0, ms: 0.01, md: 0.1 }, OUT_R = { m: 0, mx: 1250, md: 0.1 }, OUT_L = { m: 0, mx: -1250, md: 0.1 };
+
+/* scene 1's picture, as it ends */
+const incCol = (o = k => ({})) => T(1085, 100, "in the collective", { a: "middle", size: 18, col: "ink2", ...o(0) }) +
+  GPUS.map(g => T(1085, RY[g] + 8, msL(INC1[g]), { a: "middle", size: 24, w: 700, col: g === late(W1) ? "orange" : "ink", ...o(g + 1) })).join("");
+const stepSpan = (o = {}) => L(tx(0), 516, tx(M1 + COLL), 516, { col: "ink2", sw: 2, ...o }) + L(tx(0), 508, tx(0), 524, { col: "ink2", sw: 2, ...o }) +
+  L(tx(M1 + COLL), 508, tx(M1 + COLL), 524, { col: "ink2", sw: 2, ...o }) +
+  T(tx((M1 + COLL) / 2), 545, `one step: ${nf(M1)} + ${nf(COLL)} = ${nf(M1 + COLL)} ms`, { a: "middle", size: 18, w: 600, ...o });
+const scene1End = () => legend() + axis() + stepBars(W1) + cLab(W1) + syncL(M1) + incCol() + stepSpan();
+
+/* tensor parallelism: the same tokens times a quarter of the weights, then an all-reduce */
+const SUB = ["₀", "₁", "₂", "₃"];
+function tpDiagram(live) {
+  const o = (step, d, more = {}) => (live ? { s: step, d, ...more } : {});
+  let s = "";
+  GPUS.forEach(g => {
+    const x0 = 420 + g * 60, y0 = 30, x1 = 390, y1 = RY[g] - 28;
+    if (live) s += G(B(x0, y0, 60, 56, "W" + SUB[g], { k: "blue", r: 6, size: 21 }), { s: 0, d: 0.6, fx: "pop", m: 0, mx: x1 - x0, my: y1 - y0, md: 1.5 + g * 0.15 });
+    else s += B(x1, y1, 60, 56, "W" + SUB[g], { k: "blue", r: 6, size: 21 });
+  });
+  if (live) s += T(680, 66, "one layer's weights, in four slices", { size: 19, col: "ink2", s: 0, x: 1, d: 0.8 });
+  GPUS.forEach(g => {
+    const y = RY[g] - 28;
+    s += B(200, y, 140, 56, "tokens", { k: "card", size: 19, ...o(1, 0.1 + g * 0.1, { fx: "pop" }) });
+    s += T(365, RY[g] + 10, "×", { f: "disp", size: 30, a: "middle", ...o(1, 0.5) });
+    s += T(475, RY[g] + 10, "=", { f: "disp", size: 30, a: "middle", ...o(1, 0.7) });
+    s += B(500, y, 150, 56, "partial sum", { k: "blue", size: 19, ...o(1, 0.9 + g * 0.1, { fx: "pop" }) });
+  });
+  s += T(600, 520, "same tokens, same shapes: equal work", { f: "disp", size: 24, w: 700, a: "middle", ...o(1, 1.5) });
+  s += B(745, 110, 130, 345, ["all-", "reduce"], { k: "solid-ink", size: 22, ...o(2, 0.6, { fx: "pop" }) });
+  GPUS.forEach(g => {
+    s += AR(655, RY[g], 740, RY[g], { col: "ink3", ...o(2, 0.2) });
+    s += AR(880, RY[g], 950, RY[g], { col: "ink3", ...o(2, 1.1) });
+    s += B(955, RY[g] - 28, 170, 56, "full output", { k: "green", size: 19, ...o(2, 1.4 + g * 0.1, { fx: "pop" }) });
+  });
+  s += T(810, 96, "the GPUs meet here", { a: "middle", size: 18, col: "ink2", ...o(2, 0.9) });
+  return s;
+}
+
+/* scene 3's picture, as it ends */
+const causes = (o = i => ({})) =>
+  T(925, 150, "same work, more time:", { size: 18, w: 700, col: "orange-ink", ...o(0) }) +
+  B(925, 170, 245, 66, "lower clock", { k: "orange", size: 20, sub: "heat or power limit", ...o(1) }) +
+  B(925, 250, 245, 66, "a failing part", { k: "orange", size: 20, ...o(2) }) +
+  B(925, 330, 245, 66, "busy host CPU", { k: "orange", size: 20, sub: "kernels launch late", ...o(3) });
+const sameTok = (o = {}) => T(310, 100, `every GPU: the same ${TPTOK[0]} tokens`, { size: 18, col: "ink2", ...o });
+const scene3End = () => legend() + axis() + sameTok() + stepBars(TP1) + cLab(TP1) + syncL(Math.max(...TP1)) + wLab(TP1) + causes();
+
+/* expert parallelism: two experts per GPU, tokens as dots of 100 */
+const GCOL = ["blue", "green", "amber", "ink3"], GK = ["blue", "green", "amber", "tile"];
+const experts = (o = {}) => GPUS.map(g => [0, 1].map(j =>
+  B(190 + j * 54, RY[g] - 22, 46, 44, "E" + (2 * g + j), { k: GK[g], size: 17, r: 8, ...stg(o, 2 * g + j, 0.06) })).join("")).join("");
+const DOTS = (() => {
+  const out = [], fill = [0, 0, 0, 0];
+  DM.forEach((row, r) => {
+    const left = row.slice(), seq = [];
+    const turn = [[0, 1, 2, 3], [2, 0, 3, 1], [1, 3, 0, 2], [3, 2, 1, 0]][r];   // a different order on each GPU
+    while (seq.length < sum(row)) turn.forEach(g => { if (left[g] > 0) { seq.push(g); left[g]--; } });
+    seq.forEach((g, j) => out.push({ r, j, g, k: fill[g]++ }));
+  });
+  return out;
+})();
+const srcX = j => 330 + j * 24, dstX = k => 640 + k * 24;
+const tokL = n => n + " tokens";
+const counts = (o = {}) => GPUS.map(g => T(1170, RY[g] + 7, tokL(TOK1[g]), { a: "end", size: 20, w: 600, ...stg(o, g, 0.12) })).join("");
+const dotsEnd = () => DOTS.map(q => circ(dstX(q.k), RY[q.g], 9, { col: GCOL[q.g] })).join("") +
+  T(330, 96, "each GPU's own tokens", { size: 18, col: "ink2" }) + T(640, 96, "after the all-to-all", { size: 18, col: "ink2" });
+const evenX = tx(EVEN * EPRATE / 1000);
+const evenL = (o = {}) => L(evenX, 106, evenX, 452, { col: "green", dash: true, ...o }) + T(evenX, 96, `even share: ${EVEN} tokens`, { a: "middle", size: 16, col: "green-ink", ...o });
+const countRing = (o = {}) => P(`M1036 ${RY[late(EP1)] - 22}h140v44h-140z`, { col: "orange", sw: 2.5, ...o });
+
+/* the small traces: four steps of each group, drawn at one third of the timeline's size */
+const FR = { x: 300, y: 110, w: 700, h: 345 }, SC = 0.4, FCX = FR.x + FR.w / 2, FCY = FR.y + FR.h / 2;
+const bigFrame = `<rect x="${FR.x}" y="${FR.y}" width="${FR.w}" height="${FR.h}" fill="none"/>`;
+const TR0 = 120, TPY = 152, EPY = 376, SROW = (RY[1] - RY[0]) * SC, SPX = PX * SC;
+const trMx = TR0 - (FCX + (TX0 - FCX) * SC), trMy = y0 => y0 - (FCY + (RY[0] - FCY) * SC);
+// the big timeline's geometry scaled by SC about the frame's centre and moved so row 0 lands at y0
+const smallGeo = y0 => ({ x: t => FCX + (tx(t) - FCX) * SC + trMx, y: g => FCY + (RY[g] - FCY) * SC + trMy(y0), z: SC });
+const starts = cs => cs.map((c, k) => sum(cs.slice(0, k).map(dur)));
+const trace = (cs, y0, os = []) => { const t0 = starts(cs); return cs.map((c, k) => os[k] === null ? "" : G(stepBars(c, t0[k], {}, {}, {}, smallGeo(y0)), os[k] || {})).join(""); };
+function lateMarks(cs, y0, yl, o = {}) {
+  const t0 = starts(cs);
+  let s = "";
+  cs.forEach((c, k) => {
+    const g = late(c), x = TR0 + t0[k] * SPX, y = y0 + g * SROW, h = 2 * BH * SC, w = c[g] * SPX;
+    s += P(`M${(x - 3).toFixed(1)} ${(y - h / 2 - 3).toFixed(1)}h${(w + 6).toFixed(1)}v${(h + 6).toFixed(1)}h${(-w - 6).toFixed(1)}z`, { col: "orange", sw: 2.5, ...stg(o, k, 0.35) });
+    s += T(TR0 + (t0[k] + dur(c) / 2) * SPX, yl, "GPU " + g, { a: "middle", size: 15, w: 700, col: "orange-ink", ...stg(o, k, 0.35) });
+  });
+  return s;
+}
+const STEPL = ["step 1", "step 2", "step 3", "step 4"];
+const stepLabels = (cs, y, o = {}) => starts(cs).map((t, k) => T(TR0 + (t + dur(cs[k]) / 2) * SPX, y, STEPL[k], { a: "middle", size: 15, col: "ink3", ...stg(o, k, 0.3) })).join("");
+const gpuLabels = (y0, o = {}) => GPUS.map(g => T(105, y0 + g * SROW + 5, "GPU " + g, { a: "end", size: 15, col: "ink2", ...o })).join("");
+const groupTitle = (title, y0, o = {}) => T(30, y0 - 40, title, { size: 19, w: 700, ...o });
+const TPT = "tensor parallel", EPT = "expert parallel", LATEY = 146;
+const record = (o = {}) => T(1170, 66, "recorded per GPU, per step: compute · wait · tokens", { a: "end", size: 16, col: "ink2", ...o });
+const tpTrack = () => groupTitle(TPT, TPY) + gpuLabels(TPY) + stepLabels(TPC, TPY - 22) + trace(TPC, TPY) + lateMarks(TPC, TPY, TPY + LATEY);
+const epFrame = () => groupTitle(EPT, EPY) + gpuLabels(EPY) + stepLabels(MOVEC, EPY - 22);
+
+/* compute time against tokens, one point per GPU per step */
+const SY0 = 470, SH = 330, SW = 400, YMAX = 16;
+const PTP = { x0: 150, xmax: 5000, ticks: [0, 2500, 5000] }, PEP = { x0: 690, xmax: 1600, ticks: [0, 800, 1600] };
+const sx = (p, n) => p.x0 + n / p.xmax * SW, sy = v => SY0 - v / YMAX * SH;
+function panel(p, title, o = {}) {
+  let s = T(p.x0, 100, title, { size: 20, w: 700, ...o });
+  s += L(p.x0, SY0, p.x0 + SW + 10, SY0, { col: "line2", ...o }) + L(p.x0, SY0, p.x0, SY0 - SH - 10, { col: "line2", ...o });
+  p.ticks.forEach(n => { s += T(sx(p, n), SY0 + 24, String(n), { a: "middle", size: 15, col: "ink3", ...o }); });
+  [0, YMAX / 2, YMAX].forEach(v => { s += T(p.x0 - 10, sy(v) + 5, v === YMAX ? `${YMAX} ms` : String(v), { a: "end", size: 15, col: "ink3", ...o }); });
+  return s + T(p.x0 + SW / 2, SY0 + 50, "tokens on this GPU", { a: "middle", size: 16, col: "ink2", ...o });
+}
+const rateLine = (p, rate, o = {}) => L(sx(p, 0), sy(0), sx(p, p.xmax), sy(p.xmax * rate / 1000), { col: "ink3", sw: 2, ...o });
+const PTS_TP = TPC.flatMap((c, k) => GPUS.map(g => ({ n: TPTOK[k], v: c[g], g })));
+const PTS_EP = STAY.flatMap((ex, k) => GPUS.map(g => ({ n: perGpu(ex)[g], v: STAYC[k][g], g })));
+const points = (p, pts, o = {}) => pts.map((q, i) => circ(sx(p, q.n), sy(q.v), 7, { col: q.g === SLOW ? "orange" : "blue", ...stg(o, i, 0.04) })).join("");
+const tpNote = (o = {}) => T(165, 140, `GPU ${SLOW}: ${nf(EXTRA)}% more time, same tokens`, { size: 17, w: 700, col: "orange-ink", ...o });
+const epNote = (o = {}) => T(705, 140, `${EPRATE} ms per 1000 tokens on every GPU`, { size: 17, w: 700, col: "blue-ink", ...o });
+const tpPanel = () => panel(PTP, "tensor parallel") + rateLine(PTP, TPRATE) + points(PTP, PTS_TP) + tpNote();
+const epPanel = () => panel(PEP, "expert parallel") + rateLine(PEP, EPRATE) + points(PEP, PTS_EP) + epNote();
+// the tensor-parallel panel, shrunk into the left column for the hardware checks
+const TPF = { x: 90, y: 80, w: 480, h: 450 }, TPS = 0.7, TPX = 30, TPYT = 140;
+const tpfr = `<rect x="${TPF.x}" y="${TPF.y}" width="${TPF.w}" height="${TPF.h}" fill="none"/>`;
+const TPMX = TPX - (TPF.x + TPF.w / 2 - TPF.w * TPS / 2), TPMY = TPYT - (TPF.y + TPF.h / 2 - TPF.h * TPS / 2);
+const tpThumb = () => `<g transform="translate(${((TPF.x + TPF.w / 2) * (1 - TPS) + TPMX).toFixed(3)} ${((TPF.y + TPF.h / 2) * (1 - TPS) + TPMY).toFixed(3)}) scale(${TPS})">${tpfr + tpPanel()}</g>`;
+const CHECKS = ["clocks, and why the driver lowered them", "temperature and power draw", "error counters: ECC memory, Xid",
+  "links: NVLink and PCIe width and speed", "per-rank logs, e.g. a straggler detector", "then drain or replace the GPU"];
+const gpuCard = (o = {}) => B(400, 100, 770, 64, `GPU ${SLOW}: same work, ${nf(EXTRA)}% more time`, { k: "orange", size: 22, ...o });
+const checkRow = (i, o = {}) => G(B(400, 186 + i * 58, 770, 48, CHECKS[i], { k: "card", size: 19, a: "start", pad: 52 }) + circ(426, 210 + i * 58, 7, { col: "orange" }), o);
+
+/* tokens per expert, stacked by GPU */
+const SUBI = `<tspan dy="6" font-size="15">i</tspan><tspan dy="-6"> </tspan>`;
+const COLX = [250, 470, 690, 910], CW = 140, YB = 470, PXT = 0.22;
+const segY = (base, n) => YB - (base + n) * PXT;
+const seg = (g, base, n, label, sub, k, o = {}) => B(COLX[g], segY(base, n), CW, n * PXT, label, { k, size: 18, sub, ss: 16, r: 4, ...o });
+const colTot = (g, n, o = {}) => T(COLX[g] + CW / 2, segY(0, n) - 12, String(n), { a: "middle", size: 22, w: 700, ...o });
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  steps: [
+    "This episode asks one question. A step of a training or inference job is slow, and the trace shows one GPU finishing late while the others wait. The model uses both tensor parallelism and expert parallelism. Which one is unbalanced, and how can you tell from measurements?"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["A step is slow and", "one GPU is behind:", "tensor or expert parallelism?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · a collective waits for the last GPU */
+scene({
+  id: "wait", act: 0, title: "A collective waits for the slowest GPU",
+  steps: [
+    "Start with what every parallel step has in common. Each GPU computes its share, then all of them meet in a collective, such as an all-reduce or an all-to-all. Here four GPUs finish computing after 9.5, 11, 12.5 and 10 milliseconds.",
+    "A collective can't finish until every GPU has joined it. So the GPUs that finish early sit inside it, waiting for GPU 2.",
+    "A profiler counts that waiting as time spent in the collective. So the late GPU shows the least of it, 1.5 milliseconds, while GPU 0 shows 4.5. The step lasts as long as the slowest GPU's compute, plus the collective itself."
+  ],
+  svg() {
+    let s = chips({ s: 0, fx: "pop" });
+    s += legend([{ s: 0, d: 0.4 }, { s: 1, d: 0.5 }, { s: 1, d: 1.1 }]);
+    s += axis({ s: 0, d: 0.4 });
+    s += stepBars(W1, 0, { s: 0, d: 0.7, fx: "grow-x" }, { s: 1, d: 0.6, fx: "grow-x" }, { s: 1, d: 1.2, fx: "grow-x" });
+    s += cLab(W1, { s: 0, d: 1.4 });
+    s += syncL(M1, { s: 1, d: 0.2 });
+    s += incCol(k => ({ s: 2, d: 0.2 + k * 0.15 }));
+    s += stepSpan({ s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 2 · tensor parallelism: equal work by construction */
+scene({
+  cont: true, id: "tp", act: 1, title: "Tensor parallelism gives every GPU the same work",
+  steps: [
+    "Which GPU is late, and why, depends on how the work was split. Tensor parallelism splits each weight matrix of a layer into slices, one per GPU: here, four quarters.",
+    "Every GPU gets the same tokens and multiplies them by its own slice. The shapes are the same on every GPU, so the work is equal by construction.",
+    "Each GPU now holds only part of the result, so an all-reduce adds the parts together, and that all-reduce is where the GPUs meet. In Megatron-LM's layout, a transformer layer needs two of them in the forward pass and two in the backward pass."
+  ],
+  svg() {
+    let s = chips();
+    s += G(scene1End(), OUT_R);
+    s += tpDiagram(true);
+    return s;
+  }
+});
+
+/* 3 · a tensor-parallel straggler */
+scene({
+  cont: true, id: "tp-straggler", act: 1, title: "With equal work, a late GPU is a slow GPU",
+  steps: [
+    "Put four tensor-parallel GPUs on that timeline. This step has 4000 tokens, and a healthy GPU needs 10 milliseconds for its share. Say GPU 2 runs at 80 percent of the others' speed: it needs 12.5.",
+    "The other three wait 2.5 milliseconds in the all-reduce. The work is the same on every GPU, so the data can't be the cause. The cause is GPU 2 itself.",
+    "Equal work can take longer on one GPU for a few reasons: heat or a power limit has lowered its clock, a part is failing, or its host CPU is busy and launches kernels late. Each of these stays with that GPU or its node, so the same GPU is late step after step."
+  ],
+  svg() {
+    let s = chips();
+    s += G(tpDiagram(false), OUT_R);
+    s += legend([{ s: 0, d: 0.7 }, { s: 1, d: 0.5 }, { s: 1, d: 1.1 }]);
+    s += axis({ s: 0, d: 0.7 }) + sameTok({ s: 0, d: 0.9 });
+    s += stepBars(TP1, 0, { s: 0, d: 1.1, fx: "grow-x" }, { s: 1, d: 0.6, fx: "grow-x" }, { s: 1, d: 1.2, fx: "grow-x" });
+    s += cLab(TP1, { s: 0, d: 1.9 });
+    s += slowMark({ s: 0, d: 2.3, fx: "pop" });
+    s += syncL(Math.max(...TP1), { s: 1, d: 0.2 }) + wLab(TP1, { s: 1, d: 1.4 });
+    s += causes(i => ({ s: 2, d: 0.2 + i * 0.35, fx: "rise" }));
+    return s;
+  }
+});
+
+/* 4 · expert parallelism: tokens go to their experts */
+scene({
+  cont: true, id: "ep", act: 2, title: "Expert parallelism sends each token to its expert's GPU",
+  steps: [
+    "Now the same four GPUs run a mixture-of-experts layer with expert parallelism. Each GPU holds two of the eight experts, and starts with its own 1000 tokens.",
+    "A router picks an expert for each token, shown here by the color of the GPU that holds it. In this example each token goes to one expert; many models send each token to several, and then each copy counts.",
+    "An all-to-all sends every token to the GPU that holds its expert. Now the GPUs hold 900, 1400, 1000 and 700 tokens. A GPU's work is the number of tokens it received, and the router decides that."
+  ],
+  svg() {
+    let s = chips();
+    s += G(scene3End(), OUT_R) + G(slowMark(), VANISH);
+    s += experts({ s: 0, d: 0.6, fx: "pop" });
+    s += T(330, 96, "each GPU's own tokens", { size: 18, col: "ink2", s: 0, d: 1.0 });
+    DOTS.forEach((q, i) => {
+      s += circ(srcX(q.j), RY[q.r], 9, { col: "line2", s: 0, x: 1, d: 1.1 + q.j * 0.03 + q.r * 0.05, fx: "pop" });
+      s += G(circ(srcX(q.j), RY[q.r], 9, { col: GCOL[q.g] }), { s: 1, d: 0.2 + i * 0.03, fx: "pop", m: 2, mx: dstX(q.k) - srcX(q.j), my: RY[q.g] - RY[q.r], md: 0.3 + i * 0.025 });
+    });
+    s += T(640, 96, "after the all-to-all", { size: 18, col: "ink2", s: 2, d: 0.2 });
+    s += counts({ s: 2, d: 1.9 });
+    return s;
+  }
+});
+
+/* 5 · expert-parallel imbalance: time follows tokens */
+scene({
+  cont: true, id: "ep-imbalance", act: 2, title: "In expert parallelism, compute time follows the token count",
+  steps: [
+    "Put these four on the same timeline. All four run at the same speed, 10 milliseconds per 1000 tokens, so their compute times are 9, 14, 10 and 7 milliseconds.",
+    "After the experts run, a second all-to-all sends the results back, and it can't finish until GPU 1 is done. So the other three wait in it, GPU 3 for 7 milliseconds.",
+    "Nothing is wrong with GPU 1. The router sent it 1400 tokens, against an even share of 1000, and its time grew with them."
+  ],
+  svg() {
+    let s = chips() + counts();
+    s += G(experts(), VANISH) + G(dotsEnd(), { m: 0, my: -560, md: 0.1 });
+    s += legend([{ s: 0, d: 0.7 }, { s: 1, d: 0.5 }, { s: 1, d: 1.1 }]);
+    s += axis({ s: 0, d: 0.7 });
+    s += stepBars(EP1, 0, { s: 0, d: 1.0, fx: "grow-x" }, { s: 1, d: 0.6, fx: "grow-x" }, { s: 1, d: 1.2, fx: "grow-x" });
+    s += cLab(EP1, { s: 0, d: 1.8 });
+    s += syncL(Math.max(...EP1), { s: 1, d: 0.2 }) + wLab(EP1, { s: 1, d: 1.4 });
+    s += evenL({ s: 2, d: 0.3 }) + countRing({ s: 2, d: 1.0 });
+    return s;
+  }
+});
+
+/* 6 · four steps of each group */
+scene({
+  cont: true, id: "compare", act: 3, title: "Over several steps, one lag stays on a GPU and the other moves with the tokens",
+  steps: [
+    "One step can't tell these two cases apart, so record several. For each GPU and each step, record three numbers: compute time, time waiting in the collective, and tokens received. Here are four steps of each group.",
+    "Mark the late GPU in each step. In the tensor-parallel group it is GPU 2 every time, though every step has a different batch.",
+    "In the expert-parallel group it moves with the batch: GPU 1, then GPU 3, then GPU 0, then GPU 2. Each time, it is the GPU that received the most tokens."
+  ],
+  svg() {
+    let s = legend();
+    s += G(chips(), { m: 0, mx: -400, md: 0.1 }) + G(counts() + countRing(), { m: 0, mx: 400, md: 0.1 });
+    s += G(bigFrame + stepBars(EP1), { m: 0, mx: trMx, my: trMy(EPY), ms: SC, md: 0.4 });
+    s += G(axis(), VANISH) + cLab(EP1, VANISH) + wLab(EP1, VANISH) + syncL(Math.max(...EP1), VANISH) + evenL(VANISH);
+    s += groupTitle(TPT, TPY, { s: 0, d: 1.2 }) + gpuLabels(TPY, { s: 0, d: 1.2 }) + stepLabels(TPC, TPY - 18, { s: 0, d: 1.4 });
+    s += groupTitle(EPT, EPY, { s: 0, d: 1.3 }) + gpuLabels(EPY, { s: 0, d: 1.3 }) + stepLabels(MOVEC, EPY - 18, { s: 0, d: 1.4 });
+    s += trace(TPC, TPY, [0, 1, 2, 3].map(k => ({ s: 0, d: 1.5 + k * 0.3 })));
+    s += trace(MOVEC, EPY, [null, 1, 2, 3].map(k => (k === null ? null : { s: 0, d: 1.6 + k * 0.3 })));
+    s += record({ s: 0, d: 2.8 });
+    s += lateMarks(TPC, TPY, TPY + LATEY, { s: 1, d: 0.3 });
+    s += lateMarks(MOVEC, EPY, EPY + LATEY, { s: 2, d: 0.3 });
+    return s;
+  }
+});
+
+/* 7 · time per token */
+scene({
+  cont: true, id: "per-token", act: 3, title: "Time per token separates routing from a slow GPU",
+  steps: [
+    "But which GPU is late is not proof. Some experts stay popular over many steps, which is why expert load balancers can plan from past counts. Say expert 5, on GPU 2, is popular in every batch: now GPU 2 is late in every step of both groups.",
+    "So compare each GPU's compute time with the tokens it processed, one point per GPU per step.",
+    "In the expert-parallel group, every point lies on one line: 10 milliseconds per 1000 tokens on every GPU, GPU 2 included. GPU 2 is late only because it has more tokens.",
+    "In the tensor-parallel group, all four GPUs process the same tokens, yet GPU 2's points sit above the line: 25 percent more time for the same work. That is a slow GPU."
+  ],
+  svg() {
+    let tr = legend() + record() + tpTrack() + epFrame();
+    tr += G(trace(MOVEC, EPY) + lateMarks(MOVEC, EPY, EPY + LATEY), OUT_R);
+    tr += trace(STAYC, EPY, [0, 1, 2, 3].map(k => ({ s: 0, d: 0.9 + k * 0.25 })));
+    tr += lateMarks(STAYC, EPY, EPY + LATEY, { s: 0, d: 1.9 });
+    tr += T(200, EPY - 40, `say expert ${HOT}, on GPU ${HG}, is popular in every step`, { size: 16, w: 700, col: "orange-ink", s: 0, d: 0.7 });
+    let s = G(tr, { m: 1, my: -640, md: 0.1 });
+    s += panel(PTP, "tensor parallel", { s: 1, d: 0.8 }) + panel(PEP, "expert parallel", { s: 1, d: 1.0 });
+    s += rateLine(PEP, EPRATE, { s: 2, d: 0.2, fx: "draw" }) + points(PEP, PTS_EP, { s: 2, d: 0.6 }) + epNote({ s: 2, d: 1.6 });
+    s += rateLine(PTP, TPRATE, { s: 3, d: 0.2, fx: "draw" }) + points(PTP, PTS_TP, { s: 3, d: 0.6 }) + tpNote({ s: 3, d: 1.6 });
+    return s;
+  }
+});
+
+/* 8 · fixing a slow GPU */
+scene({
+  cont: true, id: "fix-gpu", act: 4, title: "A slow GPU is fixed on the GPU, not in the router",
+  steps: [
+    "That is the hardware case, and moving tokens won't fix it: GPU 2 already has the same work as the others. The fix is to find out why that one GPU is slow.",
+    "Check its clocks, and the reasons the driver reports for lowering them, such as a thermal slowdown or a power cap. Check its temperature and power draw.",
+    "Check its error counters, such as ECC memory errors and the driver's Xid errors. Check its links too: an NVLink or PCIe link running below its normal width or speed slows every collective that crosses it.",
+    "Some frameworks report this per rank. Megatron-Core's straggler detector, for example, measures each rank's timing, power, temperature and clock, and logs which ranks are fastest and slowest. Once found, the GPU is drained or replaced."
+  ],
+  svg() {
+    let s = G(epPanel(), { m: 0, mx: 700, md: 0.1 });
+    s += G(tpfr + tpPanel(), { m: 0, mx: TPMX, my: TPMY, ms: TPS, md: 0.3 });
+    s += gpuCard({ s: 0, d: 1.2, fx: "rise" });
+    s += checkRow(0, { s: 1, d: 0.2, fx: "rise" }) + checkRow(1, { s: 1, d: 1.6, fx: "rise" });
+    s += checkRow(2, { s: 2, d: 0.2, fx: "rise" }) + checkRow(3, { s: 2, d: 1.6, fx: "rise" });
+    s += checkRow(4, { s: 3, d: 0.2, fx: "rise" }) + checkRow(5, { s: 3, d: 2.4, fx: "rise" });
+    return s;
+  }
+});
+
+/* 9 · fixing routing imbalance */
+scene({
+  cont: true, id: "fix-routing", act: 4, title: "Routing imbalance is fixed in the router or the placement",
+  steps: [
+    "In the routing case the GPUs are fine, so the fix is to change where the tokens go. Here is one step's count for each of the eight experts, stacked by GPU. Expert 5 got 800 tokens, so GPU 2 has 1400, against an even share of 1000.",
+    "During training, the usual fix is an auxiliary load-balancing loss that teaches the router to spread tokens out. The Switch Transformer's version is smallest when every expert gets an equal share of the tokens and of the router's probability. DeepSeek-V3 relies mainly on a routing bias for each expert instead, nudged up or down, and keeps only a very small auxiliary loss.",
+    "A capacity factor caps what each expert takes in one step. With a factor of 1.25, each expert takes at most 625 tokens. Expert 5's other 175 tokens skip the expert and continue through the residual connection, so GPU 2 drops to 1225 tokens, but those tokens miss this layer's expert.",
+    "In serving, a third fix is an expert-placement load balancer, such as DeepSeek's EPLB: it copies popular experts and re-places them, using token counts from the past. Copy expert 5 to GPU 3 and split its tokens: GPU 2 has 1000 and GPU 3 has 1050."
+  ],
+  svg() {
+    let s = G(tpThumb() + gpuCard() + [0, 1, 2, 3, 4, 5].map(i => checkRow(i)).join(""), OUT_L);
+    const o0 = (i, more = {}) => ({ s: 0, d: 0.7 + i * 0.12, fx: "grow-y", ...more });
+    s += L(230, YB, 1070, YB, { col: "line2", s: 0, d: 0.6 });
+    GPUS.forEach(g => {
+      const lo = 2 * g, hi = 2 * g + 1;
+      s += seg(g, 0, EX[lo], "E" + lo, String(EX[lo]), "tile", o0(lo));
+      if (hi !== HOT) s += seg(g, EX[lo], EX[hi], "E" + hi, String(EX[hi]), "tile", o0(hi));
+      s += T(COLX[g] + CW / 2, 500, "GPU " + g, { a: "middle", size: 18, col: "ink2", s: 0, d: 0.6 });
+    });
+    // expert 5: whole (steps 0-1), capped (step 2), split into two copies (step 3)
+    s += seg(HG, EX[HOT - 1], EX[HOT], "E" + HOT, String(EX[HOT]), "orange", o0(HOT, { x: 2 }));
+    s += seg(HG, EX[HOT - 1], CAP, "E" + HOT, String(CAP), "orange", { s: 2, x: 3 });
+    s += G(seg(HG, EX[HOT - 1] + CAP, DROP, String(DROP), null, "red", {}), { s: 2, x: 3, d: 0.3, fx: "pop", m: 2, mx: COLX[RG] - COLX[HG] + 10, md: 1.2 });
+    s += seg(HG, EX[HOT - 1], HALF, "E" + HOT, String(HALF), "orange", { s: 3 });
+    s += G(seg(HG, EX[HOT - 1] + HALF, HALF, "E" + HOT + " copy", String(HALF), "orange", {}), { s: 3, fx: "pop", m: 3, mx: COLX[RG] - COLX[HG], my: segY(GT[RG], HALF) - segY(EX[HOT - 1] + HALF, HALF), md: 0.5 });
+    // totals per GPU
+    GPUS.forEach(g => {
+      if (g === HG) s += colTot(g, GT[g], { s: 0, x: 2, d: 1.6 }) + colTot(g, GT_CAP, { s: 2, x: 3, d: 2.3, col: "orange-ink" }) + colTot(g, GT_REP[g], { s: 3, d: 1.6, col: "green-ink" });
+      else if (g === RG) s += colTot(g, GT[g], { s: 0, x: 3, d: 1.6 }) + colTot(g, GT_REP[g], { s: 3, d: 1.6, col: "green-ink" });
+      else s += colTot(g, GT[g], { s: 0, d: 1.6 });
+    });
+    s += L(230, segY(0, EVEN), 1056, segY(0, EVEN), { col: "green", dash: true, s: 0, d: 1.9 });
+    s += T(222, segY(0, EVEN) - 5, ["even share", String(EVEN)], { a: "end", size: 16, lh: 1.2, col: "green-ink", s: 0, d: 2.0 });
+    // step 1: an auxiliary loss
+    s += T(250, 112, `aux loss = α · N · Σ f${SUBI}· P${SUBI}`, { f: "mono", size: 22, raw: true, s: 1, x: 2, d: 0.3 });
+    s += T(250, 142, "smallest when the load is even", { size: 17, col: "ink2", s: 1, x: 2, d: 1.2 });
+    s += AR(COLX[HG] + CW + 18, segY(0, GT[HG]) + 6, COLX[HG] + CW + 18, segY(0, EVEN) - 6, { col: "blue", s: 1, x: 2, d: 1.6 });
+    s += AR(COLX[RG] + CW + 12, segY(0, GT[RG]) - 6, COLX[RG] + CW + 12, segY(0, EVEN) + 8, { col: "blue", s: 1, x: 2, d: 1.8 });
+    // step 2: a capacity factor
+    s += T(250, 112, `capacity factor ${nf(CF)}: at most ${CAP} per expert`, { size: 20, w: 700, s: 2, x: 3, d: 0.2 });
+    s += T(250, 142, "extra tokens skip the expert", { size: 17, col: "ink2", s: 2, x: 3, d: 0.5 });
+    s += L(COLX[HG] - 10, segY(EX[HOT - 1], CAP), COLX[HG] + CW + 10, segY(EX[HOT - 1], CAP), { col: "red", dash: true, sw: 2.5, s: 2, x: 3, d: 0.6 });
+    s += T(COLX[HG] + CW + 16, segY(EX[HOT - 1], CAP) + 22, `cap ${CAP}`, { size: 16, w: 700, col: "red-ink", s: 2, x: 3, d: 0.7 });
+    s += T(COLX[RG] + 10 + CW / 2, segY(EX[HOT - 1] + CAP, DROP) - 10, `${DROP} dropped`, { a: "middle", size: 17, w: 700, col: "red-ink", s: 2, x: 3, d: 2.1 });
+    // step 3: copy the popular expert
+    s += T(250, 112, "serving: copy popular experts, e.g. EPLB", { size: 20, w: 700, s: 3, d: 0.2 });
+    s += T(250, 142, "placed using past token counts", { size: 17, col: "ink2", s: 3, d: 0.5 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "answer", act: 5, title: "Time that follows the tokens is routing; a GPU slow at equal work is hardware",
+  steps: [
+    "So, back to the question. If the late GPU is the one with the most tokens, and every GPU spends the same time per token, expert parallelism is unbalanced: fix the routing or the placement.",
+    "If the late GPU is slower at the same work, it is a slow GPU. Tensor parallelism shows this most plainly, because its work is equal by construction; a slow GPU in an expert-parallel group also sits above the line.",
+    "To tell them apart, record compute time, collective wait and tokens for every GPU at every step, and compare time per token. Which GPU is late is not enough, because a popular expert can keep the same GPU late too."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["More tokens, same time per token: expert routing.", "Fix the router or the expert placement.", "blue"],
+      ["Same work, more time: a slow GPU.", "Check its clocks, heat, error counters and links.", "orange"],
+      ["Record compute, wait and tokens per GPU, per step.", "Which GPU is late is not enough: divide time by tokens.", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+/* The narration states numbers too: check each against the value computed above, and check the example's claims. */
+(function checkNarration() {
+  const step = (id, k) => SCENES.find(x => x.id === id).steps[k];
+  const num = t => new RegExp("(^|[^\\d.])" + t.replace(/\./g, "\\.") + "(?![\\d]|\\.\\d)");
+  const inOrder = (str, parts) => { let i = 0; for (const p of parts) { const j = str.indexOf(p, i); if (j < 0) return false; i = j + p.length; } return true; };
+  const need = [
+    ["wait", 0, W1.map(nf)], ["wait", 2, [nf(INC1[late(W1)]), nf(INC1[0])]],
+    ["tp-straggler", 0, [String(TPTOK[0]), nf(TP1[0]), nf(SPEED * 100), nf(TP1[SLOW])]], ["tp-straggler", 1, [nf(TPW)]],
+    ["ep", 0, [String(EVEN)]], ["ep", 2, TOK1.map(String)],
+    ["ep-imbalance", 0, [String(EPRATE), "1000", ...EP1.map(nf)]], ["ep-imbalance", 1, [nf(EPW[3])]],
+    ["ep-imbalance", 2, [String(TOK1[late(EP1)]), String(EVEN)]],
+    ["per-token", 0, [String(HOT)]], ["per-token", 2, [String(EPRATE), "1000"]], ["per-token", 3, [nf(EXTRA)]],
+    ["fix-routing", 0, [String(HOT), String(EX[HOT]), String(GT[HG]), String(EVEN)]],
+    ["fix-routing", 2, [nf(CF), String(CAP), String(DROP), String(GT_CAP)]],
+    ["fix-routing", 3, [String(HOT), String(GT_REP[HG]), String(GT_REP[RG])]]
+  ];
+  const bad = [];
+  need.forEach(([id, k, ts]) => ts.forEach(t => { if (!num(t).test(step(id, k))) bad.push(`${id} ${k}: ${t}`); }));
+  const g = n => "GPU " + n;
+  const lateMove = MOVEC.map(late);
+  [["wait", 1, [g(late(W1))]], ["tp-straggler", 0, [g(SLOW)]], ["ep-imbalance", 1, [g(late(EP1)), g(3)]],
+   ["compare", 1, [g(SLOW)]], ["compare", 2, lateMove.map(g)], ["per-token", 0, [g(HG)]],
+   ["fix-routing", 0, [g(HG)]], ["fix-routing", 3, [g(RG), g(HG), g(RG)]]].forEach(([id, k, ps]) => {
+    if (!inOrder(step(id, k), ps)) bad.push(`${id} ${k}: ${ps.join(", ")}`);
+  });
+  const claims = [
+    [MOVE.concat(STAY).every(r => sum(r) === TOTAL), "tokens-per-step"],
+    [TPC.every(c => late(c) === SLOW), "tp-late-gpu-fixed"],
+    [new Set(lateMove).size === 4 && lateMove.every((x, k) => perGpu(MOVE[k]).indexOf(Math.max(...perGpu(MOVE[k]))) === x), "ep-late-gpu-moves"],
+    [STAYC.every(c => late(c) === HG) && STAY.every(r => r.indexOf(Math.max(...r)) === HOT), "ep-hot-expert-stays"],
+    [MOVEC.every((c, k) => dur(c) === dur(STAYC[k])), "same-step-lengths"],
+    [DM.every(r => sum(r) * DOT === EVEN) && GPUS.every(c => sum(DM.map(r => r[c])) * DOT === TOK1[c]), "dots-match-counts"],
+    [INC1[late(W1)] === Math.min(...INC1) && late(EPW) === 3, "late-gpu-waits-least"],
+    [EX.every((n, i) => i === HOT || n <= CAP) && RG === 3 && Math.max(...GT_REP) < GT[HG], "cap-and-copy"],
+    [TR0 + sum(MOVEC.map(dur)) * SPX < 1170 && TR0 + sum(TPC.map(dur)) * SPX < 1170, "traces-fit"]
+  ];
+  claims.forEach(([ok, what]) => { if (!ok) bad.push("claim: " + what); });
+  if (bad.length) { if (typeof window === "undefined") throw new Error(`narration disagrees: ${bad.join("; ")}`); else console.error(`narration disagrees`, bad); }
+})();
+/* ---------- the player ---------- */
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("stage"), tickBar = $("tick"), hint = $("hint"), rail = $("rail");
+  const eyebrow = $("eyebrow"), titleEl = $("title"), narr = $("narr"), countEl = $("count");
+  const btnPrev = $("prev"), btnNext = $("next"), btnPlay = $("play"), playText = $("playText"), playIcon = $("playIcon");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const btnSnd = $("snd"), sndIcon = $("sndIcon");
+  const SND_ON = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  const SND_OFF = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.8l4.2 4.4M15.2 5.8 11 10.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+  /* narration: one clip per step, voice/<scene>-<step>.m4a */
+  const audio = new Audio(), ahead = new Audio();
+  audio.preload = ahead.preload = "auto";
+  let voiceOn = true, touched = false, clipKey = "", voiceBad = false, said = 0;
+  try { voiceOn = localStorage.getItem("agwd-voice") !== "off"; } catch (e) { /* ignore */ }
+  const clipOf = (i, k) => `voice/${SCENES[i].id}-${k}.m4a`;
+  ["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  const PLAY = '<path d="M4 2.5v11l9.5-5.5z"/>', PAUSE = '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>';
+
+  /* build every scene once */
+  SCENES.forEach(sc => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    stage.insertBefore(svg, tickBar);
+    sc.el = svg;
+    sc.items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    sc.items.forEach(el => {
+      if (el.dataset.s != null || el.dataset.x != null) el.classList.add("anim");
+      if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
+    });
+  });
+  SCENES.forEach((sc, i) => { if (SCENES[i + 1] && SCENES[i + 1].cont) sc.el.classList.add("nocam"); });
+
+  /* numbers that count and text that types */
+  const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
+  const fmt = (el, v) => { const k = +(el.dataset.dec || 0); return el.dataset.fmt.replace("{}", v.toLocaleString("en-US", { minimumFractionDigits: k, maximumFractionDigits: k })); };
+  const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
+  function finish(el) {
+    stop(el);
+    el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.count) : el._full;
+  }
+  function run(el, on, animate) {
+    stop(el);
+    if (!on) { el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.from) : ""; return; }
+    if (!animate || reduce.matches) { finish(el); return; }
+    const dur = +el.dataset.dur || 1000, t0 = performance.now() + delayOf(el);
+    const counting = el.dataset.count != null, a = +el.dataset.from, b = +el.dataset.count;
+    el.textContent = counting ? fmt(el, a) : "";
+    const step = now => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (counting) el.textContent = fmt(el, a + (b - a) * p);
+      else el.textContent = el._full.slice(0, Math.round(el._full.length * p));
+      if (p < 1) el._raf = requestAnimationFrame(step); else el._raf = 0;
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+
+  /* put scene sc at step k */
+  function apply(sc, k, animate) {
+    const svg = sc.el;
+    svg.dataset.k = k;
+    svg.classList.toggle("instant", !animate);
+    svg.classList.toggle("fwd", !!animate);
+    for (const el of sc.items) {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        const on = (d.s == null || +d.s <= k) && (d.x == null || k < +d.x);
+        const was = el.classList.contains("on");
+        const live = d.count != null || d.type != null;
+        if (on !== was) { el.classList.toggle("on", on); if (live) run(el, on, animate); }
+        else if (on && live && !animate) finish(el);
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+    }
+    if (!animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => svg.classList.remove("instant"));
+    }
+  }
+
+  /* rail of scenes, grouped by act */
+  const segs = [];
+  ACTS.forEach((name, ai) => {
+    const idx = SCENES.map((sc, i) => (sc.act === ai ? i : -1)).filter(i => i >= 0);
+    if (!idx.length) return;
+    const act = document.createElement("div");
+    act.className = "act";
+    act.style.setProperty("--n", idx.length);
+    act.style.flexGrow = idx.length + 1.6;
+    act.innerHTML = `<div class="act-name" title="${name}">${RAIL[ai] || name}</div><div class="segs"></div>`;
+    const box = act.querySelector(".segs");
+    idx.forEach(i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "seg";
+      b.setAttribute("aria-label", `Scene ${i + 1}: ${SCENES[i].title}`);
+      b.innerHTML = "<i></i>";
+      b.addEventListener("click", e => { e.stopPropagation(); show(i, 0, "fwd"); arm(); });
+      box.appendChild(b); segs[i] = b;
+    });
+    act.dataset.act = ai;
+    rail.appendChild(act);
+  });
+
+  /* the article under the player: written for reading, in a straight line, with a few pictures */
+  let tx = "";
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
+  if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
+  (ART.sections || []).forEach(sec => {
+    const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
+    const fig = fi >= 0 ? `<figure class="stage frame" data-i="${fi}" data-k="${sec.fig.step}"></figure>` +
+      (sec.fig.caption ? `<p class="figcap">${esc(sec.fig.caption)}</p>` : "") : "";
+    const at = fi >= 0 && sec.fig.after != null ? sec.fig.after : sec.p.length - 1;
+    tx += `<section><h3>${esc(sec.h)}</h3>` + sec.p.map((p, j) => (typeof p === "string" ? `<p>${esc(p)}</p>` : p.insight ? `<p class="insight">${esc(p.insight)}</p>` :
+      p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
+      `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
+  });
+  if ($("transcript")) $("transcript").innerHTML = tx;
+  // a few still pictures at the turns of the story, drawn the first time the text is opened
+  function still(sc, k) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.setAttribute("class", "active");
+    svg.dataset.k = k;
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        if ((d.s == null || +d.s <= k) && (d.x == null || k < +d.x)) el.classList.add("on");
+      }
+      if (d.m != null && k >= +d.m) el.classList.add("moved");
+      if (d.count != null) el.textContent = fmt(el, +d.count);
+    });
+    return svg;
+  }
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
+    if (!e.target.open) return;
+    document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
+  });
+
+  /* navigation */
+  let cur = -1, step = 0, clicks = 0;
+  const last = () => cur === SCENES.length - 1 && step === SCENES[cur].steps.length - 1;
+  function show(i, k, how) {
+    const sc = SCENES[i];
+    if (i !== cur) {
+      if (cur >= 0) {
+        const old = SCENES[cur], oi = cur;
+        old.el.classList.remove("active");
+        old.el.classList.add("leaving");
+        setTimeout(() => { old.el.classList.remove("leaving"); if (cur !== oi) apply(old, -1, false); }, 700);
+        if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
+      }
+      stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
+      sc.el.classList.remove("leaving");
+      sc.el.classList.add("active");
+      if (how === "back" || reduce.matches) apply(sc, k, false);
+      else {
+        apply(sc, -1, false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (cur === i) apply(sc, step, true); }));
+      }
+    } else apply(sc, k, how !== "back");
+    cur = i; step = k;
+    ui();
+    speak();
+  }
+  function nextStep() {
+    const sc = SCENES[cur];
+    if (step < sc.steps.length - 1) show(cur, step + 1, "step");
+    else if (cur < SCENES.length - 1) show(cur + 1, 0, "fwd");
+    else pause();
+  }
+  function prevStep() {
+    if (step > 0) show(cur, step - 1, "back");
+    else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
+  }
+  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
+  function next() { if (!toLine(subAt + 1)) nextStep(); }
+  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  function ui() {
+    const sc = SCENES[cur];
+    eyebrow.textContent = cur === 0 ? "An animated story" : ACTS[sc.act];
+    titleEl.textContent = sc.title;
+    $("narrFull").textContent = sc.steps[step];
+    subsFor(sc.steps[step]);
+    countEl.textContent = `${cur + 1} / ${SCENES.length}`;
+    segs.forEach((b, i) => {
+      const p = i < cur ? 1 : i > cur ? 0 : (step + 1) / SCENES[i].steps.length;
+      b.firstChild.style.setProperty("--p", p);
+      if (i === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    rail.querySelectorAll(".act").forEach(a => a.classList.toggle("cur", +a.dataset.act === sc.act));
+    btnPrev.disabled = cur === 0 && step === 0;
+    btnNext.disabled = last();
+    try { history.replaceState(null, "", cur === 0 ? location.pathname + location.search : "#" + sc.id); } catch (e) { /* ignore */ }
+  }
+
+  /* subtitles: a step's narration one short line at a time, in step with its voice */
+  const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+  function splitLong(p, max, cjk, out) {
+    if (p.length <= max) { out.push(p); return; }
+    const seps = cjk ? /[，：、]/g : /(, |: |; | — )/g;
+    let best = -1, m;
+    const mid = p.length / 2;
+    while ((m = seps.exec(p))) { const at = m.index + m[0].length; if (Math.abs(at - mid) < Math.abs(best - mid)) best = at; }
+    if (best <= 0 || best >= p.length) { out.push(p); return; }
+    splitLong(p.slice(0, best).trim(), max, cjk, out);
+    splitLong(p.slice(best).trim(), max, cjk, out);
+  }
+  function lines(text) {
+    const cjk = CJK.test(text), out = [];
+    const parts = text.match(cjk ? /[^。！？；]+[。！？；]?/g : /[\s\S]+?[.!?]+["'’”)]*(?=\s|$)|[\s\S]+$/g) || [text];
+    parts.map(t => t.trim()).filter(Boolean).forEach(t => splitLong(t, cjk ? 44 : 105, cjk, out));
+    return out;
+  }
+  // how long a line takes to say or read: a Chinese character counts for more than a letter
+  const weight = t => t.length + (t.match(/[\u3000-\u9fff]/g) || []).length * 1.6;
+  let subs = [], subAt = -1, subTimer = 0, subsOn = true;
+  try { subsOn = localStorage.getItem("agwd-subs") !== "off"; } catch (e) { /* ignore */ }
+  function showSub(i) {
+    if (i === subAt || !subs[i]) return;
+    subAt = i;
+    narr.textContent = subs[i];
+    narr.classList.remove("swap"); void narr.offsetWidth; narr.classList.add("swap");
+  }
+  function subsFor(text) {
+    clearTimeout(subTimer);
+    subs = lines(text); subAt = -1;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    showSub(0);
+    readOn();
+  }
+  // with no voice to follow, each line stays up about as long as it takes to read
+  function readOn() {
+    clearTimeout(subTimer);
+    if (subAt >= subs.length - 1) return;
+    subTimer = setTimeout(() => { if (!voiceDriving()) { showSub(subAt + 1); readOn(); } }, 700 + weight(subs[subAt]) * 62);
+  }
+  const voiceDriving = () => clipKey && clipKey === clipOf(cur, step) && !audio.paused && isFinite(audio.duration);
+  /* where each subtitle line starts in its clip: first a guess from the line's share of
+     the text, then, once the clip is decoded, the pause in the voice nearest each guess */
+  const cues = {};
+  function guessCues(ls, d) {
+    const W = ls.map(weight), total = W.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return W.map(w => { const t = sum / total * d; sum += w; return t; });
+  }
+  function findCues(key, text) {
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C || key in cues) return;
+    cues[key] = null;
+    fetch(key).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => new C(1, 1, 44100).decodeAudioData(b, ok, no)))
+      .then(buf => {
+        const x = buf.getChannelData(0), F = Math.round(buf.sampleRate / 100), n = Math.floor(x.length / F), d = buf.duration;
+        const e = new Float32Array(n);
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = i * F; j < i * F + F; j++) s += x[j] * x[j];
+          e[i] = Math.sqrt(s / F); peak = Math.max(peak, e[i]);
+        }
+        const gaps = [];   // quiet stretches of at least 0.12 s, in seconds, not counting the silence at the end
+        for (let i = 0, g = -1; i <= n; i++) {
+          const q = i < n && e[i] < peak * 0.05;
+          if (q && g < 0) g = i;
+          if (!q && g >= 0) { if (i - g >= 12 && i / 100 < d - 0.15) gaps.push([g / 100, i / 100]); g = -1; }
+        }
+        // pick one pause per line break, in order: a long pause near its guess scores best, and
+        // a break with no pause near enough keeps its guess at a cost
+        const ls = lines(text), guess = guessCues(ls, d), k = ls.length - 1, m = gaps.length, near = Math.max(1.2, d * 0.12);
+        const NO = -1e9, sc = [], back = [];
+        for (let i = 0; i <= k; i++) { sc.push(new Array(m + 1).fill(NO)); back.push(new Array(m + 1).fill(null)); }
+        sc[0][0] = 0;   // sc[i][j]: the best score with breaks 1..i placed and gaps before j used up
+        for (let i = 1; i <= k; i++) for (let j = 0; j <= m; j++) {
+          if (sc[i - 1][j] === NO) continue;
+          if (sc[i - 1][j] - 0.6 > sc[i][j]) { sc[i][j] = sc[i - 1][j] - 0.6; back[i][j] = [j, -1]; }
+          for (let g = j; g < m; g++) {
+            const dist = Math.abs((gaps[g][0] + gaps[g][1]) / 2 - guess[i]);
+            if (dist >= near) continue;
+            const v = sc[i - 1][j] + gaps[g][1] - gaps[g][0] - 0.15 * dist;
+            if (v > sc[i][g + 1]) { sc[i][g + 1] = v; back[i][g + 1] = [j, g]; }
+          }
+        }
+        let j = 0;
+        for (let jj = 1; jj <= m; jj++) if (sc[k][jj] > sc[k][j]) j = jj;
+        const out = new Array(k + 1).fill(0);
+        for (let i = k; i > 0; i--) { const [pj, g] = back[i][j]; out[i] = g < 0 ? guess[i] : Math.max(gaps[g][0], gaps[g][1] - 0.08); j = pj; }
+        for (let i = 1; i <= k; i++) out[i] = Math.max(out[i], out[i - 1] + 0.2);
+        cues[key] = out;
+      }).catch(() => {});
+  }
+  const cueTimes = () => (cues[clipKey] && cues[clipKey].length === subs.length ? cues[clipKey] : guessCues(subs, audio.duration));
+  audio.addEventListener("timeupdate", () => {
+    if (!voiceDriving() || !subs.length) return;
+    clearTimeout(subTimer);
+    const c = cueTimes();
+    let i = 0;
+    while (i < c.length - 1 && audio.currentTime >= c[i + 1]) i++;
+    showSub(i);
+  });
+  // go to subtitle line i of this step, taking the voice with it; false when there is no such line
+  function toLine(i) {
+    if (i < 0 || i >= subs.length) return false;
+    const voice = voiced() && clipKey === clipOf(cur, step) && isFinite(audio.duration);
+    if (!voice && (voiced() || !subsOn)) return false;
+    showSub(i);
+    if (voice) { audio.currentTime = cueTimes()[i] + 0.01; if (audio.paused) audio.play().catch(() => {}); }
+    else readOn();
+    return true;
+  }
+  function toggleSubs() {
+    subsOn = !subsOn;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    try { localStorage.setItem("agwd-subs", subsOn ? "on" : "off"); } catch (e) { /* ignore */ }
+  }
+
+  /* autoplay */
+  let playing = false, timer = 0;
+  const voiced = () => voiceOn && touched && !voiceBad;
+  function speak() {
+    audio.pause();
+    if (!voiceOn || !touched) { clipKey = ""; return; }
+    const key = clipOf(cur, step);
+    clipKey = key; voiceBad = false;
+    audio.src = key;
+    findCues(key, SCENES[cur].steps[step]);
+    const tok = ++said, p = audio.play();
+    if (p && p.catch) p.catch(e => { if (tok === said && e.name !== "AbortError") { voiceBad = true; if (playing) arm(); } });
+    musicOn();
+    const n = step < SCENES[cur].steps.length - 1 ? [cur, step + 1] : cur < SCENES.length - 1 ? [cur + 1, 0] : null;
+    if (n) { ahead.src = clipOf(n[0], n[1]); findCues(clipOf(n[0], n[1]), SCENES[n[0]].steps[n[1]]); }
+  }
+  /* a longer breath between scenes than between steps */
+  const gap = () => (step === SCENES[cur].steps.length - 1 ? 1300 : 650);
+  const advance = () => { if (last()) { pause(); return; } nextStep(); arm(); };
+  const tick = ms => { void tickBar.offsetWidth; tickBar.style.animation = `tick ${ms}ms linear forwards`; };
+  audio.addEventListener("ended", () => {
+    if (!playing || !voiced()) return;
+    clearTimeout(timer); timer = setTimeout(advance, gap());
+  });
+  audio.addEventListener("error", () => { if (!audio.src || !clipKey) return; voiceBad = true; if (playing) arm(); });
+  const dwell = () => Math.min(11500, Math.max(4200, 2000 + SCENES[cur].steps[step].length * 46));
+  function arm() {
+    clearTimeout(timer);
+    tickBar.style.animation = "none";
+    if (!playing) return;
+    if (voiced()) {
+      const key = clipKey;
+      const go = () => { if (key === clipKey && playing && voiced()) tick(Math.max(0, audio.duration - audio.currentTime) * 1000 + gap()); };
+      if (audio.readyState >= 1 && isFinite(audio.duration)) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
+      return;
+    }
+    const ms = dwell();
+    tick(ms);
+    timer = setTimeout(advance, ms);
+  }
+  const flash = $("flash");
+  let flashT = 0;
+  function flashAct(a) {
+    flash.querySelector("b").textContent = ACTS[a];
+    flash.classList.add("show");
+    clearTimeout(flashT);
+    flashT = setTimeout(() => flash.classList.remove("show"), 2800);
+  }
+  function setPlayUI() {
+    stage.classList.toggle("playing", playing);
+    playIcon.innerHTML = playing ? PAUSE : PLAY;
+    playText.textContent = playing ? "Pause" : last() ? "Replay" : "Play";
+    btnPlay.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function play() {
+    if (last()) show(0, 0, "fwd");
+    else if (cur === 0 && step === 0 && !voiceOn) nextStep();
+    else if (voiceOn && clipKey === clipOf(cur, step) && !audio.ended && audio.currentTime > 0) { if (audio.paused) audio.play().catch(() => {}); }
+    else speak();
+    playing = true; setPlayUI(); arm(); seen(); musicOn();
+  }
+  function pause() { playing = false; clearTimeout(timer); tickBar.style.animation = "none"; audio.pause(); musicOff(last() ? 3 : 1); setPlayUI(); }
+
+  /* background music: a seamless loop that starts with the voice, whether the talk
+     plays itself or is stepped by hand, and dips while the voice speaks. Stepped by
+     hand, it fades out a while after the last clip ends. */
+  const MUS = 0.2, DUCK = 0.1, IDLE = 9000;
+  let actx = null, mgain = null, msrc = null, mbuf = null, mload = null, mwant = false, midle = 0;
+  function fade(v, sec) {
+    const t = actx.currentTime;
+    mgain.gain.cancelScheduledValues(t);
+    mgain.gain.setValueAtTime(mgain.gain.value, t);
+    mgain.gain.linearRampToValueAtTime(v, t + sec);
+  }
+  async function musicOn() {
+    if (!voiceOn) return;
+    mwant = true; clearTimeout(midle);
+    if (!actx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      actx = new C(); mgain = actx.createGain(); mgain.gain.value = 0; mgain.connect(actx.destination);
+    }
+    if (actx.state === "suspended") actx.resume();
+    if (!mbuf) {
+      mload = mload || fetch("music.m4a").then(r => r.arrayBuffer())
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
+      await mload;
+      if (!mbuf || !mwant || !voiceOn) return;
+    }
+    if (!msrc) { msrc = actx.createBufferSource(); msrc.buffer = mbuf; msrc.loop = true; msrc.connect(mgain); msrc.start(); }
+    fade(audio.paused ? MUS : DUCK, 1.6);
+  }
+  function musicOff(sec) { mwant = false; clearTimeout(midle); if (actx) fade(0, sec); }
+  const musicIdle = () => { if (!playing) { clearTimeout(midle); midle = setTimeout(() => musicOff(3), IDLE); } };
+  audio.addEventListener("play", () => { if (mwant && msrc) fade(DUCK, 0.35); });
+  audio.addEventListener("ended", () => { if (mwant && msrc) { fade(MUS, 0.9); musicIdle(); } });
+  audio.addEventListener("error", () => { if (mwant) musicIdle(); });
+  function setSndUI() {
+    sndIcon.innerHTML = voiceOn ? SND_ON : SND_OFF;
+    btnSnd.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    btnSnd.setAttribute("aria-label", voiceOn ? "Sound on" : "Sound off");
+    btnSnd.title = voiceOn ? "Sound on: voice and music (M)" : "Sound off (M)";
+  }
+  function toggleVoice() {
+    voiceOn = !voiceOn; voiceBad = false;
+    try { localStorage.setItem("agwd-voice", voiceOn ? "on" : "off"); } catch (e) { /* ignore */ }
+    setSndUI();
+    if (voiceOn) { speak(); if (playing) musicOn(); } else { audio.pause(); clipKey = ""; musicOff(0.4); }
+    arm();
+  }
+  const toggle = () => (playing ? pause() : play());
+  function seen() { if (++clicks >= 1) hint.classList.add("gone"); }
+
+  /* input */
+  let swiped = false;
+  stage.addEventListener("click", e => {
+    if (swiped) { swiped = false; return; }
+    const act = e.target.closest && e.target.closest("[data-act]");
+    if (act && act.dataset.act === "play") { play(); return; }
+    if (act && act.dataset.act === "replay") { show(0, 0, "fwd"); play(); return; }
+    next(); seen(); arm(); setPlayUI();
+  });
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+  });
+  let tx0 = null, ty0 = 0;
+  stage.addEventListener("touchstart", e => { const t = e.changedTouches[0]; tx0 = t.clientX; ty0 = t.clientY; }, { passive: true });
+  stage.addEventListener("touchend", e => {
+    if (tx0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+    tx0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      if (dx < 0) next(); else prev();
+      seen(); arm(); setPlayUI();
+    }
+  }, { passive: true });
+  btnNext.addEventListener("click", () => { next(); seen(); arm(); setPlayUI(); });
+  btnPrev.addEventListener("click", () => { prev(); arm(); setPlayUI(); });
+  btnPlay.addEventListener("click", toggle);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const onButton = /BUTTON|SUMMARY|A/.test(tag);
+    if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !onButton)) { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); arm(); setPlayUI(); }
+    else if (e.key === "Home") { show(0, 0, "fwd"); arm(); setPlayUI(); }
+    else if (e.key === "End") { show(SCENES.length - 1, SCENES[SCENES.length - 1].steps.length - 1, "back"); pause(); }
+    else if (e.key === "p" || e.key === "P") toggle();
+    else if (e.key === "m" || e.key === "M") toggleVoice();
+    else if (e.key === "c" || e.key === "C") toggleSubs();
+  });
+
+  /* full screen */
+  const player = document.getElementById("player"), btnFs = document.getElementById("fs");
+  const FS_ON = 'Full screen', FS_OFF = 'Exit full screen';
+  const fsIcon = on => on
+    ? '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const setFs = on => {
+    player.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-lock", on);
+    btnFs.setAttribute("aria-label", on ? FS_OFF : FS_ON);
+    btnFs.setAttribute("aria-pressed", on ? "true" : "false");
+    btnFs.querySelector("svg").innerHTML = fsIcon(on);
+  };
+  const toggleFs = () => {
+    const on = !player.classList.contains("fs");
+    if (on) {
+      setFs(true);
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    } else {
+      setFs(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    stage.focus({ preventScroll: true });
+  };
+  const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFs(false); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  btnFs.addEventListener("click", toggleFs);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")) return;
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFs(); }
+    else if (e.key === "Escape" && player.classList.contains("fs") && !document.fullscreenElement) setFs(false);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) pause(); });
+  const fromHash = () => {
+    const id = location.hash.replace(/^#/, "");
+    const i = SCENES.findIndex(sc => sc.id === id);
+    return i < 0 ? 0 : i;
+  };
+  window.addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) { show(i, 0, "fwd"); arm(); } });
+
+  btnSnd.addEventListener("click", toggleVoice);
+  setSndUI();
+  show(fromHash(), 0, "fwd");
+  setPlayUI();
+})();
+</script>
+</body>
+</html>
