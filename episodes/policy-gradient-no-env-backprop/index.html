@@ -99,6 +99,8 @@ a{color:inherit}
 /* a slow camera push on the scene in view */
 .cam{transform-origin:600px 338px}
 .stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
 /* a scene that opens close up on its core, then pulls back */
 .zoomout{transform-origin:600px 120px}
 .stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
@@ -263,7 +265,6 @@ html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",s
 .on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
 .on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-35}}
-svg[data-k="2"] .flow,svg[data-k="3"] .flow{animation-play-state:paused;opacity:.15}
 .on .flash{animation:flash 1.4s ease-out .35s 1 both}
 @keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
 svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
@@ -382,7 +383,7 @@ function at(o = {}, base = "") {
   if (o.s != null) a += ` data-s="${o.s}"`;
   if (o.x != null) a += ` data-x="${o.x}"`;
   if (o.m != null) a += ` data-m="${o.m}"`;
-  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
   if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
   if (o.act) a += ` data-act="${o.act}"`;
   let st = "";
@@ -445,8 +446,9 @@ function P(d, o = {}) {
   const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
   let a = ` d="${d}"`;
   if (o.fx === "draw") a += ` pathLength="1"`;
-  if (o.sw) a += ` stroke-width="${o.sw}"`;
-  return `<path${a}${at(o, base)}/>`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
 }
 const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
 function head(x, y, deg, o = {}) {
@@ -912,10 +914,11 @@ scene({
       if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
     });
   });
+  SCENES.forEach((sc, i) => { if (SCENES[i + 1] && SCENES[i + 1].cont) sc.el.classList.add("nocam"); });
 
   /* numbers that count and text that types */
   const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
-  const fmt = (el, v) => el.dataset.fmt.replace("{}", Math.round(v).toLocaleString("en-US"));
+  const fmt = (el, v) => { const k = +(el.dataset.dec || 0); return el.dataset.fmt.replace("{}", v.toLocaleString("en-US", { minimumFractionDigits: k, maximumFractionDigits: k })); };
   const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
   function finish(el) {
     stop(el);
