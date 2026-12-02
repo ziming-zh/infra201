@@ -1,36 +1,36 @@
 # Infra 201
 
-用小动画讲清楚 AI infra 里常碰到的问题：量化与数值格式、精度、存储、通信、kernel，以及训练和推理系统。每一集讲一件事，可以单独看。
+Short animated explainers for problems that come up in AI infrastructure work: quantization and number formats, precision, storage, communication, kernels, and training and inference systems. Each episode is a narrated animation in English, with a Chinese version.
 
-Short animated explainers for problems that come up in AI infrastructure work: quantization and number formats, precision, storage, communication, kernels, and training and inference systems.
+用带配音的小动画讲清楚 AI infra 里常碰到的问题，每一集有英文版和中文版。
 
 Site: https://aisys.me/infra201/
 
 ## Episodes
 
 <!-- catalog:start -->
-### 量化与数值格式 · Quantization and number formats
+### Quantization and number formats · 量化与数值格式
 
-- [MXFP4 与 NVFP4：同样 4 bit，精度差在哪](episodes/mxfp4-vs-nvfp4/) — 元素都是 E2M1，差别在缩放：2 的幂还是 FP8，32 个还是 16 个共用一个。可以拖动 amax 和离群值。
-- [NVFP4 的全局缩放为什么会破坏 batch 不变性](episodes/nvfp4-global-scale/) — 激活的 FP32 全局缩放如果按整个 batch 现算，同一个请求换了邻居，量化出的 bit 就不同。
+- [MXFP4 vs NVFP4: same 4 bits, different precision](episodes/mxfp4-vs-nvfp4/) — Both store E2M1 elements; the difference is the scale: a power of two or FP8, shared by 32 values or by 16. Drag the block maximum and an outlier.
+- [Same request, different bits: NVFP4's tensor scale and batch invariance](episodes/nvfp4-global-scale/) · [中文](episodes/nvfp4-global-scale/zh/) — If the FP32 activation scale is computed from the whole batch, the same request quantizes to different bits next to different neighbours.
 
-### RL 训练系统 · RL training systems
+### RL training systems · RL 训练系统
 
-- [奖励在最后，梯度不穿过环境](episodes/policy-gradient-no-env-backprop/) — 多步 agent 的奖励在最后才出现，策略梯度对每一步动作的概率求导，用回报加权后相加。
+- [The reward comes last, but gradients don't flow through the environment](episodes/policy-gradient-no-env-backprop/) — A multi-step agent is rewarded at the end; policy gradients differentiate each action's probability and weight it by the return.
 
 <!-- catalog:end -->
 
-## Two kinds of episode
+## What an episode is
 
-- **交互图（interactive）**：一个页面，一张可以拖动或逐帧播放的图，下面是文字说明。样式来自 `assets/infra201.css`。
-- **动画讲解（talk）**：用 [animated-talk](https://github.com/ziming-zh/animated-talk-skills) 做的带配音、字幕和音乐的讲解，整个文件夹放在 `episodes/<slug>/`。
+Each episode is a narrated, animated talk made with [animated-talk](https://github.com/ziming-zh/animated-talk-skills): an SVG scene player with voice, subtitles and music, and an article under it. The English version is `episodes/<slug>/index.html` and the Chinese version is `episodes/<slug>/zh/index.html`. Some episodes also have an `interactive.html` to play with. The episodes that are still interactive pages only are being converted.
 
 ## Layout
 
 ```text
 episodes.json              catalog: topics and episodes (the source of truth)
-episodes/<slug>/index.html one folder per episode
-assets/infra201.css        page styles and the host styles interactive episodes use
+episodes/<slug>/           one folder per episode: index.html (English), zh/, voice/, music.m4a
+sources/<slug>/            article and Chinese sources of a talk
+assets/infra201.css        styles for the catalog and the interactive pages
 scripts/catalog.py         add an episode, rebuild index.html and the list above, check the folders
 plugin/                    the Claude Code plugin that adds and publishes episodes
 ```
@@ -50,11 +50,12 @@ claude plugin marketplace add ziming-zh/infra201
 claude plugin install infra201@infra201
 ```
 
-Then, in a new session, ask for a new Infra 201 episode or type `/infra201 <topic>`. The skill writes the episode, registers it in `episodes.json`, rebuilds the catalog, checks the page and pushes.
+Then, in a new session, ask for a new Infra 201 episode or type `/infra201 <topic>`. The skill writes the talk in English and Chinese with voice and music, registers it in `episodes.json`, rebuilds the catalog, checks the pages and pushes.
 
 By hand:
 
 ```bash
-python3 scripts/catalog.py add --slug <slug> --title "<标题>" --summary "<一句话>" --topic <topic> --kind interactive
+python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --music <style> \
+    --title "<English title>" --title-zh "<中文标题>" --summary "<one sentence>" --summary-zh "<一句话>"
 python3 scripts/catalog.py check
 ```

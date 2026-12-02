@@ -1,77 +1,85 @@
 ---
 name: infra201
-description: Make, update or publish an Infra 201 episode, a short animated explainer of one AI-infrastructure problem (quantization and number formats, precision, storage, communication, kernels, training and inference systems), stored in the infra201 repository and published to its site. Use whenever the user wants to add something to Infra 201, turn an explanation, a chat animation or a topic into an Infra 201 episode, fix an existing episode, or publish the collection.
+description: Make, update or publish an Infra 201 episode, a short narrated animation that explains one AI-infrastructure problem (quantization and number formats, precision, storage, communication, kernels, training and inference systems), in English with a Chinese version, stored in the infra201 repository and published to its site. Use whenever the user wants to add something to Infra 201, turn an explanation, a chat animation or a topic into an Infra 201 episode, fix an existing episode, or publish the collection.
 ---
 
 # Infra 201 episodes
 
-Infra 201 is a collection of short animated explainers. Each episode explains one problem that comes up in AI infrastructure work, for an engineer who knows the basics (what a float's exponent and mantissa are, what a GPU kernel is) but not the details of this problem. The site is https://aisys.me/infra201/ and the source is https://github.com/ziming-zh/infra201.
+Infra 201 is a collection of short narrated animations. Each episode explains one problem that comes up in AI infrastructure work, for an engineer who knows the basics (what a float's exponent and mantissa are, what a GPU kernel is) but not the details of this problem. The site is https://aisys.me/infra201/ and the source is https://github.com/ziming-zh/infra201.
+
+**Every episode is, by default:**
+- a **narrated, animated talk** made with the `animated-talk` skill: an SVG scene player with voice, subtitles and music, and an article under it;
+- in **English first** (`episodes/<slug>/index.html`), with a **Chinese version** (`episodes/<slug>/zh/index.html`) rewritten, not translated.
+
+An interactive page (sliders, a stepper without voice) is an optional companion, saved as `episodes/<slug>/interactive.html` and linked from the article. It never replaces the talk.
 
 ## 1. Find the repository
 
 - Use `$INFRA201_DIR` if it is set, otherwise `~/Desktop/infra201`.
-- If the folder does not exist, clone it there: `git clone https://github.com/ziming-zh/infra201 <dir>`.
+- If the folder does not exist, clone it: `git clone git@github.com:ziming-zh/infra201.git <dir>`.
 - Run `git pull --ff-only` before changing anything. If the tree has uncommitted changes you did not make, stop and tell the user what they are.
 
 Read `README.md` and `episodes.json` to see the topics and the episodes that exist. Do not make a second episode on a topic that already has one: extend it, or link the new one to it.
 
 ## 2. Settle the episode
 
-Before writing, decide and state in one or two lines:
-
-- **The one question** the episode answers, as a reader would ask it ("Why does NVFP4 break batch invariance?").
+Before drawing, state in a few lines and show the user:
+- **The one question** the episode answers, as a reader would ask it ("Why can NVFP4 give the same request different bits?").
 - **The reader**: what they already know, and what they don't.
-- **The slug**: lowercase, hyphenated, naming the topic (`nvfp4-global-scale`), not a catchy phrase.
-- **The topic**: one of the keys in `episodes.json`. A new topic needs a Chinese and an English name.
-- **The kind**:
-  - `interactive`: one page with a stepper or a slider, and an article under it. Use this by default, and whenever the user brings an animation made in chat.
-  - `talk`: a narrated talk with voice, subtitles and music, made with the `animated-talk` skill. Use it when the user asks for a talk, a video or narration.
+- **The slug**: lowercase, hyphenated, naming the topic (`nvfp4-global-scale`).
+- **The topic**: one of the keys in `episodes.json`; a new topic needs an English and a Chinese name.
+- **The spine**: 6–12 sentences, one claim each, each following from the last, as `animated-talk` describes. Build up from what the reader knows: a concept the episode depends on gets its own scene before it is used.
+- **The music style** (step 3.6).
 
-## 3. Make it
+Keep going while the user reads the spine, and fold their answer in.
 
-### Interactive
+## 3. Make the talk
 
-- Copy `templates/interactive.html` to `episodes/<slug>/index.html`, and replace every `{{...}}` placeholder.
-- When the user brings a widget made in chat, keep its code and move it into the page. The page loads `assets/infra201.css`, which provides the same color tokens, the SVG text classes (`t`, `ts`, `th`), the `c-<ramp>` node colors, buttons and range inputs.
-- One frame holds one idea. Its title states a claim, not a topic. Its caption is what you would say aloud.
-- Build up from what the reader knows. A concept the episode depends on gets its own frame before it is used.
-- Compute every number in the page's script from the inputs (for example, a scale from an amax), rather than typing results by hand.
-- The article under the widget is written for reading. Do not paste the frame captions into it. Each section opens with its point, and one key sentence can go in a `<blockquote>`.
-- Link related episodes at the end of the article ("previous / next").
+Follow the `animated-talk` skill for the story, the scenes, the narration, the article and the review. If it is not installed, tell the user to run `git clone https://github.com/ziming-zh/animated-talk-skills.git ~/.claude/skills/animated-talk` and stop. Below, `$AT` is `~/.claude/skills/animated-talk`.
 
-### Talk
-
-- Follow the `animated-talk` skill. If it is not installed, tell the user to run `git clone https://github.com/ziming-zh/animated-talk-skills.git ~/.claude/skills/animated-talk` and stop.
-- The published folder is `episodes/<slug>/`: `index.html`, `voice/`, `music.m4a` and, if made, `zh/`. Keep the talk's sources (article JSON, Chinese narration) in `sources/<slug>/`.
-- Add a link back to the catalog (`../../`) at the top of the page.
+1. **Page.** Copy `$AT/assets/template/index.html` to `episodes/<slug>/index.html`. Set:
+   - the `<title>` (`<Talk title> · Infra 201`), the description and og meta;
+   - the header link `<a href="../../">← Infra 201</a>` and the date;
+   - the footer links: `https://github.com/ziming-zh/infra201` ("Infra 201 · GitHub") and `../../` ("Infra 201").
+2. **Scenes.** Replace the story section with the episode's `ACTS`, `RAIL` and scenes. Compute every number shown or said from its inputs in the script (for example a scale from an amax), so the picture and the narration cannot disagree.
+3. **Sources** live in `sources/<slug>/`: `article/en.json`, `article/zh.json`, `zh/narration.json`, `zh/strings.json`. Insert the English article with `python3 $AT/scripts/make_article.py --page episodes/<slug>/index.html --article sources/<slug>/article/en.json`.
+4. **Chinese.** Write the three Chinese sources, then run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json --article sources/<slug>/article/zh.json`. In `strings.json`, map the header and footer links to `../../../` (the Chinese page sits one level deeper), and the date. Read every warning: a "not found" means a stage string or link stayed in English. A warning about the chapter-card template literal is expected when the talk has no chapters.
+5. **Voice**, as `animated-talk` specifies: English with Kokoro `af_bella` at 1.1, Chinese with edge-tts `zh-CN-YunjianNeural` at −4%.
+   ```bash
+   python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html
+   python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --lang zh
+   ```
+   Re-run both after every narration change. edge-tts uses Microsoft's read-aloud service, which is not an officially licensed API; it suits public narration only.
+6. **Music.** Pick a style that fits the episode, and vary it across episodes: `python3 $AT/scripts/make_music.py --list` lists them (calm, bright, deep, pulse, dusk). Then:
+   ```bash
+   python3 $AT/scripts/make_music.py --style <style> --out episodes/<slug>/music.m4a
+   python3 $AT/scripts/levels.py episodes/<slug>/music.m4a episodes/<slug>/voice/start-0.m4a
+   ```
+   The music should sit about 15 dB(A) under the voice while it speaks and about 9 between clips. Record the style with `--music` when registering.
+7. **Article.** Write it for reading, not as a copy of the narration. End it with links to related episodes, and to `interactive.html` if there is one (`../interactive.html` from the Chinese article).
 
 ## 4. Content rules
 
 - **Say exactly what is true.** A number that depends on hardware, a library version or a configuration either cites its source or says it is approximate and what it depends on. A behaviour of one framework is named as that framework's choice, not as the format's rule.
-- **Write Chinese as Chinese, and keep the English terms engineers use**: bit, batch, token, kernel, GEMM, scale, block, E2M1, prefill, decode, all-reduce. Do not coin translations for them.
-- **Nothing private.** No internal project, lab, host or person names; no paths from the user's machine; no interview framing or personal pitch; no email addresses. Replace them with a plain description, or drop them.
+- **Chinese is written as Chinese, and keeps the English terms engineers use**: bit, batch, token, kernel, GEMM, scale, block, E2M1, prefill, decode, all-reduce. Do not coin translations for them.
+- **Nothing private.** No internal project, lab, host or person names; no paths from the user's machine; no interview framing or personal pitch; no email addresses.
 - **One episode, one problem.** Cut history, side topics and a second example.
 
 ## 5. Register and check
 
 ```bash
-python3 scripts/catalog.py add --slug <slug> --title "<标题>" --title-en "<English title>" \
-    --summary "<one sentence>" --topic <topic> --kind interactive|talk --tags "<a,b>" \
-    [--topic-name "<中文主题>" --topic-name-en "<English topic>"]
+python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --music <style> \
+    --title "<English title>" --title-zh "<中文标题>" \
+    --summary "<one English sentence>" --summary-zh "<一句中文>" --tags "<a,b>"
 python3 scripts/catalog.py check
 ```
 
-`add` updates `episodes.json` and rebuilds `index.html` and the list in `README.md`; running it again with the same slug updates the entry. Never edit `index.html` or the README list by hand.
+`add` updates `episodes.json` and rebuilds `index.html` and the list in `README.md`; running it again with the same slug updates the entry. `check` fails if a talk lacks its Chinese page, its music or its voice clips. Never edit `index.html` or the README list by hand.
 
-Then look at the page:
-
-- Serve the repository (`python3 -m http.server` in the repo root, or the browser pane's preview) and open both the catalog and the episode.
-- Step through every frame, or move every slider to both ends. Check the console for errors.
-- Check light and dark mode, and a phone-width viewport (375 px): no text overlaps, no horizontal page scroll.
+Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, play some clips, open the article and its figures, check the console, and check a phone-width viewport.
 
 ## 6. Publish
 
-- Commit only this episode's folder (plus `sources/<slug>/` for a talk), `episodes.json`, `index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
-- Push to `main` when the user asked to publish or upload (invoking this skill to add an episode counts). If they only asked for a draft, show the local page and ask before pushing.
-- The GitHub Actions workflow deploys the site. Check the run, then give the user the episode's URL: `https://aisys.me/infra201/episodes/<slug>/`.
-- If the deploy fails because Pages is not enabled, tell the user to set Settings → Pages → Source to "GitHub Actions" once.
+- Commit only this episode's folder, `sources/<slug>/`, `episodes.json`, `index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
+- Push to `main` when the user asked to publish or upload. If they only asked for a draft, show the local page and ask before pushing.
+- The GitHub Actions workflow deploys the site. Check the run, then `curl` the English page, the `zh/` page and one clip, and give the user the episode's URL: `https://aisys.me/infra201/episodes/<slug>/`.
