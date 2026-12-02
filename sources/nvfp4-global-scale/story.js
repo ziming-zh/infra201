@@ -296,6 +296,6 @@ scene({
   ];
   for (const [id, k, nums] of want)
     for (const n of nums)
-      if (!say(id, k).includes(n)) throw new Error('narration-mismatch ' + id + '-' + k + ' ' + n + 'X');
+      if (!say(id, k).includes(n)) throw new Error('narration-mismatch ' + id + '-' + k + ' ' + n);
   if (Math.round(G2 / G1) !== 60 || B2 !== 7.5 || Math.abs(R1 - 448) > 1e-6) throw new Error('example-changed');
 })();
