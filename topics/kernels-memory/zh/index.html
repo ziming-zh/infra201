@@ -1,0 +1,2527 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU kernel 与访存 · 速览 · Infra 201</title>
+<meta name="description" content="把 GPU kernel 与访存这一章的几集串起来看，每集几帧，按顺序讲：怎样判断一个 kernel 的带宽，双缓冲什么时候能藏住访存延迟，cache hit rate 最多能提到多高，每种稀疏矩阵格式要付出什么代价，以及怎样减少并行求和的同步和写入。每一节都链接到完整的配音版。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --f-body:"Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,"PingFang SC","Noto Sans SC",monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+
+body{margin:0;background:var(--bg)}
+.qv{width:min(1100px,calc(100vw - 32px));margin:0 auto;padding:18px 0 48px}
+.qv-head{display:flex;justify-content:space-between;align-items:center;font:500 13px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-head a{color:var(--ink-3);text-decoration:none}.qv-head a:hover{color:var(--accent)}
+.qv-head .lang a{margin-left:12px}.qv-head .lang a[aria-current]{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:3px}
+.qv h1{font:750 clamp(26px,3.4vw,40px)/1.15 var(--f-disp);margin:22px 0 8px;color:var(--ink)}
+.qv .lede{font:400 16px/1.6 var(--f-body);color:var(--ink-2);margin:0 0 18px;max-width:780px}
+.qv-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.qv-tabs button{font:500 13px/1 var(--f-body);padding:8px 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--ink-2);cursor:pointer}
+.qv-tabs button[aria-current]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.qv .stage{cursor:default}
+.qv .stage svg{opacity:1;visibility:visible;transform:none}
+.qv-cap{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;margin-top:12px}
+.qv-cap h2{font:650 19px/1.35 var(--f-disp);margin:0;color:var(--ink)}
+.qv-cap p{grid-column:1/-1;font:400 16px/1.65 var(--f-body);color:var(--ink-2);margin:0;min-height:3.3em}
+.qv-cap .full{font:500 13px/1.4 var(--f-body);color:var(--accent);text-decoration:none;white-space:nowrap}
+.qv-ctrl{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+.qv-ctrl button{height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--ink);cursor:pointer;font:500 13px/1 var(--f-body);padding:0 10px}
+.qv-dots{display:flex;gap:5px;margin-left:6px}
+.qv-dots button{width:26px;min-width:26px;height:26px;border-radius:50%;padding:0;font:500 11px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-dots button[aria-current]{background:var(--accent);border-color:var(--accent);color:var(--paper)}
+.qv-count{margin-left:auto;font:500 12px/1 var(--f-ui-mono);color:var(--ink-3)}
+</style>
+</head>
+<body>
+<main class="qv">
+  <div class="qv-head"><a href="../../../">← Infra 201</a>
+    <span class="lang"><a href="../" lang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a></span></div>
+  <h1>GPU kernel 与访存</h1>
+  <p class="lede">把 GPU kernel 与访存这一章的几集串起来看，每集几帧，按顺序讲：怎样判断一个 kernel 的带宽，双缓冲什么时候能藏住访存延迟，cache hit rate 最多能提到多高，每种稀疏矩阵格式要付出什么代价，以及怎样减少并行求和的同步和写入。每一节都链接到完整的配音版。</p>
+  <nav class="qv-tabs" id="qv-tabs" aria-label="GPU kernel 与访存"></nav>
+  <div class="stage" id="qv-stage"></div>
+  <div class="qv-cap"><h2 id="qv-title"></h2><a class="full" id="qv-full" href="#">看完整一集 →</a><p id="qv-say" aria-live="polite"></p></div>
+  <div class="qv-ctrl">
+    <button type="button" id="qv-prev" aria-label="上一帧">←</button>
+    <button type="button" id="qv-play"></button>
+    <button type="button" id="qv-next" aria-label="下一帧">→</button>
+    <span class="qv-dots" id="qv-dots"></span>
+    <span class="qv-count" id="qv-count"></span>
+  </div>
+</main>
+<script>
+"use strict";
+
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+
+const UI = {"home": "← Infra 201", "play": "播放", "pause": "暂停", "prev": "上一帧", "next": "下一帧", "full": "看完整一集 →", "kind": "速览", "of": "/"};
+const SPEC = {"chapters": [{"label": "有效带宽", "href": "../../../episodes/effective-bandwidth/zh/", "frames": [{"scene": "peak", "step": 2, "title": "200 GB/s 是标称 500 的 40%，实测拷贝的 44%", "say": "一个 kernel 用 2 ms 读了 400 MB：200 GB/s，是标称 500 GB/s 的 40%。可 500 假定每个周期都在传数据，连拷贝也只能跑到 85–95%；假设这里实测拷贝是 450 GB/s，kernel 只到它的 44%。"}, {"scene": "roofline", "step": 2, "title": "kernel 是 memory-bound，所以该拿带宽衡量", "say": "按 20 TFLOP/s 和 500 GB/s 算，roofline 的 ridge 在每字节 40 次 FLOP。每 4 字节做一次乘、一次加，是每字节 0.5 次 FLOP，远在 ridge 左边：上限由显存决定。"}, {"scene": "bytes", "step": 3, "title": "分散的读会多搬 8 倍字节；这个 kernel 没有浪费", "say": "显存按 32 字节的 sector 整块搬：32 个相邻的 float 用上了搬来的全部 128 字节，分散的读却要搬 1,024 字节才用上 128。profiler 报告这里的 DRAM 流量约为 400 MB，没有浪费的字节。"}, {"scene": "launch", "step": 1, "title": "在 2 ms 面前，固定开销可以忽略", "say": "启动和收尾大约 5 µs，只占 2 ms 的 0.25%。小 kernel 就不一样了：以 450 GB/s 读 4 MB 只要 9 µs，再加 5 µs，最好也只有 288 GB/s。"}, {"scene": "inflight", "step": 2, "title": "带宽 = 在途字节 ÷ 延迟", "say": "一次 load 大约 500 ns 才返回，要跑满 450 GB/s，就得时刻有 225 KB 的 load 在途。反过来算，200 GB/s 说明在途的只有约 100 KB：kernel 没让足够多的 load 同时在途。"}, {"scene": "per-sm", "step": 2, "title": "更宽的 load，让每个线程有更多字节在途", "say": "分到 40 个 SM 上，每个 SM 要有 5.6 KB 在途：每线程一次 load 4 字节，要约 1,400 个线程；一次 16 字节，约 350 个就够。所以要用更宽的 load，先连发几次 load 再用第一个结果，再加上足够的 occupancy。"}, {"scene": "takeaways", "step": 2, "title": "还不够好：只有这块 GPU 实际能跑到的 44%", "say": "所以 200 GB/s 还不够好：kernel 是 memory-bound，却只用了拷贝能跑到的 44%。衡量带宽要和实测的拷贝比，而且只在 ridge 左边比；再让差距告诉你往哪里查：搬的字节、固定开销，或者像这里，在途字节。"}]}, {"label": "双缓冲", "href": "../../../episodes/double-buffering/zh/", "frames": [{"scene": "overlap", "step": 2, "title": "两个 buffer：下一次加载和这次计算重叠", "say": "提前发出下一次加载，正是双缓冲做的事。一个 block 加载一个 tile 要 L = 4 个单位，计算要 C = 3；有了第二个 buffer，下一次加载和这次计算同时进行，8 个 tile 从 56 个单位降到 35，快 1.6 倍。"}, {"scene": "async", "step": 2, "title": "加载要早发出、晚等待", "say": "如果每个线程读到值就马上写进 shared memory，warp 只能停下来等，加载和计算还是轮流进行。循环要先发出下一次加载，再计算，最后才等：可以用寄存器预取、Ampere 起的 cp.async，或 Hopper 起的 TMA。"}, {"scene": "ratio", "step": 3, "title": "只有 L 和 C 中较短的那个能被藏住", "say": "每个 tile 的代价变成 L 和 C 中较大的那个：L = 4、C = 3 时快 1.75 倍，L = C 时最多 2 倍，L = 6、C = 1 时只有 1.17 倍。加载占大头、带宽又已跑满时，怎么排都没用，只能少搬字节。"}, {"scene": "fill", "step": 2, "title": "tile 太少时，流水线的填充和排空占了大头", "say": "第一次加载和最后一次计算都没有东西可以重叠，所以 2 个 tile 只快 1.27 倍，8 个 1.6 倍，64 个 1.73 倍，始终到不了 1.75。K 很短的矩阵乘，或者 split-K 的 kernel，就落在这条曲线的左边。"}, {"scene": "warps", "step": 2, "title": "SM 上的其他 block 可能早就把等待藏住了", "say": "一个 SM 通常同时跑好几个 block。两个单 buffer 的 block 共用计算单元，一个在算、一个在加载，每个 tile 3.5 个单位；三个 block 就到 3，也就是 C，比一个双缓冲 block 的 4 还快。"}, {"scene": "occupancy", "step": 1, "title": "第二个 buffer 可能挤掉原本在藏延迟的 block", "say": "两个 buffer 让每个 block 的 shared memory 翻倍：tile buffer 48 KiB、SM 有 160 KiB 时，一个 buffer 放得下三个 block，两个只放得下一个。在这里，第二个 buffer 反而让循环慢了三分之一。"}, {"scene": "takeaways", "step": 2, "title": "它藏住 L 和 C 中较短的那个，前提是没有别的机制已经藏住", "say": "双缓冲把每个 tile 的 L + C 变成两者中较大的那个，前提是下一次加载能提前一个 tile 发出。先查 L 和 C 的比例、tile 的数量和 occupancy；而且不管流水线有几级，都越不过显存带宽。"}]}, {"label": "cache hit rate", "href": "../../../episodes/cache-hit-rate/zh/", "frames": [{"scene": "kernel", "step": 2, "title": "每个 block 读 X 和 W 各一个 panel：向 L2 请求 1,536 MiB", "say": "cache hit 省下的就是 DRAM 字节。一个 FP16 矩阵乘：512 个 token 的 X 乘 8192 × 8192 的 W，512 个 block 各读 1 MiB 的 X panel 和 2 MiB 的 W panel，向 L2 请求 1,536 MiB，hit rate 是 66%。"}, {"scene": "compulsory", "step": 1, "title": "每个字节至少要从 DRAM 过一次：下限是 144 MiB", "say": "miss 的 34%，也就是 520 MiB，要去 DRAM，而花时间的正是 DRAM 字节。X、W、Y 各至少要过一次，8 + 128 + 8 = 144 MiB，所以至少有 136 MiB 的读必然 miss，hit rate 超不过 91%。"}, {"scene": "gap", "step": 1, "title": "实测流量是下限的 3.7 倍", "say": "Nsight Compute 测到读了 520 MiB、写了 8 MiB，一共 528 MiB，是下限的 3.7 倍。只有高出下限的 384 MiB，也就是重复读的 W，还可能变成 hit。"}, {"scene": "reuse", "step": 2, "title": "W 的 panel 再次被用到时，已经被挤出 L2 了", "say": "按行发射、一次 128 个 block 时，每个 wave 都要用 W 的全部 64 个 panel；下一个 wave 再用到它们之前，已有 130 MiB 流过 50 MiB 的 L2。reuse distance 这么大，4 个 wave 每个都从 DRAM 读一遍 W：512 MiB，而不是 128。"}, {"scene": "order", "step": 2, "title": "让共用一个 panel 的 block 一起跑", "say": "改成按列发射，共用一个 W panel 的 8 个 block 一起跑，X 的 reuse distance 缩到 40 MiB：流量降到 144 MiB 的下限，hit rate 从 66% 升到 91%。一般的办法是对循环做 tiling、swizzle block 的顺序，或者用 L2 persistence window 留住常用的数据。"}, {"scene": "roofline", "step": 2, "title": "只有 kernel 是 memory-bound 时，更多 hit 才有用", "say": "以 3.3 TB/s 搬 528 MiB 要 168 µs，计算只要 69 µs：memory-bound，重复读确实在花时间。降到 144 MiB 的下限，搬字节只要 46 µs，kernel 变成 compute-bound，最多快 2.4 倍；从这里开始，再多的 hit 也没用。"}, {"scene": "takeaways", "step": 2, "title": "hit rate 能提高多少，取决于流量比下限高出多少", "say": "这里是从 66% 最多到 91%。差距要找来源：数据被挤出 cache 后才再用，sector 只用上一部分，或者同一个 L2 里别的工作；到了下限仍是 memory-bound 的 kernel，就只能少搬字节。"}]}, {"label": "稀疏矩阵格式", "href": "../../../episodes/sparse-matrix-formats/zh/", "frames": [{"scene": "spmv", "step": 2, "title": "SpMV 每做 2 次运算，就要读 8 个字节", "say": "SpMV 就是这样的 kernel：每个非零值 2 次运算，却至少要读 8 个字节，一个值加一个列下标，所以格式给每个非零值花多少字节，决定了它的速度。例子是一个 6 × 8 的矩阵，14 个非零值，其中 7 个在第 2 行。"}, {"scene": "coo", "step": 2, "title": "COO：每个非零值存一个三元组", "say": "COO 给每个非零值存值、列号和行号：每个 12 字节，一共 168 字节，加新元素直接追加到末尾。每个非零值一个线程时，第 2 行的 7 次加法撞在 y[2] 上，得用原子操作，或者先按行排序。"}, {"scene": "csr", "step": 3, "title": "CSR 用行偏移代替行号数组", "say": "CSR 只记每一行从哪里开始，6 行 7 个 offset：一共 140 字节，每个非零值 10 字节，是目前最少的。代价在更新上：往第 0 行加一个元素，后面 12 个元素都要挪，6 个 offset 都要加 1。"}, {"scene": "warp", "step": 2, "title": "一行一个线程，整个 warp 都在等最长的那一行", "say": "一行一个线程时，warp 要走 7 步，和第 2 行一样长，42 个线程步里只有 14 个在干活，因为最长的一行是平均长度的 3 倍。第一步读的是第 0、2、3、10、12、13 个元素，访存没法合并。"}, {"scene": "ell", "step": 2, "title": "ELL 把每一行都补齐到最长那一行", "say": "ELL 干脆把空等的 lane 变成存储：每行补齐到 7 个 slot，按 slot 存，每一步读的都是相邻的 slot，访存能合并。可 42 个 slot 里有 28 个是填充：336 字节，每个非零值 24 字节，比 192 字节的稠密矩阵还多。"}, {"scene": "compare", "step": 2, "title": "每种格式都要为那条长行付出代价", "say": "并排看，CSR 存的字节最少，每个非零值 10 字节，ELL 最多；HYB 把 ELL 截在宽度 2，第 2 行多出的部分放进 COO，约 11 字节，读内存仍能合并。第 2 行是平均行长的 3 倍，在每种格式里都有代价：原子操作、空等的线程、填充，或者多一个数据结构。"}, {"scene": "takeaways", "step": 2, "title": "没有哪种格式处处最好：看你的矩阵，也看你的运算", "say": "按稀疏模式和运算来选：行长不均的 SpMV 用 CSR 或 HYB，行长均匀用 ELL，非零值扎堆或做 SpMM 用分块格式，还在构建时用 COO。选之前先量两个数：每个非零值的字节数，和最长行除以平均行长。"}]}, {"label": "并行求和", "href": "../../../episodes/parallel-reduction/zh/", "frames": [{"scene": "input", "step": 2, "title": "求和受限于显存，而不是加法", "say": "求和是最简单的 kernel，字节、空等的线程和原子操作在这里同样关键。对 2²⁴ 个 float 求和，每字节只摊到四分之一次加法，加法几乎白送：下限就是把 67 MB 读一遍，按 3 TB/s 约 22 µs。"}, {"scene": "tree", "step": 2, "title": "每个 block 用一棵树求 256 个值的和，每一轮之后都有一次 barrier", "say": "朴素的 kernel 把数组分给 65,536 个 block，每个 block 用一棵树加 256 个 float：每个 block 9 次 barrier，只有 12% 的线程在干活。这些部分和还要再 launch 两次：合计 3 次 launch，65,793 次部分和写入，592,137 次 barrier。"}, {"scene": "gridstride", "step": 2, "title": "第一招：每个线程先加 64 个 float，再进树", "say": "只 launch 1,024 个 block，让每个线程以整个 grid 为步长、用 128 位加载走过数组：16 次合并的加载拿到 64 个 float，在寄存器里加起来。树现在每 16,384 个值才跑一次：9,225 次 barrier，1,025 次部分和写入，两次 launch。"}, {"scene": "shuffle", "step": 1, "title": "第二招：一个 warp 用 5 次 shuffle 加完 32 个寄存器", "say": "shuffle 让一个 lane 直接读同一个 warp 里另一个 lane 的寄存器。偏移依次取 16、8、4、2、1，5 次 shuffle 之后 lane 0 就拿到整个 warp 的和，不用 shared memory，也没有 barrier。"}, {"scene": "slots", "step": 2, "title": "第三招：每个 warp 一个 shared 槽位，每个 block 一次 barrier", "say": "block 里 8 个 warp 各把自己的和写进一个 shared 槽位；一次 __syncthreads 之后，warp 0 再 shuffle 这 8 个和，由线程 0 写一次。整个求和一共 1,025 次 barrier，每个 block 一次。"}, {"scene": "order", "step": 2, "title": "原子加的顺序，可能改变最后一位", "say": "1,024 个 block 的和，可以用 atomicAdd 加进同一个总和，也可以用固定顺序的第二趟来加。浮点加法每次都要舍入，原子加的到达顺序一变，最后一位就可能不同；两趟的做法每次运行都得到相同的 bit。"}, {"scene": "takeaways", "step": 2, "title": "读一遍，在寄存器里加，每个 block 同步一次、写一次", "say": "满带宽地把输入读一遍：每个线程处理很多 float，用 128 位合并加载；在寄存器和 warp shuffle 里做加法，每个 block 只一次 barrier；每个 block 只写一次，用 atomicAdd，或者在每次运行都必须得到相同 bit 时，用固定顺序的第二趟。"}]}]};
+const SCENES_BY = [
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["算一算", "差距可能在哪", "答案"];
+const RAIL = ["算术", "排查", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. GB, MB and KB are decimal, as in bandwidth specs. */
+const NV = 100e6, BPV = 4;                         // the kernel: sum of squares of 100 million FP32 values
+const BYTES = NV * BPV, MB = BYTES / 1e6;          // 400 MB read
+const T_MS = 2;
+const BW = BYTES / (T_MS / 1000) / 1e9;            // 200 GB/s
+const PINS = 320, GBPS = 12.5, NOM = PINS * GBPS / 8;   // a 500 GB/s memory: bus width × data rate
+const PCT_NOM = BW / NOM * 100;                    // 40%
+const MIB = 400 * 2 ** 20, BW_MIB = MIB / (T_MS / 1000) / 1e9;   // if "400 MB" meant 400 MiB
+const ACH = 0.9 * NOM;                             // a streaming copy measured on this GPU (illustrative): 450 GB/s
+const PCT_ACH = BW / ACH * 100;                    // 44%
+const PEAK_TF = 20, RIDGE = PEAK_TF * 1000 / NOM;  // 20 TFLOP/s (illustrative) → ridge at 40 FLOPs per byte
+const FPV = 2, AI = FPV / BPV;                     // a multiply and an add per 4-byte value: 0.5 FLOPs per byte
+const GFLOPS = FPV * NV / (T_MS / 1000) / 1e9;     // 100 GFLOP/s achieved
+const WARP = 32, SECTOR = 32, COAL = WARP * BPV, COAL_S = COAL / SECTOR, SCAT = WARP * SECTOR;   // 128 B in 4 sectors; 1,024 B
+const FIX = 5, FIX_PCT = FIX / (T_MS * 1000) * 100;    // µs of launch and tail (illustrative); 0.25% of 2 ms
+const SMALL_MB = 4, T_SMALL = SMALL_MB * 1e6 / (ACH * 1e9) * 1e6, BW_SMALL = SMALL_MB * 1e6 / ((T_SMALL + FIX) / 1e6) / 1e9;   // 8.9 µs; 288 GB/s
+const LAT = 500;                                   // ns, illustrative DRAM latency
+const INFL = ACH * LAT, INFL_NOW = BW * LAT;       // GB/s × ns = bytes: 225 KB and 100 KB in flight
+const SMS = 40, PER_SM = INFL / SMS, THR4 = PER_SM / 4, THR16 = PER_SM / 16;   // 5.6 KB per SM; 1,406 or 352 threads
+const PKT = 12500, NPK = Math.round(INFL / PKT), NPK_NOW = Math.round(INFL_NOW / PKT);   // packets drawn in the pipe
+const f1 = v => String(Math.round(v * 10) / 10), f0 = v => String(Math.round(v));
+const kb = b => f1(b / 1000) + " KB", nice = v => Math.round(v).toLocaleString("en-US");
+
+/* Pictures that carry over are drawn by one function, at one place. A main picture that is done
+   shrinks into the corner slot; FRAME pins a moving group's box to the stage, so it scales about the centre. */
+const FRAME = '<rect x="0" y="0" width="1200" height="675" fill="none" stroke="none"/>';
+const dl = (o, dd) => (o.s != null ? { ...o, d: (o.d || 0) + dd } : o);
+const thick = n => ({ st: "stroke-width:" + n + "px" });
+function thumb(r) {                                // fit region r into the slot at (20, 16), 360 × 134
+  const s = Math.min(360 / r.w, 134 / r.h);
+  return { ms: s, mx: 20 - ((r.x - 600) * s + 600), my: 16 - ((r.y - 337.5) * s + 337.5) };
+}
+const moveAway = (inner, r, o = {}) => G(inner + FRAME, { m: 0, md: 0.15, ...thumb(r), ...o });
+
+/* the checks, collected along the top as the talk rules each cause in or out */
+const CHIPS = [["memory-bound", "ok"], ["没有浪费字节", "ok"], ["固定开销很小", "ok"], ["在途字节", "bad"]];
+const chip = (i, o = {}) => G(B(420 + i * 186, 28, 178, 44, CHIPS[i][0], { k: CHIPS[i][1] === "ok" ? "green" : "red", size: 15, a: "start", pad: 42 }) +
+  badge(442 + i * 186, 50, 11, CHIPS[i][1]), o);
+const chips = n => [0, 1, 2, 3].slice(0, n).map(i => chip(i)).join("");
+
+/* the bandwidth gauge: 0 to 500 GB/s */
+const gx = v => 150 + v / NOM * 900;
+const R_GAUGE = { x: 140, y: 280, w: 920, h: 250 };
+function gauge(stage, o = {}) {
+  let s = T(150, 356, "显存带宽（GB/s）", { size: 16, col: "ink3", ...o });
+  s += B(150, 370, 900, 42, "", { k: "tile", r: 8, ...o });
+  s += L(gx(NOM), 360, gx(NOM), 422, { col: "ink", ...thick(3), ...o }) + T(gx(NOM), 446, f0(NOM) + " 标称", { size: 16, a: "middle", col: "ink2", ...o });
+  s += T(150, 446, "0", { size: 16, a: "middle", col: "ink3", ...o });
+  s += B(150, 370, gx(BW) - 150, 42, "", { k: "blue", r: 8, ...dl(o, 0.2), ...(o.s != null ? { fx: "grow-x" } : {}) });
+  s += T(gx(BW) + 14, 399, f0(BW) + " GB/s · " + f0(PCT_NOM) + "%", { f: "disp", size: 22, w: 750, col: "blue-ink", ...dl(o, 0.8) });
+  if (stage > 1) {
+    s += L(gx(ACH), 356, gx(ACH), 426, { col: "green", ...thick(4) }) + T(gx(ACH), 344, "拷贝：" + f0(ACH), { size: 16, a: "middle", col: "green-ink" });
+    s += T(600, 506, f0(BW) + " ÷ " + f0(ACH) + " = " + f0(PCT_ACH) + "%，相对这块 GPU 实测的拷贝", { f: "disp", size: 26, w: 750, a: "middle" });
+  }
+  return s;
+}
+
+/* the roofline: intensity 0.1 … 1000 FLOPs per byte, 10 … 100,000 GFLOP/s, both on log scales */
+const rpx = i => 160 + (Math.log10(i) + 1) * 150, rpy = p => 490 - (Math.log10(p) - 1) * 75;
+const R_ROOF = { x: 100, y: 160, w: 700, h: 390 };
+function roof(o = {}, ridge = {}, dot = {}) {
+  let s = L(160, 190, 160, 490, { col: "ink3", ...o }) + L(160, 490, 760, 490, { col: "ink3", ...o });
+  [0.1, 1, 10, 100, 1000].forEach(v => { s += T(rpx(v), 514, String(v), { size: 15, a: "middle", col: "ink3", ...o }); });
+  [[10, "10"], [100, "100"], [1000, "1k"], [1e4, "10k"], [1e5, "100k"]].forEach(([v, t]) => { s += T(150, rpy(v) + 5, t, { size: 15, a: "end", col: "ink3", ...o }); });
+  s += T(160, 176, "GFLOP/s", { size: 15, col: "ink3", ...o }) + T(460, 544, "每字节 FLOPs", { size: 16, a: "middle", col: "ink2", ...o });
+  const ridgeP = PEAK_TF * 1000;
+  s += P(`M${rpx(0.1)} ${rpy(NOM * 0.1)}L${rpx(RIDGE)} ${rpy(ridgeP)}`, { col: "blue", ...thick(4), ...dl(o, 0.3), ...(o.s != null ? { fx: "draw" } : {}) });
+  s += P(`M${rpx(RIDGE)} ${rpy(ridgeP)}L${rpx(1000)} ${rpy(ridgeP)}`, { col: "ink", ...thick(4), ...dl(o, 1), ...(o.s != null ? { fx: "draw" } : {}) });
+  s += T(372, 312, "带宽 × 算术强度", { size: 16, a: "end", col: "blue-ink", ...dl(o, 0.8) });
+  s += T(655, 226, "峰值 FLOPs", { size: 16, a: "middle", col: "ink2", ...dl(o, 1.4) });
+  s += L(rpx(RIDGE), rpy(ridgeP), rpx(RIDGE), 490, { col: "ink3", dash: true, ...ridge }) + T(rpx(RIDGE) + 10, 300, "ridge：" + f0(RIDGE), { size: 16, col: "ink2", ...dl(ridge, 0.3) });
+  s += T(176, 474, "memory-bound", { size: 15, col: "blue-ink", ...dl(dot, 1.2) }) + T(744, 474, "compute-bound", { size: 15, a: "end", col: "ink3", ...dl(dot, 1.2) });
+  s += circ(rpx(200), rpy(15000), 8, { col: "ink3", ...dl(dot, 1.6) }) + T(rpx(200), 276, "大矩阵乘法", { size: 15, a: "middle", col: "ink3", ...dl(dot, 1.6) });
+  s += circ(rpx(AI), rpy(GFLOPS), 10, { col: "orange", ...dot, ...(dot.s != null ? { fx: "pop" } : {}) }) + T(rpx(AI) + 18, 432, "我们的 kernel", { size: 16, col: "orange-ink", ...dl(dot, 0.3) });
+  return s;
+}
+
+/* coalesced and scattered reads */
+const R_SECT = { x: 50, y: 180, w: 1110, h: 345 };
+const thx = k => 313 + 26 * k;
+function sectors(o = {}, row1 = {}, row2 = {}) {
+  let s = T(60, 222, ["相邻", "地址"], { size: 17, col: "ink2", lh: 1.3, ...row1 });
+  s += T(300, 192, "一个 warp " + WARP + " 个线程中的 8 个", { size: 14, col: "ink3", ...row1 });
+  for (let k = 0; k < 8; k++) {
+    s += B(300 + 26 * k, 270, 26, 30, "", { k: "tile", r: 0, ...o });
+    s += L(thx(k), 222, thx(k), 270, { col: "green", ...dl(row1, 0.3 + 0.04 * k) }) + circ(thx(k), 214, 7, { col: "ink", ...row1 });
+    s += B(300 + 26 * k, 270, 26, 30, "", { k: "green", r: 0, ...dl(row1, 0.6 + 0.04 * k) });
+  }
+  s += B(300, 270, 208, 30, "", { k: "ring-amber", r: 3, ...o });
+  s += T(60, 382, ["分散", "地址"], { size: 17, col: "ink2", lh: 1.3, ...row2 });
+  for (let k = 0; k < 8; k++) {
+    const sx = 80 + 135 * k, used = (k * 3 + 2) % 8;
+    for (let c = 0; c < 8; c++) s += B(sx + 13 * c, 450, 13, 24, "", { k: c === used ? "orange" : "tile", r: 0, ...dl(row2, 0.4 + 0.05 * k) });
+    s += B(sx, 450, 104, 24, "", { k: "ring-amber", r: 3, ...dl(row2, 0.4 + 0.05 * k) });
+    s += L(thx(k), 381, sx + 13 * used + 6.5, 450, { col: "orange", ...dl(row2, 0.2 + 0.05 * k) }) + circ(thx(k), 374, 7, { col: "ink", ...row2 });
+  }
+  return s;
+}
+
+/* the kernel's time, with its fixed costs */
+const R_TIME = { x: 150, y: 195, w: 920, h: 270 };
+function timeline(o = {}, small = {}) {
+  let s = T(160, 214, "我们的 kernel：" + f0(MB) + " MB，用时 " + T_MS + " ms", { size: 18, col: "ink2", ...o });
+  s += B(160, 228, 900, 44, "", { k: "blue", r: 6, ...o, ...(o.s != null ? { fx: "grow-x" } : {}) }) + B(160, 228, Math.max(3, 900 * FIX / (T_MS * 1000)), 44, "", { k: "red", r: 1, ...dl(o, 0.8) });
+  s += T(160, 304, "固定开销 ≈ " + FIX + " µs，占 " + FIX_PCT + "% 的时间", { size: 18, col: "red-ink", ...dl(o, 1) });
+  const tot = T_SMALL + FIX, wb = 900 * T_SMALL / tot;
+  s += T(160, 360, "放大看一个 " + SMALL_MB + " MB 的 kernel", { size: 18, col: "ink2", ...small });
+  s += B(160, 374, wb, 44, "传数据：" + f1(T_SMALL) + " µs", { k: "blue", r: 6, size: 17, ...dl(small, 0.2) }) + B(160 + wb, 374, 900 - wb, 44, "固定：" + FIX + " µs", { k: "red", r: 6, size: 17, ...dl(small, 0.6) });
+  s += T(160, 456, "最好也只有 " + f0(BW_SMALL) + " GB/s，是 " + f0(ACH) + " 的 " + f0(BW_SMALL / ACH * 100) + "%", { f: "disp", size: 22, w: 750, col: "red-ink", ...dl(small, 1) });
+  return s;
+}
+
+/* Little's law: a pipe from the SMs to memory, with the loads in flight inside it */
+const R_PIPE = { x: 70, y: 240, w: 1060, h: 300 };
+function pipe(o = {}, need = {}, now = {}, done = false) {   // done: as it ends, with only our kernel's loads
+  let s = B(80, 250, 170, 110, "SMs", { k: "core", size: 22, ...o }) + B(950, 250, 170, 110, "显存", { k: "tile", size: 22, ...o });
+  s += L(250, 286, 950, 286, { col: "ink3", ...thick(2) , ...o }) + L(250, 324, 950, 324, { col: "ink3", ...thick(2), ...o });
+  s += T(600, 274, "load →", { size: 16, a: "middle", col: "ink3", ...o }) + T(600, 350, "← 数据", { size: 16, a: "middle", col: "ink3", ...o });
+  s += T(600, 394, "往返 ≈ " + LAT + " ns", { f: "disp", size: 22, w: 700, a: "middle", ...dl(o, 0.5) });
+  if (!done) for (let k = 0; k < NPK; k++) s += B(262 + k * 38, 293, 24, 24, "", { k: "green", r: 4, ...dl(need, 0.4 + 0.05 * k), ...(need.s != null ? { fx: "pop" } : {}), ...(now.s != null ? { x: now.s } : {}) });
+  for (let k = 0; k < NPK_NOW; k++) s += B(262 + k * 38, 293, 24, 24, "", { k: "orange", r: 4, ...dl(now, 0.2 + 0.05 * k), ...(now.s != null ? { fx: "pop" } : {}) });
+  s += T(600, 452, "带宽 = 在途字节 ÷ 延迟", { f: "disp", size: 28, w: 750, a: "middle", ...need });
+  s += T(600, 494, f0(ACH) + " GB/s × " + LAT + " ns = " + kb(INFL) + " 在途", { f: "mono", size: 22, a: "middle", ...dl(need, 0.6) });
+  s += T(600, 534, "我们的 kernel：" + f0(BW) + " GB/s × " + LAT + " ns = " + kb(INFL_NOW), { f: "mono", size: 22, a: "middle", col: "orange-ink", ...dl(now, 0.6) });
+  return s;
+}
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "一个 kernel 在 500 GB/s 的 GPU 上用 2 ms 搬了 400 MB，这算好吗？",
+  steps: [
+    "这一集只讨论一个问题。一个 kernel 用 2 毫秒搬了 400 MB，所在 GPU 的显存标称带宽是每秒 500 GB。这个成绩算好吗？先从算术开始。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 190, ["一个 kernel 在", "500 GB/s 的 GPU 上", "2 ms 搬了 400 MB，算好吗？"], { f: "disp", size: 58, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernel 与显存", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the arithmetic */
+scene({
+  id: "rate", act: 0, title: "2 ms 搬 400 MB 是 200 GB/s：标称 500 的 40%",
+  steps: [
+    "拿一个具体的 kernel 来说。假设它求 1 亿个 FP32 值的平方和：从显存读 400 MB，最后只写回一个数。",
+    "400 MB 是 0.4 GB，2 毫秒是 0.002 秒，一除就是每秒 200 GB，是规格表上那个 500 的 40%。",
+    "先核对单位。如果你的工具说的 400 MB 其实是 400 MiB，那这个 kernel 读的是 4.19 亿字节，速率约为每秒 210 GB。带宽规格里的 GB 都按十进制算。"
+  ],
+  svg() {
+    let s = "";
+    s += B(90, 110, 280, 100, "GPU 显存", { k: "tile", size: 22, sub: f0(NV / 1e8) + " 亿个 FP32 值", ss: 16, s: 0, fx: "pop" });
+    s += AR(370, 160, 520, 160, { col: "blue", ...thick(3), s: 0, d: 0.4 }) + T(445, 146, "读 " + f0(MB) + " MB", { size: 17, a: "middle", col: "blue-ink", s: 0, d: 0.5 });
+    s += B(520, 110, 220, 100, "kernel", { k: "core", size: 22, sub: "x² 求和", ss: 17, s: 0, d: 0.6, fx: "pop" });
+    s += AR(740, 160, 870, 160, { col: "ink3", s: 0, d: 0.9 }) + T(805, 146, "1 个数", { size: 17, a: "middle", col: "ink2", s: 0, d: 1 });
+    s += B(870, 128, 150, 64, "结果", { k: "card", size: 20, s: 0, d: 1.1, fx: "pop" });
+    s += T(600, 300, MB / 1000 + " GB ÷ " + T_MS / 1000 + " s = " + f0(BW) + " GB/s", { f: "mono", size: 34, w: 600, a: "middle", s: 1, type: true });
+    s += gauge(1, { s: 1, d: 0.8 });
+    s += T(600, 506, "若 “400 MB” 其实是 400 MiB：" + f0(MIB / 1e6) + " MB ÷ " + T_MS + " ms ≈ " + f0(BW_MIB) + " GB/s", { size: 20, a: "middle", col: "amber-ink", s: 2 });
+    return s;
+  }
+});
+
+/* 2 · the peak */
+scene({
+  cont: true, id: "peak", act: 0, title: "500 GB/s 是任何真实访存都达不到的峰值",
+  steps: [
+    "所以这个 kernel 跑到了 500 的 40%。可 500 是怎么来的？它是总线宽度乘以数据速率，这里是 320 个引脚，每个每秒 12.5 Gb：假如每个周期都在传数据，引脚最多能传这么多。",
+    "真实的显存要把周期花在刷新、切换行，以及读写之间的切换上。所以哪怕是最简单的拷贝 kernel，也只能跑到峰值的一部分，常见是 85% 到 95%，取决于具体硬件。",
+    "这个数要在你自己的 GPU 上，用一个流式拷贝去测。假设这里测出来是每秒 450 GB。和它比，我们 kernel 的 200 只有 44%，还不到显存实际能给的一半。"
+  ],
+  svg() {
+    let s = gauge(1);
+    s += T(600, 140, PINS + " 个引脚 × " + GBPS + " Gb/s ÷ 8 = " + f0(NOM) + " GB/s", { f: "mono", size: 28, a: "middle", s: 0, d: 0.3, type: true });
+    s += T(600, 178, "假如每个周期都在传数据", { size: 18, a: "middle", col: "ink3", s: 0, d: 1.2 });
+    s += T(600, 248, "周期耗在", { size: 17, a: "middle", col: "ink3", s: 1 });
+    [["刷新", 300, 150], ["切换行", 470, 180], ["读写切换", 670, 240]].forEach(([t, x, w], i) => {
+      s += B(x, 264, w, 38, t, { k: "orange", size: 17, r: 19, s: 1, d: 0.3 + 0.3 * i, fx: "pop" });
+    });
+    s += B(gx(0.85 * NOM), 362, gx(0.95 * NOM) - gx(0.85 * NOM), 58, "", { k: "green", r: 4, s: 1, x: 2, d: 1.4 });
+    s += T(gx(0.9 * NOM), 344, "拷贝：常见 85–95%", { size: 16, a: "middle", col: "green-ink", s: 1, x: 2, d: 1.6 });
+    s += G(L(gx(ACH), 356, gx(ACH), 426, { col: "green", ...thick(4) }) + T(gx(ACH), 344, "拷贝：" + f0(ACH), { size: 16, a: "middle", col: "green-ink" }), { s: 2, fx: "pop" });
+    s += T(600, 506, f0(BW) + " ÷ " + f0(ACH) + " = " + f0(PCT_ACH) + "%，相对这块 GPU 实测的拷贝", { f: "disp", size: 26, w: 750, a: "middle", s: 2, d: 0.6 });
+    return s;
+  }
+});
+
+/* 3 · the roofline */
+scene({
+  cont: true, id: "roofline", act: 1, title: "只有 memory-bound 的 kernel，才该拿带宽来衡量",
+  steps: [
+    "这样比的前提，是显存在限制这个 kernel。roofline 把两个上限画在一起：kernel 的速度，既不能超过 GPU 的峰值 FLOPs，也不能超过带宽乘以它的算术强度，也就是每个字节做几次 FLOP。",
+    "假设这块 GPU 的峰值是 20 TFLOP/s，除以每秒 500 GB，两条线在每字节 40 次 FLOP 处相交，这就是 ridge point。在它左边，上限由显存决定。",
+    "我们的 kernel 每读 4 字节，做一次乘法、一次加法，也就是每字节 0.5 次 FLOP，远在 ridge 左边。它是 memory-bound，所以拿带宽衡量是对的。大的矩阵乘法在 ridge 右边，要看的就是 FLOPs 了。"
+  ],
+  svg() {
+    let s = moveAway(gauge(2), R_GAUGE);
+    s += roof({ s: 0, d: 0.6 }, { s: 1 }, { s: 2 });
+    s += T(820, 250, PEAK_TF + " TFLOP/s ÷ " + f0(NOM) + " GB/s", { f: "mono", size: 20, s: 1, d: 0.4 });
+    s += T(820, 288, "= " + f0(RIDGE) + " FLOPs / 字节", { f: "disp", size: 26, w: 750, s: 1, d: 0.8 });
+    s += T(820, 372, FPV + " FLOPs ÷ " + BPV + " 字节", { f: "mono", size: 20, s: 2, d: 0.4 });
+    s += T(820, 410, "= " + AI + " FLOPs / 字节", { f: "disp", size: 26, w: 750, col: "orange-ink", s: 2, d: 0.8 });
+    s += chip(0, { s: 2, d: 2.2, fx: "pop" });
+    return s;
+  }
+});
+
+/* 4 · the bytes */
+scene({
+  cont: true, id: "bytes", act: 1, title: "检查显存搬的是不是只有 kernel 需要的字节",
+  steps: [
+    "带宽和算术强度，都假定这个 kernel 搬了 400 MB。这是逻辑上的字节数，也就是 kernel 需要的数据。可显存搬数据，是按 32 字节的 sector 整块整块地搬。",
+    "一个 warp 的 32 个线程读 32 个相邻的 float，一共 128 字节，正好 4 个 sector，搬来的每个字节都用上了。",
+    "如果每个线程读的位置都不挨着，每个 4 字节的 float 就各拖进一整个 sector：搬了 1024 字节，只用了 128，流量是 8 倍。cache 的作用正好相反：有些读在 cache 里命中，显存搬的字节就更少。",
+    "Nsight Compute 这类 profiler，能统计真正经过显存总线的字节数。假设它在这里报告约 400 MB：没有浪费的字节。"
+  ],
+  svg() {
+    let s = moveAway(roof(), R_ROOF) + chips(1);
+    s += sectors({ s: 0, d: 0.7 }, { s: 1 }, { s: 2 });
+    s += T(528, 291, "一个 sector：" + SECTOR + " 字节", { size: 17, col: "amber-ink", s: 0, x: 1, d: 1 });
+    s += T(528, 291, COAL + " B，全都用上", { size: 18, col: "green-ink", s: 1, d: 1 });
+    s += T(600, 516, nice(SCAT) + " B 搬运，只用 " + COAL + " B：流量 " + SCAT / COAL + " 倍", { size: 19, a: "middle", col: "red-ink", s: 2, d: 1.2 });
+    s += B(880, 180, 280, 106, "profiler：DRAM 字节数", { k: "term", f: "mono", size: 16, sub: "≈ " + f0(MB) + " MB", ss: 26, sf: "mono", s: 3, fx: "pop" });
+    s += chip(1, { s: 3, d: 1, fx: "pop" });
+    return s;
+  }
+});
+
+/* 5 · the time */
+scene({
+  cont: true, id: "launch", act: 1, title: "在 2 ms 面前，固定开销可以忽略",
+  steps: [
+    "除法的另一半是时间。每个 kernel 都有固定开销：启动，以及收尾时最后几个 block 在大半空闲的 GPU 上跑的那段尾巴。它们在微秒量级；按 5 微秒算，只占 2 毫秒的百分之 0.25。",
+    "要是 kernel 很小，固定开销就成了主角。以每秒 450 GB 读 4 MB，大约 9 微秒；再加上 5 微秒，最好也只有每秒 288 GB。我们的 kernel 够长，差距不在这里。"
+  ],
+  svg() {
+    let s = moveAway(sectors(), R_SECT) + chips(2);
+    s += timeline({ s: 0, d: 0.6 }, { s: 1 });
+    s += chip(2, { s: 1, d: 1.8, fx: "pop" });
+    return s;
+  }
+});
+
+/* 6 · Little's law */
+scene({
+  cont: true, id: "inflight", act: 1, title: "带宽 = 在途字节 ÷ 延迟",
+  steps: [
+    "这么看，字节和时间都没问题，可 kernel 还是只跑到 44%。下一个嫌疑是延迟：一次 load 要几百纳秒才能从显存返回，这里按 500 纳秒算。",
+    "Little 定律把它们连在一起：带宽等于在途字节数除以延迟。要在 500 纳秒的延迟下跑满每秒 450 GB，GPU 必须时刻保持 225 KB 的 load 在途。",
+    "反过来套到我们的 kernel 上：每秒 200 GB、500 纳秒，说明在途的只有约 100 KB。所以第一件要查的，就是 kernel 有没有让足够多的 load 同时在途。"
+  ],
+  svg() {
+    let s = moveAway(timeline(), R_TIME) + chips(3);
+    s += pipe({ s: 0, d: 0.6 }, { s: 1 }, { s: 2 });
+    s += chip(3, { s: 2, d: 1.4, fx: "pop" });
+    return s;
+  }
+});
+
+/* 7 · per SM */
+const smx = i => 80 + (i % 10) * 40, smy = i => 200 + Math.floor(i / 10) * 40, tw = n => n / 2048 * 560;
+scene({
+  cont: true, id: "per-sm", act: 1, title: "更宽的 load，让每个线程有更多字节在途",
+  steps: [
+    "这些在途字节，来自等着 load 返回的线程，分布在 GPU 的各个 SM 上。假设有 40 个 SM，每个 SM 就要有约 5.6 KB 在途。",
+    "如果每个线程一次只 load 4 字节，每个 SM 就要约 1400 个线程同时在等。一个 SM 最多容纳 2048 个线程，很多 GPU 上更少，寄存器或 shared memory 往往还会让它再少一些。",
+    "一次 load 16 字节，一条指令读 4 个 float，大约 350 个线程就够了。所以要做的是：更宽的 load，先连发几次 load 再用第一个结果，再加上足够的 occupancy。显存越忙延迟越高，这些数只能当下限。"
+  ],
+  svg() {
+    let s = moveAway(pipe({}, {}, {}, true), R_PIPE) + chips(4);
+    for (let i = 0; i < SMS; i++) s += B(smx(i), smy(i), 34, 34, "", { k: "core", r: 5, s: 0, d: 0.6 + 0.015 * i, fx: "pop" });
+    s += T(80, 386, SMS + " 个 SM", { size: 18, col: "ink2", s: 0, d: 1.2 });
+    s += T(560, 230, kb(INFL) + " ÷ " + SMS + " 个 SM", { f: "mono", size: 22, s: 0, d: 1.2 });
+    s += T(560, 270, "≈ " + kb(PER_SM) + " 在途（每个 SM）", { f: "disp", size: 28, w: 750, s: 0, d: 1.6 });
+    s += T(560, 326, "每个 SM 上等着 load 的线程", { size: 16, col: "ink3", s: 1 });
+    s += L(560 + tw(2048), 340, 560 + tw(2048), 486, { col: "red", dash: true, s: 1, d: 0.2 });
+    s += T(560 + tw(2048), 506, "SM 上限：" + nice(2048), { size: 15, a: "end", col: "red-ink", s: 1, d: 0.3 });
+    s += T(560, 362, "每线程一次 load 4 字节：≈ " + nice(Math.round(THR4 / 100) * 100) + " 个线程", { size: 18, w: 600, s: 1, d: 0.4 });
+    s += B(560, 372, tw(THR4), 34, "", { k: "amber", r: 6, s: 1, d: 0.6, fx: "grow-x" });
+    s += T(560, 438, "每线程一次 load 16 字节：≈ " + nice(Math.round(THR16 / 10) * 10) + " 个线程", { size: 18, w: 600, s: 2 });
+    s += B(560, 448, tw(THR16), 34, "", { k: "green", r: 6, s: 2, d: 0.3, fx: "grow-x" });
+    s += T(80, 540, "显存越忙，延迟越高：这些数只是下限", { size: 16, col: "ink3", s: 2, d: 1.6 });
+    return s;
+  }
+});
+
+/* 8 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "还不够好：只有这块 GPU 实际能跑到的 44%",
+  steps: [
+    "那么，每秒 200 GB 算好吗？它是标称 500 的 40%，是拷贝能跑到的 450 的 44%。对一个 memory-bound 的 kernel 来说，显存实际能给的带宽还有一半多没用上。",
+    "衡量 kernel 的带宽，要拿同一块 GPU 上实测的拷贝来比，而且只在 kernel 是 memory-bound 时才这么比。在 ridge 右边，就该数 FLOPs。",
+    "再拿差距决定往哪里查：搬的字节和需要的字节比，固定开销和 kernel 的时长比，在途字节和 Little 定律要求的比。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["还不够：只有实际能跑到的 " + f0(PCT_ACH) + "%。", "是标称 " + f0(NOM) + " GB/s 的 " + f0(PCT_NOM) + "%，是实测拷贝 " + f0(ACH) + " 的 " + f0(PCT_ACH) + "%。", "orange"],
+      ["只有 memory-bound 的 kernel 才拿带宽衡量。", "每字节 " + AI + " 次 FLOP，远在 ridge（" + f0(RIDGE) + "）左边。", "blue"],
+      ["让差距告诉你往哪里查。", "搬的字节 vs 需要的字节 · 固定开销 · 在途字节", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["tile 循环", "什么时候没用", "答案"];
+const RAIL = ["循环", "局限", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The running example: one thread block walks
+   along K, loading 8 tiles. A load takes L = 4 units of time, a compute C = 3. */
+const L0 = 4, C0 = 3, N0 = 8;
+/* A small schedule simulator. Each block loads tile k, then computes it on the SM's math units,
+   which serve one compute at a time. With one buffer, the next load starts when the compute ends;
+   with two, it starts when the compute starts. Loads in flight do not slow each other. */
+function sim({ L = L0, C = C0, n = N0, blocks = 1, bufs = 1 } = {}) {
+  const loads = [], comps = [];
+  const st = [];
+  for (let b = 0; b < blocks; b++) { st.push({ k: 0, ready: L, last: 0 }); loads.push({ b, k: 0, s: 0, e: L }); }
+  let free = 0, left = blocks * n;
+  while (left > 0) {
+    let pick = -1, at = Infinity;
+    st.forEach((q, b) => { if (q.k < n) { const r = Math.max(q.ready, q.last); if (r < at) { at = r; pick = b; } } });
+    const q = st[pick], s = Math.max(at, free), e = s + C;
+    comps.push({ b: pick, k: q.k, s, e });
+    free = e; q.last = e;
+    if (q.k + 1 < n) { const ls = bufs === 2 ? s : e; loads.push({ b: pick, k: q.k + 1, s: ls, e: ls + L }); q.ready = ls + L; }
+    q.k++; left--;
+  }
+  const total = Math.max(...comps.map(c => c.e));
+  return { loads, comps, total, L, C, n };
+}
+/* time per tile once the loop is running: spacing of compute starts over a long run */
+const perTile = o => { const r = sim({ ...o, n: 200 }); const c = r.comps.map(x => x.s).sort((a, b) => a - b); return (c[c.length - 1] - c[c.length - 101]) / 100; };
+const r2 = v => Math.round(v * 100) / 100;
+const fx = v => String(r2(v));
+const SER = sim(), DBL = sim({ bufs: 2 });
+const TS = SER.total, TD = DBL.total, SPEED = TS / TD;
+const SPLITS = [[4, 3], [3.5, 3.5], [6, 1]];                       // per-tile cases, each with L + C = 7
+const NCOUNTS = [1, 2, 4, 8, 16, 64];                                   // tile counts for the fill-and-drain curve
+const gain = n => sim({ n }).total / sim({ n, bufs: 2 }).total;
+const LIMIT = (L0 + C0) / Math.max(L0, C0);
+const TWO = sim({ blocks: 2 });                                    // two single-buffered blocks on one SM
+const PT_DBL = perTile({ bufs: 2 }), PT_2B = perTile({ blocks: 2 }), PT_3B = perTile({ blocks: 3 });
+const SMEM = 160, BUF = 48;                                        // KiB: shared memory per SM, one tile buffer (an example)
+const FIT1 = Math.floor(SMEM / BUF), FIT2 = Math.floor(SMEM / (2 * BUF));
+const PT_FIT1 = perTile({ blocks: FIT1 }), PT_FIT2 = perTile({ blocks: FIT2, bufs: 2 });
+const SLOWER = Math.round((PT_FIT2 / PT_FIT1 - 1) * 100);
+/* the narration states these numbers in words: stop if they ever disagree */
+const must = (ok, what) => { if (!ok) throw new Error("narration out of date: " + what); };
+must(TS === 56 && TD === 35 && fx(SPEED) === "1.6", "totals 56, 35, 1.6x");
+must(fx(gain(2)) === "1.27" && fx(gain(8)) === "1.6" && fx(gain(64)) === "1.73" && LIMIT === 1.75 && sim({ n: 2 }).total === 14 && sim({ n: 2, bufs: 2 }).total === 11, "fill and drain");
+must(PT_DBL === 4 && PT_2B === 3.5 && PT_3B === 3, "per tile 4, 3.5, 3");
+must(TWO.comps.filter(c => c.b === 0).every((c, k) => c.s === SER.comps[k].s), "block 1 keeps its serial timeline");
+must(FIT1 === 3 && FIT2 === 1 && PT_FIT1 === 3 && PT_FIT2 === 4 && SLOWER === 33, "occupancy");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const PX = 17, X0 = 150, LH = 32, LP = 40;                          // timeline: px per unit, origin, lane height, lane pitch
+const tx = t => X0 + t * PX;
+const LANES = ["加载", "计算"];
+function laneNames(y, o = {}) {
+  return T(X0 - 12, y + 21, LANES[0], { size: 15, a: "end", col: "ink3", ...o }) + T(X0 - 12, y + LP + 21, LANES[1], { size: 15, a: "end", col: "ink3", ...o });
+}
+/* one block's timeline: loads at y, computes at y + LP. f(item, kind) adds options per box. */
+function timeline(r, y, f = () => ({}), b = 0, letters = false) {
+  let s = "";
+  r.loads.filter(l => l.b === b).forEach(l => {
+    s += B(tx(l.s), y, (l.e - l.s) * PX, LH, "L" + l.k, { k: "blue", r: 5, size: 14, ...f(l, "L") });
+    if (letters) s += T(tx(l.s) + (l.e - l.s) * PX / 2, y - 6, ["A", "B"][l.k % 2], { size: 13, a: "middle", col: "ink3", ...f(l, "L") });
+  });
+  r.comps.filter(c => c.b === b).forEach(c => { s += B(tx(c.s), y + LP, (c.e - c.s) * PX, LH, "C" + c.k, { k: "amber", r: 5, size: 14, ...f(c, "C") }); });
+  return s;
+}
+const pop = (base, step) => (it => ({ s: step, d: base + it.s * 0.045, fx: "pop" }));
+function diagram(two, o = {}) {
+  let s = T(150, 84, "global memory", { size: 16, col: "ink3", ...o });
+  for (let i = 0; i < N0; i++) s += B(150 + i * 46, 96, 40, 40, String(i), { k: "tile", r: 4, size: 15, ...o });
+  s += AR(530, 116, 640, 116, { col: "blue", sw: 2.5, ...o }) + T(585, 104, "加载 · L", { size: 16, a: "middle", col: "blue-ink", ...o });
+  s += T(740, 78, "shared memory", { size: 16, a: "middle", col: "ink3", ...o });
+  if (!two) s += B(650, 86, 180, 60, "1 个 buffer", { k: "card", size: 19, ...o });
+  s += AR(840, 116, 950, 116, { col: "amber", sw: 2.5, ...o }) + T(895, 104, "计算 · C", { size: 16, a: "middle", col: "amber-ink", ...o });
+  s += B(960, 86, 140, 60, "计算单元", { k: "card", size: 18, ...o });
+  return s;
+}
+const twoBufs = (o = {}) => B(650, 86, 86, 60, "A", { k: "card", size: 22, ...o }) + B(744, 86, 86, 60, "B", { k: "card", size: 22, ...o });
+/* the total formula, monospaced, so a term can be ringed by its character position */
+const FORM = "L + (n − 1) · max(L, C) + C", FS = 28, FCW = FS * 0.6, FX = 600 - FORM.length * FCW / 2;
+const formula = (y, o = {}) => T(FX, y, FORM, { f: "mono", size: FS, ...o });
+const termRing = (y, i, len, o = {}) => B(FX + i * FCW - 7, y - FS + 2, len * FCW + 14, FS + 12, "", { k: "ring-amber", r: 8, ...o });
+/* per-tile results that scene 8 ends on and scene 9 opens with */
+const PTB = [["1 个 block，2 个 buffer", `每 tile ${fx(PT_DBL)}`, "blue"], ["2 个 block，1 个 buffer", `每 tile ${fx(PT_2B)}`, "card"], ["3 个 block，1 个 buffer", `每 tile ${fx(PT_3B)}`, "green"]];
+const roundRing = (x, y, w, h, o = {}, r = 14) => P(`M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`, o);
+const perTileBoxes = (y, f = () => ({})) => PTB.map(([t, sub, k], i) => B(150 + i * 320, y, 300, 60, t, { k, size: 19, sub, ss: 17, ...f(i) })).join("");
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "双缓冲什么时候能藏住访存延迟，什么时候不能？",
+  steps: [
+    "这一集只讨论一个问题。双缓冲（double buffering）是 GPU kernel 里藏访存延迟的常用做法。它什么时候真能藏住延迟，什么时候藏不住？先从一个加载和计算轮流进行的循环说起。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 190, ["双缓冲什么时候", "能藏住访存延迟，", "什么时候不能？"], { f: "disp", size: 58, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernel 与内存", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the serial loop */
+scene({
+  id: "serial", act: 0, title: "先加载、再计算：每个 tile 花 L + C",
+  steps: [
+    "拿矩阵乘法里的一个 thread block 来说，它沿着 K 方向一次处理一个 tile。每个 tile 先从 global memory 加载到 shared memory，耗时 L；再在上面做计算，耗时 C。",
+    "假设加载要 4 个时间单位，计算要 3 个。两件事轮流做，每个 tile 花 7，而且一边在干活时，另一边都闲着。",
+    "8 个 tile，就是 8 乘 7：一共 56 个单位。"
+  ],
+  svg() {
+    let s = diagram(false, { s: 0, d: 0.2, fx: "rise" });
+    s += laneNames(225, { s: 1 });
+    s += timeline(SER, 225, pop(0.2, 1));
+    s += T(tx(5.5), 252, "空闲", { size: 14, a: "middle", col: "red", s: 1, d: 2.2 });
+    s += T(tx(9), 292, "空闲", { size: 14, a: "middle", col: "red", s: 1, d: 2.4 });
+    s += P(`M${tx(0)} 318v8H${tx(TS)}v-8`, { col: "ink3", sw: 2, s: 2, fx: "draw" });
+    s += T(600, 362, `${N0} × (${L0} + ${C0}) = ${TS}`, { f: "disp", size: 30, w: 700, a: "middle", s: 2, d: 0.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 2 · two buffers */
+scene({
+  cont: true, id: "overlap", act: 0, title: "两个 buffer：下一次加载和这次计算重叠",
+  steps: [
+    "现在给 shared memory 再加一个 buffer。计算单元在 buffer A 里的 tile 上计算时，下一个 tile 已经在往 buffer B 里加载。算完之后，两个 buffer 对调。",
+    "这样每次加载都和前一个 tile 的计算同时进行。第一次加载之后，每 4 个单位完成一个 tile，也就是 L 和 C 里较大的那个。",
+    "合起来是：第一次加载，加上 7 段各 4 个单位，再加上最后一次计算。一共 35 个单位，而不是 56，快了 1.6 倍。一般地说，总时间是 L，加上 n 减 1 乘以 L 和 C 中较大的那个，再加上 C。"
+  ],
+  svg() {
+    let s = diagram(true) + laneNames(225) + timeline(SER, 225);
+    s += twoBufs({ s: 0, d: 0.1, fx: "pop" });
+    s += T(X0, 213, "1 个 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 0.5 });
+    s += T(tx(TS) + 10, 289, String(TS), { f: "disp", size: 24, w: 700, s: 0, d: 0.6 });
+    s += T(X0, 340, "2 个 buffer", { size: 15, w: 700, col: "ink2", s: 1 });
+    s += laneNames(365, { s: 1 });
+    s += timeline(DBL, 365, pop(0.2, 1), 0, true);
+    s += P(`M${tx(8)} 446v8H${tx(12)}v-8`, { col: "orange", sw: 2.5, s: 1, d: 2.2, fx: "draw" });
+    s += T(tx(10), 476, `每 ${fx(PT_DBL)} 一个`, { size: 16, a: "middle", col: "orange-ink", s: 1, d: 2.4 });
+    s += T(tx(TD) + 10, 429, String(TD), { f: "disp", size: 24, w: 700, s: 2 });
+    s += T(1000, 425, `快 ${fx(SPEED)} 倍`, { f: "disp", size: 34, w: 750, a: "middle", col: "orange", s: 2, d: 0.4, fx: "pop" });
+    s += T(600, 528, `${FORM} = ${L0} + ${N0 - 1} × ${Math.max(L0, C0)} + ${C0} = ${TD}`, { f: "mono", size: 22, a: "middle", s: 2, d: 0.9, type: true, tdur: 1400 });
+    return s;
+  }
+});
+
+/* 3 · what the overlap needs */
+scene({
+  cont: true, id: "async", act: 0, title: "加载要早发出、晚等待",
+  steps: [
+    "这种重叠有个前提：warp 在计算时，加载得真的在后台进行。在最简单的循环里，每个线程读到一个值，马上就写进 shared memory，于是 warp 只能停下来等数据到达。加载和计算还是轮流进行。",
+    "双缓冲的循环先发出下一个 tile 的加载，接着在当前 buffer 上计算，最后才去等这次加载。早发出、晚等待，两件事才能重叠。",
+    "GPU 上有三种做法。普通的 load 读进寄存器：warp 只有用到这个寄存器时才会停，所以下一个 tile 可以先放在寄存器里，等计算完再写进 shared memory。Ampere 及更新的 GPU 有 cp.async，把数据从 global memory 直接拷进 shared memory，不经过寄存器。Hopper 及更新的 GPU 有 TMA，一个线程就能发起整个 tile 的拷贝。",
+    "host 和 GPU 之间也是同一个思路：copy engine 在自己的 stream 里，从 pinned memory 搬下一批数据，同时 kernel 处理当前这一批。"
+  ],
+  svg() {
+    let s = G(laneNames(365) + timeline(DBL, 365, () => ({}), 0, true), { m: 0, md: 0.2, my: -275 });
+    const code = (x, lines, o) => {
+      let c = B(x, 190, 500, 180, "", { k: "code", r: 12 });
+      lines.forEach(([t, col], i) => { c += T(x + 24, 224 + i * 31, t, { f: "mono", size: 16, col }); });
+      return G(c, o);
+    };
+    s += code(80, [["for k in tiles:", "code-fg"], ["  smem ← load(tile k)", "code-fg"], ["  __syncthreads()", "code-fg"], ["  compute(smem)", "code-fg"]], { s: 0, d: 0.9, fx: "rise" });
+    s += T(330, 255, "// 在这里停住", { f: "mono", size: 16, col: "code-bad", s: 0, d: 1.7 });
+    s += XX(552, 214, 22, "red", { s: 0, d: 1.9, sw: 4 });
+    s += code(620, [["issue load(tile 0 → buf 0)", "code-fg"], ["for k in tiles:", "code-fg"], ["  issue load(tile k+1 → other buf)", "code-str"], ["  compute(this buf)", "code-fg"], ["  wait(tile k+1); __syncthreads()", "code-warn"]], { s: 1, fx: "rise" });
+    s += CK(1092, 214, 26, "green", { s: 1, d: 1.2, fx: "draw", sw: 4.5 });
+    [["普通 load → 寄存器", "用到这个寄存器时才停"], ["cp.async", "global → shared，不经寄存器 · Ampere+"], ["TMA", "一个线程拷整个 tile · Hopper+"]].forEach(([t, sub], i) => {
+      s += B(80 + i * 353, 400, 334, 92, t, { k: "blue", size: 21, sub, ss: 15, s: 2, d: 0.2 + i * 0.9, fx: "pop" });
+    });
+    s += T(600, 535, "host ↔ GPU：copy engine、独立的 stream、pinned memory", { size: 18, a: "middle", col: "ink2", s: 3 });
+    return s;
+  }
+});
+
+/* 4 · only the shorter one is hidden */
+scene({
+  cont: true, id: "ratio", act: 1, title: "只有 L 和 C 中较短的那个能被藏住",
+  steps: [
+    "现在看公式中间那一项。每个 tile 的代价是 L 和 C 中较大的那个，所以双缓冲只能藏住较小的那个。L 是 4、C 是 3 时，一个 tile 从 7 个单位降到 4 个。",
+    "最好的情况是 L 等于 C：每个 tile 的时间减半。这也是两个 buffer 最多能带来的收益：2 倍。",
+    "加载占大头时，能藏的就很少了。L 是 6、C 是 1，一个 tile 只从 7 降到 6，循环大部分时间仍在等内存。",
+    "这时该怎么办，要看加载为什么慢。如果主要是延迟，就让更多加载同时在路上。如果内存带宽已经跑满，怎么排都没用，只能少搬一些字节。"
+  ],
+  svg() {
+    let s = laneNames(90) + timeline(DBL, 90, () => ({}), 0, true);
+    s += formula(215, { s: 0, fx: "rise" }) + termRing(215, 14, 9, { s: 0, d: 0.6, fx: "pop" });
+    s += T(195, 314, "1 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 });
+    s += T(195, 378, "2 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 });
+    const U = 40;
+    SPLITS.forEach(([l, c], i) => {
+      const x = 210 + i * 330, o = { s: i, d: i ? 0.2 : 1 };
+      const hd = l === c ? `L = C = ${l}` : `L = ${l}, C = ${c}`;
+      s += T(x, 274, hd, { f: "disp", size: 21, w: 700, ...o });
+      s += B(x, 292, l * U, 30, "L", { k: "blue", r: 5, size: 14, ...o, fx: "grow-x" }) + B(x + l * U, 292, c * U, 30, "C", { k: "amber", r: 5, size: 14, ...o, d: o.d + 0.3, fx: "grow-x" });
+      s += T(x + (l + c) * U + 8, 314, fx(l + c), { size: 18, w: 700, ...o, d: o.d + 0.5 });
+      s += B(x, 340, l * U, 30, "L", { k: "blue", r: 5, size: 14, ...o, d: o.d + 0.6, fx: "grow-x" }) + B(x, 376, c * U, 30, "C", { k: "amber", r: 5, size: 14, ...o, d: o.d + 0.6, fx: "grow-x" });
+      s += T(x + Math.max(l, c) * U + 8, 380, fx(Math.max(l, c)), { size: 18, w: 700, ...o, d: o.d + 1 });
+      s += T(x, 450, fx((l + c) / Math.max(l, c)) + "×", { f: "disp", size: 34, w: 750, col: i === 1 ? "green" : i === 2 ? "red" : "orange", ...o, d: o.d + 1.3, fx: "pop" });
+    });
+    s += B(870, 474, 280, 32, "延迟：让更多加载同时在路上", { k: "blue", size: 15, s: 3, d: 0.3, fx: "rise" });
+    s += B(870, 514, 280, 32, "带宽跑满：只能少搬字节", { k: "red", size: 15, s: 3, d: 1.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 5 · filling and draining */
+scene({
+  cont: true, id: "fill", act: 1, title: "tile 太少时，流水线的填充和排空占了大头",
+  steps: [
+    "再看公式两头。第一次加载没有计算可以藏，最后一次计算也没有加载可以藏，这就是流水线的填充和排空。只有 2 个 tile 时，循环只从 14 个单位降到 11 个。",
+    "tile 越多，收益越大：2 个 tile 是 1.27 倍，8 个是 1.6 倍，64 个是 1.73 倍。它会逼近、但到不了 L 加 C 除以两者中较大的那个，也就是 1.75 倍。",
+    "K 很短的矩阵乘法，或者 split-K 让每个 block 只分到几个 tile，都落在这条曲线的左边。"
+  ],
+  svg() {
+    let s = G(formula(215), { m: 0, md: 0.2, my: -145 });
+    s += termRing(70, 0, 1, { s: 0, d: 1.1, fx: "pop" }) + termRing(70, FORM.length - 1, 1, { s: 0, d: 1.3, fx: "pop" });
+    const U = 24, x0 = 200, two = sim({ n: 2 }), twoD = sim({ n: 2, bufs: 2 });
+    const mini = (r, y, o) => {
+      let m = "";
+      r.loads.forEach(l => { m += B(x0 + l.s * U, y, (l.e - l.s) * U, 28, "L" + l.k, { k: "blue", r: 5, size: 13, ...o }); });
+      r.comps.forEach(c => { m += B(x0 + c.s * U, y + 34, (c.e - c.s) * U, 28, "C" + c.k, { k: "amber", r: 5, size: 13, ...o }); });
+      return m + T(x0 + r.total * U + 10, y + 56, String(r.total), { f: "disp", size: 22, w: 700, ...o });
+    };
+    s += T(x0, 146, "1 个 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 1.5 }) + mini(two, 156, { s: 0, d: 1.6 });
+    s += T(x0, 266, "2 个 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 2.2 }) + mini(twoD, 276, { s: 0, d: 2.3 });
+    // the curve: gain against the number of tiles
+    const gx = i => 680 + i * 80, gy = v => 440 - (v - 1) * 300;
+    s += L(650, 440, 1110, 440, { col: "line2", s: 1 }) + L(650, 140, 650, 440, { col: "line2", s: 1 });
+    s += T(640, 446, "1×", { size: 15, a: "end", col: "ink3", s: 1 }) + T(640, 146, "2×", { size: 15, a: "end", col: "ink3", s: 1 });
+    s += L(650, gy(LIMIT), 1110, gy(LIMIT), { col: "orange", dash: true, s: 1, d: 0.3 });
+    s += T(660, gy(LIMIT) - 10, `上限 ${fx(LIMIT)}× = (L + C) / max(L, C)`, { size: 15, col: "orange-ink", s: 1, d: 0.4 });
+    s += T(880, 498, "每个 block 的 tile 数", { size: 15, a: "middle", col: "ink3", s: 1 });
+    NCOUNTS.forEach((n, i) => {
+      const g = gain(n), o = { s: 1, d: 0.6 + i * 0.35 };
+      s += T(gx(i), 468, String(n), { size: 16, a: "middle", col: "ink2", s: 1 });
+      s += circ(gx(i), gy(g), 8, { col: "blue", ...o, fx: "pop" });
+      s += T(gx(i), gy(g) + (i ? 26 : -14), fx(g) + "×", { size: 14, a: "middle", col: "ink2", ...o });
+    });
+    s += P(`M${gx(0) - 14} 512v8H${gx(2) + 14}v-8`, { col: "red", sw: 2.5, s: 2, fx: "draw" });
+    s += T(gx(1), 546, "K 很短、split-K", { size: 16, a: "middle", col: "red", s: 2, d: 0.5 });
+    return s;
+  }
+});
+
+/* 6 · a load that depends on the result */
+scene({
+  cont: true, id: "depend", act: 1, title: "下一个地址要从这个 tile 里读出来时，加载没法提前",
+  steps: [
+    "前面一直假设：下一次加载可以在当前计算开始前发出。这要求先知道下一个 tile 的地址。",
+    "假设每个 tile 里存着下一个 tile 的地址，比如一串用地址连起来的 block，或者一次搜索，要根据刚读到的内容决定下一个节点。那么地址只有在计算结束后才知道。",
+    "于是每次加载都得等上一次计算。加载一个个往后挪，循环又变回串行：56 个单位，跟只有一个 buffer 一样。",
+    "如果地址来自一个索引列表，就先把这个列表加载进来，后面的 tile 又可以提前发出了。"
+  ],
+  svg() {
+    let s = formula(70);
+    const shift = it => (SER[it.kind === "L" ? "loads" : "comps"][it.k].s - it.s) * PX;
+    const mv = (it, kind) => ({ s: 0, d: 0.2 + it.s * 0.04, fx: "pop", m: 2, md: 0.1 + it.k * 0.12, mx: shift({ ...it, kind }) });
+    s += laneNames(170, { s: 0 }) + timeline(DBL, 170, mv, 0, true);
+    s += T(tx(TD) + 10, 233, String(TD), { f: "disp", size: 24, w: 700, s: 0, x: 2, d: 1.8 });
+    DBL.comps.slice(0, -1).forEach(c => {
+      s += L(tx(c.e), 160, tx(c.e), 252, { col: "red", sw: 2.5, dash: true, s: 1, d: 0.6 + c.k * 0.12, m: 2, md: 0.1 + (c.k + 1) * 0.12, mx: (SER.comps[c.k].e - c.e) * PX });
+    });
+    s += T(tx(DBL.comps[0].e) - 8, 280, "到这里才知道下一个地址", { size: 16, col: "red", s: 1, d: 0.5 });
+    s += T(tx(TS) + 10, 233, String(TS), { f: "disp", size: 24, w: 700, col: "red", s: 2, d: 1.6 });
+    s += B(150, 330, 560, 56, "索引列表 → 先加载列表，再提前取 tile", { k: "green", size: 19, s: 3, fx: "rise" });
+    return s;
+  }
+});
+
+/* 7 · other blocks already hide the wait */
+scene({
+  cont: true, id: "warps", act: 1, title: "SM 上的其他 block 可能早就把等待藏住了",
+  steps: [
+    "前面的串行循环是基准，但它假设 SM 上只有一个 block。实际上一个 SM 通常同时跑好几个。这是同时启动的第二个 block：它先等了一次计算单元，之后就和 block 1 错开了。",
+    "两个 block 共用 SM 的计算单元，block 1 加载时，block 2 在计算。只要内存带宽还有富余，计算单元每 7 个单位里有 6 个在忙：每 7 个单位完成两个 tile，也就是每个 tile 3.5。这已经比一个双缓冲 block 的每 tile 4 要快。",
+    "再来第三个 block，剩下的空隙也会被填满：每个 tile 3，也就是 C，计算单元能做到的最快速度。只要驻留的 block 或 warp 够多，延迟本来就藏住了，双缓冲已经没有什么可藏的。"
+  ],
+  svg() {
+    let s = laneNames(170) + timeline(SER, 170);
+    s += T(X0, 162, "block 1", { size: 15, w: 700, col: "ink2", s: 0 });
+    s += T(X0, 272, "block 2", { size: 15, w: 700, col: "ink2", s: 0, d: 0.4 });
+    s += laneNames(280, { s: 0, d: 0.4 }) + timeline(TWO, 280, pop(0.5, 0), 1);
+    s += T(X0 - 12, 411, "计算单元", { size: 15, a: "end", col: "ink3", s: 1 });
+    TWO.comps.forEach(c => { s += B(tx(c.s), 390, (c.e - c.s) * PX, LH, String(c.b + 1), { k: c.b ? "orange" : "amber", r: 5, size: 14, s: 1, d: 0.2 + c.s * 0.03, fx: "pop" }); });
+    s += T(600, 466, `每 ${L0 + C0} 个单位完成 2 个 tile → 每 tile ${fx(PT_2B)}`, { f: "disp", size: 22, w: 700, a: "middle", s: 1, d: 2.2 });
+    s += perTileBoxes(485, i => ({ s: 2, d: [0.2, 0.5, 1.2][i], fx: "rise" }));
+    return s;
+  }
+});
+
+/* 8 · the cost of the second buffer */
+scene({
+  cont: true, id: "occupancy", act: 1, title: "第二个 buffer 可能挤掉原本在藏延迟的 block",
+  steps: [
+    "双缓冲也不是免费的：两个 buffer 让每个 block 需要的 shared memory 翻倍。假设一个 tile buffer 是 48 KiB，SM 有 160 KiB 的 shared memory，具体多少取决于 GPU。一个 buffer 时放得下三个 block，两个 buffer 时只放得下一个。",
+    "所以这里真正的选择是：三个单 buffer 的 block，每个 tile 3；或者一个双缓冲的 block，每个 tile 4。第二个 buffer 反而让这个循环慢了三分之一。",
+    "每个 tile 还要多一次等待拷贝和一次 barrier，所以即使 occupancy 没变，收益也得先抵掉这些开销。"
+  ],
+  svg() {
+    let s = G(perTileBoxes(485), { m: 0, md: 0.2, my: -405 });
+    const K = 5, x0 = 200;
+    s += T(x0, 196, `每个 SM 的 shared memory：${SMEM} KiB`, { size: 17, w: 700, col: "ink2", s: 0, d: 0.8 });
+    s += T(185, 241, "1 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 }) + T(185, 331, "2 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 1.6 });
+    for (let i = 0; i < FIT1; i++) s += B(x0 + i * BUF * K, 210, BUF * K - 4, 50, `block ${i + 1}`, { k: "green", r: 6, size: 16, s: 0, d: 1 + i * 0.2, fx: "grow-x" });
+    s += B(x0 + FIT1 * BUF * K, 210, (SMEM - FIT1 * BUF) * K, 50, "", { k: "ghost", r: 6, s: 0, d: 1.6 });
+    s += B(x0, 300, BUF * K - 4, 50, "block 1 · A", { k: "blue", r: 6, size: 16, s: 0, d: 1.8, fx: "grow-x" }) + B(x0 + BUF * K, 300, BUF * K - 4, 50, "block 1 · B", { k: "blue", r: 6, size: 16, s: 0, d: 2, fx: "grow-x" });
+    s += B(x0 + 2 * BUF * K, 300, (SMEM - 2 * BUF) * K, 50, `剩 ${SMEM - 2 * BUF} KiB：放不下`, { k: "ghost", r: 6, size: 15, s: 0, d: 2.3 });
+    s += T(1015, 241, `放得下 ${FIT1} 个 block`, { size: 18, w: 700, col: "green-ink", s: 0, d: 1.5 }) + T(1015, 331, `只放得下 ${FIT2} 个`, { size: 18, w: 700, col: "red", s: 0, d: 2.5 });
+    s += B(144, 74, 312, 72, "", { k: "ring-red", r: 14, s: 1, d: 0.2 }) + roundRing(784, 74, 312, 72, { col: "green", sw: 3, s: 1, d: 0.4 });
+    s += T(600, 440, `这里第二个 buffer 让它慢了 ${SLOWER}%`, { f: "disp", size: 32, w: 750, a: "middle", col: "red", s: 1, d: 0.9, fx: "rise" });
+    s += T(600, 500, "+ 每个 tile 一次等待、一次 barrier", { size: 20, a: "middle", col: "ink2", s: 2 });
+    return s;
+  }
+});
+
+/* 9 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "它藏住 L 和 C 中较短的那个，前提是没有别的机制已经藏住",
+  steps: [
+    "回到开头的问题。双缓冲把每个 tile 的 L 加 C 变成 L 和 C 中较大的那个，但前提是下一次加载能提前一个 tile 发出：地址事先知道，并且用异步拷贝或寄存器预取。",
+    "指望收益之前，先查三个数。L 和 C 的比例：最好的情况是 L 等于 C 时的 2 倍。tile 的数量：tile 太少，时间大多花在填充和排空上。还有 occupancy：驻留的 warp 够多时，延迟本来就藏住了，而第二个 buffer 可能会挤掉其中一些。",
+    "更深的流水线，也就是三级或更多级，道理一样。它们让更多加载同时在路上，在一次加载比一次计算更久时有用，而每多一级就多一个 buffer。不管几级，都越不过内存带宽。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["两个 buffer 把每个 tile 的 L + C 变成 max(L, C)。", "前提是下一次加载能提前一个 tile 发出。", "orange"],
+      ["先查 L : C、tile 数和 occupancy。", "最多 2 倍（L = C 时）；驻留的 warp 可能早已藏住等待。", "blue"],
+      ["更多级：更多加载在路上，也要更多 buffer。", "L > C 时有用；但都越不过内存带宽。", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["hit rate 与下限", "数据为什么被读了两遍", "答案"];
+const RAIL = ["下限", "原因", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The running example: Y = X · W in FP16,
+   512 tokens of activations X (512 × 8192) times a weight W (8192 × 8192), cut into 64 × 128 tiles of Y. */
+const M = 512, K = 8192, N = 8192, EB = 2, BM = 64, BN = 128, MIB = 1 << 20;
+const MT = M / BM, NT = N / BN, BLOCKS = MT * NT;                  // 8 × 64 tiles, one block each
+const XS = M * K * EB / MIB, WS = K * N * EB / MIB, YS = M * N * EB / MIB;   // 8, 128, 8 MiB
+const XP = BM * K * EB / MIB, WP = K * BN * EB / MIB;               // a block's panels: 1 and 2 MiB
+const REQ = BLOCKS * (XP + WP);                                     // reads requested from L2
+const FLOOR = XS + WS + YS, FLOOR_R = XS + WS;                      // compulsory traffic, and its reads
+/* Assumptions, stated as such on the stage: */
+const WAVE = 128, L2 = 50;                                          // blocks running at a time; L2 size in MiB
+const TFLOPS = 1000, TBS = 3.3;                                     // FP16 math and DRAM bandwidth, about a recent data-centre GPU
+/* A panel-level model of the L2: blocks run in waves; a panel read again is a hit if the bytes touched
+   since its last use, plus itself, fit in the L2 (LRU). `other` adds another kernel's bytes per wave. */
+function traffic(order, other = 0) {
+  const stack = []; let reads = 0, xr = 0, wr = 0, dist = {};
+  for (let w = 0; w < BLOCKS / WAVE; w++) {
+    const xs = new Set(), ws = new Set();
+    for (let b = w * WAVE; b < (w + 1) * WAVE; b++) { const [r, c] = order(b); xs.add(r); ws.add(c); }
+    const keys = [...[...xs].map(r => ["X" + r, XP]), ...[...ws].map(c => ["W" + c, WP])];
+    if (other) keys.unshift(["other" + w, other]);
+    for (const [key, size] of keys) {
+      const i = stack.findIndex(p => p[0] === key);
+      let d = Infinity;
+      if (i >= 0) { d = stack.slice(i + 1).reduce((a, p) => a + p[1], 0) + size; stack.splice(i, 1); dist[key[0]] = d; }
+      if (d > L2 && !key.startsWith("other")) { reads += size; if (key[0] === "X") xr += size; else wr += size; }
+      stack.push([key, size]);
+    }
+  }
+  return { reads, xr, wr, total: reads + YS, dist };
+}
+const rowMajor = b => [Math.floor(b / NT), b % NT], colFirst = b => [b % MT, Math.floor(b / MT)];
+const RM = traffic(rowMajor), CF = traffic(colFirst), EV = traffic(colFirst, 20);
+const ROWS_PER_WAVE = WAVE / NT, COLS_PER_WAVE = WAVE / MT, WAVES = BLOCKS / WAVE;
+const HIT_RM = 1 - RM.reads / REQ, HIT_MAX = 1 - FLOOR_R / REQ;
+const RATIO = RM.total / FLOOR, EXCESS = RM.total - FLOOR;
+const FLOP = 2 * M * K * N, T_MATH = FLOP / (TFLOPS * 1e12) * 1e6;  // µs
+const T_RM = RM.total * MIB / (TBS * 1e12) * 1e6, T_FL = FLOOR * MIB / (TBS * 1e12) * 1e6, SPEEDUP = T_RM / Math.max(T_MATH, T_FL);
+const pct = v => Math.round(v * 100) + "%";
+const fx = (v, d = 1) => String(Math.round(v * 10 ** d) / 10 ** d);
+const num = v => v.toLocaleString("en-US");
+/* the narration states these numbers in words: stop if they ever disagree */
+const must = (ok, what) => { if (!ok) throw new Error("narration out of date: " + what); };
+must(XS === 8 && WS === 128 && YS === 8 && XP === 1 && WP === 2 && REQ === 1536 && FLOOR === 144 && FLOOR_R === 136, "sizes");
+must(RM.reads === 520 && RM.total === 528 && pct(HIT_RM) === "66%" && pct(HIT_MAX) === "91%" && fx(RATIO) === "3.7" && EXCESS === 384 && RM.wr === 512, "row by row");
+must(ROWS_PER_WAVE === 2 && WAVES === 4 && COLS_PER_WAVE === 16 && RM.dist.W === 130 && CF.dist.X === 40 && CF.total === FLOOR, "waves and reuse distance");
+must(EV.total === 168 && EV.xr === 32, "evicted by another kernel");
+must(fx(FLOP / 1e9, 0) === "69" && fx(T_RM, 0) === "168" && fx(T_MATH, 0) === "69" && fx(T_FL, 0) === "46" && fx(SPEEDUP) === "2.4", "roofline");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+/* the multiply, as tiles (scenes 1-2) */
+const GX = 300, GY = 288, CW = 13, RH = 18, HL = [2, 5];
+function gemmPic(o = {}, h = {}) {
+  let s = B(GX, 118, NT * CW, 150, "", { k: "tile", r: 4, ...o }) + B(130, GY, 150, MT * RH, "", { k: "tile", r: 4, ...o }) + B(GX, GY, NT * CW, MT * RH, "", { k: "card", r: 4, ...o });
+  let g = "";
+  for (let c = 1; c < NT; c++) g += `<path d="M${GX + c * CW} 118V268M${GX + c * CW} ${GY}V${GY + MT * RH}" class="ln s-line" stroke-width="1"/>`;
+  for (let r = 1; r < MT; r++) g += `<path d="M130 ${GY + r * RH}H280M${GX} ${GY + r * RH}H${GX + NT * CW}" class="ln s-line" stroke-width="1"/>`;
+  s += G(g, o);
+  s += T(GX + NT * CW / 2, 106, `W · ${K} × ${N} · ${WS} MiB`, { size: 17, a: "middle", w: 600, ...o });
+  s += T(205, 458, `X · ${M} × ${K} · ${XS} MiB`, { size: 15, a: "middle", w: 600, ...o });
+  s += T(GX + NT * CW / 2, 458, `Y · ${MT} × ${NT} 个 tile · ${YS} MiB`, { size: 17, a: "middle", w: 600, ...o });
+  const [r, c] = HL;
+  s += B(130, GY + r * RH, 150, RH, `${XP} MiB`, { k: "amber", r: 3, size: 13, ...h });
+  s += B(GX + c * CW, 118, CW, 150, "", { k: "solid-blue", r: 3, ...h }) + T(GX + c * CW + 20, 140, `${WP} MiB`, { size: 15, w: 700, col: "blue-ink", ...h });
+  s += B(GX + c * CW, GY + r * RH, CW, RH, "", { k: "solid-amber", r: 3, ...h });
+  s += B(130, 140, 150, 110, "L2", { k: "card", size: 22, sub: [`${num(REQ)} MiB`, "被请求"], ss: 15, ...h });
+  return s;
+}
+/* reads requested from L2, split into hits and misses (scenes 2-3) */
+const RX = 150, RW = 900, rq = v => v / REQ * RW;
+function requests(o = {}, h = {}) {
+  let s = T(RX, 238, `向 L2 请求的读：${num(REQ)} MiB`, { size: 17, w: 700, col: "ink2", ...o });
+  s += B(RX, 250, rq(REQ - RM.reads), 48, `hit · ${num(REQ - RM.reads)} MiB · ${pct(HIT_RM)}`, { k: "green", r: 6, size: 17, ...o, ...h.hit });
+  s += B(RX + rq(REQ - RM.reads), 250, rq(RM.reads), 48, `miss · ${RM.reads} MiB`, { k: "red", r: 6, size: 17, ...o, ...h.miss });
+  return s;
+}
+const DX = RX + rq(REQ - RM.reads) + rq(RM.reads) / 2;
+const dram = (o = {}) => AR(DX, 302, DX, 368, { col: "red", sw: 2.5, ...o }) + B(DX - 100, 372, 200, 66, "DRAM", { k: "card", size: 21, sub: `读了 ${RM.reads} MiB`, ss: 15, ...o });
+/* traffic against the floor (scenes 3-10): one scale for both bars */
+const SX = 800 / RM.total, BX = 150;
+function floorRow(y, o = {}) {
+  return T(BX - 10, y + 28, "下限", { size: 22, a: "end", w: 700, col: "ink2", ...o }) +
+    B(BX, y, XS * SX, 40, "", { k: "amber", r: 3, ...o }) + B(BX + XS * SX, y, WS * SX, 40, "W", { k: "blue", r: 3, size: 18, ...o }) +
+    B(BX + (XS + WS) * SX, y, YS * SX, 40, "", { k: "green", r: 3, ...o }) + T(BX + FLOOR * SX + 12, y + 28, `${FLOOR} MiB`, { size: 22, w: 700, ...o });
+}
+/* the measured bar. mode: "实测" (with the re-reads), "fixing" (the re-reads go at a step), "fixed" (at the floor).
+   f(part) adds options to the parts: "base", "excess", "y", "label", "fixed" */
+function measuredRow(y, f = () => ({}), mode = "实测") {
+  let s = T(BX - 10, y + 28, "实测", { size: 22, a: "end", w: 700, col: "ink2", ...f("base") });
+  s += B(BX, y, XS * SX, 40, "", { k: "amber", r: 3, ...f("base") }) + B(BX + XS * SX, y, WS * SX, 40, "W", { k: "blue", r: 3, size: 18, ...f("base") });
+  if (mode !== "fixed") {
+    s += B(BX + (XS + WS) * SX, y, (RM.wr - WS) * SX, 40, `W 重读 · ${RM.wr - WS} MiB`, { k: "red", r: 3, size: 18, ...f("excess") });
+    s += T(BX + RM.total * SX + 12, y + 28, `${RM.total} MiB · ${fx(RATIO)}×`, { size: 22, w: 700, col: "red", ...f("label") });
+  }
+  s += B(BX + ((mode === "fixed" ? WS : RM.wr) + XS) * SX, y, YS * SX, 40, "", { k: "green", r: 3, ...f("y") });
+  if (mode !== "实测") s += T(BX + FLOOR * SX + 12, y + 28, `${CF.total} MiB · ${(CF.total / FLOOR).toFixed(1)}×`, { size: 22, w: 700, col: "green-ink", ...f("fixed") });
+  return s;
+}
+/* the two bars, shrunk into the top-left corner from scene 5 on (HBOX fixes the group's box, so the move lands exactly) */
+const HBOX = `<rect x="30" y="165" width="1140" height="150" fill="none" stroke="none"/>`, HS = 0.55, HMX = -240, HMY = -170;
+const header = inner => `<g transform="translate(${600 * (1 - HS) + HMX} ${240 * (1 - HS) + HMY}) scale(${HS})">${inner}</g>`;
+const fixedMeasured = () => measuredRow(260, () => ({}), "fixed");
+const assume = (t, o = {}) => T(1150, 62, t, { size: 16, a: "end", col: "ink3", ...o });
+/* the tile grid with its W and X panels (scenes 5-6) */
+const TX0 = 200, TY0 = 200, TCW = 14, TRH = 24;
+function tileGrid(o = {}) {
+  let s = B(TX0, TY0, NT * TCW, MT * TRH, "", { k: "card", r: 3, ...o }) + B(TX0, 160, NT * TCW, 28, "", { k: "tile", r: 3, ...o }) + B(166, TY0, 28, MT * TRH, "", { k: "tile", r: 3, ...o });
+  s += T(TX0 - 8, 180, "W", { size: 17, w: 700, a: "end", col: "blue-ink", ...o }) + T(158, TY0 + MT * TRH / 2 + 6, "X", { size: 17, w: 700, a: "end", col: "amber-ink", ...o });
+  return s;
+}
+function gridLines(o = {}) {
+  let g = "";
+  for (let c = 1; c < NT; c++) g += `M${TX0 + c * TCW} 160V188M${TX0 + c * TCW} ${TY0}V${TY0 + MT * TRH}`;
+  for (let r = 1; r < MT; r++) g += `M166 ${TY0 + r * TRH}H194M${TX0} ${TY0 + r * TRH}H${TX0 + NT * TCW}`;
+  return G(`<path d="${g}" class="ln s-line" stroke-width="1"/>`, o);
+}
+const shade = (x, y, w, h, col, op, o = {}) => G(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" class="c-${col}" fill-opacity="${op}"/>`, o);
+/* the reuse-distance meter (scenes 5, 6, 8) */
+const MX = 200, MPX = 4, MY = 415;
+function meterAxis(o = {}) {
+  return T(MX - 10, MY + 21, "reuse distance", { size: 15, a: "end", col: "ink2", ...o }) +
+    L(MX + L2 * MPX, MY - 10, MX + L2 * MPX, MY + 42, { col: "ink", sw: 2.5, dash: true, ...o }) + T(MX + L2 * MPX, MY + 62, `L2 · ${L2} MiB`, { size: 15, a: "middle", w: 700, ...o });
+}
+const meterBar = (from, mib, k, label, o = {}) => B(MX + from * MPX, MY, mib * MPX, 32, label, { k, r: 4, size: 15, ...o });
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "这个 kernel 的 cache hit rate 还能再高吗？",
+  steps: [
+    "这一集只讨论一个问题。profiler 报告了一个 kernel 的 L2 hit rate。这个数还能再往上提吗？怎么判断？我们拿一个流量能手算出来的 kernel 来回答。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["这个 kernel 的", "cache hit rate", "还能再高吗？"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernel 与内存", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the kernel */
+scene({
+  id: "kernel", act: 0, title: "每个 block 读 X 的一个 panel 和 W 的一个 panel",
+  steps: [
+    "拿推理里的一个矩阵乘来说：512 个 token 的激活 X，乘以一个 8192 乘 8192 的权重 W，都是 FP16。输出 Y 切成 8 行、64 列的 tile，每个 tile 一个 thread block。",
+    "每个 block 通过 L2 读自己那一行的 X panel，1 MiB，和那一列的 W panel，2 MiB。512 个 block 加起来，一共向 L2 请求了 1,536 MiB 的读。",
+    "假设 profiler 显示，这些读的 L2 hit rate 是 66%。它还能更高吗？"
+  ],
+  svg() {
+    let s = gemmPic({ s: 0, d: 0.2, fx: "rise" }, { s: 1, d: 0.3, fx: "pop" });
+    s += T(600, 528, `这些读的 L2 hit rate：${pct(HIT_RM)}`, { f: "disp", size: 32, w: 750, a: "middle", s: 2, fx: "rise" });
+    return s;
+  }
+});
+
+/* 2 · hits and misses */
+scene({
+  cont: true, id: "misses", act: 0, title: "只有 miss 会去 DRAM，花时间的是 DRAM 字节",
+  steps: [
+    "这 1,536 MiB 里，hit 的部分由 L2 直接给出，miss 的部分才去 DRAM：hit rate 是 66% 时，就是 520 MiB。",
+    "memory-bound 的 kernel，时间就花在搬 DRAM 字节上，所以真正要看的是这些字节。hit rate 只是 hit 数除以请求数，请求数一变，它也跟着变。它是症状，不是目标。"
+  ],
+  svg() {
+    let s = G(`<rect x="110" y="95" width="1040" height="390" fill="none" stroke="none"/>` + gemmPic(), { m: 0, md: 0.2, ms: 0.42, mx: -30, my: -185 });
+    s += requests({ s: 0, d: 0.9 }, { hit: { fx: "grow-x" }, miss: { d: 1.4, fx: "grow-x" } });
+    s += dram({ s: 0, d: 2 });
+    s += T(RX, 488, "时间 ≈ DRAM 字节数 ÷ 带宽", { f: "mono", size: 20, s: 1 });
+    s += T(RX, 528, "hit rate = hit 数 ÷ 请求数", { f: "mono", size: 20, col: "ink2", s: 1, d: 0.8 });
+    return s;
+  }
+});
+
+/* 3 · the floor */
+scene({
+  cont: true, id: "compulsory", act: 0, title: "每个字节至少要从 DRAM 过一次：下限是 144 MiB",
+  steps: [
+    "有些 miss 是躲不掉的。X 和 W 的每个字节至少要从 DRAM 读一次，Y 的每个字节至少要写回一次：8 加 128 加 8，一共 144 MiB。这是必需的流量，也就是下限。",
+    "所以读里至少有 136 MiB 必然 miss。不管 block 按什么顺序跑，读的 hit rate 都超不过 91%。"
+  ],
+  svg() {
+    let s = requests() + dram();
+    s += floorRow(455, { s: 0, d: 0.3, fx: "rise" });
+    s += T(BX, 530, `X ${XS} + W ${WS} + Y ${YS}：每个字节只过一次`, { size: 17, col: "ink2", s: 0, d: 0.9 });
+    const fl = RX + rq(REQ - FLOOR_R);
+    s += L(fl, 236, fl, 312, { col: "ink", sw: 3, dash: true, s: 1 });
+    s += T(fl, 228, `${FLOOR_R} MiB 必然 miss`, { size: 15, a: "middle", w: 700, s: 1, d: 0.3 });
+    s += T(RX, 350, `读的 hit rate ≤ ${pct(HIT_MAX)}`, { f: "disp", size: 30, w: 750, col: "green-ink", s: 1, d: 0.7, fx: "rise" });
+    return s;
+  }
+});
+
+/* 4 · measured against the floor */
+scene({
+  cont: true, id: "gap", act: 0, title: "实测流量是下限的 3.7 倍",
+  steps: [
+    "现在测一下 kernel 实际搬了多少。Nsight Compute 会报告 DRAM 读写的字节数：这里读了 520 MiB，写了 8 MiB，一共 528 MiB。",
+    "这是下限的 3.7 倍。高出下限的 384 MiB，是从 DRAM 重复读进来的数据，也只有这部分还可能变成 hit。",
+    "如果实测值接近下限，hit rate 就没有上升的空间了：剩下的 miss 都是第一次读。那时能做的只有少搬字节，比如融合 kernel、换更小的数据类型，或者让计算更快。"
+  ],
+  svg() {
+    let s = G(floorRow(455), { m: 0, md: 0.2, my: -275 });
+    s += measuredRow(260, p => (p === "excess" ? { s: 0, d: 1.2, fx: "grow-x" } : p === "label" ? { s: 1 } : { s: 0, d: 0.8, fx: "grow-x" }));
+    s += B(BX + (XS + WS) * SX, 255, (RM.wr - WS) * SX, 50, "", { k: "ring-red", r: 6, s: 1, d: 0.4 });
+    s += T(BX + (XS + WS + (RM.wr - WS) / 2) * SX, 340, "只有这部分能变成 hit", { size: 18, a: "middle", col: "red", s: 1, d: 0.8 });
+    s += B(BX, 400, FLOOR * 1.05 * SX, 40, "", { k: "ghost", r: 3, s: 2 }) + T(BX - 10, 428, "如果", { size: 22, a: "end", col: "ink3", s: 2 });
+    s += T(BX + FLOOR * 1.05 * SX + 12, 428, "≈ 下限：cache 已无事可做", { size: 19, col: "ink2", s: 2, d: 0.3 });
+    s += T(BX, 500, "→ 少搬字节（融合、更小的类型），或者让计算更快", { size: 19, w: 600, s: 2, d: 1 });
+    return s;
+  }
+});
+
+/* 5 · reuse distance */
+scene({
+  cont: true, id: "reuse", act: 1, title: "W 的 panel 再次被用到时，已经被挤出 L2 了",
+  steps: [
+    "那 W 为什么会被读不止一次？看 block 的执行顺序。假设 GPU 一次跑 128 个 block，按行发射。这样每个 wave 覆盖 2 行 tile，要用到 W 的全部 64 个 panel。",
+    "下一个 wave 又要用同样的 W panel。可在这之间，第一个 wave 已经让 130 MiB 流过了 L2，而 L2 假设只有 50 MiB。同一份数据两次使用之间碰过的不同数据量，叫 reuse distance（重用距离）。它比 cache 大时，第二次用到时数据通常已经被逐出了。",
+    "于是 4 个 wave 每个都从 DRAM 读一遍完整的 W：512 MiB，而不是 128 MiB。差距全在这里。"
+  ],
+  svg() {
+    let s = G(HBOX + floorRow(180) + measuredRow(260), { m: 0, md: 0.2, ms: HS, mx: HMX, my: HMY });
+    s += assume(`假设：一次跑 ${WAVE} 个 block · L2 ${L2} MiB`, { s: 0, d: 1 });
+    s += tileGrid({ s: 0, d: 0.7 });
+    const band = w => shade(TX0, TY0 + w * ROWS_PER_WAVE * TRH, NT * TCW, ROWS_PER_WAVE * TRH, "orange", 0.28, { s: w ? (w === 1 ? 1 : 2) : 0, d: w > 1 ? (w - 2) * 0.5 + 0.2 : 1.3 });
+    for (let w = 0; w < WAVES; w++) {
+      s += band(w);
+      s += T(TX0 + NT * TCW + 10, TY0 + (w + 0.5) * ROWS_PER_WAVE * TRH + 6, `wave ${w + 1}`, { size: 15, w: 700, col: "orange-ink", s: w ? (w === 1 ? 1 : 2) : 0, d: w > 1 ? (w - 2) * 0.5 + 0.3 : 1.4 });
+    }
+    s += shade(TX0, 160, NT * TCW, 28, "blue", 0.45, { s: 0, d: 1.6 }) + shade(166, TY0, 28, ROWS_PER_WAVE * TRH, "amber", 0.5, { s: 0, d: 1.6 });
+    s += shade(TX0, 160, NT * TCW, 28, "red", 0.6, { s: 1, d: 0.4 }) + T(TX0 + NT * TCW, 150, "又从 DRAM 读", { size: 15, w: 700, a: "end", col: "red", s: 1, d: 0.5 });
+    s += gridLines({ s: 0, d: 0.7 });
+    s += meterAxis({ s: 1, d: 1 }) + meterBar(0, RM.dist.W, "orange", `两次使用之间流过 ${RM.dist.W} MiB`, { s: 1, d: 1.6, fx: "grow-x" });
+    s += T(600, 535, `${WAVES} 个 wave × ${WS} MiB 的 W = 从 DRAM 读 ${RM.wr} MiB`, { f: "disp", size: 28, w: 750, a: "middle", col: "red", s: 2, d: 1.4, fx: "rise" });
+    return s;
+  }
+});
+
+/* 6 · change the order */
+scene({
+  cont: true, id: "order", act: 1, title: "让共用一个 panel 的 block 一起跑",
+  steps: [
+    "修法是改顺序，而不是改 cache。改成按列发射：一个 wave 覆盖全部 8 行、16 列，于是共用同一个 W panel 的 8 个 block 同时运行，这个 panel 只从 DRAM 读一次。",
+    "X 有 8 MiB，每个 wave 都要用，它的 reuse distance 现在是一个 wave，40 MiB，放得进 L2。流量降到 144 MiB，正好是下限，读的 hit rate 从 66% 升到 91%，也就是它的上限。在真实硬件上，实测会比下限高几个百分点。",
+    "一般来说，就是把 reuse distance 缩到 cache 装得下：对循环做 tiling 或分块，或者调整、swizzle block 的顺序。从 Ampere 开始，NVIDIA GPU 还能设置 L2 persistence window，让常用的 buffer 不被流过的数据挤掉。"
+  ],
+  svg() {
+    let s = header(floorRow(180) + measuredRow(260, p => (p === "excess" || p === "label" ? { x: 1, d: 0.2 } : p === "y" ? { m: 1, md: 0.6, mx: -(RM.wr - WS) * SX } : p === "fixed" ? { s: 1, d: 1.4 } : {}), "fixing"));
+    s += assume(`假设：一次跑 ${WAVE} 个 block · L2 ${L2} MiB`);
+    s += tileGrid();
+    for (let w = 0; w < WAVES; w++) {
+      const x = TX0 + w * COLS_PER_WAVE * TCW, wd = COLS_PER_WAVE * TCW;
+      s += w ? B(x + 2, TY0 + 2, wd - 4, MT * TRH - 4, "", { k: "ghost", r: 3, s: 0, d: 1.2 + w * 0.25 }) : shade(x, TY0, wd, MT * TRH, "green", 0.3, { s: 0, d: 0.5 });
+    }
+    s += shade(TX0, 160, COLS_PER_WAVE * TCW, 28, "blue", 0.45, { s: 0, d: 0.8 }) + shade(166, TY0, 28, MT * TRH, "amber", 0.5, { s: 0, d: 0.8 });
+    s += gridLines();
+    for (let w = 0; w < WAVES; w++) s += T(TX0 + (w + 0.5) * COLS_PER_WAVE * TCW, TY0 + MT * TRH / 2 + 7, `wave ${w + 1}`, { size: 17, w: 700, a: "middle", col: w ? "ink3" : "green-ink", s: 0, d: w ? 1.3 + w * 0.25 : 0.6 });
+    s += meterAxis({ s: 1 }) + meterBar(0, CF.dist.X, "green", `X: ${CF.dist.X} MiB`, { s: 1, d: 0.5, fx: "grow-x" });
+    s += T(1096, 444, `读的 hit rate ${pct(HIT_RM)} → ${pct(1 - CF.reads / REQ)}`, { f: "disp", size: 28, w: 750, a: "end", col: "green-ink", s: 1, d: 1.6, fx: "rise" });
+    [["对循环做 tiling / 分块", 150], ["调整或 swizzle block 顺序", 470], ["L2 persistence window", 820]].forEach(([t, x], i) => {
+      s += B(x, 500, i === 1 ? 320 : i === 2 ? 280 : 290, 44, t, { k: "blue", size: 17, s: 2, d: 0.2 + i * 1.1, fx: "pop" });
+    });
+    return s;
+  }
+});
+
+/* 7 · sectors */
+scene({
+  cont: true, id: "sectors", act: 1, title: "一次请求搬的是整个 32 字节的 sector",
+  steps: [
+    "第二个原因：取来了却没用上的字节。cache 和 DRAM 以 32 字节的 sector 为单位搬数据。一个 warp 的 32 个线程读 32 个相邻的 2 字节值时，这次请求只碰到 2 个 sector，取来的每个字节都用上了。",
+    "如果每个线程读的值和邻居隔了 16 KiB，比如沿着行主序矩阵的一列往下走，同一次请求就要碰 32 个 sector，每个只用 2 个字节。除非别的请求在它被逐出之前用掉剩下的部分，否则从 DRAM 搬来的字节是需要的 16 倍。",
+    "Nsight Compute 用每个请求的 sector 数来反映这一点：合并访问时，它等于 warp 要的字节数除以 32，不合并时会更多。我们的矩阵乘读的是连续的行，所以问题不在这里。"
+  ],
+  svg() {
+    let s = header(floorRow(180) + fixedMeasured()) + assume(`假设：一次跑 ${WAVE} 个 block · L2 ${L2} MiB`);
+    const VB = 2, SEC = 32, TH = 32, x = i => 214 + i * 28;
+    s += T(200, 168, "一个 warp：32 个线程", { size: 16, w: 700, col: "ink2", s: 0, d: 0.3 });
+    for (let i = 0; i < TH; i++) s += circ(x(i), 190, 7, { col: "ink2", s: 0, d: 0.4 + i * 0.015, fx: "pop" });
+    // coalesced: 32 neighbouring 2-byte values, two sectors
+    let co = "";
+    for (let i = 0; i < TH; i++) co += L(x(i), 199, x(i), 258, { col: "line2", sw: 1.5 }) + B(x(i) - 13, 262, 26, 26, "", { k: "green", r: 2 });
+    co += B(198, 256, 16 * 28 - 4, 38, "", { k: "ring-amber", r: 6 }) + B(198 + 16 * 28, 256, 16 * 28 - 4, 38, "", { k: "ring-amber", r: 6 });
+    co += T(600, 330, `2 个 sector · 取了 ${TH * VB} B，用了 ${TH * VB} B`, { size: 19, w: 700, a: "middle", col: "green-ink" });
+    s += G(co, { s: 0, x: 1, d: 1.1 });
+    // strided: one value from each of 32 sectors
+    let st = "";
+    for (let i = 0; i < TH; i++) {
+      st += L(x(i), 199, x(i), 258, { col: "line2", sw: 1.5 }) + B(x(i) - 11, 262, 22, 22, "", { k: "card", r: 2 });
+      st += `<path d="M${x(i) - 11} 267.5H${x(i) + 11}M${x(i) - 11} 273H${x(i) + 11}M${x(i) - 11} 278.5H${x(i) + 11}M${x(i) - 5.5} 262V284M${x(i)} 262V284M${x(i) + 5.5} 262V284" class="ln s-line2" stroke-width=".8"/>`;
+      st += `<rect x="${x(i) - 11}" y="262" width="5.5" height="5.5" class="c-red"/>`;
+    }
+    st += T(600, 330, `${TH} 个 sector · 取了 ${num(TH * SEC)} B，用了 ${TH * VB} B：${TH * SEC / (TH * VB)}×`, { size: 19, w: 700, a: "middle", col: "red" });
+    s += G(st, { s: 1, d: 0.2 });
+    s += T(200, 405, "每个请求的 sector 数", { size: 18, w: 700, col: "ink2", s: 2 });
+    s += B(200, 420, 260, 56, "合并访问：2", { k: "green", size: 19, s: 2, d: 0.3, fx: "pop" }) + B(480, 420, 260, 56, "跨步访问：32", { k: "red", size: 19, s: 2, d: 0.6, fx: "pop" });
+    s += CK(790, 448, 24, "green", { s: 2, d: 1.4, fx: "draw", sw: 4 }) + T(812, 455, "我们的矩阵乘：读连续的行", { size: 18, w: 600, s: 2, d: 1.5 });
+    return s;
+  }
+});
+
+/* 8 · other work in the same L2 */
+scene({
+  cont: true, id: "evict", act: 1, title: "共用 L2 的其他工作会把数据挤出去",
+  steps: [
+    "第三个原因：数据被别的东西挤出去了。L2 由 GPU 上正在运行的所有工作共用。另一个 stream 里同时跑的 kernel，也在让自己的字节流过同一个 cache。",
+    "按列发射时，X 能留在 L2 里，是因为两次使用之间只流过 40 MiB。如果另一个 kernel 在这段时间里流过 20 MiB，距离就变成 60 MiB，超过了 L2 的容量。于是 X 每个 wave 都会 miss，流量涨到 168 MiB。",
+    "办法是别让这类 kernel 重叠运行，或者用 access policy window 把 X 标成 persisting，让流式数据先被逐出。"
+  ],
+  svg() {
+    let s = header(floorRow(180) + fixedMeasured()) + assume(`假设：一次跑 ${WAVE} 个 block · L2 ${L2} MiB`);
+    s += B(450, 170, 300, 120, "L2", { k: "card", size: 26, sub: `${L2} MiB，共享`, ss: 16, s: 0, d: 0.2, fx: "pop" });
+    s += B(150, 195, 210, 70, "我们的矩阵乘", { k: "blue", size: 19, s: 0, d: 0.5, fx: "pop" }) + AR(362, 230, 446, 230, { col: "blue", sw: 2.5, s: 0, d: 0.8 });
+    s += B(840, 195, 250, 70, "另一个 kernel", { k: "orange", size: 19, sub: "另一个 stream", ss: 15, s: 0, d: 1.2, fx: "pop" }) + AR(838, 230, 754, 230, { col: "orange", sw: 2.5, s: 0, d: 1.5 });
+    s += meterAxis({ s: 1 }) + meterBar(0, CF.dist.X, "green", `X: ${CF.dist.X} MiB`, { s: 1, d: 0.3, fx: "grow-x" });
+    s += meterBar(CF.dist.X, 20, "orange", "+20", { s: 1, d: 1.2, fx: "grow-x" });
+    s += T(1096, 444, `X 又 miss 了：${EV.total} MiB，${fx(EV.total / FLOOR, 2)}×`, { f: "disp", size: 28, w: 750, a: "end", col: "red", s: 1, d: 2.2, fx: "rise" });
+    s += B(150, 500, 360, 44, "别让 kernel 重叠运行", { k: "blue", size: 17, s: 2, d: 0.2, fx: "pop" });
+    s += B(530, 500, 520, 44, "X 设为 persisting：流式数据先被逐出", { k: "blue", size: 17, s: 2, d: 1.2, fx: "pop" });
+    return s;
+  }
+});
+
+/* 9 · is memory the limit at all? */
+scene({
+  cont: true, id: "roofline", act: 1, title: "只有 kernel 是 memory-bound 时，更多 hit 才有用",
+  steps: [
+    "最后一项检查，其实应该最先做：内存到底是不是瓶颈？这个矩阵乘要做 690 亿次浮点运算。假设 GPU 的 FP16 算力是每秒 1000 万亿次，DRAM 带宽是每秒 3.3 TB，大致相当于近几年的数据中心 GPU。",
+    "流量是 528 MiB 时，光搬字节就至少要 168 微秒，而计算只要 69 微秒。kernel 是 memory-bound，所以重复读确实在花时间。",
+    "到了下限，搬字节只要 46 微秒，比计算还短。kernel 变成 compute-bound，大约 69 微秒，最多快 2.4 倍。从这里开始，再提高 hit rate，甚至再少搬字节，都不会让它更快。"
+  ],
+  svg() {
+    let s = header(floorRow(180) + fixedMeasured());
+    s += assume(`假设：FP16 ${num(TFLOPS)} TFLOP/s · ${TBS} TB/s`, { s: 0, d: 0.2 });
+    s += T(150, 172, `2 × ${M} × ${K} × ${N} ≈ ${fx(FLOP / 1e9, 0)} GFLOP`, { f: "mono", size: 20, s: 0, d: 0.3, type: true });
+    const U = 4.5, X = 330, row = (y, lab, us, k, o) => T(X - 12, y + 26, lab, { size: 17, a: "end", col: "ink2", ...o }) +
+      B(X, y, us * U, 38, "", { k, r: 5, ...o, fx: "grow-x" }) + T(X + us * U + 12, y + 26, `${fx(us, 0)} µs`, { size: 19, w: 700, ...o, d: (o.d || 0) + 0.6 });
+    s += row(215, "计算", T_MATH, "blue", { s: 0, d: 0.9 });
+    s += row(280, `搬运 ${RM.total} MiB`, T_RM, "red", { s: 1 });
+    s += row(345, `搬运 ${FLOOR} MiB`, T_FL, "green", { s: 2 });
+    s += T(X, 450, "按行发射：memory-bound", { f: "disp", size: 24, w: 750, col: "red", s: 1, d: 1 });
+    s += T(X, 495, `到下限：compute-bound，最多快 ${fx(SPEEDUP)} 倍`, { f: "disp", size: 24, w: 750, col: "green-ink", s: 2, d: 1 });
+    s += T(X, 535, "再提高 hit rate 也没用了", { size: 19, col: "ink2", s: 2, d: 1.8 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "最多只能提高到流量降到下限为止",
+  steps: [
+    "回到开头的问题。先算下限：每个输入字节读一次，每个输出字节写一次。再测 DRAM 字节数。hit rate 能提高多少，取决于实测流量比下限高出多少：这里是从 66% 最多到 91%。",
+    "如果有差距，就找出它的来源：数据被挤出 cache 之后才再次用到，sector 取来了只用上一部分，或者同一个 L2 里的其他工作把它挤了出去。各有各的修法：调整顺序或做 tiling，改访问方式，或者保护这份数据。",
+    "还要确认 kernel 到底是不是 memory-bound。如果是 compute-bound，cache 就不是该动的地方。如果已经在下限、仍是 memory-bound，就只能少搬字节：融合 kernel，或者用更小的类型。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["hit rate 只能提高到流量降至下限为止。", "下限：每个输入字节读一次，每个输出字节写一次。", "orange"],
+      ["找出差距从哪里来。", "逐出后才重用、sector 只用上一部分、同一 L2 里的其他工作。", "blue"],
+      ["到了下限，或已是 compute-bound，就别再调 cache。", "这时只有少搬字节（融合、更小的类型）或更快的计算才有用。", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 28, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["为什么只存非零值", "围绕行的格式", "分块、运算与取舍", "答案"];
+const RAIL = ["铺垫", "按行的格式", "取舍", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here, and the numbers the narration says are checked. */
+const must = (ok, what) => { if (!ok) throw new Error("number check failed: " + what); };
+const NR = 6, NC = 8, LONG = 2;                          // the running example: 6 x 8, row 2 is the long one
+const NZ = [[0, 0], [0, 1], [1, 4], [2, 0], [2, 1], [2, 2], [2, 3], [2, 5], [2, 6], [2, 7], [3, 2], [3, 3], [4, 5], [5, 7]];
+const VAL = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7];
+const NNZ = NZ.length;
+const nzAt = (r, c) => NZ.findIndex(e => e[0] === r && e[1] === c);
+const LEN = Array.from({ length: NR }, (_, r) => NZ.filter(e => e[0] === r).length);
+const OFF = LEN.reduce((a, n) => (a.push(a[a.length - 1] + n), a), [0]);
+const MAXL = Math.max(...LEN), MEAN = NNZ / NR, IMB = MAXL / MEAN;
+const VB = 4, IB = 4;                                     // FP32 values, 32-bit indices
+const DENSE = { slots: NR * NC, zeros: NR * NC - NNZ, bytes: NR * NC * VB };
+const COO = { per: VB + 2 * IB, bytes: NNZ * (VB + 2 * IB) };
+const CSR = { bytes: NNZ * (VB + IB) + (NR + 1) * IB };
+const ELL = { w: MAXL, slots: NR * MAXL, pad: NR * MAXL - NNZ, bytes: NR * MAXL * (VB + IB) };
+const HK = 2;                                             // HYB's ELL width: every row but the long one fits
+const HYB = { slots: NR * HK, used: LEN.reduce((a, n) => a + Math.min(n, HK), 0) };
+HYB.pad = HYB.slots - HYB.used; HYB.over = NNZ - HYB.used; HYB.bytes = HYB.slots * (VB + IB) + HYB.over * (VB + 2 * IB);
+const BS = 2;                                             // BSR tiles of 2 x 2
+const TILES = [];
+NZ.forEach(([r, c]) => { const t = [Math.floor(r / BS), Math.floor(c / BS)]; if (!TILES.some(u => u[0] === t[0] && u[1] === t[1])) TILES.push(t); });
+TILES.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+const TROWS = NR / BS, TOFF = [0];
+for (let br = 0; br < TROWS; br++) TOFF.push(TOFF[br] + TILES.filter(t => t[0] === br).length);
+const BSR = { tiles: TILES.length, stored: TILES.length * BS * BS };
+BSR.zeros = BSR.stored - NNZ; BSR.fill = NNZ / BSR.stored; BSR.bytes = BSR.stored * VB + BSR.tiles * IB + (TROWS + 1) * IB;
+const BREAK = (BS * BS * VB + IB) / (BS * BS * (VB + IB));  // tile fill above which BSR beats CSR's bytes per non-zero
+const per = b => (b / NNZ).toFixed(1);
+const pct = f => Math.round(f * 100) + "%";
+const INS = { shift: NNZ - OFF[1], bump: NR };          // add one entry at the end of row 0 in CSR
+const READS = OFF.slice(0, NR);                           // CSR, one thread per row: what step 1 reads
+const GROUPS = Array.from({ length: NR }, (_, r) => [0, 1].map(g => NZ.filter(e => e[0] === r && Math.floor(e[1] / 4) === g).length));
+const FLOPB = 2 / (VB + IB);
+must(NNZ === 14 && LEN[LONG] === 7 && MAXL === 7, "matrix");
+must(DENSE.slots === 48 && DENSE.zeros === 34 && DENSE.bytes === 192, "稠密");
+must(FLOPB === 0.25 && COO.per === 12 && COO.bytes === 168 && VB === IB, "coo");
+must(OFF.length === 7 && OFF[2] === 3 && OFF[3] === 10 && CSR.bytes === 140 && per(CSR.bytes) === "10.0", "csr");
+must(INS.shift === 12 && INS.bump === 6, "insert");
+must(NR * MAXL === 42 && IMB.toFixed(1) === "3.0" && READS.join() === "0,2,3,10,12,13", "warp");
+must(ELL.slots === 42 && ELL.pad === 28 && ELL.bytes === 336 && per(ELL.bytes) === "24.0", "ell");
+must(HYB.slots === 12 && HYB.used === 9 && HYB.pad === 3 && HYB.over === 5 && HYB.bytes === 156 && per(HYB.bytes) === "11.1", "hyb");
+must(BSR.tiles === 8 && BSR.stored === 32 && BSR.zeros === 18 && BSR.bytes === 176 && pct(BSR.fill) === "44%" && BREAK === 0.625, "bsr");
+must(GROUPS[LONG].join() === "4,3", "2:4");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const kindOf = i => (NZ[i][0] === LONG ? "orange" : "blue");
+const chip = (cx, cy, w, i, o = {}) => B(cx - w / 2, cy - w / 2, w, w, String(VAL[i]), { k: kindOf(i), r: w * 0.14, size: w * 0.55, f: "mono", ...o });
+const ring = (x, y, w, h, col, o = {}) => P(`M${x} ${y}h${w}v${h}h${-w}Z`, { col, sw: 2.5, ...o });
+/* the matrix at (X, Y) with cell c; the invisible frame fixes its box, so a move by toward() lands exactly */
+function matrix(X, Y, c, o = {}, zeros = null) {
+  let s = `<rect x="${X - c}" y="${Y - 0.8 * c}" width="${9.2 * c}" height="${7 * c}" fill="none"/>`;
+  let d = "";
+  for (let r = 0; r <= NR; r++) d += `M${X} ${Y + r * c}H${X + NC * c}`;
+  for (let k = 0; k <= NC; k++) d += `M${X + k * c} ${Y}V${Y + NR * c}`;
+  s += P(d, { col: "line2", sw: c / 30 });
+  for (let r = 0; r < NR; r++) s += T(X - 0.5 * c, Y + (r + 0.64) * c, String(r), { size: 0.4 * c, a: "middle", f: "mono", col: r === LONG ? "orange-ink" : "ink3" });
+  for (let k = 0; k < NC; k++) s += T(X + (k + 0.5) * c, Y - 0.3 * c, String(k), { size: 0.4 * c, a: "middle", f: "mono", col: "ink3" });
+  NZ.forEach(([r, k], i) => { s += chip(X + (k + 0.5) * c, Y + (r + 0.5) * c, 0.88 * c, i); });
+  if (zeros) for (let r = 0; r < NR; r++) for (let k = 0; k < NC; k++) if (nzAt(r, k) < 0)
+    s += T(X + (k + 0.5) * c, Y + (r + 0.66) * c, "0", { size: 0.42 * c, a: "middle", f: "mono", col: "ink3", ...zeros });
+  return G(s, o);
+}
+const toward = (a, b) => ({ mx: b[0] + 3.6 * b[2] - (a[0] + 3.6 * a[2]), my: b[1] + 2.7 * b[2] - (a[1] + 2.7 * a[2]), ms: b[2] / a[2] });
+const HOME = [96, 84, 30], BIG = [170, 130, 56], TILE = [150, 140, 50];
+const home = (o = {}) => matrix(...HOME, o);
+/* the left column under the small matrix holds each format's numbers */
+function score(big, lines, o = {}) {
+  let s = T(70, 352, big, { f: "disp", size: 40, w: 750, ...o, ...(o.big || {}) });
+  lines.forEach(([t, col], j) => { s += T(70, 386 + j * 30, t, { size: 18, col: col || "ink2", ...o, d: (o.d || 0) + 0.2 + j * 0.15 }); });
+  return s;
+}
+/* COO and CSR arrays */
+const AX = 420, AP = 44, AW = 40, VY = 84, CY = 134, RY = 184;
+const ax = k => AX + k * AP;
+const label = (y, t, o = {}) => T(AX - 12, y + 26, t, { size: 16, a: "end", f: "mono", col: "ink3", ...o });
+const valArray = (o = {}) => NZ.map((_, i) => chip(ax(i) + AW / 2, VY + AW / 2, AW, i, o)).join("") + label(VY, "val", o);
+const cell = (x, y, w, t, o = {}) => B(x, y, w, w, t, { k: "card", r: w * 0.14, size: w * 0.5, f: "mono", ...o });
+const colArray = (o = {}) => NZ.map((e, i) => cell(ax(i), CY, AW, String(e[1]), o)).join("") + label(CY, "col", o);
+const rowArray = (o = {}) => NZ.map((e, i) => cell(ax(i), RY, AW, String(e[0]), o)).join("") + label(RY, "row", o);
+const offArray = (o = {}) => OFF.map((v, k) => cell(ax(k), RY, AW, String(v), { k: "blue", ...o, d: (o.d || 0) + k * 0.08 })).join("") + label(RY, "offsets", o);
+const ticks = (o = {}) => OFF.map((v, k) => { const x = ax(v) - 2; return L(x, 78, x, 180, { col: "blue", sw: 1.5, dash: true, ...o, d: (o.d || 0) + k * 0.08 }) + T(x, 70, String(v), { size: 14, a: "middle", f: "mono", col: "blue-ink", ...o, d: (o.d || 0) + k * 0.08 }); }).join("");
+const csrArrays = () => valArray() + colArray() + offArray() + ticks();
+/* one lane per thread, one cell per step: the warp picture, which ELL turns into storage */
+const LX = 470, LY = 300, LP = 40, LW = 34;
+const lane = (k, r) => [LX + k * LP, LY + r * LP];
+const threads = (o = {}) => Array.from({ length: NR }, (_, r) => T(LX - 14, LY + r * LP + 23, "t" + r, { size: 16, a: "end", f: "mono", col: r === LONG ? "orange-ink" : "ink2", ...o })).join("");
+const work = (r, k, o = {}) => { const [x, y] = lane(k, r); return chip(x + LW / 2, y + LW / 2, LW, OFF[r] + k, o); };
+const idle = (r, k, o = {}) => { const [x, y] = lane(k, r); return B(x, y, LW, LW, "", { k: "ghost", r: LW * 0.14, ...o }); };
+const pad = (r, k, o = {}) => { const [x, y] = lane(k, r); return B(x, y, LW, LW, "–", { k: "tile", r: LW * 0.14, size: 16, ...o }); };
+function lanes(fill, o = {}) {                            // fill: idle or pad, for the cells past each row's end
+  let s = "";
+  for (let r = 0; r < NR; r++) for (let k = 0; k < MAXL; k++) s += k < LEN[r] ? work(r, k, o) : fill(r, k, o);
+  return s;
+}
+const header = (t, o = {}) => Array.from({ length: MAXL }, (_, k) => T(LX + k * LP + LW / 2, LY - 10, t(k), { size: 13, a: "middle", f: "mono", col: "ink3", ...o })).join("");
+const stepHead = o => header(k => String(k + 1), o);
+const slotHead = o => header(k => String(k), o);
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "每种稀疏矩阵格式，各自在权衡什么？",
+  steps: [
+    "这一集只讨论一个问题。稀疏矩阵可以存成 COO、CSR、ELL、分块，还有很多别的格式。每种格式得到了什么，又放弃了什么？要回答它，我们把同一个小矩阵用每种格式各存一遍，算一算各自的代价。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["每种稀疏矩阵格式", "各自在权衡什么？"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernel 与访存", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the matrix, stored densely */
+scene({
+  id: "zeros", act: 0, title: "稀疏矩阵的大部分都是 0",
+  steps: [
+    "拿一个小矩阵：6 行 8 列，一共 14 个非零值。大多数行只有一两个，可第 2 行有 7 个。",
+    "如果按稠密方式存，就是一个普通的 6 乘 8 数组，要存 48 个数，其中 34 个是 0。用 FP32 存，一共 192 字节。",
+    "真实的稀疏矩阵，比如图或者数值模拟里的，0 通常远远超过百分之99。所以稀疏格式只存非零值，再加上一些下标，记下每个值在哪儿。"
+  ],
+  svg() {
+    let s = matrix(...BIG, { s: 0, d: 0.1, fx: "rise" }, { s: 1, x: 2, d: 0.3 });
+    s += T(660, 170, "6 × 8 矩阵", { f: "disp", size: 30, w: 700, s: 0, d: 0.5 });
+    s += T(660, 208, `${NNZ} 个非零值`, { size: 22, col: "ink2", s: 0, d: 0.7 });
+    s += T(BIG[0] + 8 * BIG[2] + 18, BIG[1] + (LONG + 0.62) * BIG[2], `◀ 第 ${LONG} 行：${LEN[LONG]} 个非零值`, { size: 20, col: "orange-ink", w: 600, s: 0, d: 1.1 });
+    s += T(660, 360, `稠密：${DENSE.slots} 个全存`, { size: 22, w: 600, s: 1, d: 0.2 });
+    s += T(660, 394, `${DENSE.zeros} 个 0（${pct(DENSE.zeros / DENSE.slots)}）`, { size: 22, col: "red", s: 1, d: 0.6 });
+    s += T(660, 428, `${DENSE.slots} × ${VB} B = ${DENSE.bytes} B`, { size: 20, f: "mono", col: "ink2", s: 1, d: 0.9 });
+    s += T(660, 482, "真实矩阵：0 常常超过 99%", { size: 20, col: "ink2", s: 2, d: 0.4 });
+    s += T(660, 516, "→ 只存非零值", { size: 21, w: 600, col: "blue-ink", s: 2, d: 0.9 });
+    return s;
+  }
+});
+
+/* 2 · SpMV, and why bytes per non-zero matter */
+scene({
+  cont: true, id: "spmv", act: 0, title: "SpMV 每做 2 次运算，就要读 8 个字节",
+  steps: [
+    "格式是为运算服务的，最常见的运算是 SpMV：y 等于矩阵乘以向量 x。第 i 行第 j 列的每个非零值，乘上 x 的第 j 个元素，再加到 y 的第 i 个元素上。",
+    "每个非零值是 2 次浮点运算：一次乘、一次加。为此 GPU 至少要读 8 个字节：4 字节的值，加上 4 字节的列下标。也就是每个字节只摊到四分之一次运算。",
+    "现在的 GPU，每从显存读一个字节，大约能做 10 次甚至更多的 FP32 运算。所以 SpMV 总在等显存，它的速度取决于每个非零值要花多少字节。这是格式要权衡的第一件事。"
+  ],
+  svg() {
+    let s = matrix(...BIG, { m: 0, md: 0.2, ...toward(BIG, HOME) });
+    const [gx, gy, gc] = HOME, j = 5;
+    s += ring(gx + j * gc - 2, gy + LONG * gc - 2, gc + 4, gc + 4, "ink", { s: 0, d: 1.4 });
+    s += T(420, 120, "y[i] += a[i][j] × x[j]", { f: "mono", size: 30, w: 600, s: 0, d: 0.9 });
+    s += T(420, 162, `y[${LONG}] += ${VAL[nzAt(LONG, j)]} × x[${j}]`, { f: "mono", size: 24, col: "orange-ink", s: 0, d: 1.5 });
+    s += T(420, 196, "对每个非零值 (i, j)", { size: 18, col: "ink3", s: 0, d: 1.7 });
+    s += B(420, 236, 320, 86, "2 次运算", { k: "green", size: 26, sub: "一次乘，一次加", s: 1, d: 0.2, fx: "pop" });
+    s += B(780, 236, 360, 86, `至少读 ${VB + IB} 字节`, { k: "blue", size: 26, sub: `${VB} B 值 + ${IB} B 列下标`, s: 1, d: 0.6, fx: "pop" });
+    s += T(780, 368, `= 每字节 ${FLOPB} 次运算`, { f: "disp", size: 26, w: 700, a: "middle", s: 1, d: 1.1 });
+    s += T(600, 418, "SpMV 需要", { size: 18, a: "end", col: "ink2", s: 2 });
+    s += B(610, 398, FLOPB * 40, 26, "", { k: "solid-ink", r: 3, s: 2, d: 0.2, fx: "grow-x" });
+    s += T(630, 418, `${FLOPB} flop/B`, { size: 18, f: "mono", s: 2, d: 0.4 });
+    s += T(600, 458, "GPU 能给", { size: 18, a: "end", col: "ink2", s: 2, d: 0.5 });
+    s += B(610, 438, 400, 26, "", { k: "solid-blue", r: 3, s: 2, d: 0.6, fx: "grow-x" });
+    s += T(1020, 458, "~10+ flop/B", { size: 18, f: "mono", s: 2, d: 1.2 });
+    s += B(420, 486, 720, 56, "受限于显存：每个非零值字节越少 → 越快", { k: "amber", size: 22, s: 2, d: 1.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 3 · COO */
+scene({
+  cont: true, id: "coo", act: 1, title: "COO：每个非零值存一个三元组",
+  steps: [
+    "先看最简单的格式。这 14 个非零值用 COO 来存，也就是坐标格式：每个非零值存下它的值、列号和行号，分成三个数组。",
+    "每个非零值是 3 个 4 字节的数，一共 12 字节，整个矩阵 168 字节。换来的好处是好建：加一个新元素，直接追加到末尾就行。",
+    "做 SpMV 时，每个线程处理一个非零值，每个线程的活一样多。可是有 7 个线程要同时往 y 的第 2 个元素上加。所以这些加法得用原子操作，要么先按行排序，再一段一段地求和。"
+  ],
+  svg() {
+    let s = home();
+    const [gx, gy, gc] = HOME, w = 0.88 * gc;
+    NZ.forEach(([r, k], i) => {
+      const cx = gx + (k + 0.5) * gc, cy = gy + (r + 0.5) * gc;
+      s += G(chip(cx, cy, w, i), { s: 0, d: 0.2, m: 0, md: 0.4 + i * 0.07, mx: ax(i) + AW / 2 - cx, my: VY + AW / 2 - cy, ms: AW / w });
+    });
+    s += label(VY, "val", { s: 0, d: 0.4 });
+    s += NZ.map((e, i) => cell(ax(i), CY, AW, String(e[1]), { s: 0, d: 1.3 + i * 0.07 }) + cell(ax(i), RY, AW, String(e[0]), { s: 0, d: 1.45 + i * 0.07 })).join("");
+    s += label(CY, "col", { s: 0, d: 1.3 }) + label(RY, "row", { s: 0, d: 1.45 });
+    s += score(`${per(COO.bytes)} B`, [[`每个非零值（3 × ${VB} B）`], [`总共 ${COO.bytes} B`]], { s: 1, d: 0.2 });
+    s += G([VY, CY, RY].map(y => B(ax(NNZ), y, AW, AW, "", { k: "ghost", r: AW * 0.14 })).join(""), { s: 1, d: 0.9, fx: "rise" });
+    s += T(ax(NNZ) + AW / 2, RY + 70, "追加", { size: 18, a: "middle", col: "green-ink", w: 600, s: 1, d: 1.2 });
+    const yx = (ax(OFF[LONG]) + ax(OFF[LONG + 1] - 1) + AW) / 2;
+    for (let i = OFF[LONG]; i < OFF[LONG + 1]; i++)
+      s += AR(ax(i) + AW / 2, RY + AW + 8, yx, 322, { col: "orange", sw: 2, hs: 10, s: 2, d: 0.3 + (i - OFF[LONG]) * 0.08 });
+    s += B(yx - 60, 326, 120, 48, `y[${LONG}]`, { k: "orange", size: 22, f: "mono", s: 2, d: 1.0, fx: "pop" });
+    s += T(AX, 300, "每个非零值一个线程", { size: 18, col: "ink2", s: 2 });
+    s += T(yx + 80, 357, `${LEN[LONG]} 个加法撞在一起`, { size: 20, w: 600, col: "orange-ink", s: 2, d: 1.3 });
+    s += T(AX, 440, "→ 用原子加，或按行排序后逐段求和", { size: 20, s: 2, d: 1.8 });
+    return s;
+  }
+});
+
+/* 4 · CSR */
+scene({
+  cont: true, id: "csr", act: 1, title: "CSR 用行偏移代替行号数组",
+  steps: [
+    "看 COO 的行号数组：元素按行排好序以后，它只是在重复每个行号。0、0、1，然后是 7 个 2。",
+    "CSR，也就是压缩稀疏行格式，只记每一行从哪里开始：6 行，7 个 offset。offset 比行数多一个，最后一个标出结尾。",
+    "第 i 行，就是从 offset i 到 offset i 加 1 之前的那些元素。第 2 行从 3 到 10，7 个元素挨在一起。每个非零值存 2 个数，每行再加 1 个：一共 140 字节，每个非零值 10 字节，是目前最少的。",
+    "代价在更新上。往第 0 行加一个元素，后面的 12 个元素都要往后挪，还有 6 个 offset 要加 1。"
+  ],
+  svg() {
+    let s = home() + valArray() + colArray() + rowArray({ x: 1 });
+    for (let r = 0; r < NR; r++) {
+      const x1 = ax(OFF[r]) + 2, x2 = ax(OFF[r + 1] - 1) + AW - 2, y = RY + AW + 6;
+      s += P(`M${x1} ${y}v7H${x2}v-7`, { col: r === LONG ? "orange" : "ink3", sw: 2, s: 0, x: 1, d: 0.4 + r * 0.15, fx: "draw" });
+    }
+    s += T((ax(OFF[LONG]) + ax(OFF[LONG + 1] - 1) + AW) / 2, RY + AW + 34, `第 ${LONG} 行 × ${LEN[LONG]}`, { size: 17, a: "middle", col: "orange-ink", s: 0, x: 1, d: 1.4 });
+    s += offArray({ s: 1, d: 0.4, fx: "pop" }) + ticks({ s: 1, d: 1.0 });
+    s += T(AX, 262, `n + 1 = ${OFF.length} 个 offset：每行从哪里开始`, { size: 18, col: "blue-ink", s: 1, d: 1.7 });
+    s += ring(ax(OFF[LONG]) - 5, 78, ax(OFF[LONG + 1] - 1) + AW + 5 - (ax(OFF[LONG]) - 5), 104, "orange", { s: 2, x: 3, d: 0.2 });
+    s += T(AX, 298, `第 ${LONG} 行 = 第 ${OFF[LONG]} … ${OFF[LONG + 1] - 1} 个元素，挨在一起`, { size: 18, col: "orange-ink", s: 2, x: 3, d: 0.5 });
+    s += score(`${per(CSR.bytes)} B`, [["每个非零值"], [`总共 ${CSR.bytes} B`]], { s: 2, d: 1.0 });
+    s += ring(ax(OFF[1]) - 5, 78, ax(NNZ - 1) + AW + 5 - (ax(OFF[1]) - 5), 104, "red", { s: 3, d: 0.2 });
+    s += ring(ax(1) - 4, RY - 4, ax(NR) + AW + 4 - (ax(1) - 4), AW + 8, "red", { s: 3, d: 0.5 });
+    s += T(AX, 298, `往第 0 行加 1 个元素：挪动 ${INS.shift} 个元素，${INS.bump} 个 offset 各加 1`, { size: 18, w: 600, col: "red", s: 3, d: 0.8 });
+    return s;
+  }
+});
+
+/* 5 · one thread per row */
+scene({
+  cont: true, id: "warp", act: 1, title: "一行一个线程，整个 warp 都在等最长的那一行",
+  steps: [
+    "CSR 最直接的 kernel 是每行一个线程。假设一个 warp 有 6 个线程，每行一个；真实的 warp 是 32 个。",
+    "每个线程循环处理自己那一行。warp 里的线程步调一致，所以要走 7 步，和第 2 行一样长。42 个线程步里，只有 14 个在干活，也就是三分之一，因为最长的一行是平均长度的 3 倍。",
+    "读的位置也是散的。第一步，6 个线程读的是第 0、2、3、10、12、13 个元素。它们并不相邻，所以这些访存没法合并。",
+    "kernel 可以绕开这个问题：长的行交给一整个 warp，或者不按行、而按非零值平均分给线程。CSR 让每一行好找，可活怎么分得均匀，要靠 kernel 自己。"
+  ],
+  svg() {
+    let s = home() + csrArrays();
+    s += threads({ s: 0, d: 0.3 }) + stepHead({ s: 0, d: 0.6 });
+    for (let k = 0; k < MAXL; k++) for (let r = 0; r < NR; r++) s += k < LEN[r] ? work(r, k, { s: 1, d: 0.2 + k * 0.28 }) : idle(r, k, { s: 1, d: 0.2 + k * 0.28 });
+    s += score(`${MAXL} 步`, [[`干活：${NR * MAXL} 个线程步里 ${NNZ} 个（${pct(MEAN / MAXL)}）`], [`最长 ÷ 平均 = ${MAXL} ÷ ${MEAN.toFixed(2)} = ${IMB.toFixed(1)}`, "orange-ink"]], { s: 1, d: 2.2 });
+    READS.forEach((v, r) => { s += ring(ax(v) - 3, VY - 3, AW + 6, AW + 6, "orange", { s: 2, d: 0.3 + r * 0.1 }); });
+    s += ring(LX - 4, LY - 4, LW + 8, (NR - 1) * LP + LW + 8, "orange", { s: 2, d: 0.2 });
+    s += T(800, 330, "第 1 步读的元素", { size: 19, col: "ink2", s: 2, d: 0.9 });
+    s += T(800, 362, READS.join(", "), { size: 22, f: "mono", w: 600, col: "orange-ink", s: 2, d: 1.1 });
+    s += T(800, 396, "不相邻：访存无法合并", { size: 19, w: 600, col: "red", s: 2, d: 1.4 });
+    s += T(800, 456, "kernel 里的解法：", { size: 19, col: "ink2", s: 3, d: 0.2 });
+    s += T(800, 488, "· 长行交给一整个 warp", { size: 19, s: 3, d: 0.6 });
+    s += T(800, 520, "· 按非零值平均分配", { size: 19, s: 3, d: 1.0 });
+    return s;
+  }
+});
+
+/* 6 · ELL */
+scene({
+  cont: true, id: "ell", act: 1, title: "ELL 把每一行都补齐到最长那一行",
+  steps: [
+    "ELL 干脆把刚才空等的那张图变成了存储格式。它把每一行都补齐到最长那一行的长度，也就是 7，这样每个线程都正好走 7 步。",
+    "它按列存这些 slot：先存每一行的第一个 slot，再存每一行的第二个，依此类推。每一步，6 个线程读的是 6 个相邻的 slot，所以每次访存都能合并。",
+    "代价是补的那些空位。42 个 slot 只装了 14 个非零值，有 28 个是填充，正好是 CSR 里空等的那三分之二。每个 slot 都存一个值和一个列下标，一共 336 字节，比稠密存储还多。"
+  ],
+  svg() {
+    let s = home() + threads() + lanes(idle);
+    s += slotHead({ s: 0, d: 0.3 });
+    for (let r = 0; r < NR; r++) for (let k = LEN[r]; k < MAXL; k++) s += pad(r, k, { s: 0, d: 0.4 + (r + k) * 0.05, fx: "pop" });
+    s += T(LX + 7 * LP + 10, LY + 0.6 * LP, `宽度 ${MAXL} = 最长的行`, { size: 18, col: "orange-ink", s: 0, d: 1.2 });
+    const SX = 420, SP = 16, SW = 14, GAP = 10, gw = NR * SP + GAP;
+    s += T(SX, 76, "内存里，按 slot 依次存放：", { size: 16, col: "ink3", s: 1, d: 0.2 });
+    for (let k = 0; k < MAXL; k++) {
+      s += T(SX + k * gw + (NR * SP - 2) / 2, 100, "slot " + k, { size: 14, a: "middle", f: "mono", col: "ink3", s: 1, d: 0.3 + k * 0.12 });
+      for (let r = 0; r < NR; r++) {
+        const o = { s: 1, d: 0.3 + (k * NR + r) * 0.03, r: 2.5 };
+        s += k < LEN[r] ? B(SX + k * gw + r * SP, 110, SW, 34, "", { k: kindOf(OFF[r] + k), ...o }) : B(SX + k * gw + r * SP, 110, SW, 34, "", { k: "ghost", ...o });
+      }
+    }
+    s += ring(SX - 4, 106, NR * SP + 6, 42, "green", { s: 1, d: 1.8 });
+    s += ring(LX - 4, LY - 4, LW + 8, (NR - 1) * LP + LW + 8, "green", { s: 1, d: 1.8 });
+    s += T(SX, 186, "第 1 步：6 个相邻 slot → 一次合并访存", { size: 19, w: 600, col: "green-ink", s: 1, d: 2.1 });
+    s += score(`${per(ELL.bytes)} B`, [["每个非零值"], [`${ELL.slots} 个 slot，${ELL.pad} 个填充（${pct(ELL.pad / ELL.slots)}）`, "red"], [`总共 ${ELL.bytes} B`, "red"], [`稠密：${DENSE.bytes} B`]], { s: 2, d: 0.2 });
+    return s;
+  }
+});
+
+/* 7 · HYB */
+scene({
+  cont: true, id: "hyb", act: 1, title: "HYB 让 ELL 保持窄，溢出的部分交给 COO",
+  steps: [
+    "这些填充全是那一条长行造成的。HYB，也就是混合格式，选一个大多数行都放得下的宽度，这里是 2，ELL 只保留这么宽。",
+    "第 2 行多出来的 5 个元素挪进一个小的 COO 列表，每个元素一个线程；截断线后面的填充也就没了。",
+    "现在 ELL 的 12 个 slot 装了 9 个值、3 个填充，另外还有 5 个 COO 三元组：一共 156 字节，每个非零值大约 11 字节，读内存也仍然能合并。sliced ELL 用另一种办法解决同一个问题：它把每一小组行，只补齐到这一组里最长的那一行。"
+  ],
+  svg() {
+    let s = home() + threads() + slotHead();
+    for (let r = 0; r < NR; r++) for (let k = 0; k < MAXL; k++) {
+      if (k < HK) s += k < LEN[r] ? work(r, k) : pad(r, k);
+      else if (r !== LONG) s += pad(r, k, { x: 1 });
+    }
+    const HX = 880, HY = 310, HP = 40;
+    for (let k = HK; k < MAXL; k++) {
+      const [x, y] = lane(k, LONG), j = k - HK, i = OFF[LONG] + k;
+      s += G(work(LONG, k), { m: 1, md: 0.2 + j * 0.1, mx: HX + j * HP - x, my: HY - y });
+      s += B(HX + j * HP, HY + 40, LW, LW, String(NZ[i][1]), { k: "card", r: LW * 0.14, size: 17, f: "mono", s: 1, d: 1.3 + j * 0.06 });
+      s += B(HX + j * HP, HY + 80, LW, LW, String(LONG), { k: "card", r: LW * 0.14, size: 17, f: "mono", s: 1, d: 1.4 + j * 0.06 });
+    }
+    s += T(HX - 12, HY + 23, "val", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, d: 1.2 });
+    s += T(HX - 12, HY + 63, "col", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, d: 1.3 });
+    s += T(HX - 12, HY + 103, "row", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, d: 1.4 });
+    s += T(HX, HY - 16, `COO：${HYB.over} 个三元组`, { size: 19, w: 600, s: 1, d: 1.1 });
+    const cx = LX + HK * LP - 3;
+    s += L(cx, LY - 30, cx, LY + 5 * LP + LW + 8, { col: "red", sw: 2.5, dash: true, s: 0, d: 0.4 });
+    s += T(cx + 10, LY - 30, `宽度 ${HK}`, { size: 18, w: 600, col: "red", s: 0, d: 0.6 });
+    s += score(`${per(HYB.bytes)} B`, [["每个非零值"], [`ELL：${HYB.slots} 个 slot，${HYB.pad} 个填充`], [`COO：${HYB.over} 个三元组`], [`总共 ${HYB.bytes} B`]], { s: 2, d: 0.2 });
+    s += T(HX - 40, 490, "sliced ELL：每组行", { size: 17, col: "ink2", s: 2, d: 1.4 });
+    s += T(HX - 40, 516, "只补齐到本组最长", { size: 17, col: "ink2", s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 8 · blocks, and 2:4 */
+scene({
+  cont: true, id: "bsr", act: 2, title: "分块格式：多存一些 0，换来稠密的 tile",
+  steps: [
+    "回到整个矩阵。BSR 这类分块格式，把矩阵切成小的稠密 tile，这里是 2 乘 2，只要 tile 里有非零值，就整块存下来。",
+    "有 8 个 tile 符合条件。每个 tile 整块存 4 个值，每个 tile 一个列下标，每一行 tile 一个 offset。这样 14 个非零值要存 32 个值，其中 18 个是 0：一共 176 字节。",
+    "现在一个下标管 4 个值，所以 tile 越满越划算。值用 FP32 时，2 乘 2 的 tile 要超过八分之五满，才比 CSR 每个非零值 8 字节更省；这里的 tile 只有百分之44满。如果非零值是扎堆出现的，tile 就会填满，而稠密的 tile 还能交给 tensor core 去算。",
+    "2:4 稀疏走得更远：硬件把模式定死了，一行里每 4 个值最多 2 个非零，换来的是稀疏 tensor core 最多能把计算速度翻倍。第 2 行的两组分别有 4 个和 3 个非零值，所以这个矩阵得先剪枝才能套进去。这也是为什么 2:4 用在权重上：模型可以通过训练去适应这个模式。"
+  ],
+  svg() {
+    let s = matrix(...HOME, { m: 0, md: 0.2, ...toward(HOME, TILE) });
+    const [X, Y, c] = TILE;
+    let d = "";
+    for (let k = 2; k < NC; k += 2) d += `M${X + k * c} ${Y}V${Y + NR * c}`;
+    for (let r = 2; r < NR; r += 2) d += `M${X} ${Y + r * c}H${X + NC * c}`;
+    s += P(d, { col: "ink3", sw: 1.5, dash: true, s: 0, x: 3, d: 1.0 });
+    TILES.forEach(([br, bc], j) => { s += ring(X + 2 * bc * c - 3, Y + 2 * br * c - 3, 2 * c + 6, 2 * c + 6, "blue", { s: 0, x: 3, d: 1.3 + j * 0.1 }); });
+    TILES.forEach(([br, bc]) => {
+      for (let r = 2 * br; r < 2 * br + 2; r++) for (let k = 2 * bc; k < 2 * bc + 2; k++)
+        if (nzAt(r, k) < 0) s += T(X + (k + 0.5) * c, Y + (r + 0.66) * c, "0", { size: 0.42 * c, a: "middle", f: "mono", col: "red", w: 700, s: 1, x: 3, d: 0.2 });
+    });
+    const SX = 640, TP = 62, MC = 24;
+    s += T(SX, 136, "值，逐个 tile 存放", { size: 16, col: "ink3", s: 1, x: 3, d: 0.4 });
+    TILES.forEach(([br, bc], j) => {
+      let t = "";
+      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+        const i = nzAt(2 * br + a, 2 * bc + b), x = SX + j * TP + b * MC, y = 148 + a * MC;
+        t += i >= 0 ? chip(x + MC / 2, y + MC / 2, MC - 2, i) : B(x + 1, y + 1, MC - 2, MC - 2, "0", { k: "red", r: 3, size: 13, f: "mono" });
+      }
+      s += G(t, { s: 1, x: 3, d: 0.4 + j * 0.08, fx: "pop" });
+      s += cell(SX + j * TP, 212, 2 * MC, String(bc), { s: 1, x: 3, d: 1.0 + j * 0.05 });
+    });
+    TOFF.forEach((v, j) => { s += cell(SX + j * TP, 270, 2 * MC, String(v), { k: "blue", s: 1, x: 3, d: 1.4 + j * 0.05 }); });
+    s += T(SX - 12, 242, "col", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, x: 3, d: 1.0 });
+    s += T(SX - 12, 300, "offsets", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, x: 3, d: 1.4 });
+    s += T(SX, 362, `${NNZ} 个非零值存了 ${BSR.stored} 个值：${BSR.zeros} 个是 0`, { size: 20, s: 1, x: 3, d: 1.8 });
+    s += T(SX, 394, `总共 ${BSR.bytes} B · 每个非零值 ${per(BSR.bytes)} B`, { size: 20, w: 600, s: 1, x: 3, d: 2.1 });
+    s += T(SX, 444, `超过 ${(BREAK * 100).toFixed(1)}% 满才比 CSR 省`, { size: 20, s: 2, x: 3, d: 0.3 });
+    s += T(SX, 476, `这些 tile：${pct(BSR.fill)} 满`, { size: 20, w: 600, col: "red", s: 2, x: 3, d: 0.9 });
+    s += T(SX, 516, "满的 tile → tensor core", { size: 20, w: 600, col: "green-ink", s: 2, x: 3, d: 1.6 });
+    GROUPS.forEach((g, r) => {
+      g.forEach((n, j) => {
+        const e = n > 2 ? -4 : 3;
+        s += ring(X + 4 * j * c + e, Y + r * c + e, 4 * c - 2 * e, c - 2 * e, n > 2 ? "red" : "green", { sw: n > 2 ? 3.5 : 2, s: 3, d: 0.3 + r * 0.08 });
+      });
+      s += T(X + NC * c + 42, Y + (r + 0.62) * c, g.join(" | "), { size: 17, a: "middle", f: "mono", w: 600, col: g.some(n => n > 2) ? "red" : "ink3", s: 3, d: 0.5 + r * 0.08 });
+    });
+    s += T(SX, 170, "2:4 稀疏", { f: "disp", size: 30, w: 700, s: 3, d: 0.2 });
+    s += T(SX, 210, "一行里每 4 个值最多 2 个非零", { size: 20, s: 3, d: 0.5 });
+    s += T(SX, 250, "tensor core 计算最多快 2 倍", { size: 20, col: "green-ink", s: 3, d: 0.9 });
+    s += T(SX, 320, `第 ${LONG} 行：${GROUPS[LONG][0]} 个和 ${GROUPS[LONG][1]} 个 → 得剪枝`, { size: 20, w: 600, col: "red", s: 3, d: 1.4 });
+    s += T(SX, 360, "用在训练时适配它的权重上", { size: 20, col: "ink2", s: 3, d: 1.9 });
+    return s;
+  }
+});
+
+/* 9 · the operation */
+scene({
+  cont: true, id: "ops", act: 2, title: "运算决定了哪些代价要紧",
+  steps: [
+    "哪种格式最好，还要看做什么运算。SpMV 里，每个存下来的字节只用一次，所以每个非零值字节最少的格式最快：CSR 或 HYB，行长度均匀时也可以用 ELL。",
+    "SpMM 是稀疏矩阵乘一个有 k 列的稠密矩阵，每个非零值要用 k 次。它的下标只付一次，却换来 k 倍的计算，而且稠密的 tile 能喂给 tensor core，所以分块格式更划算。",
+    "如果要算转置乘向量，CSR 的行就变成了列：线程得用原子操作把结果分散加到 y 上，除非先把矩阵转换一遍。COO 只要把行数组和列数组对调就行。矩阵还在一个个元素地往里加的时候，COO 便宜的追加最占优；建好以后，再转换成 CSR。"
+  ],
+  svg() {
+    let s = matrix(...TILE, { m: 0, md: 0.2, ...toward(TILE, HOME) });
+    [["SpMV · y = A·x", "每个存下的字节只读一次，换 2 次运算", "字节最少者胜：CSR、HYB；行均匀时 ELL"],
+     ["SpMM · Y = A·X，X 有 k 列", "每个非零值用 k 次：下标只付一次", "稠密 tile 上 tensor core 占优：BSR、blocked ELL"],
+     ["转置 · Aᵀ·x", "CSR 的行变成了列：用原子操作分散写，或先转换", "COO：对调行数组和列数组"]
+    ].forEach(([t, a, b], i) => {
+      const y = 64 + i * 160;
+      s += G(B(400, y, 750, 140, "", { k: "card", r: 14 }) + T(426, y + 44, t, { f: "mono", size: 22, w: 600 }) +
+        T(426, y + 82, a, { size: 19, col: "ink2" }) + T(426, y + 116, b, { size: 19, w: 600, col: "green-ink" }), { s: i, d: i ? 0.1 : 1.0, fx: "rise" });
+    });
+    s += T(70, 340, "构建矩阵时：", { size: 18, col: "ink2", s: 2, d: 1.2 });
+    s += T(70, 370, "先在 COO 里追加，", { size: 18, w: 600, s: 2, d: 1.4 });
+    s += T(70, 400, "建好后一次转成 CSR", { size: 18, w: 600, s: 2, d: 1.6 });
+    return s;
+  }
+});
+
+/* 10 · side by side */
+const ROWS = [
+  ["稠密", (DENSE.bytes / NNZ).toFixed(1), String(DENSE.zeros), "是", "原地写入"],
+  ["COO", per(COO.bytes), "0", "是", "追加"],
+  ["CSR", per(CSR.bytes), "0", "否", `挪动 ${INS.shift} 个`],
+  ["ELL", per(ELL.bytes), String(ELL.pad), "是", "填进空位"],
+  ["HYB", per(HYB.bytes), String(HYB.pad), "是", "追加到 COO"],
+  ["BSR", per(BSR.bytes), String(BSR.zeros), "是", "填入或新增 tile"]
+];
+const BEST = Math.min(...ROWS.map(r => +r[1])), WORST = Math.max(...ROWS.map(r => +r[1]));
+scene({
+  cont: true, id: "compare", act: 2, title: "每种格式都要为那条长行付出代价",
+  steps: [
+    "把这几种格式在这个矩阵上并排放一起。CSR 存的字节最少，每个非零值 10 字节。ELL 因为填充存得最多，BSR 的 tile 里带着 18 个 0。",
+    "可字节数只是其中一列。COO 和 ELL 都是按顺序读内存，CSR 一行一个线程的 kernel 就不是。COO 加元素直接追加，CSR 却要把新元素后面的全部往后挪。",
+    "第 2 行是平均长度的 3 倍，它在每种格式里都要付出代价：COO 里是原子操作，CSR 里是空等的线程，ELL 里是填充，HYB 里是多出来的一个数据结构。"
+  ],
+  svg() {
+    let s = home();
+    const CXS = [600, 760, 915, 1070], top = 96;
+    s += T(70, 330, "FP32 的值，", { size: 17, col: "ink3", s: 0, d: 0.3 }) + T(70, 356, "32 位下标", { size: 17, col: "ink3", s: 0, d: 0.3 });
+    ["B / 非零值", "存下的 0", "合并访存", "加一个元素"].forEach((h, j) => {
+      s += T(CXS[j], top, h, { size: 16, a: "middle", col: "ink3", s: j < 2 ? 0 : 1, d: 0.2 });
+    });
+    ROWS.forEach((row, i) => {
+      const y = 140 + i * 52;
+      s += L(400, y - 30, 1150, y - 30, { col: "line", sw: 1, s: 0, d: 0.1 + i * 0.08 });
+      s += T(410, y, row[0], { f: "mono", size: 21, w: 600, col: i ? "ink" : "ink3", s: 0, d: 0.2 + i * 0.1 });
+      const bc = +row[1] === BEST ? "green-ink" : +row[1] === WORST ? "red" : i ? "ink" : "ink3";
+      s += T(CXS[0], y, row[1], { f: "mono", size: 21, w: 600, a: "middle", col: bc, s: 0, d: 0.4 + i * 0.1 });
+      s += T(CXS[1], y, row[2], { f: "mono", size: 21, a: "middle", col: row[2] === "0" ? "ink" : "red", s: 0, d: 0.6 + i * 0.1 });
+      s += T(CXS[2], y, row[3], { size: 20, a: "middle", col: row[3] === "否" ? "red" : "green-ink", w: 600, s: 1, d: 0.2 + i * 0.1 });
+      s += T(CXS[3], y, row[4], { size: 19, a: "middle", col: row[0] === "CSR" ? "red" : "ink", s: 1, d: 0.5 + i * 0.1 });
+    });
+    s += T(70, 452, `第 ${LONG} 行 = 平均行长的 ${IMB.toFixed(0)} 倍`, { size: 18, w: 600, col: "orange-ink", s: 2, d: 0.2 });
+    s += T(70, 480, "代价：", { size: 18, col: "ink2", s: 2, d: 0.3 });
+    [["COO", "原子操作"], ["CSR", "空等的线程"], ["ELL", "填充"], ["HYB", "多一个 COO"]].forEach(([f, c], j) => {
+      s += B(400 + j * 190, 448, 178, 62, f, { k: "orange", size: 19, sub: c, f: "mono", s: 2, d: 0.5 + j * 0.25, fx: "pop" });
+    });
+    return s;
+  }
+});
+
+/* 11 · the answer */
+scene({
+  id: "takeaways", act: 3, title: "没有哪种格式处处最好：看你的矩阵，也看你的运算",
+  steps: [
+    "回到开头的问题。稀疏格式是在每个非零值的字节数、填充、负载均衡、读内存是否规整、改起来是否便宜之间做取舍。没有哪种格式样样都占优。",
+    "所以要按稀疏模式和运算来选：行长度不均匀的 SpMV 用 CSR 或 HYB，行长度均匀用 ELL，非零值扎堆或者要做 SpMM 用分块格式，矩阵还在构建时用 COO。",
+    "选之前，先量一量你自己的矩阵：每种候选格式每个非零值要多少字节，以及最长的一行除以平均行长。这两个数会告诉你，每种格式要在哪里付出代价。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["没有哪种格式处处最好。", "每种都在字节、填充、负载均衡、访存规整和更新代价之间取舍。", "orange"],
+      ["按稀疏模式和运算来选。", "SpMV 看字节数，SpMM 看稠密 tile，构建时先用 COO 再转换。", "green"],
+      ["先量一量你自己的矩阵。", "每个非零值的字节数，以及最长行 ÷ 平均行长。", "blue"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["朴素求和与它的代价", "block 内的三招", "跨 block", "答案"];
+const RAIL = ["朴素", "Block", "Grid", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here, and the numbers the narration says are checked. */
+const must = (ok, what) => { if (!ok) throw new Error("number check failed: " + what); };
+const fmtN = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const N = 2 ** 24, FB = 4, BYTES = N * FB;                 // the running example: 2^24 FP32 values
+const MB = BYTES / 1e6, BW = 3e12, FLOOR_US = BYTES / BW * 1e6; // an assumed 3 TB/s of memory bandwidth
+const BT = 256, WARP = 32, WPB = BT / WARP;                // threads per block, lanes per warp, warps per block
+const ROUNDS = Math.log2(BT), SYNC_NAIVE = ROUNDS + 1;     // one barrier after the load, one per round
+const ADDS = BT - 1, BUSY = ADDS / (ROUNDS * BT);
+const PASSES = [];                                         // naive: one block per 256 values, again and again
+for (let n = N; n > 1; n = Math.ceil(n / BT)) PASSES.push(Math.ceil(n / BT));
+const NAIVE = { syncs: SYNC_NAIVE * PASSES.reduce((a, b) => a + b, 0), writes: PASSES.reduce((a, b) => a + b, 0), launches: PASSES.length };
+const GRID = 1024, THREADS = GRID * BT, VEC = 4;           // fix 1: a grid that fills the GPU, 128-bit loads
+const PER_THREAD = N / THREADS, LOADS = PER_THREAD / VEC, PER_BLOCK = N / GRID, WARP_BYTES = WARP * VEC * FB;
+const FIX1 = { syncs: SYNC_NAIVE * (GRID + 1), writes: GRID + 1, launches: 2 };
+const SHFL = Math.log2(WARP), OFFS = Array.from({ length: SHFL }, (_, k) => WARP >> (k + 1));
+const FIX3 = { syncs: 1 * (GRID + 1), writes: GRID + 1, launches: 2 };
+/* four block sums, added in different orders in FP32 */
+const PART = [8152.27, 8206.23, 8179.03, 8176.80].map(Math.fround);
+const add32 = (a, b) => Math.fround(a + b);
+const inOrder = o => o.reduce((s, i) => add32(s, PART[i]), 0);
+const ORD1 = [0, 1, 2, 3], ORD2 = [3, 2, 1, 0];
+const RUN1 = inOrder(ORD1), RUN2 = inOrder(ORD2), TREE = add32(add32(PART[0], PART[1]), add32(PART[2], PART[3]));
+const bits = f => { const b = new Float32Array([f]); return "0x" + new Uint32Array(b.buffer)[0].toString(16).toUpperCase(); };
+must(N === 16777216 && MB.toFixed(0) === "67" && FLOOR_US.toFixed(0) === "22", "input");
+must(PASSES.join() === "65536,256,1" && SYNC_NAIVE === 9 && ROUNDS === 8 && ADDS === 255 && Math.round(BUSY * 100) === 12, "naive block");
+must(NAIVE.syncs === 592137 && NAIVE.writes === 65793 && NAIVE.launches === 3, "naive totals");
+must(THREADS === 262144 && PER_THREAD === 64 && LOADS === 16 && WARP_BYTES === 512 && PER_BLOCK === 16384, "grid-stride");
+must(FIX1.syncs === 9225 && FIX1.writes === 1025, "fix 1 totals");
+must(SHFL === 5 && OFFS.join() === "16,8,4,2,1" && WPB === 8 && FIX3.syncs === 1025, "shuffles");
+must(RUN1 !== RUN2 && TREE === RUN2 && bits(RUN1) === "0x46FF94A8" && bits(RUN2) === "0x46FF94A9", "order");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const SX = 60, SWD = 1080, SH = 44, STRIP_Y = 220, HOME_Y = 64;
+function strip(y, o = {}) {                                // the input array
+  let d = "";
+  for (let k = 1; k < 64; k++) d += `M${SX + k * SWD / 64} ${y + 10}V${y + SH - 10}`;
+  return G(B(SX, y, SWD, SH, "", { k: "blue", r: 6 }) + P(d, { col: "blue", sw: 1 }), o);
+}
+const atHome = (o = {}) => strip(HOME_Y, o);
+/* the naive block's tree: one bar per round, a barrier under each */
+const FC = 400, FW = 640, FY = 182, FP = 38, FH = 22;
+const fy = r => FY + r * FP;
+const roundLabel = r => r === 0 ? `读入 ${BT} 个值` : `第 ${r} 轮 · ${BT >> r} 次加法`;
+function funnel(o = {}, at = () => ({})) {
+  let s = `<rect x="60" y="160" width="860" height="360" fill="none"/>`;
+  for (let r = 0; r <= ROUNDS; r++) {
+    const w = Math.max(FW / 2 ** r, 3), y = fy(r) + FH + 8;
+    s += B(FC - w / 2, fy(r), w, FH, "", { k: r ? "green" : "blue", r: 4, ...at(r, 0) });
+    s += L(FC - FW / 2, y, FC + FW / 2, y, { col: "red", sw: 2, dash: true, ...at(r, 1) });
+    s += T(FC + FW / 2 + 20, fy(r) + 17, roundLabel(r), { size: 16, col: "ink2", ...at(r, 2) });
+  }
+  return G(s, o);
+}
+const THUMB = { mx: 215 - 490, my: 205 - 340, ms: 0.36 };   // the funnel's frame, shrunk into the top-left corner
+const thumb = () => `<g transform="translate(${490 + THUMB.mx - THUMB.ms * 490} ${340 + THUMB.my - THUMB.ms * 340}) scale(${THUMB.ms})">${funnel()}</g>`;
+/* the tally on the right, for the whole sum */
+const TROWS = ["barrier", "部分和写入", "launch", "输入读取"];
+const tallyPanel = (o = {}) => B(880, 130, 270, 300, "", { k: "panel", r: 14, ...o }) + T(900, 160, "整个求和", { size: 16, col: "ink3", ...o }) +
+  TROWS.map((t, j) => T(900, 194 + j * 62, t, { size: 17, col: "ink2", ...o })).join("");
+const tvals = v => [v.syncs, v.writes, v.launches];
+function tallyVals(v, o = {}, live = false) {
+  return tvals(v).map((n, j) => live ? T(900, 224 + j * 62, "0", { f: "mono", size: 26, w: 600, count: n, ...o, d: (o.d || 0) + j * 0.2 })
+    : T(900, 224 + j * 62, fmtN(n), { f: "mono", size: 26, w: 600, ...o })).join("") +
+    T(900, 224 + 3 * 62, "一次", { f: "mono", size: 26, w: 600, col: "green-ink", ...o });
+}
+const tally = (v, o = {}) => tallyPanel(o) + tallyVals(v, o);
+/* the warp's shuffles: one row of 32 lanes per step */
+const LX0 = 140, LP = 22, LW = 20, RY0 = 150, RP = 66, RH = 26;
+const lx = i => LX0 + i * LP, ry = k => RY0 + k * RP;
+function shuffles(o = {}, at = () => ({})) {
+  let s = `<rect x="100" y="118" width="760" height="400" fill="none"/>`;
+  s += T(LX0, 136, "__shfl_down_sync(mask, v, offset)", { f: "mono", size: 17, col: "ink2", ...at(0) });
+  for (let k = 0; k <= SHFL; k++) {
+    const act = WARP >> k;
+    let row = "";
+    for (let i = 0; i < WARP; i++) row += B(lx(i), ry(k), LW, RH, "", { k: i < act ? (k === SHFL ? "orange" : k ? "green" : "blue") : "tile", r: 3 });
+    s += G(row, at(k));
+    if (k < SHFL) {
+      let d = "";
+      for (let i = 0; i < act / 2; i++) d += `M${lx(i + act / 2) + LW / 2} ${ry(k) + RH}L${lx(i) + LW / 2} ${ry(k + 1)}`;
+      s += P(d, { col: "blue", sw: 1.2, ...at(k + 1) });
+      s += T(LX0 - 14, (ry(k) + RH + ry(k + 1)) / 2 + 6, "+" + OFFS[k], { size: 16, a: "end", f: "mono", w: 600, col: "blue-ink", ...at(k + 1) });
+    }
+  }
+  return G(s, o);
+}
+const WBX = 60, WBP = 98, WBW = 86, WBY = 160, WBH = 64;  // the block's eight warps
+const SLOT_Y = 300;
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "GPU 上做并行求和，怎样减少同步和访存？",
+  steps: [
+    "这一集只讨论一个问题。数组求和是 GPU 上最简单的并行任务，可最朴素的写法每走一步都要停下来做一次 barrier，还要写出几万个部分和。怎样减少这些同步，减少这些访存？要回答它，我们跟着一次求和，从朴素的 kernel 一路改成快的。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["GPU 上做并行求和，", "怎样减少同步和访存？"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernel 与访存", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the input, and the floor */
+scene({
+  id: "input", act: 0, title: "求和受限于显存，而不是加法",
+  steps: [
+    "贯穿全集的例子：对 N 个 float 求和，N 是 2 的 24 次方，大约 1680 万个。每个 4 字节，一共 67 MB。",
+    "每个 float 只读一次，只参与一次加法：每个字节只摊到四分之一次加法。现在的 GPU 每读一个字节，大约能做 10 次甚至更多的 FP32 运算，所以加法几乎是白送的，求和是在等显存。",
+    "所以下限就是把这 67 MB 读一遍。按每秒 3 TB 算，这大致是近几年数据中心 GPU 的量级，大约要 22 微秒。每一次 barrier、每一次多余的写、每一次多余的 launch，都是叠在这上面的额外开销。"
+  ],
+  svg() {
+    let s = strip(STRIP_Y, { s: 0, d: 0.2, fx: "grow-x" });
+    s += T(SX, STRIP_Y - 24, `N = 2²⁴ = ${fmtN(N)} 个 float`, { f: "disp", size: 28, w: 700, s: 0, d: 0.7 });
+    s += T(SX + SWD, STRIP_Y - 24, `× ${FB} B = ${MB.toFixed(0)} MB`, { f: "disp", size: 28, w: 700, a: "end", s: 0, d: 1.1 });
+    s += T(SX, STRIP_Y + SH + 26, "x[0]", { f: "mono", size: 17, col: "ink3", s: 0, d: 0.7 });
+    s += T(SX + SWD, STRIP_Y + SH + 26, "x[N−1]", { f: "mono", size: 17, a: "end", col: "ink3", s: 0, d: 0.7 });
+    s += B(SX, 330, 500, 90, `每个 ${FB} 字节的 float 一次加法`, { k: "green", size: 24, sub: `每字节 ${1 / FB} 次加法`, s: 1, d: 0.2, fx: "pop" });
+    s += B(640, 330, 500, 90, "GPU：每字节约 10+ 次运算", { k: "blue", size: 24, sub: "按显存带宽算", s: 1, d: 0.7, fx: "pop" });
+    s += B(SX, 450, SWD, 70, `下限：读一遍 ${MB.toFixed(0)} MB · 按 ${BW / 1e12} TB/s ≈ ${FLOOR_US.toFixed(0)} µs`, { k: "amber", size: 24, s: 2, d: 0.2, fx: "rise" });
+    return s;
+  }
+});
+
+/* 2 · the naive block */
+scene({
+  cont: true, id: "tree", act: 0, title: "每个 block 用一棵树求 256 个值的和，每一轮之后都有一次 barrier",
+  steps: [
+    "朴素的 kernel 把数组切成 256 个线程一组的 block，一共 65,536 个 block。每个线程把一个 float 读进 block 的 shared memory，然后整个 block 在 barrier，也就是 syncthreads 处等着，确保每个值都已就位。",
+    "接着按树来加。每一轮，剩下的线程里有一半各加两个值，然后整个 block 在 barrier 处等齐了再进下一轮。256 个值要 8 轮。",
+    "这样每个 block 有 9 次 barrier：读完一次，每轮一次。而且大多数线程都闲着：8 轮、每轮 256 个线程，一共只做 255 次加法，只有百分之12的线程在干活。最后，线程 0 把这个 block 的和写回 global memory。"
+  ],
+  svg() {
+    let s = strip(STRIP_Y, { m: 0, md: 0.1, my: HOME_Y - STRIP_Y });
+    s += B(SX + 2, HOME_Y - 4, 12, SH + 8, "", { k: "orange", r: 3, s: 0, d: 1.0, fx: "pop" });
+    s += L(SX + 2, HOME_Y + SH + 4, FC - FW / 2, fy(0), { col: "orange", sw: 1.5, dash: true, s: 0, d: 1.2 }) + L(SX + 14, HOME_Y + SH + 4, FC + FW / 2, fy(0), { col: "orange", sw: 1.5, dash: true, s: 0, d: 1.2 });
+    s += T(740, 150, `1 个 block = ${BT} 个 float · 共 ${fmtN(PASSES[0])} 个 block`, { size: 18, w: 600, col: "orange-ink", s: 0, d: 1.2 });
+    s += funnel({}, (r, kind) => ({ s: r ? 1 : 0, d: r ? 0.3 + (r - 1) * 0.45 + kind * 0.2 : 1.5 + kind * 0.3 }));
+    s += L(960, fy(0) + FH + 8, 990, fy(0) + FH + 8, { col: "red", sw: 2, dash: true, s: 0, d: 2.0 }) + T(998, fy(0) + FH + 14, "__syncthreads()", { f: "mono", size: 16, col: "red", s: 0, d: 2.0 });
+    s += T(960, 330, "0", { f: "disp", size: 44, w: 750, col: "red", count: SYNC_NAIVE, s: 2, d: 0.2 });
+    s += T(960, 358, "每个 block 的 barrier", { size: 17, col: "ink2", s: 2, d: 0.3 });
+    s += T(960, 420, `${Math.round(BUSY * 100)}%`, { f: "disp", size: 44, w: 750, col: "orange-ink", s: 2, d: 0.8 });
+    s += T(960, 448, "的线程在干活", { size: 17, col: "ink2", s: 2, d: 0.9 });
+    s += T(FC, fy(ROUNDS) + FH + 34, "线程 0 写回 block 的和", { size: 17, a: "middle", w: 600, col: "amber-ink", s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 3 · which threads stay active */
+scene({
+  cont: true, id: "lanes", act: 0, title: "哪些线程在干活，决定了 warp 怎么跑",
+  steps: [
+    "放大看第一轮，这一轮有 128 个线程做加法。如果用交错寻址，干活的是每隔一个的线程，下一轮是每隔三个。8 个 warp 全都在跑，可每个都有一半的 lane 闲着：分支在每个 warp 内部都发生了分歧。",
+    "如果把干活的线程排紧，数据却还是交错放的，它们就会撞上同一个 shared memory bank。顺序寻址把两个问题一起解决：线程 t 把第 t 个和第 t 加 128 个值相加。4 个 warp 满载，另外 4 个什么都不用做，而且相邻的线程读的是相邻的字。"
+  ],
+  svg() {
+    let s = atHome() + funnel({ m: 0, md: 0.2, ...THUMB });
+    s += T(SX, 300, `放大：第 1 轮，${BT / 2} 次加法`, { size: 17, col: "ink2", s: 0, d: 1.2 });
+    const panel = (y0, title, on, o) => {
+      let p = T(470, y0 - 12, title, { size: 18, w: 600, ...o });
+      for (let w = 0; w < WPB; w++) {
+        let row = "";
+        for (let l = 0; l < WARP; l++) row += B(520 + l * 11, y0 + w * 20, 9, 14, "", { k: on(w * WARP + l) ? "solid-blue" : "tile", r: 2 });
+        p += T(510, y0 + w * 20 + 12, "w" + w, { size: 12, a: "end", f: "mono", col: "ink3", ...o }) + G(row, { ...o, d: (o.d || 0) + w * 0.06 });
+      }
+      return p;
+    };
+    s += panel(178, "交错寻址：线程 0、2、4 … 做加法", t => t % 2 === 0, { s: 0, d: 1.0 });
+    s += T(895, 232, `${WPB} 个 warp 都在跑，`, { size: 18, s: 0, d: 1.8 }) + T(895, 256, "每个都闲一半", { size: 18, w: 600, col: "red", s: 0, d: 1.9 });
+    s += T(895, 296, "改成排紧：", { size: 18, s: 1, d: 0.2 }) + T(895, 320, "bank 冲突", { size: 18, w: 600, col: "red", s: 1, d: 0.4 });
+    s += panel(388, `顺序寻址：线程 0 … ${BT / 2 - 1} 做加法`, t => t < BT / 2, { s: 1, d: 0.8 });
+    s += T(895, 440, `${WPB / 2} 个 warp 满载，`, { size: 18, s: 1, d: 1.6 }) + T(895, 464, `${WPB / 2} 个 warp 跳过`, { size: 18, w: 600, col: "green-ink", s: 1, d: 1.7 });
+    s += T(895, 504, "没有 bank 冲突", { size: 18, w: 600, col: "green-ink", s: 1, d: 2.0 });
+    return s;
+  }
+});
+
+/* 4 · the other passes */
+scene({
+  cont: true, id: "passes", act: 0, title: "65,536 个部分和，还得再 launch 两次",
+  steps: [
+    "回到整个数组。65,536 个 block，每个都往 global memory 写一个部分和。",
+    "这些部分和也得加起来，于是第二次 launch 跑 256 个 block，第三次 launch 再跑 1 个。每次 launch 在真正干活之前，都要花上微秒量级的时间，和 22 微秒的下限比，这可不算小。",
+    "加起来：3 次 launch，65,793 次部分和写入，592,137 次 barrier。输入本来就只读了一遍；朴素 kernel 多出来的，全是这些别的开销。"
+  ],
+  svg() {
+    let s = atHome() + thumb();
+    const xs = [60, 345, 630], labels = [`${fmtN(PASSES[0])} 个部分和`, `${fmtN(PASSES[1])} 个部分和`, "1 个和"];
+    xs.forEach((x, j) => {
+      const o = j ? { s: 1, d: 0.3 + (j - 1) * 0.9 } : { s: 0, d: 0.9 };
+      s += B(x, 330, 220, 84, labels[j], { k: j === 2 ? "green" : "amber", size: 23, sub: `第 ${j + 1} 次 launch · ${fmtN(PASSES[j])} 个 block`, ...o, fx: "pop" });
+      if (j) s += AR(xs[j - 1] + 226, 372, x - 6, 372, { col: "ink2", sw: 2, ...o, d: o.d - 0.2 });
+    });
+    s += AR(215, 282, 170, 326, { col: "amber", sw: 2, s: 0, d: 0.5 });
+    s += T(234, 306, "每个 block 一个部分和", { size: 17, col: "amber-ink", s: 0, d: 0.6 });
+    s += T(60, 470, `每次 launch：微秒量级 · 下限：${FLOOR_US.toFixed(0)} µs`, { size: 18, col: "ink2", s: 1, d: 2.2 });
+    s += tallyPanel({ s: 2, d: 0.1, fx: "rise" }) + tallyVals(NAIVE, { s: 2, d: 0.5 }, true);
+    return s;
+  }
+});
+
+/* 5 · fix 1: more work per thread */
+scene({
+  cont: true, id: "gridstride", act: 1, title: "第一招：每个线程先加 64 个 float，再进树",
+  steps: [
+    "第一招：让每个线程多干点活。只 launch 刚好能占满 GPU 的 block 数，这里是 1,024 个，然后让每个线程以整个 grid 为步长，在数组上往前走。",
+    "用 128 位的加载，每个线程一条指令读 4 个 float，一个 warp 一次读 512 个连续字节，所以每次访存都能合并。16 次加载，每个线程拿到 64 个 float，在寄存器里加起来。输入依然只读一遍。",
+    "现在每个 block 的树只跑一次，面对的是 16,384 个值，而不是 256 个。光这一招，就把 barrier 降到 9,225 次，部分和写入降到 1,025 次，只要两次 launch。"
+  ],
+  svg() {
+    let s = atHome() + tallyPanel() + tallyVals(NAIVE, { x: 2 }) + tallyVals(FIX1, { s: 2, d: 0.6 }, true);
+    let d = "";
+    for (let k = 1; k < LOADS; k++) d += `M${SX + k * SWD / LOADS} ${HOME_Y - 6}V${HOME_Y + SH + 6}`;
+    s += P(d, { col: "ink", sw: 2, s: 0, d: 0.3 });
+    for (let k = 0; k < LOADS; k++) s += B(SX + k * SWD / LOADS + 2, HOME_Y + 4, 6, SH - 8, "", { k: "solid-ink", r: 1, s: 0, d: 0.8 + k * 0.06 });
+    s += T(SX, HOME_Y + SH + 26, `线程 0 每一趟读一次：共 ${LOADS} 趟`, { size: 17, w: 600, s: 0, d: 1.3 });
+    s += T(SX, 196, `${fmtN(GRID)} 个 block × ${BT} 个线程 = ${fmtN(THREADS)} 个线程`, { size: 22, w: 600, s: 0, d: 1.6 });
+    for (let t = 0; t < 8; t++) s += B(SX + t * 80, 226, 76, 60, "t" + t, { k: t ? "blue" : "solid-ink", size: 20, f: "mono", sub: `${VEC * FB} B`, s: 1, d: 0.2 + t * 0.08, fx: "pop" });
+    s += T(SX + 8 * 80 + 16, 264, `… t${WARP - 1}`, { size: 20, f: "mono", col: "ink3", s: 1, d: 0.9 });
+    s += P(`M${SX} 298v8H${SX + 760}v-8`, { col: "green", sw: 2, s: 1, d: 1.0, fx: "draw" });
+    s += T(SX, 334, `一个 warp：${WARP} × ${VEC * FB} B = ${WARP_BYTES} B 连在一起 → 合并访存`, { size: 19, w: 600, col: "green-ink", s: 1, d: 1.3 });
+    s += T(SX, 380, `${LOADS} 次加载 × ${VEC} 个 float = 每个线程 ${PER_THREAD} 个 float，在寄存器里加`, { size: 19, s: 1, d: 1.8 });
+    s += T(SX, 410, "输入依然只读一遍", { size: 19, w: 600, col: "green-ink", s: 1, d: 2.1 });
+    s += B(SX, 450, 780, 64, `每 ${fmtN(PER_BLOCK)} 个值才跑一次树，而不是每 ${BT} 个`, { k: "amber", size: 22, s: 2, d: 0.1, fx: "rise" });
+    return s;
+  }
+});
+
+/* 6 · fix 2: shuffles */
+scene({
+  cont: true, id: "shuffle", act: 1, title: "第二招：一个 warp 用 5 次 shuffle 加完 32 个寄存器",
+  steps: [
+    "第二招：树的上半截在寄存器里做。现在每个线程手里有一个和。shuffle 让一个 lane 直接读同一个 warp 里另一个 lane 的寄存器：偏移是 16 时，lane i 加上 lane i 加 16 手里的值。",
+    "然后偏移依次是 8、4、2、1。5 次 shuffle 之后，lane 0 就拿到了整个 warp 的和。全程不用 shared memory，也没有整个 block 的 barrier：warp 里的 lane 直接交换寄存器。"
+  ],
+  svg() {
+    let s = atHome() + tally(FIX1);
+    s += shuffles({}, k => k <= 1 ? { s: 0, d: 0.3 + k * 0.7 } : { s: 1, d: (k - 2) * 0.5 });
+    s += T(LX0, 544, `${SHFL} 次 shuffle · 只用寄存器 · 不用 shared memory · 没有 barrier`, { size: 18, w: 600, col: "green-ink", s: 1, d: 2.0 });
+    s += T(lx(0) + LW + 10, ry(SHFL) + 19, "lane 0：整个 warp 的和", { size: 17, w: 600, col: "orange-ink", s: 1, d: 1.8 });
+    return s;
+  }
+});
+
+/* 7 · fix 3: one slot per warp */
+scene({
+  cont: true, id: "slots", act: 1, title: "第三招：每个 warp 一个 shared 槽位，每个 block 一次 barrier",
+  steps: [
+    "第三招：把各个 warp 合起来。block 里的 8 个 warp，每个都在 lane 0 留下一个和，写进 shared memory 里属于自己的槽位：只有 8 个槽位，而不是 256 个值。",
+    "一次 syncthreads，确保 8 个槽位都写好了。然后 warp 0 把它们读出来，再 shuffle 一轮，最后由线程 0 把 block 的和写回 global memory，只写一次。",
+    "所以每个 block 现在只有 1 次 barrier，而不是 9 次：整个求和一共 1,025 次 barrier，部分和写入仍是 1,025 次。"
+  ],
+  svg() {
+    let s = atHome() + tallyPanel() + tallyVals(FIX1, { x: 2 }) + tallyVals(FIX3, { s: 2, d: 0.4 }, true);
+    s += shuffles({ m: 0, md: 0.2, mx: WBX + WBW / 2 - 480, my: WBY + WBH / 2 - 318, ms: WBW / 760 });
+    for (let w = 0; w < WPB; w++) {
+      const x = WBX + w * WBP, o = { s: 0, d: 1.0 + w * 0.08 };
+      s += B(x, WBY, WBW, WBH, "warp " + w, { k: "card", size: 17, f: "mono", ...o, fx: "pop" });
+      s += AR(x + WBW / 2, WBY + WBH + 4, x + WBW / 2, SLOT_Y - 4, { col: "green", sw: 2, ...o, d: o.d + 0.5 });
+      s += B(x + 13, SLOT_Y, 60, 40, "Σ" + w, { k: "green", size: 17, f: "mono", ...o, d: o.d + 0.8, fx: "pop" });
+    }
+    s += T(SX, 364, `shared memory：${WPB} 个槽位，每个 warp 一个`, { size: 17, col: "ink2", s: 0, x: 1, d: 2.0 });
+    s += L(SX, 388, 840, 388, { col: "red", sw: 2.5, dash: true, s: 1, d: 0.2 });
+    s += T(840, 380, "一次 __syncthreads()", { size: 16, f: "mono", a: "end", col: "red", s: 1, d: 0.3 });
+    for (let w = 0; w < WPB; w++) s += L(WBX + w * WBP + 43, SLOT_Y + 44, 225, 430, { col: "green", sw: 1.3, s: 1, d: 0.7 + w * 0.05 });
+    s += B(SX, 430, 330, 60, `warp 0：shuffle 这 ${WPB} 个和`, { k: "green", size: 19, s: 1, d: 1.0, fx: "pop" });
+    s += AR(396, 460, 464, 460, { col: "amber", sw: 2, s: 1, d: 1.5 });
+    s += B(470, 430, 370, 60, "线程 0：写一次 global", { k: "amber", size: 19, s: 1, d: 1.7, fx: "pop" });
+    return s;
+  }
+});
+
+/* 8 · across blocks */
+scene({
+  cont: true, id: "across", act: 2, title: "跨 block：一次原子加，或者一个部分和加第二趟",
+  steps: [
+    "还剩 1,024 个 block 的和。第一种做法：每个 block 做一次 atomicAdd，加到同一个总和上。只要一次 launch，前提是先把总和清零。",
+    "另一种：每个 block 写出自己的部分和，再 launch 一个只有 1 个 block 的 kernel，按固定顺序把这 1,024 个部分和加起来。也可以放进同一个 kernel：让最后一个完成的 block 去加。",
+    "和朴素 kernel 比：barrier 从 592,137 次降到 1,025 次，部分和写入从 65,793 次降到 1,025 次，launch 从 3 次降到 2 次，用原子加就是 1 次。两种做法都只读一遍输入。"
+  ],
+  svg() {
+    let s = atHome() + tally(FIX3);
+    const row = (y, o) => Array.from({ length: 14 }, (_, j) => B(SX + j * 44, y, 36, 30, "", { k: "green", r: 4, ...o, d: (o.d || 0) + j * 0.03 })).join("") +
+      T(SX + 14 * 44 + 4, y + 22, "…", { size: 20, col: "ink3", ...o });
+    s += T(SX, 168, "A · 每个 block 一次 atomicAdd", { size: 21, w: 600, s: 0, d: 0.2 });
+    s += row(186, { s: 0, d: 0.4 });
+    for (let j = 0; j < 14; j++) s += L(SX + j * 44 + 18, 220, 360, 262, { col: "orange", sw: 1.2, s: 0, d: 0.9 + j * 0.03 });
+    s += B(290, 262, 140, 40, "总和", { k: "orange", size: 19, f: "mono", s: 0, d: 1.3, fx: "pop" });
+    s += T(460, 280, `1 次 launch · ${fmtN(GRID)} 次原子加`, { size: 18, s: 0, d: 1.5 }) + T(460, 302, "（先把总和清零）", { size: 15, col: "ink3", s: 0, d: 1.6 });
+    s += T(SX, 362, "B · 每个 block 一个部分和，再加第二趟", { size: 21, w: 600, s: 1, d: 0.2 });
+    s += row(380, { s: 1, d: 0.4 });
+    s += T(SX + 14 * 44 + 30, 402, `${fmtN(GRID)} 个部分和`, { size: 17, col: "ink2", s: 1, d: 0.8 });
+    s += AR(360, 416, 360, 446, { col: "ink2", sw: 2, s: 1, d: 1.0 });
+    s += B(170, 450, 380, 46, "第 2 次 launch：1 个 block，固定顺序", { k: "blue", size: 18, s: 1, d: 1.2, fx: "pop" });
+    s += T(570, 480, "或者：让最后完成的 block", { size: 16, col: "ink3", s: 1, d: 1.8 }) + T(570, 500, "来加，只用一个 kernel", { size: 16, col: "ink3", s: 1, d: 1.8 });
+    [NAIVE.syncs, NAIVE.writes, NAIVE.launches].forEach((n, j) => { s += T(1135, 224 + j * 62, "原来 " + fmtN(n), { size: 15, a: "end", col: "red", s: 2, d: 0.3 + j * 0.3 }); });
+    s += T(1135, 224 + 3 * 62, "不变", { size: 15, a: "end", col: "ink3", s: 2, d: 1.2 });
+    return s;
+  }
+});
+
+/* 9 · the order of atomics */
+scene({
+  cont: true, id: "order", act: 2, title: "原子加的顺序，可能改变最后一位",
+  steps: [
+    "这两种做法算出的 bit 不一定相同。浮点加法每加一次都要舍入，所以加的顺序会改变结果。假设 4 个 block 算完的和是这些。",
+    "用 atomicAdd，顺序取决于哪个 block 先完成。一次运行按 0、1、2、3 的顺序加，另一次按 3、2、1、0。两个总和的最后一位不一样。",
+    "两趟的做法每次都按同一棵树来加，所以每次运行都得到相同的 bit，前提是同一块 GPU、同一份代码。这就是为什么像 CUB 这样的库，求和默认是两次运行结果一致的，同时把原子加作为更快的选项，留给不在乎最后几位的场合。"
+  ],
+  svg() {
+    let s = atHome() + tally(FIX3);
+    s += T(SX, 168, "FP32 每加一次都要舍入", { size: 22, w: 600, s: 0, d: 0.3 });
+    PART.forEach((p, j) => { s += B(SX + j * 195, 190, 175, 62, p.toFixed(2), { k: "card", size: 22, f: "mono", sub: "block " + j, s: 0, d: 0.6 + j * 0.15, fx: "pop" }); });
+    const line = (y, head, v, col, o) => T(SX, y, head, { size: 19, ...o }) +
+      T(SX, y + 34, `${v.toFixed(6)}   ${bits(v)}`, { f: "mono", size: 24, w: 600, col, ...o, d: (o.d || 0) + 0.4 });
+    s += line(300, `第 1 次运行 · 原子加到达顺序 ${ORD1.join("、")}`, RUN1, "red", { s: 1, d: 0.2 });
+    s += line(384, `第 2 次运行 · 原子加到达顺序 ${ORD2.join("、")}`, RUN2, "red", { s: 1, d: 1.0 });
+    s += T(620, 352, "最后一位不同", { size: 18, w: 600, col: "red", s: 1, d: 1.8 });
+    s += line(468, "两趟 · 总是 (0 + 1) + (2 + 3)", TREE, "green-ink", { s: 2, d: 0.2 });
+    s += T(620, 502, "每次都一样", { size: 18, w: 600, col: "green-ink", s: 2, d: 1.0 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "takeaways", act: 3, title: "读一遍，在寄存器里加，每个 block 同步一次、写一次",
+  steps: [
+    "回到开头的问题。求和受限于显存，所以第一件事是满带宽地把输入读一遍：每个线程处理很多 float，用 128 位的合并加载，block 数在一千左右。",
+    "然后让加法留在寄存器里：每个线程先加自己的，再在 warp 内 shuffle。这样每个 block 只剩一次 barrier，用来通过每个 warp 一个 shared 槽位把各个 warp 合起来。",
+    "最后，每个 block 只写一次：如果最后几位可以变，就做一次 atomicAdd；如果每次运行都必须得到相同的 bit，就写一个部分和，再用固定顺序的第二趟加起来。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["满带宽地把输入读一遍。", "每个线程处理很多 float，128 位合并加载，约 1,000 个 block。", "blue"],
+      ["在寄存器里加；每个 block 只同步一次。", "线程内先求和，warp 内 shuffle，每个 warp 一个 shared 槽位。", "green"],
+      ["每个 block 只写一次。", "一次 atomicAdd；要 bit 一致，就写部分和再按固定顺序加第二趟。", "orange"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})()
+];
+
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("qv-stage"), tabs = $("qv-tabs"), dots = $("qv-dots");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let ci = 0, fi = 0, playing = !reduce, timer = 0;
+  const flat = [];
+  SPEC.chapters.forEach((c, i) => c.frames.forEach((f, j) => flat.push([i, j])));
+  function draw(sc, from, to) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("class", "active");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.innerHTML = `<g>${sc.svg()}</g>`;
+    const items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    const set = k => items.forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        el.classList.toggle("on", (d.s == null || +d.s <= k) && (d.x == null || k < +d.x));
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+      if (d.count != null) el.textContent = d.fmt.replace("{}", Number(d.count).toLocaleString("en-US", { minimumFractionDigits: +(d.dec || 0), maximumFractionDigits: +(d.dec || 0) }));
+    });
+    set(from);
+    stage.replaceChildren(svg);
+    if (reduce) set(to); else requestAnimationFrame(() => requestAnimationFrame(() => set(to)));
+  }
+  function show(i, j) {
+    ci = i; fi = j;
+    const c = SPEC.chapters[i], f = c.frames[j];
+    const sc = SCENES_BY[i].find(s => s.id === f.scene);
+    const prev = j > 0 ? c.frames[j - 1] : null;
+    const from = prev && prev.scene === f.scene && prev.step < f.step ? prev.step : -1;
+    draw(sc, from, f.step);
+    $("qv-title").textContent = f.title;
+    $("qv-say").textContent = f.say;
+    $("qv-full").href = c.href;
+    [...tabs.children].forEach((b, k) => k === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"));
+    dots.replaceChildren(...c.frames.map((_, k) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = k + 1; b.setAttribute("aria-label", `${UI.next} ${k + 1}`);
+      if (k === j) b.setAttribute("aria-current", "true");
+      b.onclick = () => { stop(); show(i, k); };
+      return b;
+    }));
+    const n = flat.findIndex(([a, b]) => a === i && b === j);
+    $("qv-count").textContent = `${n + 1} ${UI.of} ${flat.length}`;
+    arm();
+  }
+  function step(d) { const n = flat.findIndex(([a, b]) => a === ci && b === fi); const [i, j] = flat[(n + d + flat.length) % flat.length]; show(i, j); }
+  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(22000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
+  function stop() { playing = false; clearTimeout(timer); $("qv-play").textContent = UI.play; }
+  $("qv-play").textContent = playing ? UI.pause : UI.play;
+  $("qv-play").onclick = () => { if (playing) stop(); else { playing = true; $("qv-play").textContent = UI.pause; step(1); } };
+  $("qv-prev").onclick = () => { stop(); step(-1); };
+  $("qv-next").onclick = () => { stop(); step(1); };
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { stop(); step(1); }
+    else if (e.key === "ArrowLeft") { stop(); step(-1); }
+    else if (e.key === "p" || e.key === "P") $("qv-play").click();
+  });
+  SPEC.chapters.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = c.label;
+    b.onclick = () => { stop(); show(i, 0); };
+    tabs.appendChild(b);
+  });
+  show(0, 0);
+})();
+
+</script>
+</body>
+</html>

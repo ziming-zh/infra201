@@ -1,0 +1,2527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU kernels and memory · Quick version · Infra 201</title>
+<meta name="description" content="The kernel and memory episodes in one pass, a few frames each and in order: how to judge a kernel&#x27;s bandwidth, when double buffering hides memory latency, how far a cache hit rate can rise, what each sparse matrix format pays for, and how to cut the syncs and writes of a parallel sum. Each chapter links to its full narrated episode.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+
+body{margin:0;background:var(--bg)}
+.qv{width:min(1100px,calc(100vw - 32px));margin:0 auto;padding:18px 0 48px}
+.qv-head{display:flex;justify-content:space-between;align-items:center;font:500 13px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-head a{color:var(--ink-3);text-decoration:none}.qv-head a:hover{color:var(--accent)}
+.qv-head .lang a{margin-left:12px}.qv-head .lang a[aria-current]{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:3px}
+.qv h1{font:750 clamp(26px,3.4vw,40px)/1.15 var(--f-disp);margin:22px 0 8px;color:var(--ink)}
+.qv .lede{font:400 16px/1.6 var(--f-body);color:var(--ink-2);margin:0 0 18px;max-width:780px}
+.qv-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.qv-tabs button{font:500 13px/1 var(--f-body);padding:8px 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--ink-2);cursor:pointer}
+.qv-tabs button[aria-current]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.qv .stage{cursor:default}
+.qv .stage svg{opacity:1;visibility:visible;transform:none}
+.qv-cap{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;margin-top:12px}
+.qv-cap h2{font:650 19px/1.35 var(--f-disp);margin:0;color:var(--ink)}
+.qv-cap p{grid-column:1/-1;font:400 16px/1.65 var(--f-body);color:var(--ink-2);margin:0;min-height:3.3em}
+.qv-cap .full{font:500 13px/1.4 var(--f-body);color:var(--accent);text-decoration:none;white-space:nowrap}
+.qv-ctrl{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+.qv-ctrl button{height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--ink);cursor:pointer;font:500 13px/1 var(--f-body);padding:0 10px}
+.qv-dots{display:flex;gap:5px;margin-left:6px}
+.qv-dots button{width:26px;min-width:26px;height:26px;border-radius:50%;padding:0;font:500 11px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-dots button[aria-current]{background:var(--accent);border-color:var(--accent);color:var(--paper)}
+.qv-count{margin-left:auto;font:500 12px/1 var(--f-ui-mono);color:var(--ink-3)}
+</style>
+</head>
+<body>
+<main class="qv">
+  <div class="qv-head"><a href="../../">← Infra 201</a>
+    <span class="lang"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></span></div>
+  <h1>GPU kernels and memory</h1>
+  <p class="lede">The kernel and memory episodes in one pass, a few frames each and in order: how to judge a kernel&#x27;s bandwidth, when double buffering hides memory latency, how far a cache hit rate can rise, what each sparse matrix format pays for, and how to cut the syncs and writes of a parallel sum. Each chapter links to its full narrated episode.</p>
+  <nav class="qv-tabs" id="qv-tabs" aria-label="GPU kernels and memory"></nav>
+  <div class="stage" id="qv-stage"></div>
+  <div class="qv-cap"><h2 id="qv-title"></h2><a class="full" id="qv-full" href="#">Watch the full episode →</a><p id="qv-say" aria-live="polite"></p></div>
+  <div class="qv-ctrl">
+    <button type="button" id="qv-prev" aria-label="Previous frame">←</button>
+    <button type="button" id="qv-play"></button>
+    <button type="button" id="qv-next" aria-label="Next frame">→</button>
+    <span class="qv-dots" id="qv-dots"></span>
+    <span class="qv-count" id="qv-count"></span>
+  </div>
+</main>
+<script>
+"use strict";
+
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+
+const UI = {"home": "← Infra 201", "play": "Play", "pause": "Pause", "prev": "Previous frame", "next": "Next frame", "full": "Watch the full episode →", "kind": "Quick version", "of": "of"};
+const SPEC = {"chapters": [{"label": "Effective bandwidth", "href": "../../episodes/effective-bandwidth/", "frames": [{"scene": "peak", "step": 2, "title": "200 GB/s is 40% of the rated 500, but 44% of a measured copy", "say": "A kernel reads 400 MB in 2 ms: 200 GB/s, 40% of the rated 500 GB/s. But 500 assumes every cycle moves data, and even a copy reaches only 85–95%; say one measures 450 GB/s here, and the kernel is at 44%."}, {"scene": "roofline", "step": 2, "title": "The kernel is memory-bound, so bandwidth is the right yardstick", "say": "At 20 TFLOP/s and 500 GB/s, the roofline's ridge sits at 40 FLOPs per byte. A multiply and an add per 4-byte value is 0.5 FLOPs per byte, far to the left: memory sets the limit."}, {"scene": "bytes", "step": 3, "title": "Scattered reads move 8× the bytes; this kernel wastes none", "say": "Memory moves whole 32-byte sectors: 32 neighbouring floats use all 128 bytes fetched, while scattered reads fetch 1,024 bytes for 128 used. A profiler reports about 400 MB of DRAM traffic here, so no bytes are wasted."}, {"scene": "launch", "step": 1, "title": "At 2 ms, the fixed costs are a rounding error", "say": "Launch and tail cost about 5 µs, 0.25% of 2 ms. They would decide a small kernel: 4 MB takes 9 µs to read at 450 GB/s, and with 5 µs more the best it can reach is 288 GB/s."}, {"scene": "inflight", "step": 2, "title": "Bandwidth = bytes in flight ÷ latency", "say": "A load takes about 500 ns to come back, so streaming 450 GB/s needs 225 KB of loads in flight at every moment. Run backwards, 200 GB/s means only about 100 KB: the kernel doesn't keep enough loads in flight."}, {"scene": "per-sm", "step": 2, "title": "Wider loads put more bytes in flight per thread", "say": "Over 40 SMs that is 5.6 KB in flight per SM: about 1,400 threads with 4-byte loads, about 350 with 16-byte loads. So: wider loads, several loads issued before the first is used, and enough occupancy."}, {"scene": "takeaways", "step": 2, "title": "Not yet: 44% of what this GPU can actually stream", "say": "So 200 GB/s is not yet good: the kernel is memory-bound and uses 44% of what a copy reaches. Judge bandwidth against a measured copy, only left of the ridge, and let the gap point to bytes moved, fixed costs or, as here, bytes in flight."}]}, {"label": "Double buffering", "href": "../../episodes/double-buffering/", "frames": [{"scene": "overlap", "step": 2, "title": "Two buffers overlap the next load with this compute", "say": "Issuing the next load early is what double buffering does. A block loads each tile in L = 4 units and computes on it in C = 3; with a second buffer the next load runs under this compute, and 8 tiles take 35 units instead of 56, 1.6 times faster."}, {"scene": "async", "step": 2, "title": "The load must be issued early and waited on late", "say": "If each thread stores its load straight into shared memory, the warp stalls and load and compute still take turns. The loop must issue the next load, compute, and only then wait: with a register prefetch, cp.async on Ampere and newer, or TMA on Hopper and newer."}, {"scene": "ratio", "step": 3, "title": "Only the shorter of L and C is hidden", "say": "Each tile now costs the larger of L and C: 1.75× faster at L = 4 and C = 3, at most 2× when L = C, and only 1.17× at L = 6 and C = 1. When loads dominate and the memory bus is full, no schedule helps; only moving fewer bytes does."}, {"scene": "fill", "step": 2, "title": "With few tiles, filling and draining the pipeline dominates", "say": "The first load and the last compute have nothing to hide under, so 2 tiles gain only 1.27×, 8 tiles 1.6× and 64 tiles 1.73×, never quite 1.75. A short K, or a split-K kernel, sits at the left of this curve."}, {"scene": "warps", "step": 2, "title": "Other blocks on the SM may already hide the wait", "say": "An SM usually runs several blocks. Two single-buffered blocks share the math units, one computing while the other loads, at 3.5 units per tile; three reach 3, which is C, faster than one double-buffered block's 4."}, {"scene": "occupancy", "step": 1, "title": "A second buffer can cost the blocks that were hiding the wait", "say": "Two buffers double the shared memory per block: with 48 KiB tiles and 160 KiB per SM, three blocks fit with one buffer and only one with two. Here the second buffer makes the loop a third slower."}, {"scene": "takeaways", "step": 2, "title": "It hides the shorter of L and C, when nothing else already does", "say": "Double buffering turns L + C per tile into the larger of the two, when the next load can be issued a tile early. Check L : C, the tile count and the occupancy first; and however many stages, no schedule gets past the memory bandwidth."}]}, {"label": "Cache hit rate", "href": "../../episodes/cache-hit-rate/", "frames": [{"scene": "kernel", "step": 2, "title": "Each block reads a panel of X and one of W: 1,536 MiB from L2", "say": "Fewer DRAM bytes is what a cache hit buys. In an FP16 multiply of 512 tokens of X by an 8192 × 8192 W, 512 blocks each read a 1 MiB panel of X and a 2 MiB panel of W: 1,536 MiB requested from L2, at a 66% hit rate."}, {"scene": "compulsory", "step": 1, "title": "Every byte has to cross from DRAM once: the floor is 144 MiB", "say": "The 34% that miss, 520 MiB, go to DRAM, and DRAM bytes are what cost time. X, W and Y must each cross once, 8 + 128 + 8 = 144 MiB, so at least 136 MiB of reads miss and the hit rate can't pass 91%."}, {"scene": "gap", "step": 1, "title": "Measured traffic is 3.7 times the floor", "say": "Nsight Compute measures 520 MiB read and 8 written: 528 MiB, 3.7 times the floor. Only the 384 MiB above the floor, W read again, can still become hits."}, {"scene": "reuse", "step": 2, "title": "A W panel is needed again after it has left the L2", "say": "Launched row by row, 128 blocks at a time, each wave needs all 64 W panels, and 130 MiB pass through a 50 MiB L2 before the next wave uses them again. With a reuse distance that large, each of the 4 waves reads W from DRAM: 512 MiB instead of 128."}, {"scene": "order", "step": 2, "title": "Launch the blocks that share a panel together", "say": "Launched column by column, the 8 blocks sharing a W panel run together and X's reuse distance shrinks to 40 MiB: traffic falls to the 144 MiB floor, and the hit rate rises from 66% to 91%. In general: tile the loops, swizzle the blocks, or keep hot data with an L2 persistence window."}, {"scene": "roofline", "step": 2, "title": "More hits help only while the kernel is memory-bound", "say": "Moving 528 MiB at 3.3 TB/s takes 168 µs, the math only 69: memory-bound, so the re-reads cost real time. At the 144 MiB floor the bytes take 46 µs and the kernel turns compute-bound, up to 2.4× faster; from there, more hits buy nothing."}, {"scene": "takeaways", "step": 2, "title": "The hit rate can rise only as far as traffic is above the floor", "say": "Here that is from 66% to at most 91%. Find what makes the gap, whether reuse after eviction, partly used sectors or other work in the same L2; a kernel still memory-bound at its floor can only move fewer bytes."}]}, {"label": "Sparse matrix formats", "href": "../../episodes/sparse-matrix-formats/", "frames": [{"scene": "spmv", "step": 2, "title": "SpMV reads 8 bytes for every 2 flops", "say": "SpMV is one such kernel: each non-zero costs 2 flops but at least 8 bytes, a value and its column index, so a format's bytes per non-zero set the speed. The example: a 6 × 8 matrix with 14 non-zeros, seven of them in row 2."}, {"scene": "coo", "step": 2, "title": "COO stores one triple per non-zero", "say": "COO stores a value, a column and a row for each non-zero: 12 bytes each, 168 in all, and a new entry just goes on the end. With one thread per non-zero, row 2's seven adds collide on y[2], so they need atomics or a sort by row."}, {"scene": "csr", "step": 3, "title": "CSR replaces the row array with row offsets", "say": "CSR keeps only where each row starts, 7 offsets for 6 rows: 140 bytes, 10 per non-zero, the fewest so far. The price is in updates: adding one entry to row 0 shifts the 12 entries after it and bumps 6 offsets."}, {"scene": "warp", "step": 2, "title": "One thread per row waits for the longest row", "say": "With one thread per row, the warp runs 7 steps, as long as row 2, and only 14 of 42 lane-steps do work, because the longest row is 3 times the mean. The first step reads entries 0, 2, 3, 10, 12 and 13: not coalesced."}, {"scene": "ell", "step": 2, "title": "ELL pads every row to the longest one", "say": "ELL turns those idle lanes into storage: every row is padded to 7 slots, stored slot by slot, so each step reads neighbouring slots, coalesced. But 28 of the 42 slots are padding: 336 bytes, 24 per non-zero, more than the 192-byte dense matrix."}, {"scene": "compare", "step": 2, "title": "Every format pays for the long row somewhere", "say": "Side by side, CSR stores the fewest bytes, 10 per non-zero, and ELL the most; HYB, ELL cut at width 2 plus a COO tail for row 2, takes about 11 with coalesced reads. Row 2, three times the mean row, costs something in every format: atomics, idle threads, padding or a second structure."}, {"scene": "takeaways", "step": 2, "title": "No format wins everywhere: measure your matrix and your operation", "say": "Pick by the pattern and the operation: CSR or HYB for SpMV on uneven rows, ELL when rows are even, blocks when non-zeros cluster or for SpMM, COO while building. Before choosing, measure the bytes per non-zero and the longest row over the mean."}]}, {"label": "Parallel reduction", "href": "../../episodes/parallel-reduction/", "frames": [{"scene": "input", "step": 2, "title": "The sum is limited by memory, not by adds", "say": "Bytes, idle threads and atomics also decide the simplest kernel of all, a sum. Summing 2²⁴ floats does a quarter of an add per byte, so the adds are nearly free: the floor is reading 67 MB once, about 22 µs at 3 TB/s."}, {"scene": "tree", "step": 2, "title": "Each block sums 256 values in a tree, with a barrier after every round", "say": "The naive kernel gives each of 65,536 blocks 256 floats to add in a tree: 9 barriers per block, with only 12% of the threads busy. Its partial sums need two more launches: 3 launches, 65,793 partial writes and 592,137 barriers in all."}, {"scene": "gridstride", "step": 2, "title": "Fix 1: each thread sums 64 floats before the tree", "say": "Launch only 1,024 blocks and let each thread stride across the array with 128-bit loads: 16 coalesced loads give it 64 floats, summed in a register. The tree now runs once per 16,384 values: 9,225 barriers and 1,025 partial writes, in two launches."}, {"scene": "shuffle", "step": 1, "title": "Fix 2: a warp sums 32 registers in five shuffles", "say": "A shuffle lets a lane read another lane's register in the same warp. With offsets 16, 8, 4, 2 and 1, lane 0 holds the warp's sum after five shuffles, with no shared memory and no barrier."}, {"scene": "slots", "step": 2, "title": "Fix 3: one shared slot per warp, one barrier per block", "say": "Each of the block's 8 warps writes its sum to its own shared slot; after one __syncthreads, warp 0 shuffles the 8 sums and thread 0 writes once. That is 1,025 barriers for the whole sum, one per block."}, {"scene": "order", "step": 2, "title": "Atomic order can change the last bit", "say": "The 1,024 block sums can go into one total by atomicAdd, or through a fixed-order second pass. Float adds round, so atomics arriving in another order can change the last bit, while two passes give the same bits on every run."}, {"scene": "takeaways", "step": 2, "title": "Read once, add in registers, sync once and write once per block", "say": "Read the input once at full bandwidth, many floats per thread with 128-bit coalesced loads; add in registers and warp shuffles, with one barrier per block; and write once per block, by atomicAdd, or by a fixed-order second pass when every run must give the same bits."}]}]};
+const SCENES_BY = [
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["The arithmetic", "What could explain the gap", "The answer"];
+const RAIL = ["Arithmetic", "Checks", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. GB, MB and KB are decimal, as in bandwidth specs. */
+const NV = 100e6, BPV = 4;                         // the kernel: sum of squares of 100 million FP32 values
+const BYTES = NV * BPV, MB = BYTES / 1e6;          // 400 MB read
+const T_MS = 2;
+const BW = BYTES / (T_MS / 1000) / 1e9;            // 200 GB/s
+const PINS = 320, GBPS = 12.5, NOM = PINS * GBPS / 8;   // a 500 GB/s memory: bus width × data rate
+const PCT_NOM = BW / NOM * 100;                    // 40%
+const MIB = 400 * 2 ** 20, BW_MIB = MIB / (T_MS / 1000) / 1e9;   // if "400 MB" meant 400 MiB
+const ACH = 0.9 * NOM;                             // a streaming copy measured on this GPU (illustrative): 450 GB/s
+const PCT_ACH = BW / ACH * 100;                    // 44%
+const PEAK_TF = 20, RIDGE = PEAK_TF * 1000 / NOM;  // 20 TFLOP/s (illustrative) → ridge at 40 FLOPs per byte
+const FPV = 2, AI = FPV / BPV;                     // a multiply and an add per 4-byte value: 0.5 FLOPs per byte
+const GFLOPS = FPV * NV / (T_MS / 1000) / 1e9;     // 100 GFLOP/s achieved
+const WARP = 32, SECTOR = 32, COAL = WARP * BPV, COAL_S = COAL / SECTOR, SCAT = WARP * SECTOR;   // 128 B in 4 sectors; 1,024 B
+const FIX = 5, FIX_PCT = FIX / (T_MS * 1000) * 100;    // µs of launch and tail (illustrative); 0.25% of 2 ms
+const SMALL_MB = 4, T_SMALL = SMALL_MB * 1e6 / (ACH * 1e9) * 1e6, BW_SMALL = SMALL_MB * 1e6 / ((T_SMALL + FIX) / 1e6) / 1e9;   // 8.9 µs; 288 GB/s
+const LAT = 500;                                   // ns, illustrative DRAM latency
+const INFL = ACH * LAT, INFL_NOW = BW * LAT;       // GB/s × ns = bytes: 225 KB and 100 KB in flight
+const SMS = 40, PER_SM = INFL / SMS, THR4 = PER_SM / 4, THR16 = PER_SM / 16;   // 5.6 KB per SM; 1,406 or 352 threads
+const PKT = 12500, NPK = Math.round(INFL / PKT), NPK_NOW = Math.round(INFL_NOW / PKT);   // packets drawn in the pipe
+const f1 = v => String(Math.round(v * 10) / 10), f0 = v => String(Math.round(v));
+const kb = b => f1(b / 1000) + " KB", nice = v => Math.round(v).toLocaleString("en-US");
+
+/* Pictures that carry over are drawn by one function, at one place. A main picture that is done
+   shrinks into the corner slot; FRAME pins a moving group's box to the stage, so it scales about the centre. */
+const FRAME = '<rect x="0" y="0" width="1200" height="675" fill="none" stroke="none"/>';
+const dl = (o, dd) => (o.s != null ? { ...o, d: (o.d || 0) + dd } : o);
+const thick = n => ({ st: "stroke-width:" + n + "px" });
+function thumb(r) {                                // fit region r into the slot at (20, 16), 360 × 134
+  const s = Math.min(360 / r.w, 134 / r.h);
+  return { ms: s, mx: 20 - ((r.x - 600) * s + 600), my: 16 - ((r.y - 337.5) * s + 337.5) };
+}
+const moveAway = (inner, r, o = {}) => G(inner + FRAME, { m: 0, md: 0.15, ...thumb(r), ...o });
+
+/* the checks, collected along the top as the talk rules each cause in or out */
+const CHIPS = [["memory-bound", "ok"], ["no wasted bytes", "ok"], ["fixed costs small", "ok"], ["bytes in flight", "bad"]];
+const chip = (i, o = {}) => G(B(420 + i * 186, 28, 178, 44, CHIPS[i][0], { k: CHIPS[i][1] === "ok" ? "green" : "red", size: 15, a: "start", pad: 42 }) +
+  badge(442 + i * 186, 50, 11, CHIPS[i][1]), o);
+const chips = n => [0, 1, 2, 3].slice(0, n).map(i => chip(i)).join("");
+
+/* the bandwidth gauge: 0 to 500 GB/s */
+const gx = v => 150 + v / NOM * 900;
+const R_GAUGE = { x: 140, y: 280, w: 920, h: 250 };
+function gauge(stage, o = {}) {
+  let s = T(150, 356, "memory bandwidth, GB/s", { size: 16, col: "ink3", ...o });
+  s += B(150, 370, 900, 42, "", { k: "tile", r: 8, ...o });
+  s += L(gx(NOM), 360, gx(NOM), 422, { col: "ink", ...thick(3), ...o }) + T(gx(NOM), 446, f0(NOM) + " rated", { size: 16, a: "middle", col: "ink2", ...o });
+  s += T(150, 446, "0", { size: 16, a: "middle", col: "ink3", ...o });
+  s += B(150, 370, gx(BW) - 150, 42, "", { k: "blue", r: 8, ...dl(o, 0.2), ...(o.s != null ? { fx: "grow-x" } : {}) });
+  s += T(gx(BW) + 14, 399, f0(BW) + " GB/s · " + f0(PCT_NOM) + "%", { f: "disp", size: 22, w: 750, col: "blue-ink", ...dl(o, 0.8) });
+  if (stage > 1) {
+    s += L(gx(ACH), 356, gx(ACH), 426, { col: "green", ...thick(4) }) + T(gx(ACH), 344, "copy: " + f0(ACH), { size: 16, a: "middle", col: "green-ink" });
+    s += T(600, 506, f0(BW) + " ÷ " + f0(ACH) + " = " + f0(PCT_ACH) + "% of what this GPU can stream", { f: "disp", size: 26, w: 750, a: "middle" });
+  }
+  return s;
+}
+
+/* the roofline: intensity 0.1 … 1000 FLOPs per byte, 10 … 100,000 GFLOP/s, both on log scales */
+const rpx = i => 160 + (Math.log10(i) + 1) * 150, rpy = p => 490 - (Math.log10(p) - 1) * 75;
+const R_ROOF = { x: 100, y: 160, w: 700, h: 390 };
+function roof(o = {}, ridge = {}, dot = {}) {
+  let s = L(160, 190, 160, 490, { col: "ink3", ...o }) + L(160, 490, 760, 490, { col: "ink3", ...o });
+  [0.1, 1, 10, 100, 1000].forEach(v => { s += T(rpx(v), 514, String(v), { size: 15, a: "middle", col: "ink3", ...o }); });
+  [[10, "10"], [100, "100"], [1000, "1k"], [1e4, "10k"], [1e5, "100k"]].forEach(([v, t]) => { s += T(150, rpy(v) + 5, t, { size: 15, a: "end", col: "ink3", ...o }); });
+  s += T(160, 176, "GFLOP/s", { size: 15, col: "ink3", ...o }) + T(460, 544, "FLOPs per byte", { size: 16, a: "middle", col: "ink2", ...o });
+  const ridgeP = PEAK_TF * 1000;
+  s += P(`M${rpx(0.1)} ${rpy(NOM * 0.1)}L${rpx(RIDGE)} ${rpy(ridgeP)}`, { col: "blue", ...thick(4), ...dl(o, 0.3), ...(o.s != null ? { fx: "draw" } : {}) });
+  s += P(`M${rpx(RIDGE)} ${rpy(ridgeP)}L${rpx(1000)} ${rpy(ridgeP)}`, { col: "ink", ...thick(4), ...dl(o, 1), ...(o.s != null ? { fx: "draw" } : {}) });
+  s += T(372, 312, "bandwidth × intensity", { size: 16, a: "end", col: "blue-ink", ...dl(o, 0.8) });
+  s += T(655, 226, "peak FLOPs", { size: 16, a: "middle", col: "ink2", ...dl(o, 1.4) });
+  s += L(rpx(RIDGE), rpy(ridgeP), rpx(RIDGE), 490, { col: "ink3", dash: true, ...ridge }) + T(rpx(RIDGE) + 10, 300, "ridge: " + f0(RIDGE), { size: 16, col: "ink2", ...dl(ridge, 0.3) });
+  s += T(176, 474, "memory-bound", { size: 15, col: "blue-ink", ...dl(dot, 1.2) }) + T(744, 474, "compute-bound", { size: 15, a: "end", col: "ink3", ...dl(dot, 1.2) });
+  s += circ(rpx(200), rpy(15000), 8, { col: "ink3", ...dl(dot, 1.6) }) + T(rpx(200), 276, "large matrix multiply", { size: 15, a: "middle", col: "ink3", ...dl(dot, 1.6) });
+  s += circ(rpx(AI), rpy(GFLOPS), 10, { col: "orange", ...dot, ...(dot.s != null ? { fx: "pop" } : {}) }) + T(rpx(AI) + 18, 432, "our kernel", { size: 16, col: "orange-ink", ...dl(dot, 0.3) });
+  return s;
+}
+
+/* coalesced and scattered reads */
+const R_SECT = { x: 50, y: 180, w: 1110, h: 345 };
+const thx = k => 313 + 26 * k;
+function sectors(o = {}, row1 = {}, row2 = {}) {
+  let s = T(60, 222, ["neighbouring", "addresses"], { size: 17, col: "ink2", lh: 1.3, ...row1 });
+  s += T(300, 192, "8 of a warp's " + WARP + " threads", { size: 14, col: "ink3", ...row1 });
+  for (let k = 0; k < 8; k++) {
+    s += B(300 + 26 * k, 270, 26, 30, "", { k: "tile", r: 0, ...o });
+    s += L(thx(k), 222, thx(k), 270, { col: "green", ...dl(row1, 0.3 + 0.04 * k) }) + circ(thx(k), 214, 7, { col: "ink", ...row1 });
+    s += B(300 + 26 * k, 270, 26, 30, "", { k: "green", r: 0, ...dl(row1, 0.6 + 0.04 * k) });
+  }
+  s += B(300, 270, 208, 30, "", { k: "ring-amber", r: 3, ...o });
+  s += T(60, 382, ["scattered", "addresses"], { size: 17, col: "ink2", lh: 1.3, ...row2 });
+  for (let k = 0; k < 8; k++) {
+    const sx = 80 + 135 * k, used = (k * 3 + 2) % 8;
+    for (let c = 0; c < 8; c++) s += B(sx + 13 * c, 450, 13, 24, "", { k: c === used ? "orange" : "tile", r: 0, ...dl(row2, 0.4 + 0.05 * k) });
+    s += B(sx, 450, 104, 24, "", { k: "ring-amber", r: 3, ...dl(row2, 0.4 + 0.05 * k) });
+    s += L(thx(k), 381, sx + 13 * used + 6.5, 450, { col: "orange", ...dl(row2, 0.2 + 0.05 * k) }) + circ(thx(k), 374, 7, { col: "ink", ...row2 });
+  }
+  return s;
+}
+
+/* the kernel's time, with its fixed costs */
+const R_TIME = { x: 150, y: 195, w: 920, h: 270 };
+function timeline(o = {}, small = {}) {
+  let s = T(160, 214, "our kernel: " + f0(MB) + " MB in " + T_MS + " ms", { size: 18, col: "ink2", ...o });
+  s += B(160, 228, 900, 44, "", { k: "blue", r: 6, ...o, ...(o.s != null ? { fx: "grow-x" } : {}) }) + B(160, 228, Math.max(3, 900 * FIX / (T_MS * 1000)), 44, "", { k: "red", r: 1, ...dl(o, 0.8) });
+  s += T(160, 304, "fixed costs ≈ " + FIX + " µs: " + FIX_PCT + "% of the time", { size: 18, col: "red-ink", ...dl(o, 1) });
+  const tot = T_SMALL + FIX, wb = 900 * T_SMALL / tot;
+  s += T(160, 360, "a " + SMALL_MB + " MB kernel, zoomed in", { size: 18, col: "ink2", ...small });
+  s += B(160, 374, wb, 44, "bytes: " + f1(T_SMALL) + " µs", { k: "blue", r: 6, size: 17, ...dl(small, 0.2) }) + B(160 + wb, 374, 900 - wb, 44, "fixed: " + FIX + " µs", { k: "red", r: 6, size: 17, ...dl(small, 0.6) });
+  s += T(160, 456, "best possible: " + f0(BW_SMALL) + " GB/s, " + f0(BW_SMALL / ACH * 100) + "% of " + f0(ACH), { f: "disp", size: 22, w: 750, col: "red-ink", ...dl(small, 1) });
+  return s;
+}
+
+/* Little's law: a pipe from the SMs to memory, with the loads in flight inside it */
+const R_PIPE = { x: 70, y: 240, w: 1060, h: 300 };
+function pipe(o = {}, need = {}, now = {}, done = false) {   // done: as it ends, with only our kernel's loads
+  let s = B(80, 250, 170, 110, "SMs", { k: "core", size: 22, ...o }) + B(950, 250, 170, 110, "memory", { k: "tile", size: 22, ...o });
+  s += L(250, 286, 950, 286, { col: "ink3", ...thick(2) , ...o }) + L(250, 324, 950, 324, { col: "ink3", ...thick(2), ...o });
+  s += T(600, 274, "loads →", { size: 16, a: "middle", col: "ink3", ...o }) + T(600, 350, "← data", { size: 16, a: "middle", col: "ink3", ...o });
+  s += T(600, 394, "round trip ≈ " + LAT + " ns", { f: "disp", size: 22, w: 700, a: "middle", ...dl(o, 0.5) });
+  if (!done) for (let k = 0; k < NPK; k++) s += B(262 + k * 38, 293, 24, 24, "", { k: "green", r: 4, ...dl(need, 0.4 + 0.05 * k), ...(need.s != null ? { fx: "pop" } : {}), ...(now.s != null ? { x: now.s } : {}) });
+  for (let k = 0; k < NPK_NOW; k++) s += B(262 + k * 38, 293, 24, 24, "", { k: "orange", r: 4, ...dl(now, 0.2 + 0.05 * k), ...(now.s != null ? { fx: "pop" } : {}) });
+  s += T(600, 452, "bandwidth = bytes in flight ÷ latency", { f: "disp", size: 28, w: 750, a: "middle", ...need });
+  s += T(600, 494, f0(ACH) + " GB/s × " + LAT + " ns = " + kb(INFL) + " in flight", { f: "mono", size: 22, a: "middle", ...dl(need, 0.6) });
+  s += T(600, 534, "our kernel: " + f0(BW) + " GB/s × " + LAT + " ns = " + kb(INFL_NOW), { f: "mono", size: 22, a: "middle", col: "orange-ink", ...dl(now, 0.6) });
+  return s;
+}
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?",
+  steps: [
+    "This episode asks one question. A kernel moves 400 MB in 2 ms, on a GPU whose memory is rated at 500 GB/s. Is that good? To answer it, start with the arithmetic."
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 190, ["A kernel moves 400 MB", "in 2 ms on a 500 GB/s GPU.", "Is that good?"], { f: "disp", size: 58, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the arithmetic */
+scene({
+  id: "rate", act: 0, title: "400 MB in 2 ms is 200 GB/s: 40% of the rated 500",
+  steps: [
+    "Take a concrete kernel. Say it sums the squares of 100 million FP32 values: it reads 400 MB from memory and writes back a single number.",
+    "400 MB is 0.4 GB, and 2 ms is 0.002 seconds. Divided, that is 200 GB/s: 40% of the 500 on the spec sheet.",
+    "Check the units first. If your tool's 400 MB really means 400 MiB, the kernel read 419 million bytes, and the rate is about 210 GB/s. Bandwidth specs count in decimal gigabytes."
+  ],
+  svg() {
+    let s = "";
+    s += B(90, 110, 280, 100, "GPU memory", { k: "tile", size: 22, sub: f0(NV / 1e6) + " million FP32 values", ss: 16, s: 0, fx: "pop" });
+    s += AR(370, 160, 520, 160, { col: "blue", ...thick(3), s: 0, d: 0.4 }) + T(445, 146, "reads " + f0(MB) + " MB", { size: 17, a: "middle", col: "blue-ink", s: 0, d: 0.5 });
+    s += B(520, 110, 220, 100, "kernel", { k: "core", size: 22, sub: "sum of x²", ss: 17, s: 0, d: 0.6, fx: "pop" });
+    s += AR(740, 160, 870, 160, { col: "ink3", s: 0, d: 0.9 }) + T(805, 146, "1 number", { size: 17, a: "middle", col: "ink2", s: 0, d: 1 });
+    s += B(870, 128, 150, 64, "result", { k: "card", size: 20, s: 0, d: 1.1, fx: "pop" });
+    s += T(600, 300, MB / 1000 + " GB ÷ " + T_MS / 1000 + " s = " + f0(BW) + " GB/s", { f: "mono", size: 34, w: 600, a: "middle", s: 1, type: true });
+    s += gauge(1, { s: 1, d: 0.8 });
+    s += T(600, 506, "if “400 MB” means 400 MiB: " + f0(MIB / 1e6) + " MB ÷ " + T_MS + " ms ≈ " + f0(BW_MIB) + " GB/s", { size: 20, a: "middle", col: "amber-ink", s: 2 });
+    return s;
+  }
+});
+
+/* 2 · the peak */
+scene({
+  cont: true, id: "peak", act: 0, title: "500 GB/s is a peak that no real access pattern reaches",
+  steps: [
+    "So the kernel runs at 40% of 500. But where does 500 come from? It is the bus width times the data rate, here 320 pins at 12.5 Gb/s each: what the pins could carry if every cycle moved data.",
+    "Real memory loses cycles to refresh, to switching rows, and to turning around between reads and writes. So even a plain copy kernel reaches only part of the peak, often 85 to 95%, depending on the device.",
+    "Measure that figure on your own GPU, with a streaming copy. Say it gives 450 GB/s here. Against that, our kernel's 200 is 44%: less than half of what the memory can actually deliver."
+  ],
+  svg() {
+    let s = gauge(1);
+    s += T(600, 140, PINS + " pins × " + GBPS + " Gb/s ÷ 8 = " + f0(NOM) + " GB/s", { f: "mono", size: 28, a: "middle", s: 0, d: 0.3, type: true });
+    s += T(600, 178, "if every cycle moved data", { size: 18, a: "middle", col: "ink3", s: 0, d: 1.2 });
+    s += T(600, 248, "cycles lost to", { size: 17, a: "middle", col: "ink3", s: 1 });
+    [["refresh", 300, 150], ["row switches", 470, 180], ["read ↔ write turnarounds", 670, 240]].forEach(([t, x, w], i) => {
+      s += B(x, 264, w, 38, t, { k: "orange", size: 17, r: 19, s: 1, d: 0.3 + 0.3 * i, fx: "pop" });
+    });
+    s += B(gx(0.85 * NOM), 362, gx(0.95 * NOM) - gx(0.85 * NOM), 58, "", { k: "green", r: 4, s: 1, x: 2, d: 1.4 });
+    s += T(gx(0.9 * NOM), 344, "a copy: often 85–95%", { size: 16, a: "middle", col: "green-ink", s: 1, x: 2, d: 1.6 });
+    s += G(L(gx(ACH), 356, gx(ACH), 426, { col: "green", ...thick(4) }) + T(gx(ACH), 344, "copy: " + f0(ACH), { size: 16, a: "middle", col: "green-ink" }), { s: 2, fx: "pop" });
+    s += T(600, 506, f0(BW) + " ÷ " + f0(ACH) + " = " + f0(PCT_ACH) + "% of what this GPU can stream", { f: "disp", size: 26, w: 750, a: "middle", s: 2, d: 0.6 });
+    return s;
+  }
+});
+
+/* 3 · the roofline */
+scene({
+  cont: true, id: "roofline", act: 1, title: "Judge by bandwidth only if the kernel is memory-bound",
+  steps: [
+    "That comparison assumes memory is what limits the kernel. The roofline shows both limits: a kernel can't run faster than the GPU's peak FLOPs, or than its bandwidth times the kernel's arithmetic intensity, the FLOPs it does per byte.",
+    "Say this GPU peaks at 20 TFLOP/s. Divided by 500 GB/s, the two lines meet at 40 FLOPs per byte: the ridge point. Left of it, memory sets the limit.",
+    "Our kernel does a multiply and an add per 4-byte value: 0.5 FLOPs per byte, far left of the ridge. It is memory-bound, so bandwidth is the right yardstick. A large matrix multiply sits right of the ridge, and is judged by its FLOPs instead."
+  ],
+  svg() {
+    let s = moveAway(gauge(2), R_GAUGE);
+    s += roof({ s: 0, d: 0.6 }, { s: 1 }, { s: 2 });
+    s += T(820, 250, PEAK_TF + " TFLOP/s ÷ " + f0(NOM) + " GB/s", { f: "mono", size: 20, s: 1, d: 0.4 });
+    s += T(820, 288, "= " + f0(RIDGE) + " FLOPs per byte", { f: "disp", size: 26, w: 750, s: 1, d: 0.8 });
+    s += T(820, 372, FPV + " FLOPs ÷ " + BPV + " bytes", { f: "mono", size: 20, s: 2, d: 0.4 });
+    s += T(820, 410, "= " + AI + " FLOPs per byte", { f: "disp", size: 26, w: 750, col: "orange-ink", s: 2, d: 0.8 });
+    s += chip(0, { s: 2, d: 2.2, fx: "pop" });
+    return s;
+  }
+});
+
+/* 4 · the bytes */
+scene({
+  cont: true, id: "bytes", act: 1, title: "Check that memory moved only the bytes the kernel needs",
+  steps: [
+    "Both the rate and the intensity assume the kernel moved 400 MB. That is the logical count, the bytes the kernel needs. But memory moves data in whole 32-byte sectors.",
+    "When a warp's 32 threads read 32 neighbouring floats, that is 128 bytes in 4 sectors: every byte moved is used.",
+    "When each thread reads from a different place, each 4-byte float pulls in its own sector: 1,024 bytes moved for 128 used, 8 times the traffic. A cache can go the other way, serving reads so that memory moves fewer bytes.",
+    "A profiler such as Nsight Compute counts the bytes that actually crossed the memory bus. Say it reports about 400 MB here: no bytes are wasted."
+  ],
+  svg() {
+    let s = moveAway(roof(), R_ROOF) + chips(1);
+    s += sectors({ s: 0, d: 0.7 }, { s: 1 }, { s: 2 });
+    s += T(528, 291, "one sector: " + SECTOR + " bytes", { size: 17, col: "amber-ink", s: 0, x: 1, d: 1 });
+    s += T(528, 291, COAL + " B moved, all used", { size: 18, col: "green-ink", s: 1, d: 1 });
+    s += T(600, 516, nice(SCAT) + " B moved for " + COAL + " B used: " + SCAT / COAL + "× the traffic", { size: 19, a: "middle", col: "red-ink", s: 2, d: 1.2 });
+    s += B(880, 180, 280, 106, "profiler: DRAM bytes", { k: "term", f: "mono", size: 16, sub: "≈ " + f0(MB) + " MB", ss: 26, sf: "mono", s: 3, fx: "pop" });
+    s += chip(1, { s: 3, d: 1, fx: "pop" });
+    return s;
+  }
+});
+
+/* 5 · the time */
+scene({
+  cont: true, id: "launch", act: 1, title: "At 2 ms, the fixed costs are a rounding error",
+  steps: [
+    "The other half of the division is the time. Every kernel pays fixed costs: launching, and a tail when the last blocks run on a mostly idle GPU. They are on the order of microseconds; at 5 µs, that is 0.25% of 2 ms.",
+    "For a small kernel they would decide the answer. Reading 4 MB at 450 GB/s takes about 9 µs; add 5 more, and the best possible rate is 288 GB/s. Our kernel is long enough that this isn't the gap."
+  ],
+  svg() {
+    let s = moveAway(sectors(), R_SECT) + chips(2);
+    s += timeline({ s: 0, d: 0.6 }, { s: 1 });
+    s += chip(2, { s: 1, d: 1.8, fx: "pop" });
+    return s;
+  }
+});
+
+/* 6 · Little's law */
+scene({
+  cont: true, id: "inflight", act: 1, title: "Bandwidth = bytes in flight ÷ latency",
+  steps: [
+    "So the bytes and the time are right, and the kernel still reaches only 44%. The next suspect is latency. A load takes several hundred nanoseconds to come back from memory; say 500 ns.",
+    "Little's law ties these together: bandwidth equals bytes in flight divided by latency. To stream 450 GB/s with 500 ns of latency, the GPU must keep 225 KB of loads in flight at every moment.",
+    "Run it backwards on our kernel. 200 GB/s at 500 ns means only about 100 KB in flight. So the first thing to check is whether the kernel keeps enough loads in flight."
+  ],
+  svg() {
+    let s = moveAway(timeline(), R_TIME) + chips(3);
+    s += pipe({ s: 0, d: 0.6 }, { s: 1 }, { s: 2 });
+    s += chip(3, { s: 2, d: 1.4, fx: "pop" });
+    return s;
+  }
+});
+
+/* 7 · per SM */
+const smx = i => 80 + (i % 10) * 40, smy = i => 200 + Math.floor(i / 10) * 40, tw = n => n / 2048 * 560;
+scene({
+  cont: true, id: "per-sm", act: 1, title: "Wider loads put more bytes in flight per thread",
+  steps: [
+    "Those bytes in flight come from threads waiting on loads, spread over the GPU's SMs. Say it has 40: each SM then needs about 5.6 KB in flight.",
+    "With one 4-byte load per thread, that is about 1,400 threads per SM, all waiting at once. An SM holds at most 2,048 threads, fewer on many GPUs, and registers or shared memory often allow fewer still.",
+    "Load 16 bytes at a time, four floats per instruction, and about 350 threads are enough. So: wider loads, several loads issued before the first is used, and enough occupancy. Latency grows as memory gets busy, so treat these counts as a lower bound."
+  ],
+  svg() {
+    let s = moveAway(pipe({}, {}, {}, true), R_PIPE) + chips(4);
+    for (let i = 0; i < SMS; i++) s += B(smx(i), smy(i), 34, 34, "", { k: "core", r: 5, s: 0, d: 0.6 + 0.015 * i, fx: "pop" });
+    s += T(80, 386, SMS + " SMs", { size: 18, col: "ink2", s: 0, d: 1.2 });
+    s += T(560, 230, kb(INFL) + " ÷ " + SMS + " SMs", { f: "mono", size: 22, s: 0, d: 1.2 });
+    s += T(560, 270, "≈ " + kb(PER_SM) + " in flight per SM", { f: "disp", size: 28, w: 750, s: 0, d: 1.6 });
+    s += T(560, 326, "threads waiting on loads, per SM", { size: 16, col: "ink3", s: 1 });
+    s += L(560 + tw(2048), 340, 560 + tw(2048), 486, { col: "red", dash: true, s: 1, d: 0.2 });
+    s += T(560 + tw(2048), 506, "most an SM holds: " + nice(2048), { size: 15, a: "end", col: "red-ink", s: 1, d: 0.3 });
+    s += T(560, 362, "one 4-byte load each: ≈ " + nice(Math.round(THR4 / 100) * 100) + " threads", { size: 18, w: 600, s: 1, d: 0.4 });
+    s += B(560, 372, tw(THR4), 34, "", { k: "amber", r: 6, s: 1, d: 0.6, fx: "grow-x" });
+    s += T(560, 438, "one 16-byte load each: ≈ " + nice(Math.round(THR16 / 10) * 10) + " threads", { size: 18, w: 600, s: 2 });
+    s += B(560, 448, tw(THR16), 34, "", { k: "green", r: 6, s: 2, d: 0.3, fx: "grow-x" });
+    s += T(80, 540, "latency grows as memory gets busy: treat these as lower bounds", { size: 16, col: "ink3", s: 2, d: 1.6 });
+    return s;
+  }
+});
+
+/* 8 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "Not yet: 44% of what this GPU can actually stream",
+  steps: [
+    "So, is 200 GB/s good? It is 40% of the rated 500, and 44% of the 450 a copy reaches. For a memory-bound kernel, that leaves more than half of the deliverable bandwidth unused.",
+    "Judge a kernel's bandwidth against a measured copy on the same GPU, and only when the kernel is memory-bound. Right of the ridge, count FLOPs instead.",
+    "Then use the gap to decide where to look: bytes moved against bytes needed, fixed costs against the kernel's length, and bytes in flight against what Little's law asks for."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["Not yet: " + f0(PCT_ACH) + "% of what this GPU can stream.", f0(PCT_NOM) + "% of the rated " + f0(NOM) + " GB/s; " + f0(PCT_ACH) + "% of a measured copy's " + f0(ACH) + ".", "orange"],
+      ["Judge bandwidth only for memory-bound kernels.", AI + " FLOPs per byte, far left of the ridge at " + f0(RIDGE) + ".", "blue"],
+      ["Let the gap tell you where to look.", "bytes moved vs needed · fixed costs · bytes in flight", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["The tile loop", "When it doesn't help", "The answer"];
+const RAIL = ["Loop", "Limits", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The running example: one thread block walks
+   along K, loading 8 tiles. A load takes L = 4 units of time, a compute C = 3. */
+const L0 = 4, C0 = 3, N0 = 8;
+/* A small schedule simulator. Each block loads tile k, then computes it on the SM's math units,
+   which serve one compute at a time. With one buffer, the next load starts when the compute ends;
+   with two, it starts when the compute starts. Loads in flight do not slow each other. */
+function sim({ L = L0, C = C0, n = N0, blocks = 1, bufs = 1 } = {}) {
+  const loads = [], comps = [];
+  const st = [];
+  for (let b = 0; b < blocks; b++) { st.push({ k: 0, ready: L, last: 0 }); loads.push({ b, k: 0, s: 0, e: L }); }
+  let free = 0, left = blocks * n;
+  while (left > 0) {
+    let pick = -1, at = Infinity;
+    st.forEach((q, b) => { if (q.k < n) { const r = Math.max(q.ready, q.last); if (r < at) { at = r; pick = b; } } });
+    const q = st[pick], s = Math.max(at, free), e = s + C;
+    comps.push({ b: pick, k: q.k, s, e });
+    free = e; q.last = e;
+    if (q.k + 1 < n) { const ls = bufs === 2 ? s : e; loads.push({ b: pick, k: q.k + 1, s: ls, e: ls + L }); q.ready = ls + L; }
+    q.k++; left--;
+  }
+  const total = Math.max(...comps.map(c => c.e));
+  return { loads, comps, total, L, C, n };
+}
+/* time per tile once the loop is running: spacing of compute starts over a long run */
+const perTile = o => { const r = sim({ ...o, n: 200 }); const c = r.comps.map(x => x.s).sort((a, b) => a - b); return (c[c.length - 1] - c[c.length - 101]) / 100; };
+const r2 = v => Math.round(v * 100) / 100;
+const fx = v => String(r2(v));
+const SER = sim(), DBL = sim({ bufs: 2 });
+const TS = SER.total, TD = DBL.total, SPEED = TS / TD;
+const SPLITS = [[4, 3], [3.5, 3.5], [6, 1]];                       // per-tile cases, each with L + C = 7
+const NCOUNTS = [1, 2, 4, 8, 16, 64];                                   // tile counts for the fill-and-drain curve
+const gain = n => sim({ n }).total / sim({ n, bufs: 2 }).total;
+const LIMIT = (L0 + C0) / Math.max(L0, C0);
+const TWO = sim({ blocks: 2 });                                    // two single-buffered blocks on one SM
+const PT_DBL = perTile({ bufs: 2 }), PT_2B = perTile({ blocks: 2 }), PT_3B = perTile({ blocks: 3 });
+const SMEM = 160, BUF = 48;                                        // KiB: shared memory per SM, one tile buffer (an example)
+const FIT1 = Math.floor(SMEM / BUF), FIT2 = Math.floor(SMEM / (2 * BUF));
+const PT_FIT1 = perTile({ blocks: FIT1 }), PT_FIT2 = perTile({ blocks: FIT2, bufs: 2 });
+const SLOWER = Math.round((PT_FIT2 / PT_FIT1 - 1) * 100);
+/* the narration states these numbers in words: stop if they ever disagree */
+const must = (ok, what) => { if (!ok) throw new Error("narration out of date: " + what); };
+must(TS === 56 && TD === 35 && fx(SPEED) === "1.6", "totals 56, 35, 1.6x");
+must(fx(gain(2)) === "1.27" && fx(gain(8)) === "1.6" && fx(gain(64)) === "1.73" && LIMIT === 1.75 && sim({ n: 2 }).total === 14 && sim({ n: 2, bufs: 2 }).total === 11, "fill and drain");
+must(PT_DBL === 4 && PT_2B === 3.5 && PT_3B === 3, "per tile 4, 3.5, 3");
+must(TWO.comps.filter(c => c.b === 0).every((c, k) => c.s === SER.comps[k].s), "block 1 keeps its serial timeline");
+must(FIT1 === 3 && FIT2 === 1 && PT_FIT1 === 3 && PT_FIT2 === 4 && SLOWER === 33, "occupancy");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const PX = 17, X0 = 150, LH = 32, LP = 40;                          // timeline: px per unit, origin, lane height, lane pitch
+const tx = t => X0 + t * PX;
+const LANES = ["load", "compute"];
+function laneNames(y, o = {}) {
+  return T(X0 - 12, y + 21, LANES[0], { size: 15, a: "end", col: "ink3", ...o }) + T(X0 - 12, y + LP + 21, LANES[1], { size: 15, a: "end", col: "ink3", ...o });
+}
+/* one block's timeline: loads at y, computes at y + LP. f(item, kind) adds options per box. */
+function timeline(r, y, f = () => ({}), b = 0, letters = false) {
+  let s = "";
+  r.loads.filter(l => l.b === b).forEach(l => {
+    s += B(tx(l.s), y, (l.e - l.s) * PX, LH, "L" + l.k, { k: "blue", r: 5, size: 14, ...f(l, "L") });
+    if (letters) s += T(tx(l.s) + (l.e - l.s) * PX / 2, y - 6, ["A", "B"][l.k % 2], { size: 13, a: "middle", col: "ink3", ...f(l, "L") });
+  });
+  r.comps.filter(c => c.b === b).forEach(c => { s += B(tx(c.s), y + LP, (c.e - c.s) * PX, LH, "C" + c.k, { k: "amber", r: 5, size: 14, ...f(c, "C") }); });
+  return s;
+}
+const pop = (base, step) => (it => ({ s: step, d: base + it.s * 0.045, fx: "pop" }));
+function diagram(two, o = {}) {
+  let s = T(150, 84, "global memory", { size: 16, col: "ink3", ...o });
+  for (let i = 0; i < N0; i++) s += B(150 + i * 46, 96, 40, 40, String(i), { k: "tile", r: 4, size: 15, ...o });
+  s += AR(530, 116, 640, 116, { col: "blue", sw: 2.5, ...o }) + T(585, 104, "load · L", { size: 16, a: "middle", col: "blue-ink", ...o });
+  s += T(740, 78, "shared memory", { size: 16, a: "middle", col: "ink3", ...o });
+  if (!two) s += B(650, 86, 180, 60, "1 buffer", { k: "card", size: 19, ...o });
+  s += AR(840, 116, 950, 116, { col: "amber", sw: 2.5, ...o }) + T(895, 104, "compute · C", { size: 16, a: "middle", col: "amber-ink", ...o });
+  s += B(960, 86, 140, 60, "math units", { k: "card", size: 18, ...o });
+  return s;
+}
+const twoBufs = (o = {}) => B(650, 86, 86, 60, "A", { k: "card", size: 22, ...o }) + B(744, 86, 86, 60, "B", { k: "card", size: 22, ...o });
+/* the total formula, monospaced, so a term can be ringed by its character position */
+const FORM = "L + (n − 1) · max(L, C) + C", FS = 28, FCW = FS * 0.6, FX = 600 - FORM.length * FCW / 2;
+const formula = (y, o = {}) => T(FX, y, FORM, { f: "mono", size: FS, ...o });
+const termRing = (y, i, len, o = {}) => B(FX + i * FCW - 7, y - FS + 2, len * FCW + 14, FS + 12, "", { k: "ring-amber", r: 8, ...o });
+/* per-tile results that scene 8 ends on and scene 9 opens with */
+const PTB = [["1 block, 2 buffers", `${fx(PT_DBL)} per tile`, "blue"], ["2 blocks, 1 buffer", `${fx(PT_2B)} per tile`, "card"], ["3 blocks, 1 buffer", `${fx(PT_3B)} per tile`, "green"]];
+const roundRing = (x, y, w, h, o = {}, r = 14) => P(`M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`, o);
+const perTileBoxes = (y, f = () => ({})) => PTB.map(([t, sub, k], i) => B(150 + i * 320, y, 300, 60, t, { k, size: 19, sub, ss: 17, ...f(i) })).join("");
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "When does double buffering hide memory latency, and when doesn't it?",
+  steps: [
+    "This episode asks one question. Double buffering is a common way to hide memory latency in a GPU kernel. When does it actually hide it, and when doesn't it? To answer, we start from a loop that loads and computes in turn."
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 190, ["When does double buffering", "hide memory latency,", "and when doesn't it?"], { f: "disp", size: 58, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the serial loop */
+scene({
+  id: "serial", act: 0, title: "Load, then compute: each tile costs L + C",
+  steps: [
+    "Take one thread block of a matrix multiply, walking along K one tile at a time. For each tile, it loads the tile from global memory into shared memory, which takes a time L, and then computes on it, which takes a time C.",
+    "Say a load takes 4 units of time and a compute takes 3. Done one after the other, each tile costs 7, and while one side works, the other sits idle.",
+    "With 8 tiles, the loop takes 8 times 7: 56 units."
+  ],
+  svg() {
+    let s = diagram(false, { s: 0, d: 0.2, fx: "rise" });
+    s += laneNames(225, { s: 1 });
+    s += timeline(SER, 225, pop(0.2, 1));
+    s += T(tx(5.5), 252, "idle", { size: 14, a: "middle", col: "red", s: 1, d: 2.2 });
+    s += T(tx(9), 292, "idle", { size: 14, a: "middle", col: "red", s: 1, d: 2.4 });
+    s += P(`M${tx(0)} 318v8H${tx(TS)}v-8`, { col: "ink3", sw: 2, s: 2, fx: "draw" });
+    s += T(600, 362, `${N0} × (${L0} + ${C0}) = ${TS}`, { f: "disp", size: 30, w: 700, a: "middle", s: 2, d: 0.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 2 · two buffers */
+scene({
+  cont: true, id: "overlap", act: 0, title: "Two buffers overlap the next load with this compute",
+  steps: [
+    "Now give shared memory a second buffer. While the math units compute on the tile in buffer A, the next tile loads into buffer B. Then the two swap.",
+    "Each load now runs under the previous tile's compute. After the first load, a tile finishes every 4 units: the larger of L and C.",
+    "In total: the first load, seven steps of 4, and the last compute. That is 35 units instead of 56, 1.6 times faster. In general: L, plus n minus 1 times the larger of L and C, plus C."
+  ],
+  svg() {
+    let s = diagram(true) + laneNames(225) + timeline(SER, 225);
+    s += twoBufs({ s: 0, d: 0.1, fx: "pop" });
+    s += T(X0, 213, "1 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 0.5 });
+    s += T(tx(TS) + 10, 289, String(TS), { f: "disp", size: 24, w: 700, s: 0, d: 0.6 });
+    s += T(X0, 340, "2 buffers", { size: 15, w: 700, col: "ink2", s: 1 });
+    s += laneNames(365, { s: 1 });
+    s += timeline(DBL, 365, pop(0.2, 1), 0, true);
+    s += P(`M${tx(8)} 446v8H${tx(12)}v-8`, { col: "orange", sw: 2.5, s: 1, d: 2.2, fx: "draw" });
+    s += T(tx(10), 476, `every ${fx(PT_DBL)}`, { size: 16, a: "middle", col: "orange-ink", s: 1, d: 2.4 });
+    s += T(tx(TD) + 10, 429, String(TD), { f: "disp", size: 24, w: 700, s: 2 });
+    s += T(1000, 425, `${fx(SPEED)}× faster`, { f: "disp", size: 34, w: 750, a: "middle", col: "orange", s: 2, d: 0.4, fx: "pop" });
+    s += T(600, 528, `${FORM} = ${L0} + ${N0 - 1} × ${Math.max(L0, C0)} + ${C0} = ${TD}`, { f: "mono", size: 22, a: "middle", s: 2, d: 0.9, type: true, tdur: 1400 });
+    return s;
+  }
+});
+
+/* 3 · what the overlap needs */
+scene({
+  cont: true, id: "async", act: 0, title: "The load must be issued early and waited on late",
+  steps: [
+    "That overlap only happens if the load keeps running while the warps compute. In the simple loop, each thread loads a value and stores it into shared memory right away, so the warp stalls until the data arrives. The load and the compute still take turns.",
+    "The double-buffered loop issues the load for the next tile first, computes on the current buffer, and only then waits. Issued early, waited on late: that is what lets the two overlap.",
+    "GPUs offer three ways to do this. A plain load into registers stalls the warp only when the register is read, so the next tile can wait in registers until the compute ends. cp.async, on Ampere and newer, copies from global into shared memory without passing through registers. And TMA, on Hopper and newer, copies a whole tile, issued by a single thread.",
+    "The same pattern works between host and GPU: a copy engine moves the next batch from pinned memory in its own stream, while a kernel works on the current one."
+  ],
+  svg() {
+    let s = G(laneNames(365) + timeline(DBL, 365, () => ({}), 0, true), { m: 0, md: 0.2, my: -275 });
+    const code = (x, lines, o) => {
+      let c = B(x, 190, 500, 180, "", { k: "code", r: 12 });
+      lines.forEach(([t, col], i) => { c += T(x + 24, 224 + i * 31, t, { f: "mono", size: 16, col }); });
+      return G(c, o);
+    };
+    s += code(80, [["for k in tiles:", "code-fg"], ["  smem ← load(tile k)", "code-fg"], ["  __syncthreads()", "code-fg"], ["  compute(smem)", "code-fg"]], { s: 0, d: 0.9, fx: "rise" });
+    s += T(330, 255, "// stalls here", { f: "mono", size: 16, col: "code-bad", s: 0, d: 1.7 });
+    s += XX(552, 214, 22, "red", { s: 0, d: 1.9, sw: 4 });
+    s += code(620, [["issue load(tile 0 → buf 0)", "code-fg"], ["for k in tiles:", "code-fg"], ["  issue load(tile k+1 → other buf)", "code-str"], ["  compute(this buf)", "code-fg"], ["  wait(tile k+1); __syncthreads()", "code-warn"]], { s: 1, fx: "rise" });
+    s += CK(1092, 214, 26, "green", { s: 1, d: 1.2, fx: "draw", sw: 4.5 });
+    [["plain load → registers", "stalls only when the register is read"], ["cp.async", "global → shared, no registers · Ampere+"], ["TMA", "a whole tile from one thread · Hopper+"]].forEach(([t, sub], i) => {
+      s += B(80 + i * 353, 400, 334, 92, t, { k: "blue", size: 21, sub, ss: 15, s: 2, d: 0.2 + i * 0.9, fx: "pop" });
+    });
+    s += T(600, 535, "host ↔ GPU: a copy engine, its own stream, pinned memory", { size: 18, a: "middle", col: "ink2", s: 3 });
+    return s;
+  }
+});
+
+/* 4 · only the shorter one is hidden */
+scene({
+  cont: true, id: "ratio", act: 1, title: "Only the shorter of L and C is hidden",
+  steps: [
+    "Now look at the middle term of that formula. Each tile costs the larger of L and C, so double buffering hides only the smaller of the two. With L at 4 and C at 3, a tile goes from 7 units to 4.",
+    "The best case is L equal to C: the time per tile halves. That is the most two buffers can give: two times.",
+    "When loads dominate, there is little to hide. With L at 6 and C at 1, a tile goes from 7 units to only 6, and the loop still waits on memory most of the time.",
+    "What helps then depends on why the load is slow. If it is mostly latency, keeping more loads in flight helps. If the memory bus is already full, no schedule helps: only moving fewer bytes does."
+  ],
+  svg() {
+    let s = laneNames(90) + timeline(DBL, 90, () => ({}), 0, true);
+    s += formula(215, { s: 0, fx: "rise" }) + termRing(215, 14, 9, { s: 0, d: 0.6, fx: "pop" });
+    s += T(195, 314, "1 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 });
+    s += T(195, 378, "2 buffers", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 });
+    const U = 40;
+    SPLITS.forEach(([l, c], i) => {
+      const x = 210 + i * 330, o = { s: i, d: i ? 0.2 : 1 };
+      const hd = l === c ? `L = C = ${l}` : `L = ${l}, C = ${c}`;
+      s += T(x, 274, hd, { f: "disp", size: 21, w: 700, ...o });
+      s += B(x, 292, l * U, 30, "L", { k: "blue", r: 5, size: 14, ...o, fx: "grow-x" }) + B(x + l * U, 292, c * U, 30, "C", { k: "amber", r: 5, size: 14, ...o, d: o.d + 0.3, fx: "grow-x" });
+      s += T(x + (l + c) * U + 8, 314, fx(l + c), { size: 18, w: 700, ...o, d: o.d + 0.5 });
+      s += B(x, 340, l * U, 30, "L", { k: "blue", r: 5, size: 14, ...o, d: o.d + 0.6, fx: "grow-x" }) + B(x, 376, c * U, 30, "C", { k: "amber", r: 5, size: 14, ...o, d: o.d + 0.6, fx: "grow-x" });
+      s += T(x + Math.max(l, c) * U + 8, 380, fx(Math.max(l, c)), { size: 18, w: 700, ...o, d: o.d + 1 });
+      s += T(x, 450, fx((l + c) / Math.max(l, c)) + "×", { f: "disp", size: 34, w: 750, col: i === 1 ? "green" : i === 2 ? "red" : "orange", ...o, d: o.d + 1.3, fx: "pop" });
+    });
+    s += B(870, 474, 280, 32, "latency: more loads in flight", { k: "blue", size: 15, s: 3, d: 0.3, fx: "rise" });
+    s += B(870, 514, 280, 32, "bus full: move fewer bytes", { k: "red", size: 15, s: 3, d: 1.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 5 · filling and draining */
+scene({
+  cont: true, id: "fill", act: 1, title: "With few tiles, filling and draining the pipeline dominates",
+  steps: [
+    "Next, the two ends of the formula. The first load has no compute to hide under, and the last compute has no load. With only 2 tiles, the loop drops from 14 units to 11.",
+    "The gain grows with the number of tiles: 1.27 times at 2 tiles, 1.6 at 8, 1.73 at 64. It approaches, but never reaches, L plus C over the larger of the two: 1.75.",
+    "A matrix multiply with a short K, or a split-K kernel that gives each block only a few tiles, sits at the left of this curve."
+  ],
+  svg() {
+    let s = G(formula(215), { m: 0, md: 0.2, my: -145 });
+    s += termRing(70, 0, 1, { s: 0, d: 1.1, fx: "pop" }) + termRing(70, FORM.length - 1, 1, { s: 0, d: 1.3, fx: "pop" });
+    const U = 24, x0 = 200, two = sim({ n: 2 }), twoD = sim({ n: 2, bufs: 2 });
+    const mini = (r, y, o) => {
+      let m = "";
+      r.loads.forEach(l => { m += B(x0 + l.s * U, y, (l.e - l.s) * U, 28, "L" + l.k, { k: "blue", r: 5, size: 13, ...o }); });
+      r.comps.forEach(c => { m += B(x0 + c.s * U, y + 34, (c.e - c.s) * U, 28, "C" + c.k, { k: "amber", r: 5, size: 13, ...o }); });
+      return m + T(x0 + r.total * U + 10, y + 56, String(r.total), { f: "disp", size: 22, w: 700, ...o });
+    };
+    s += T(x0, 146, "1 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 1.5 }) + mini(two, 156, { s: 0, d: 1.6 });
+    s += T(x0, 266, "2 buffers", { size: 15, w: 700, col: "ink2", s: 0, d: 2.2 }) + mini(twoD, 276, { s: 0, d: 2.3 });
+    // the curve: gain against the number of tiles
+    const gx = i => 680 + i * 80, gy = v => 440 - (v - 1) * 300;
+    s += L(650, 440, 1110, 440, { col: "line2", s: 1 }) + L(650, 140, 650, 440, { col: "line2", s: 1 });
+    s += T(640, 446, "1×", { size: 15, a: "end", col: "ink3", s: 1 }) + T(640, 146, "2×", { size: 15, a: "end", col: "ink3", s: 1 });
+    s += L(650, gy(LIMIT), 1110, gy(LIMIT), { col: "orange", dash: true, s: 1, d: 0.3 });
+    s += T(660, gy(LIMIT) - 10, `limit ${fx(LIMIT)}× = (L + C) / max(L, C)`, { size: 15, col: "orange-ink", s: 1, d: 0.4 });
+    s += T(880, 498, "tiles per block", { size: 15, a: "middle", col: "ink3", s: 1 });
+    NCOUNTS.forEach((n, i) => {
+      const g = gain(n), o = { s: 1, d: 0.6 + i * 0.35 };
+      s += T(gx(i), 468, String(n), { size: 16, a: "middle", col: "ink2", s: 1 });
+      s += circ(gx(i), gy(g), 8, { col: "blue", ...o, fx: "pop" });
+      s += T(gx(i), gy(g) + (i ? 26 : -14), fx(g) + "×", { size: 14, a: "middle", col: "ink2", ...o });
+    });
+    s += P(`M${gx(0) - 14} 512v8H${gx(2) + 14}v-8`, { col: "red", sw: 2.5, s: 2, fx: "draw" });
+    s += T(gx(1), 546, "short K, split-K", { size: 16, a: "middle", col: "red", s: 2, d: 0.5 });
+    return s;
+  }
+});
+
+/* 6 · a load that depends on the result */
+scene({
+  cont: true, id: "depend", act: 1, title: "If the next address comes from this tile, the load can't start early",
+  steps: [
+    "Everything so far assumed the next load can be issued before the current compute starts. That needs the next tile's address.",
+    "Say each tile holds the address of the next one, like a linked list of blocks, or a search that picks its next node from what it just read. The address is known only when the compute ends.",
+    "So each load waits for the previous compute. The loads slide back, and the loop is serial again: 56 units, as if there were one buffer.",
+    "If the addresses come from a list of indices instead, load the list first. Then the tiles can be issued early again."
+  ],
+  svg() {
+    let s = formula(70);
+    const shift = it => (SER[it.kind === "L" ? "loads" : "comps"][it.k].s - it.s) * PX;
+    const mv = (it, kind) => ({ s: 0, d: 0.2 + it.s * 0.04, fx: "pop", m: 2, md: 0.1 + it.k * 0.12, mx: shift({ ...it, kind }) });
+    s += laneNames(170, { s: 0 }) + timeline(DBL, 170, mv, 0, true);
+    s += T(tx(TD) + 10, 233, String(TD), { f: "disp", size: 24, w: 700, s: 0, x: 2, d: 1.8 });
+    DBL.comps.slice(0, -1).forEach(c => {
+      s += L(tx(c.e), 160, tx(c.e), 252, { col: "red", sw: 2.5, dash: true, s: 1, d: 0.6 + c.k * 0.12, m: 2, md: 0.1 + (c.k + 1) * 0.12, mx: (SER.comps[c.k].e - c.e) * PX });
+    });
+    s += T(tx(DBL.comps[0].e) - 8, 280, "next address known only here", { size: 16, col: "red", s: 1, d: 0.5 });
+    s += T(tx(TS) + 10, 233, String(TS), { f: "disp", size: 24, w: 700, col: "red", s: 2, d: 1.6 });
+    s += B(150, 330, 560, 56, "a list of indices → load it first, prefetch again", { k: "green", size: 19, s: 3, fx: "rise" });
+    return s;
+  }
+});
+
+/* 7 · other blocks already hide the wait */
+scene({
+  cont: true, id: "warps", act: 1, title: "Other blocks on the SM may already hide the wait",
+  steps: [
+    "The serial loop was our baseline, but it assumed one block alone on the SM. An SM usually runs several. Here is a second block, started at the same time: it waits for the math units once, then falls into step.",
+    "The two share the SM's math units, so while block 1 loads, block 2 computes. As long as the memory system has bandwidth to spare, the math units are now busy 6 of every 7 units: two tiles every 7, or 3.5 per tile. That already beats the 4 per tile of one double-buffered block.",
+    "A third block would fill the remaining gaps: 3 per tile, which is C, the fastest the math units allow. With enough resident blocks or warps, the latency is already hidden, and double buffering has nothing left to hide."
+  ],
+  svg() {
+    let s = laneNames(170) + timeline(SER, 170);
+    s += T(X0, 162, "block 1", { size: 15, w: 700, col: "ink2", s: 0 });
+    s += T(X0, 272, "block 2", { size: 15, w: 700, col: "ink2", s: 0, d: 0.4 });
+    s += laneNames(280, { s: 0, d: 0.4 }) + timeline(TWO, 280, pop(0.5, 0), 1);
+    s += T(X0 - 12, 411, "math units", { size: 15, a: "end", col: "ink3", s: 1 });
+    TWO.comps.forEach(c => { s += B(tx(c.s), 390, (c.e - c.s) * PX, LH, String(c.b + 1), { k: c.b ? "orange" : "amber", r: 5, size: 14, s: 1, d: 0.2 + c.s * 0.03, fx: "pop" }); });
+    s += T(600, 466, `2 tiles every ${L0 + C0} units → ${fx(PT_2B)} per tile`, { f: "disp", size: 22, w: 700, a: "middle", s: 1, d: 2.2 });
+    s += perTileBoxes(485, i => ({ s: 2, d: [0.2, 0.5, 1.2][i], fx: "rise" }));
+    return s;
+  }
+});
+
+/* 8 · the cost of the second buffer */
+scene({
+  cont: true, id: "occupancy", act: 1, title: "A second buffer can cost the blocks that were hiding the wait",
+  steps: [
+    "And double buffering isn't free: two buffers need twice the shared memory per block. Say a tile buffer is 48 KiB and the SM has 160 KiB of shared memory; the exact size depends on the GPU. With one buffer, three blocks fit. With two, only one does.",
+    "So the real choice here is three single-buffered blocks at 3 per tile, or one double-buffered block at 4 per tile. The second buffer makes this loop a third slower.",
+    "Each tile also adds a wait for the copy and a barrier, so even when occupancy doesn't change, the gain has to pay for those."
+  ],
+  svg() {
+    let s = G(perTileBoxes(485), { m: 0, md: 0.2, my: -405 });
+    const K = 5, x0 = 200;
+    s += T(x0, 196, `shared memory per SM: ${SMEM} KiB`, { size: 17, w: 700, col: "ink2", s: 0, d: 0.8 });
+    s += T(185, 241, "1 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 }) + T(185, 331, "2 buffers", { size: 16, a: "end", col: "ink2", s: 0, d: 1.6 });
+    for (let i = 0; i < FIT1; i++) s += B(x0 + i * BUF * K, 210, BUF * K - 4, 50, `block ${i + 1}`, { k: "green", r: 6, size: 16, s: 0, d: 1 + i * 0.2, fx: "grow-x" });
+    s += B(x0 + FIT1 * BUF * K, 210, (SMEM - FIT1 * BUF) * K, 50, "", { k: "ghost", r: 6, s: 0, d: 1.6 });
+    s += B(x0, 300, BUF * K - 4, 50, "block 1 · A", { k: "blue", r: 6, size: 16, s: 0, d: 1.8, fx: "grow-x" }) + B(x0 + BUF * K, 300, BUF * K - 4, 50, "block 1 · B", { k: "blue", r: 6, size: 16, s: 0, d: 2, fx: "grow-x" });
+    s += B(x0 + 2 * BUF * K, 300, (SMEM - 2 * BUF) * K, 50, `${SMEM - 2 * BUF} KiB left: no room`, { k: "ghost", r: 6, size: 15, s: 0, d: 2.3 });
+    s += T(1015, 241, `${FIT1} blocks fit`, { size: 18, w: 700, col: "green-ink", s: 0, d: 1.5 }) + T(1015, 331, `${FIT2} block fits`, { size: 18, w: 700, col: "red", s: 0, d: 2.5 });
+    s += B(144, 74, 312, 72, "", { k: "ring-red", r: 14, s: 1, d: 0.2 }) + roundRing(784, 74, 312, 72, { col: "green", sw: 3, s: 1, d: 0.4 });
+    s += T(600, 440, `here, the second buffer: ${SLOWER}% slower`, { f: "disp", size: 32, w: 750, a: "middle", col: "red", s: 1, d: 0.9, fx: "rise" });
+    s += T(600, 500, "+ a wait and a barrier on every tile", { size: 20, a: "middle", col: "ink2", s: 2 });
+    return s;
+  }
+});
+
+/* 9 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "It hides the shorter of L and C, when nothing else already does",
+  steps: [
+    "So, back to the question. Double buffering turns L plus C per tile into the larger of L and C, but only when the next load can be issued a tile early: from a known address, with an asynchronous copy or a register prefetch.",
+    "Before expecting a gain, check three numbers. The ratio of L to C: the best case is two times, at L equal to C. The tile count: with few tiles, filling and draining is most of the time. And the occupancy: enough resident warps already hide the latency, and a second buffer may cost some of them.",
+    "Deeper pipelines, with three or more stages, follow the same logic. They keep more loads in flight, which helps when one load takes longer than one compute, and each stage costs another buffer. None of them gets past the memory bandwidth."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["Two buffers turn L + C per tile into max(L, C).", "Only if the next load can be issued a tile early.", "orange"],
+      ["Check L : C, the tile count and the occupancy.", "At most 2×, at L = C; resident warps may already hide the wait.", "blue"],
+      ["More stages: more loads in flight, more buffers.", "They help when L > C; none gets past the bandwidth.", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["The hit rate and the floor", "Why data is read twice", "The answer"];
+const RAIL = ["Floor", "Causes", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The running example: Y = X · W in FP16,
+   512 tokens of activations X (512 × 8192) times a weight W (8192 × 8192), cut into 64 × 128 tiles of Y. */
+const M = 512, K = 8192, N = 8192, EB = 2, BM = 64, BN = 128, MIB = 1 << 20;
+const MT = M / BM, NT = N / BN, BLOCKS = MT * NT;                  // 8 × 64 tiles, one block each
+const XS = M * K * EB / MIB, WS = K * N * EB / MIB, YS = M * N * EB / MIB;   // 8, 128, 8 MiB
+const XP = BM * K * EB / MIB, WP = K * BN * EB / MIB;               // a block's panels: 1 and 2 MiB
+const REQ = BLOCKS * (XP + WP);                                     // reads requested from L2
+const FLOOR = XS + WS + YS, FLOOR_R = XS + WS;                      // compulsory traffic, and its reads
+/* Assumptions, stated as such on the stage: */
+const WAVE = 128, L2 = 50;                                          // blocks running at a time; L2 size in MiB
+const TFLOPS = 1000, TBS = 3.3;                                     // FP16 math and DRAM bandwidth, about a recent data-centre GPU
+/* A panel-level model of the L2: blocks run in waves; a panel read again is a hit if the bytes touched
+   since its last use, plus itself, fit in the L2 (LRU). `other` adds another kernel's bytes per wave. */
+function traffic(order, other = 0) {
+  const stack = []; let reads = 0, xr = 0, wr = 0, dist = {};
+  for (let w = 0; w < BLOCKS / WAVE; w++) {
+    const xs = new Set(), ws = new Set();
+    for (let b = w * WAVE; b < (w + 1) * WAVE; b++) { const [r, c] = order(b); xs.add(r); ws.add(c); }
+    const keys = [...[...xs].map(r => ["X" + r, XP]), ...[...ws].map(c => ["W" + c, WP])];
+    if (other) keys.unshift(["other" + w, other]);
+    for (const [key, size] of keys) {
+      const i = stack.findIndex(p => p[0] === key);
+      let d = Infinity;
+      if (i >= 0) { d = stack.slice(i + 1).reduce((a, p) => a + p[1], 0) + size; stack.splice(i, 1); dist[key[0]] = d; }
+      if (d > L2 && !key.startsWith("other")) { reads += size; if (key[0] === "X") xr += size; else wr += size; }
+      stack.push([key, size]);
+    }
+  }
+  return { reads, xr, wr, total: reads + YS, dist };
+}
+const rowMajor = b => [Math.floor(b / NT), b % NT], colFirst = b => [b % MT, Math.floor(b / MT)];
+const RM = traffic(rowMajor), CF = traffic(colFirst), EV = traffic(colFirst, 20);
+const ROWS_PER_WAVE = WAVE / NT, COLS_PER_WAVE = WAVE / MT, WAVES = BLOCKS / WAVE;
+const HIT_RM = 1 - RM.reads / REQ, HIT_MAX = 1 - FLOOR_R / REQ;
+const RATIO = RM.total / FLOOR, EXCESS = RM.total - FLOOR;
+const FLOP = 2 * M * K * N, T_MATH = FLOP / (TFLOPS * 1e12) * 1e6;  // µs
+const T_RM = RM.total * MIB / (TBS * 1e12) * 1e6, T_FL = FLOOR * MIB / (TBS * 1e12) * 1e6, SPEEDUP = T_RM / Math.max(T_MATH, T_FL);
+const pct = v => Math.round(v * 100) + "%";
+const fx = (v, d = 1) => String(Math.round(v * 10 ** d) / 10 ** d);
+const num = v => v.toLocaleString("en-US");
+/* the narration states these numbers in words: stop if they ever disagree */
+const must = (ok, what) => { if (!ok) throw new Error("narration out of date: " + what); };
+must(XS === 8 && WS === 128 && YS === 8 && XP === 1 && WP === 2 && REQ === 1536 && FLOOR === 144 && FLOOR_R === 136, "sizes");
+must(RM.reads === 520 && RM.total === 528 && pct(HIT_RM) === "66%" && pct(HIT_MAX) === "91%" && fx(RATIO) === "3.7" && EXCESS === 384 && RM.wr === 512, "row by row");
+must(ROWS_PER_WAVE === 2 && WAVES === 4 && COLS_PER_WAVE === 16 && RM.dist.W === 130 && CF.dist.X === 40 && CF.total === FLOOR, "waves and reuse distance");
+must(EV.total === 168 && EV.xr === 32, "evicted by another kernel");
+must(fx(FLOP / 1e9, 0) === "69" && fx(T_RM, 0) === "168" && fx(T_MATH, 0) === "69" && fx(T_FL, 0) === "46" && fx(SPEEDUP) === "2.4", "roofline");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+/* the multiply, as tiles (scenes 1-2) */
+const GX = 300, GY = 288, CW = 13, RH = 18, HL = [2, 5];
+function gemmPic(o = {}, h = {}) {
+  let s = B(GX, 118, NT * CW, 150, "", { k: "tile", r: 4, ...o }) + B(130, GY, 150, MT * RH, "", { k: "tile", r: 4, ...o }) + B(GX, GY, NT * CW, MT * RH, "", { k: "card", r: 4, ...o });
+  let g = "";
+  for (let c = 1; c < NT; c++) g += `<path d="M${GX + c * CW} 118V268M${GX + c * CW} ${GY}V${GY + MT * RH}" class="ln s-line" stroke-width="1"/>`;
+  for (let r = 1; r < MT; r++) g += `<path d="M130 ${GY + r * RH}H280M${GX} ${GY + r * RH}H${GX + NT * CW}" class="ln s-line" stroke-width="1"/>`;
+  s += G(g, o);
+  s += T(GX + NT * CW / 2, 106, `W · ${K} × ${N} · ${WS} MiB`, { size: 17, a: "middle", w: 600, ...o });
+  s += T(205, 458, `X · ${M} × ${K} · ${XS} MiB`, { size: 15, a: "middle", w: 600, ...o });
+  s += T(GX + NT * CW / 2, 458, `Y · ${MT} × ${NT} tiles · ${YS} MiB`, { size: 17, a: "middle", w: 600, ...o });
+  const [r, c] = HL;
+  s += B(130, GY + r * RH, 150, RH, `${XP} MiB`, { k: "amber", r: 3, size: 13, ...h });
+  s += B(GX + c * CW, 118, CW, 150, "", { k: "solid-blue", r: 3, ...h }) + T(GX + c * CW + 20, 140, `${WP} MiB`, { size: 15, w: 700, col: "blue-ink", ...h });
+  s += B(GX + c * CW, GY + r * RH, CW, RH, "", { k: "solid-amber", r: 3, ...h });
+  s += B(130, 140, 150, 110, "L2", { k: "card", size: 22, sub: [`${num(REQ)} MiB`, "requested"], ss: 15, ...h });
+  return s;
+}
+/* reads requested from L2, split into hits and misses (scenes 2-3) */
+const RX = 150, RW = 900, rq = v => v / REQ * RW;
+function requests(o = {}, h = {}) {
+  let s = T(RX, 238, `reads requested from L2: ${num(REQ)} MiB`, { size: 17, w: 700, col: "ink2", ...o });
+  s += B(RX, 250, rq(REQ - RM.reads), 48, `hits · ${num(REQ - RM.reads)} MiB · ${pct(HIT_RM)}`, { k: "green", r: 6, size: 17, ...o, ...h.hit });
+  s += B(RX + rq(REQ - RM.reads), 250, rq(RM.reads), 48, `misses · ${RM.reads} MiB`, { k: "red", r: 6, size: 17, ...o, ...h.miss });
+  return s;
+}
+const DX = RX + rq(REQ - RM.reads) + rq(RM.reads) / 2;
+const dram = (o = {}) => AR(DX, 302, DX, 368, { col: "red", sw: 2.5, ...o }) + B(DX - 100, 372, 200, 66, "DRAM", { k: "card", size: 21, sub: `${RM.reads} MiB read`, ss: 15, ...o });
+/* traffic against the floor (scenes 3-10): one scale for both bars */
+const SX = 800 / RM.total, BX = 150;
+function floorRow(y, o = {}) {
+  return T(BX - 10, y + 28, "floor", { size: 22, a: "end", w: 700, col: "ink2", ...o }) +
+    B(BX, y, XS * SX, 40, "", { k: "amber", r: 3, ...o }) + B(BX + XS * SX, y, WS * SX, 40, "W", { k: "blue", r: 3, size: 18, ...o }) +
+    B(BX + (XS + WS) * SX, y, YS * SX, 40, "", { k: "green", r: 3, ...o }) + T(BX + FLOOR * SX + 12, y + 28, `${FLOOR} MiB`, { size: 22, w: 700, ...o });
+}
+/* the measured bar. mode: "measured" (with the re-reads), "fixing" (the re-reads go at a step), "fixed" (at the floor).
+   f(part) adds options to the parts: "base", "excess", "y", "label", "fixed" */
+function measuredRow(y, f = () => ({}), mode = "measured") {
+  let s = T(BX - 10, y + 28, "measured", { size: 22, a: "end", w: 700, col: "ink2", ...f("base") });
+  s += B(BX, y, XS * SX, 40, "", { k: "amber", r: 3, ...f("base") }) + B(BX + XS * SX, y, WS * SX, 40, "W", { k: "blue", r: 3, size: 18, ...f("base") });
+  if (mode !== "fixed") {
+    s += B(BX + (XS + WS) * SX, y, (RM.wr - WS) * SX, 40, `W again · ${RM.wr - WS} MiB`, { k: "red", r: 3, size: 18, ...f("excess") });
+    s += T(BX + RM.total * SX + 12, y + 28, `${RM.total} MiB · ${fx(RATIO)}×`, { size: 22, w: 700, col: "red", ...f("label") });
+  }
+  s += B(BX + ((mode === "fixed" ? WS : RM.wr) + XS) * SX, y, YS * SX, 40, "", { k: "green", r: 3, ...f("y") });
+  if (mode !== "measured") s += T(BX + FLOOR * SX + 12, y + 28, `${CF.total} MiB · ${(CF.total / FLOOR).toFixed(1)}×`, { size: 22, w: 700, col: "green-ink", ...f("fixed") });
+  return s;
+}
+/* the two bars, shrunk into the top-left corner from scene 5 on (HBOX fixes the group's box, so the move lands exactly) */
+const HBOX = `<rect x="30" y="165" width="1140" height="150" fill="none" stroke="none"/>`, HS = 0.55, HMX = -240, HMY = -170;
+const header = inner => `<g transform="translate(${600 * (1 - HS) + HMX} ${240 * (1 - HS) + HMY}) scale(${HS})">${inner}</g>`;
+const fixedMeasured = () => measuredRow(260, () => ({}), "fixed");
+const assume = (t, o = {}) => T(1150, 62, t, { size: 16, a: "end", col: "ink3", ...o });
+/* the tile grid with its W and X panels (scenes 5-6) */
+const TX0 = 200, TY0 = 200, TCW = 14, TRH = 24;
+function tileGrid(o = {}) {
+  let s = B(TX0, TY0, NT * TCW, MT * TRH, "", { k: "card", r: 3, ...o }) + B(TX0, 160, NT * TCW, 28, "", { k: "tile", r: 3, ...o }) + B(166, TY0, 28, MT * TRH, "", { k: "tile", r: 3, ...o });
+  s += T(TX0 - 8, 180, "W", { size: 17, w: 700, a: "end", col: "blue-ink", ...o }) + T(158, TY0 + MT * TRH / 2 + 6, "X", { size: 17, w: 700, a: "end", col: "amber-ink", ...o });
+  return s;
+}
+function gridLines(o = {}) {
+  let g = "";
+  for (let c = 1; c < NT; c++) g += `M${TX0 + c * TCW} 160V188M${TX0 + c * TCW} ${TY0}V${TY0 + MT * TRH}`;
+  for (let r = 1; r < MT; r++) g += `M166 ${TY0 + r * TRH}H194M${TX0} ${TY0 + r * TRH}H${TX0 + NT * TCW}`;
+  return G(`<path d="${g}" class="ln s-line" stroke-width="1"/>`, o);
+}
+const shade = (x, y, w, h, col, op, o = {}) => G(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" class="c-${col}" fill-opacity="${op}"/>`, o);
+/* the reuse-distance meter (scenes 5, 6, 8) */
+const MX = 200, MPX = 4, MY = 415;
+function meterAxis(o = {}) {
+  return T(MX - 10, MY + 21, "reuse distance", { size: 15, a: "end", col: "ink2", ...o }) +
+    L(MX + L2 * MPX, MY - 10, MX + L2 * MPX, MY + 42, { col: "ink", sw: 2.5, dash: true, ...o }) + T(MX + L2 * MPX, MY + 62, `L2 · ${L2} MiB`, { size: 15, a: "middle", w: 700, ...o });
+}
+const meterBar = (from, mib, k, label, o = {}) => B(MX + from * MPX, MY, mib * MPX, 32, label, { k, r: 4, size: 15, ...o });
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "Can this kernel's cache hit rate still go up?",
+  steps: [
+    "This episode asks one question. A profiler reports a kernel's L2 hit rate. Can that number still go up, and how would you know? We will answer it on one kernel whose traffic we can work out by hand."
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["Can this kernel's", "cache hit rate", "still go up?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the kernel */
+scene({
+  id: "kernel", act: 0, title: "Each block reads one panel of X and one of W",
+  steps: [
+    "Take a matrix multiply from inference: 512 tokens of activations, X, times an 8192 by 8192 weight, W, in FP16. The output, Y, is cut into 8 rows and 64 columns of tiles, one thread block per tile.",
+    "Each block reads its row panel of X, 1 MiB, and its column panel of W, 2 MiB, through the L2 cache. Over all 512 blocks, that is 1,536 MiB of reads requested from L2.",
+    "Say the profiler reports an L2 hit rate of 66 percent for these reads. Can it go higher?"
+  ],
+  svg() {
+    let s = gemmPic({ s: 0, d: 0.2, fx: "rise" }, { s: 1, d: 0.3, fx: "pop" });
+    s += T(600, 528, `L2 hit rate on these reads: ${pct(HIT_RM)}`, { f: "disp", size: 32, w: 750, a: "middle", s: 2, fx: "rise" });
+    return s;
+  }
+});
+
+/* 2 · hits and misses */
+scene({
+  cont: true, id: "misses", act: 0, title: "Only the misses reach DRAM, and DRAM bytes are what cost time",
+  steps: [
+    "Of those 1,536 MiB, the hits are served by the L2. The misses go to DRAM: at 66 percent hits, that is 520 MiB.",
+    "A memory-bound kernel spends its time moving DRAM bytes, so those bytes are the number that matters. The hit rate is a ratio of hits to requests: it also changes when the number of requests changes. It is a symptom, not the goal."
+  ],
+  svg() {
+    let s = G(`<rect x="110" y="95" width="1040" height="390" fill="none" stroke="none"/>` + gemmPic(), { m: 0, md: 0.2, ms: 0.42, mx: -30, my: -185 });
+    s += requests({ s: 0, d: 0.9 }, { hit: { fx: "grow-x" }, miss: { d: 1.4, fx: "grow-x" } });
+    s += dram({ s: 0, d: 2 });
+    s += T(RX, 488, "time ≈ DRAM bytes ÷ bandwidth", { f: "mono", size: 20, s: 1 });
+    s += T(RX, 528, "hit rate = hits ÷ requests", { f: "mono", size: 20, col: "ink2", s: 1, d: 0.8 });
+    return s;
+  }
+});
+
+/* 3 · the floor */
+scene({
+  cont: true, id: "compulsory", act: 0, title: "Every byte has to cross from DRAM once: the floor is 144 MiB",
+  steps: [
+    "Some misses can't be avoided. Every byte of X and W has to come from DRAM at least once, and every byte of Y has to go back once: 8 plus 128 plus 8, 144 MiB. That is the compulsory traffic, the floor.",
+    "So at least 136 MiB of the reads must miss, and the read hit rate can't go above 91 percent, however the blocks are ordered."
+  ],
+  svg() {
+    let s = requests() + dram();
+    s += floorRow(455, { s: 0, d: 0.3, fx: "rise" });
+    s += T(BX, 530, `X ${XS} + W ${WS} + Y ${YS}: each byte crosses once`, { size: 17, col: "ink2", s: 0, d: 0.9 });
+    const fl = RX + rq(REQ - FLOOR_R);
+    s += L(fl, 236, fl, 312, { col: "ink", sw: 3, dash: true, s: 1 });
+    s += T(fl, 228, `${FLOOR_R} MiB must miss`, { size: 15, a: "middle", w: 700, s: 1, d: 0.3 });
+    s += T(RX, 350, `read hit rate ≤ ${pct(HIT_MAX)}`, { f: "disp", size: 30, w: 750, col: "green-ink", s: 1, d: 0.7, fx: "rise" });
+    return s;
+  }
+});
+
+/* 4 · measured against the floor */
+scene({
+  cont: true, id: "gap", act: 0, title: "Measured traffic is 3.7 times the floor",
+  steps: [
+    "Now measure what the kernel actually moves. Nsight Compute reports the DRAM bytes read and written: here, 520 MiB read and 8 written, 528 MiB in all.",
+    "That is 3.7 times the floor. The 384 MiB above the floor is data read from DRAM more than once, and only that part can still turn into hits.",
+    "Had the measurement been close to the floor, the hit rate would have nowhere to go: the remaining misses are first reads. The ways forward would then be moving fewer bytes, by fusing kernels or using smaller types, or making the math faster."
+  ],
+  svg() {
+    let s = G(floorRow(455), { m: 0, md: 0.2, my: -275 });
+    s += measuredRow(260, p => (p === "excess" ? { s: 0, d: 1.2, fx: "grow-x" } : p === "label" ? { s: 1 } : { s: 0, d: 0.8, fx: "grow-x" }));
+    s += B(BX + (XS + WS) * SX, 255, (RM.wr - WS) * SX, 50, "", { k: "ring-red", r: 6, s: 1, d: 0.4 });
+    s += T(BX + (XS + WS + (RM.wr - WS) / 2) * SX, 340, "only this part can become hits", { size: 18, a: "middle", col: "red", s: 1, d: 0.8 });
+    s += B(BX, 400, FLOOR * 1.05 * SX, 40, "", { k: "ghost", r: 3, s: 2 }) + T(BX - 10, 428, "if", { size: 22, a: "end", col: "ink3", s: 2 });
+    s += T(BX + FLOOR * 1.05 * SX + 12, 428, "≈ floor: nothing left for the cache", { size: 19, col: "ink2", s: 2, d: 0.3 });
+    s += T(BX, 500, "→ move fewer bytes (fusion, smaller types), or faster math", { size: 19, w: 600, s: 2, d: 1 });
+    return s;
+  }
+});
+
+/* 5 · reuse distance */
+scene({
+  cont: true, id: "reuse", act: 1, title: "A W panel is needed again after it has left the L2",
+  steps: [
+    "So why is W read more than once? Look at the order the blocks run in. Say the GPU runs 128 blocks at a time, launched row by row. Each wave then covers 2 rows of tiles and needs all 64 panels of W.",
+    "The next wave needs the same W panels again. But in between, the first wave pulled 130 MiB through an L2 of, say, 50 MiB. The amount of distinct data touched between two uses of the same data is its reuse distance. When it is larger than the cache, the data has usually been evicted by the second use.",
+    "So each of the 4 waves reads all of W from DRAM: 512 MiB instead of 128. That is the whole gap."
+  ],
+  svg() {
+    let s = G(HBOX + floorRow(180) + measuredRow(260), { m: 0, md: 0.2, ms: HS, mx: HMX, my: HMY });
+    s += assume(`say: ${WAVE} blocks at a time · L2 ${L2} MiB`, { s: 0, d: 1 });
+    s += tileGrid({ s: 0, d: 0.7 });
+    const band = w => shade(TX0, TY0 + w * ROWS_PER_WAVE * TRH, NT * TCW, ROWS_PER_WAVE * TRH, "orange", 0.28, { s: w ? (w === 1 ? 1 : 2) : 0, d: w > 1 ? (w - 2) * 0.5 + 0.2 : 1.3 });
+    for (let w = 0; w < WAVES; w++) {
+      s += band(w);
+      s += T(TX0 + NT * TCW + 10, TY0 + (w + 0.5) * ROWS_PER_WAVE * TRH + 6, `wave ${w + 1}`, { size: 15, w: 700, col: "orange-ink", s: w ? (w === 1 ? 1 : 2) : 0, d: w > 1 ? (w - 2) * 0.5 + 0.3 : 1.4 });
+    }
+    s += shade(TX0, 160, NT * TCW, 28, "blue", 0.45, { s: 0, d: 1.6 }) + shade(166, TY0, 28, ROWS_PER_WAVE * TRH, "amber", 0.5, { s: 0, d: 1.6 });
+    s += shade(TX0, 160, NT * TCW, 28, "red", 0.6, { s: 1, d: 0.4 }) + T(TX0 + NT * TCW, 150, "from DRAM again", { size: 15, w: 700, a: "end", col: "red", s: 1, d: 0.5 });
+    s += gridLines({ s: 0, d: 0.7 });
+    s += meterAxis({ s: 1, d: 1 }) + meterBar(0, RM.dist.W, "orange", `${RM.dist.W} MiB between two uses`, { s: 1, d: 1.6, fx: "grow-x" });
+    s += T(600, 535, `${WAVES} waves × ${WS} MiB of W = ${RM.wr} MiB from DRAM`, { f: "disp", size: 28, w: 750, a: "middle", col: "red", s: 2, d: 1.4, fx: "rise" });
+    return s;
+  }
+});
+
+/* 6 · change the order */
+scene({
+  cont: true, id: "order", act: 1, title: "Launch the blocks that share a panel together",
+  steps: [
+    "The fix changes the order, not the cache. Launch the blocks column by column instead: a wave now covers all 8 rows and 16 columns, so the 8 blocks that share a W panel run together and read it from DRAM once.",
+    "X, 8 MiB, is needed by every wave, and its reuse distance is now one wave, 40 MiB, which fits in the L2. Traffic drops to 144 MiB, the floor, and the read hit rate rises from 66 to 91 percent, its ceiling. On real hardware, expect a few percent above the floor.",
+    "In general, shrink the reuse distance until it fits: tile or block the loops, or reorder or swizzle the blocks. On NVIDIA GPUs since Ampere, an L2 persistence window can also keep a hot buffer from being evicted by data streaming past it."
+  ],
+  svg() {
+    let s = header(floorRow(180) + measuredRow(260, p => (p === "excess" || p === "label" ? { x: 1, d: 0.2 } : p === "y" ? { m: 1, md: 0.6, mx: -(RM.wr - WS) * SX } : p === "fixed" ? { s: 1, d: 1.4 } : {}), "fixing"));
+    s += assume(`say: ${WAVE} blocks at a time · L2 ${L2} MiB`);
+    s += tileGrid();
+    for (let w = 0; w < WAVES; w++) {
+      const x = TX0 + w * COLS_PER_WAVE * TCW, wd = COLS_PER_WAVE * TCW;
+      s += w ? B(x + 2, TY0 + 2, wd - 4, MT * TRH - 4, "", { k: "ghost", r: 3, s: 0, d: 1.2 + w * 0.25 }) : shade(x, TY0, wd, MT * TRH, "green", 0.3, { s: 0, d: 0.5 });
+    }
+    s += shade(TX0, 160, COLS_PER_WAVE * TCW, 28, "blue", 0.45, { s: 0, d: 0.8 }) + shade(166, TY0, 28, MT * TRH, "amber", 0.5, { s: 0, d: 0.8 });
+    s += gridLines();
+    for (let w = 0; w < WAVES; w++) s += T(TX0 + (w + 0.5) * COLS_PER_WAVE * TCW, TY0 + MT * TRH / 2 + 7, `wave ${w + 1}`, { size: 17, w: 700, a: "middle", col: w ? "ink3" : "green-ink", s: 0, d: w ? 1.3 + w * 0.25 : 0.6 });
+    s += meterAxis({ s: 1 }) + meterBar(0, CF.dist.X, "green", `X: ${CF.dist.X} MiB`, { s: 1, d: 0.5, fx: "grow-x" });
+    s += T(1096, 444, `read hit rate ${pct(HIT_RM)} → ${pct(1 - CF.reads / REQ)}`, { f: "disp", size: 28, w: 750, a: "end", col: "green-ink", s: 1, d: 1.6, fx: "rise" });
+    [["tile or block the loops", 150], ["reorder or swizzle the blocks", 470], ["L2 persistence window", 820]].forEach(([t, x], i) => {
+      s += B(x, 500, i === 1 ? 320 : i === 2 ? 280 : 290, 44, t, { k: "blue", size: 17, s: 2, d: 0.2 + i * 1.1, fx: "pop" });
+    });
+    return s;
+  }
+});
+
+/* 7 · sectors */
+scene({
+  cont: true, id: "sectors", act: 1, title: "A request moves whole 32-byte sectors",
+  steps: [
+    "A second cause: bytes fetched but never used. The caches and DRAM move data in 32-byte sectors. When the 32 threads of a warp read 32 neighbouring 2-byte values, the request touches 2 sectors, and every byte fetched is used.",
+    "When each thread reads a value 16 KiB away from its neighbour's, like walking down a column of a row-major matrix, the same request touches 32 sectors and uses 2 bytes of each. Unless other requests use the rest before it is evicted, 16 times the bytes cross from DRAM.",
+    "Nsight Compute shows this as sectors per request: the warp's bytes divided by 32 when the access is coalesced, more when it is not. Our multiply reads contiguous rows, so this is not its problem."
+  ],
+  svg() {
+    let s = header(floorRow(180) + fixedMeasured()) + assume(`say: ${WAVE} blocks at a time · L2 ${L2} MiB`);
+    const VB = 2, SEC = 32, TH = 32, x = i => 214 + i * 28;
+    s += T(200, 168, "a warp: 32 threads", { size: 16, w: 700, col: "ink2", s: 0, d: 0.3 });
+    for (let i = 0; i < TH; i++) s += circ(x(i), 190, 7, { col: "ink2", s: 0, d: 0.4 + i * 0.015, fx: "pop" });
+    // coalesced: 32 neighbouring 2-byte values, two sectors
+    let co = "";
+    for (let i = 0; i < TH; i++) co += L(x(i), 199, x(i), 258, { col: "line2", sw: 1.5 }) + B(x(i) - 13, 262, 26, 26, "", { k: "green", r: 2 });
+    co += B(198, 256, 16 * 28 - 4, 38, "", { k: "ring-amber", r: 6 }) + B(198 + 16 * 28, 256, 16 * 28 - 4, 38, "", { k: "ring-amber", r: 6 });
+    co += T(600, 330, `2 sectors · ${TH * VB} B fetched, ${TH * VB} B used`, { size: 19, w: 700, a: "middle", col: "green-ink" });
+    s += G(co, { s: 0, x: 1, d: 1.1 });
+    // strided: one value from each of 32 sectors
+    let st = "";
+    for (let i = 0; i < TH; i++) {
+      st += L(x(i), 199, x(i), 258, { col: "line2", sw: 1.5 }) + B(x(i) - 11, 262, 22, 22, "", { k: "card", r: 2 });
+      st += `<path d="M${x(i) - 11} 267.5H${x(i) + 11}M${x(i) - 11} 273H${x(i) + 11}M${x(i) - 11} 278.5H${x(i) + 11}M${x(i) - 5.5} 262V284M${x(i)} 262V284M${x(i) + 5.5} 262V284" class="ln s-line2" stroke-width=".8"/>`;
+      st += `<rect x="${x(i) - 11}" y="262" width="5.5" height="5.5" class="c-red"/>`;
+    }
+    st += T(600, 330, `${TH} sectors · ${num(TH * SEC)} B fetched, ${TH * VB} B used: ${TH * SEC / (TH * VB)}×`, { size: 19, w: 700, a: "middle", col: "red" });
+    s += G(st, { s: 1, d: 0.2 });
+    s += T(200, 405, "sectors per request", { size: 18, w: 700, col: "ink2", s: 2 });
+    s += B(200, 420, 260, 56, "coalesced: 2", { k: "green", size: 19, s: 2, d: 0.3, fx: "pop" }) + B(480, 420, 260, 56, "strided: 32", { k: "red", size: 19, s: 2, d: 0.6, fx: "pop" });
+    s += CK(790, 448, 24, "green", { s: 2, d: 1.4, fx: "draw", sw: 4 }) + T(812, 455, "our multiply: contiguous rows", { size: 18, w: 600, s: 2, d: 1.5 });
+    return s;
+  }
+});
+
+/* 8 · other work in the same L2 */
+scene({
+  cont: true, id: "evict", act: 1, title: "Other work in the same L2 can evict the data",
+  steps: [
+    "A third cause: something else evicts the data. The L2 is shared by everything running on the GPU. A kernel running alongside, in another stream, pulls its own bytes through the same cache.",
+    "With the column-by-column order, X survives because only 40 MiB pass between its uses. If another kernel streams 20 MiB in that time, the distance becomes 60 MiB, more than the L2 holds. X then misses on every wave, and traffic rises to 168 MiB.",
+    "Either keep such kernels from overlapping, or mark X as persisting with an access policy window, so that the streamed data is evicted first."
+  ],
+  svg() {
+    let s = header(floorRow(180) + fixedMeasured()) + assume(`say: ${WAVE} blocks at a time · L2 ${L2} MiB`);
+    s += B(450, 170, 300, 120, "L2", { k: "card", size: 26, sub: `${L2} MiB, shared`, ss: 16, s: 0, d: 0.2, fx: "pop" });
+    s += B(150, 195, 210, 70, "our multiply", { k: "blue", size: 19, s: 0, d: 0.5, fx: "pop" }) + AR(362, 230, 446, 230, { col: "blue", sw: 2.5, s: 0, d: 0.8 });
+    s += B(840, 195, 250, 70, "another kernel", { k: "orange", size: 19, sub: "another stream", ss: 15, s: 0, d: 1.2, fx: "pop" }) + AR(838, 230, 754, 230, { col: "orange", sw: 2.5, s: 0, d: 1.5 });
+    s += meterAxis({ s: 1 }) + meterBar(0, CF.dist.X, "green", `X: ${CF.dist.X} MiB`, { s: 1, d: 0.3, fx: "grow-x" });
+    s += meterBar(CF.dist.X, 20, "orange", "+20", { s: 1, d: 1.2, fx: "grow-x" });
+    s += T(1096, 444, `X misses: ${EV.total} MiB, ${fx(EV.total / FLOOR, 2)}×`, { f: "disp", size: 28, w: 750, a: "end", col: "red", s: 1, d: 2.2, fx: "rise" });
+    s += B(150, 500, 360, 44, "don't overlap the kernels", { k: "blue", size: 17, s: 2, d: 0.2, fx: "pop" });
+    s += B(530, 500, 520, 44, "persisting window on X: streamed data leaves first", { k: "blue", size: 17, s: 2, d: 1.2, fx: "pop" });
+    return s;
+  }
+});
+
+/* 9 · is memory the limit at all? */
+scene({
+  cont: true, id: "roofline", act: 1, title: "More hits help only while the kernel is memory-bound",
+  steps: [
+    "One last check, which is really the first one to make: is memory the limit at all? This multiply does 69 billion floating-point operations. Say the GPU does 1,000 teraflops in FP16 and reads 3.3 terabytes per second from DRAM, roughly a recent data-centre GPU.",
+    "With 528 MiB of traffic, moving the bytes takes at least 168 microseconds, and the math only 69. The kernel is memory-bound, so the re-reads cost real time.",
+    "At the floor, the bytes take 46 microseconds, less than the math. The kernel becomes compute-bound at about 69 microseconds, up to 2.4 times faster. From there, a higher hit rate, or even fewer bytes, would not make it faster."
+  ],
+  svg() {
+    let s = header(floorRow(180) + fixedMeasured());
+    s += assume(`say: ${num(TFLOPS)} TFLOP/s FP16 · ${TBS} TB/s`, { s: 0, d: 0.2 });
+    s += T(150, 172, `2 × ${M} × ${K} × ${N} ≈ ${fx(FLOP / 1e9, 0)} GFLOP`, { f: "mono", size: 20, s: 0, d: 0.3, type: true });
+    const U = 4.5, X = 330, row = (y, lab, us, k, o) => T(X - 12, y + 26, lab, { size: 17, a: "end", col: "ink2", ...o }) +
+      B(X, y, us * U, 38, "", { k, r: 5, ...o, fx: "grow-x" }) + T(X + us * U + 12, y + 26, `${fx(us, 0)} µs`, { size: 19, w: 700, ...o, d: (o.d || 0) + 0.6 });
+    s += row(215, "math", T_MATH, "blue", { s: 0, d: 0.9 });
+    s += row(280, `bytes: ${RM.total} MiB`, T_RM, "red", { s: 1 });
+    s += row(345, `bytes: ${FLOOR} MiB`, T_FL, "green", { s: 2 });
+    s += T(X, 450, "row by row: memory-bound", { f: "disp", size: 24, w: 750, col: "red", s: 1, d: 1 });
+    s += T(X, 495, `at the floor: compute-bound, up to ${fx(SPEEDUP)}× faster`, { f: "disp", size: 24, w: 750, col: "green-ink", s: 2, d: 1 });
+    s += T(X, 535, "from here, more hits buy nothing", { size: 19, col: "ink2", s: 2, d: 1.8 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "Only as far as the traffic is above the floor",
+  steps: [
+    "So, back to the question. Compute the floor: every input byte read once, every output byte written once. Measure the DRAM bytes. The hit rate can go up only as far as the measured traffic is above the floor: here, from 66 to at most 91 percent.",
+    "If there is a gap, find what makes it: data reused only after it has left the cache, sectors fetched but only partly used, or other work evicting it from the same L2. Each has its fix: reorder or tile, change the access pattern, or protect the data.",
+    "And check that the kernel is memory-bound at all. If it is compute-bound, the cache is not the lever. If it is memory-bound at the floor, only moving fewer bytes helps: fusing kernels, or smaller types."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["The hit rate can rise only as far as traffic is above the floor.", "Floor: each input byte read once, each output byte written once.", "orange"],
+      ["Find what makes the gap.", "Reuse after eviction, partly used sectors, other work in the same L2.", "blue"],
+      ["At the floor, or compute-bound, stop tuning the cache.", "Then only fewer bytes (fusion, smaller types) or faster math help.", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 28, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["Why store only the non-zeros", "Formats built around rows", "Blocks, operations, trade-offs", "The answer"];
+const RAIL = ["Setup", "Row formats", "Trade-offs", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here, and the numbers the narration says are checked. */
+const must = (ok, what) => { if (!ok) throw new Error("number check failed: " + what); };
+const NR = 6, NC = 8, LONG = 2;                          // the running example: 6 x 8, row 2 is the long one
+const NZ = [[0, 0], [0, 1], [1, 4], [2, 0], [2, 1], [2, 2], [2, 3], [2, 5], [2, 6], [2, 7], [3, 2], [3, 3], [4, 5], [5, 7]];
+const VAL = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7];
+const NNZ = NZ.length;
+const nzAt = (r, c) => NZ.findIndex(e => e[0] === r && e[1] === c);
+const LEN = Array.from({ length: NR }, (_, r) => NZ.filter(e => e[0] === r).length);
+const OFF = LEN.reduce((a, n) => (a.push(a[a.length - 1] + n), a), [0]);
+const MAXL = Math.max(...LEN), MEAN = NNZ / NR, IMB = MAXL / MEAN;
+const VB = 4, IB = 4;                                     // FP32 values, 32-bit indices
+const DENSE = { slots: NR * NC, zeros: NR * NC - NNZ, bytes: NR * NC * VB };
+const COO = { per: VB + 2 * IB, bytes: NNZ * (VB + 2 * IB) };
+const CSR = { bytes: NNZ * (VB + IB) + (NR + 1) * IB };
+const ELL = { w: MAXL, slots: NR * MAXL, pad: NR * MAXL - NNZ, bytes: NR * MAXL * (VB + IB) };
+const HK = 2;                                             // HYB's ELL width: every row but the long one fits
+const HYB = { slots: NR * HK, used: LEN.reduce((a, n) => a + Math.min(n, HK), 0) };
+HYB.pad = HYB.slots - HYB.used; HYB.over = NNZ - HYB.used; HYB.bytes = HYB.slots * (VB + IB) + HYB.over * (VB + 2 * IB);
+const BS = 2;                                             // BSR tiles of 2 x 2
+const TILES = [];
+NZ.forEach(([r, c]) => { const t = [Math.floor(r / BS), Math.floor(c / BS)]; if (!TILES.some(u => u[0] === t[0] && u[1] === t[1])) TILES.push(t); });
+TILES.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+const TROWS = NR / BS, TOFF = [0];
+for (let br = 0; br < TROWS; br++) TOFF.push(TOFF[br] + TILES.filter(t => t[0] === br).length);
+const BSR = { tiles: TILES.length, stored: TILES.length * BS * BS };
+BSR.zeros = BSR.stored - NNZ; BSR.fill = NNZ / BSR.stored; BSR.bytes = BSR.stored * VB + BSR.tiles * IB + (TROWS + 1) * IB;
+const BREAK = (BS * BS * VB + IB) / (BS * BS * (VB + IB));  // tile fill above which BSR beats CSR's bytes per non-zero
+const per = b => (b / NNZ).toFixed(1);
+const pct = f => Math.round(f * 100) + "%";
+const INS = { shift: NNZ - OFF[1], bump: NR };          // add one entry at the end of row 0 in CSR
+const READS = OFF.slice(0, NR);                           // CSR, one thread per row: what step 1 reads
+const GROUPS = Array.from({ length: NR }, (_, r) => [0, 1].map(g => NZ.filter(e => e[0] === r && Math.floor(e[1] / 4) === g).length));
+const FLOPB = 2 / (VB + IB);
+must(NNZ === 14 && LEN[LONG] === 7 && MAXL === 7, "matrix");
+must(DENSE.slots === 48 && DENSE.zeros === 34 && DENSE.bytes === 192, "dense");
+must(FLOPB === 0.25 && COO.per === 12 && COO.bytes === 168 && VB === IB, "coo");
+must(OFF.length === 7 && OFF[2] === 3 && OFF[3] === 10 && CSR.bytes === 140 && per(CSR.bytes) === "10.0", "csr");
+must(INS.shift === 12 && INS.bump === 6, "insert");
+must(NR * MAXL === 42 && IMB.toFixed(1) === "3.0" && READS.join() === "0,2,3,10,12,13", "warp");
+must(ELL.slots === 42 && ELL.pad === 28 && ELL.bytes === 336 && per(ELL.bytes) === "24.0", "ell");
+must(HYB.slots === 12 && HYB.used === 9 && HYB.pad === 3 && HYB.over === 5 && HYB.bytes === 156 && per(HYB.bytes) === "11.1", "hyb");
+must(BSR.tiles === 8 && BSR.stored === 32 && BSR.zeros === 18 && BSR.bytes === 176 && pct(BSR.fill) === "44%" && BREAK === 0.625, "bsr");
+must(GROUPS[LONG].join() === "4,3", "2:4");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const kindOf = i => (NZ[i][0] === LONG ? "orange" : "blue");
+const chip = (cx, cy, w, i, o = {}) => B(cx - w / 2, cy - w / 2, w, w, String(VAL[i]), { k: kindOf(i), r: w * 0.14, size: w * 0.55, f: "mono", ...o });
+const ring = (x, y, w, h, col, o = {}) => P(`M${x} ${y}h${w}v${h}h${-w}Z`, { col, sw: 2.5, ...o });
+/* the matrix at (X, Y) with cell c; the invisible frame fixes its box, so a move by toward() lands exactly */
+function matrix(X, Y, c, o = {}, zeros = null) {
+  let s = `<rect x="${X - c}" y="${Y - 0.8 * c}" width="${9.2 * c}" height="${7 * c}" fill="none"/>`;
+  let d = "";
+  for (let r = 0; r <= NR; r++) d += `M${X} ${Y + r * c}H${X + NC * c}`;
+  for (let k = 0; k <= NC; k++) d += `M${X + k * c} ${Y}V${Y + NR * c}`;
+  s += P(d, { col: "line2", sw: c / 30 });
+  for (let r = 0; r < NR; r++) s += T(X - 0.5 * c, Y + (r + 0.64) * c, String(r), { size: 0.4 * c, a: "middle", f: "mono", col: r === LONG ? "orange-ink" : "ink3" });
+  for (let k = 0; k < NC; k++) s += T(X + (k + 0.5) * c, Y - 0.3 * c, String(k), { size: 0.4 * c, a: "middle", f: "mono", col: "ink3" });
+  NZ.forEach(([r, k], i) => { s += chip(X + (k + 0.5) * c, Y + (r + 0.5) * c, 0.88 * c, i); });
+  if (zeros) for (let r = 0; r < NR; r++) for (let k = 0; k < NC; k++) if (nzAt(r, k) < 0)
+    s += T(X + (k + 0.5) * c, Y + (r + 0.66) * c, "0", { size: 0.42 * c, a: "middle", f: "mono", col: "ink3", ...zeros });
+  return G(s, o);
+}
+const toward = (a, b) => ({ mx: b[0] + 3.6 * b[2] - (a[0] + 3.6 * a[2]), my: b[1] + 2.7 * b[2] - (a[1] + 2.7 * a[2]), ms: b[2] / a[2] });
+const HOME = [96, 84, 30], BIG = [170, 130, 56], TILE = [150, 140, 50];
+const home = (o = {}) => matrix(...HOME, o);
+/* the left column under the small matrix holds each format's numbers */
+function score(big, lines, o = {}) {
+  let s = T(70, 352, big, { f: "disp", size: 40, w: 750, ...o, ...(o.big || {}) });
+  lines.forEach(([t, col], j) => { s += T(70, 386 + j * 30, t, { size: 18, col: col || "ink2", ...o, d: (o.d || 0) + 0.2 + j * 0.15 }); });
+  return s;
+}
+/* COO and CSR arrays */
+const AX = 420, AP = 44, AW = 40, VY = 84, CY = 134, RY = 184;
+const ax = k => AX + k * AP;
+const label = (y, t, o = {}) => T(AX - 12, y + 26, t, { size: 16, a: "end", f: "mono", col: "ink3", ...o });
+const valArray = (o = {}) => NZ.map((_, i) => chip(ax(i) + AW / 2, VY + AW / 2, AW, i, o)).join("") + label(VY, "val", o);
+const cell = (x, y, w, t, o = {}) => B(x, y, w, w, t, { k: "card", r: w * 0.14, size: w * 0.5, f: "mono", ...o });
+const colArray = (o = {}) => NZ.map((e, i) => cell(ax(i), CY, AW, String(e[1]), o)).join("") + label(CY, "col", o);
+const rowArray = (o = {}) => NZ.map((e, i) => cell(ax(i), RY, AW, String(e[0]), o)).join("") + label(RY, "row", o);
+const offArray = (o = {}) => OFF.map((v, k) => cell(ax(k), RY, AW, String(v), { k: "blue", ...o, d: (o.d || 0) + k * 0.08 })).join("") + label(RY, "offsets", o);
+const ticks = (o = {}) => OFF.map((v, k) => { const x = ax(v) - 2; return L(x, 78, x, 180, { col: "blue", sw: 1.5, dash: true, ...o, d: (o.d || 0) + k * 0.08 }) + T(x, 70, String(v), { size: 14, a: "middle", f: "mono", col: "blue-ink", ...o, d: (o.d || 0) + k * 0.08 }); }).join("");
+const csrArrays = () => valArray() + colArray() + offArray() + ticks();
+/* one lane per thread, one cell per step: the warp picture, which ELL turns into storage */
+const LX = 470, LY = 300, LP = 40, LW = 34;
+const lane = (k, r) => [LX + k * LP, LY + r * LP];
+const threads = (o = {}) => Array.from({ length: NR }, (_, r) => T(LX - 14, LY + r * LP + 23, "t" + r, { size: 16, a: "end", f: "mono", col: r === LONG ? "orange-ink" : "ink2", ...o })).join("");
+const work = (r, k, o = {}) => { const [x, y] = lane(k, r); return chip(x + LW / 2, y + LW / 2, LW, OFF[r] + k, o); };
+const idle = (r, k, o = {}) => { const [x, y] = lane(k, r); return B(x, y, LW, LW, "", { k: "ghost", r: LW * 0.14, ...o }); };
+const pad = (r, k, o = {}) => { const [x, y] = lane(k, r); return B(x, y, LW, LW, "–", { k: "tile", r: LW * 0.14, size: 16, ...o }); };
+function lanes(fill, o = {}) {                            // fill: idle or pad, for the cells past each row's end
+  let s = "";
+  for (let r = 0; r < NR; r++) for (let k = 0; k < MAXL; k++) s += k < LEN[r] ? work(r, k, o) : fill(r, k, o);
+  return s;
+}
+const header = (t, o = {}) => Array.from({ length: MAXL }, (_, k) => T(LX + k * LP + LW / 2, LY - 10, t(k), { size: 13, a: "middle", f: "mono", col: "ink3", ...o })).join("");
+const stepHead = o => header(k => String(k + 1), o);
+const slotHead = o => header(k => String(k), o);
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "What does each sparse matrix format trade off?",
+  steps: [
+    "This episode asks one question. A sparse matrix can be stored as COO, CSR, ELL, in blocks, and in many other formats. What does each one give up for what it gains? To answer it, we'll store one small matrix in each format, and measure what each one costs."
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["What does each", "sparse matrix format", "trade off?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the matrix, stored densely */
+scene({
+  id: "zeros", act: 0, title: "Most of a sparse matrix is zeros",
+  steps: [
+    "Take a small matrix: six rows, eight columns, and fourteen non-zero values. Most rows hold one or two of them, but row 2 holds seven.",
+    "Stored densely, as a plain six-by-eight array, it takes forty-eight numbers, and thirty-four of them are zeros. In FP32 that's 192 bytes.",
+    "Real sparse matrices, from graphs or simulations, are usually far more than ninety-nine percent zeros. So a sparse format stores only the non-zeros, plus indices that say where each one sits."
+  ],
+  svg() {
+    let s = matrix(...BIG, { s: 0, d: 0.1, fx: "rise" }, { s: 1, x: 2, d: 0.3 });
+    s += T(660, 170, "6 × 8 matrix", { f: "disp", size: 30, w: 700, s: 0, d: 0.5 });
+    s += T(660, 208, `${NNZ} non-zeros`, { size: 22, col: "ink2", s: 0, d: 0.7 });
+    s += T(BIG[0] + 8 * BIG[2] + 18, BIG[1] + (LONG + 0.62) * BIG[2], `◀ row ${LONG}: ${LEN[LONG]} non-zeros`, { size: 20, col: "orange-ink", w: 600, s: 0, d: 1.1 });
+    s += T(660, 360, `dense: all ${DENSE.slots} stored`, { size: 22, w: 600, s: 1, d: 0.2 });
+    s += T(660, 394, `${DENSE.zeros} zeros (${pct(DENSE.zeros / DENSE.slots)})`, { size: 22, col: "red", s: 1, d: 0.6 });
+    s += T(660, 428, `${DENSE.slots} × ${VB} B = ${DENSE.bytes} B`, { size: 20, f: "mono", col: "ink2", s: 1, d: 0.9 });
+    s += T(660, 482, "real matrices: often > 99% zeros", { size: 20, col: "ink2", s: 2, d: 0.4 });
+    s += T(660, 516, "→ store only the non-zeros", { size: 21, w: 600, col: "blue-ink", s: 2, d: 0.9 });
+    return s;
+  }
+});
+
+/* 2 · SpMV, and why bytes per non-zero matter */
+scene({
+  cont: true, id: "spmv", act: 0, title: "SpMV reads eight bytes for every two flops",
+  steps: [
+    "The format has to serve an operation, and the most common one is SpMV: y equals the matrix times a vector x. Each non-zero, in row i and column j, multiplies x of j and adds the product into y of i.",
+    "That's two flops per non-zero: one multiply and one add. To do them, the GPU reads at least eight bytes: a four-byte value and its four-byte column index. A quarter of a flop per byte.",
+    "Current GPUs can do on the order of ten or more FP32 flops for each byte they read from memory. So SpMV waits on memory, and its speed is set by how many bytes each non-zero costs. That's the first thing a format trades."
+  ],
+  svg() {
+    let s = matrix(...BIG, { m: 0, md: 0.2, ...toward(BIG, HOME) });
+    const [gx, gy, gc] = HOME, j = 5;
+    s += ring(gx + j * gc - 2, gy + LONG * gc - 2, gc + 4, gc + 4, "ink", { s: 0, d: 1.4 });
+    s += T(420, 120, "y[i] += a[i][j] × x[j]", { f: "mono", size: 30, w: 600, s: 0, d: 0.9 });
+    s += T(420, 162, `y[${LONG}] += ${VAL[nzAt(LONG, j)]} × x[${j}]`, { f: "mono", size: 24, col: "orange-ink", s: 0, d: 1.5 });
+    s += T(420, 196, "for every non-zero (i, j)", { size: 18, col: "ink3", s: 0, d: 1.7 });
+    s += B(420, 236, 320, 86, "2 flops", { k: "green", size: 26, sub: "one multiply, one add", s: 1, d: 0.2, fx: "pop" });
+    s += B(780, 236, 360, 86, `≥ ${VB + IB} bytes read`, { k: "blue", size: 26, sub: `${VB} B value + ${IB} B column index`, s: 1, d: 0.6, fx: "pop" });
+    s += T(780, 368, `= ${FLOPB} flop per byte`, { f: "disp", size: 26, w: 700, a: "middle", s: 1, d: 1.1 });
+    s += T(600, 418, "SpMV needs", { size: 18, a: "end", col: "ink2", s: 2 });
+    s += B(610, 398, FLOPB * 40, 26, "", { k: "solid-ink", r: 3, s: 2, d: 0.2, fx: "grow-x" });
+    s += T(630, 418, `${FLOPB} flop/B`, { size: 18, f: "mono", s: 2, d: 0.4 });
+    s += T(600, 458, "a GPU offers", { size: 18, a: "end", col: "ink2", s: 2, d: 0.5 });
+    s += B(610, 438, 400, 26, "", { k: "solid-blue", r: 3, s: 2, d: 0.6, fx: "grow-x" });
+    s += T(1020, 458, "~10+ flop/B", { size: 18, f: "mono", s: 2, d: 1.2 });
+    s += B(420, 486, 720, 56, "memory-bound: fewer bytes per non-zero → faster", { k: "amber", size: 22, s: 2, d: 1.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 3 · COO */
+scene({
+  cont: true, id: "coo", act: 1, title: "COO stores one triple per non-zero",
+  steps: [
+    "Start with the simplest format for these fourteen non-zeros: COO, short for coordinate. For each non-zero it stores the value, its column and its row, in three arrays.",
+    "That's three four-byte numbers per non-zero: twelve bytes each, 168 in all. In exchange it is easy to build: a new entry just goes on the end.",
+    "For SpMV, give each thread one non-zero. Every thread does the same work, but seven of them add into y of 2 at the same time. So the adds need atomics, or the triples must be sorted by row and summed one run at a time."
+  ],
+  svg() {
+    let s = home();
+    const [gx, gy, gc] = HOME, w = 0.88 * gc;
+    NZ.forEach(([r, k], i) => {
+      const cx = gx + (k + 0.5) * gc, cy = gy + (r + 0.5) * gc;
+      s += G(chip(cx, cy, w, i), { s: 0, d: 0.2, m: 0, md: 0.4 + i * 0.07, mx: ax(i) + AW / 2 - cx, my: VY + AW / 2 - cy, ms: AW / w });
+    });
+    s += label(VY, "val", { s: 0, d: 0.4 });
+    s += NZ.map((e, i) => cell(ax(i), CY, AW, String(e[1]), { s: 0, d: 1.3 + i * 0.07 }) + cell(ax(i), RY, AW, String(e[0]), { s: 0, d: 1.45 + i * 0.07 })).join("");
+    s += label(CY, "col", { s: 0, d: 1.3 }) + label(RY, "row", { s: 0, d: 1.45 });
+    s += score(`${per(COO.bytes)} B`, [[`per non-zero (3 × ${VB} B)`], [`${COO.bytes} B in all`]], { s: 1, d: 0.2 });
+    s += G([VY, CY, RY].map(y => B(ax(NNZ), y, AW, AW, "", { k: "ghost", r: AW * 0.14 })).join(""), { s: 1, d: 0.9, fx: "rise" });
+    s += T(ax(NNZ) + AW / 2, RY + 70, "append", { size: 18, a: "middle", col: "green-ink", w: 600, s: 1, d: 1.2 });
+    const yx = (ax(OFF[LONG]) + ax(OFF[LONG + 1] - 1) + AW) / 2;
+    for (let i = OFF[LONG]; i < OFF[LONG + 1]; i++)
+      s += AR(ax(i) + AW / 2, RY + AW + 8, yx, 322, { col: "orange", sw: 2, hs: 10, s: 2, d: 0.3 + (i - OFF[LONG]) * 0.08 });
+    s += B(yx - 60, 326, 120, 48, `y[${LONG}]`, { k: "orange", size: 22, f: "mono", s: 2, d: 1.0, fx: "pop" });
+    s += T(AX, 300, "1 thread per non-zero", { size: 18, col: "ink2", s: 2 });
+    s += T(yx + 80, 357, `${LEN[LONG]} adds collide`, { size: 20, w: 600, col: "orange-ink", s: 2, d: 1.3 });
+    s += T(AX, 440, "→ atomic adds, or sort by row and sum each run", { size: 20, s: 2, d: 1.8 });
+    return s;
+  }
+});
+
+/* 4 · CSR */
+scene({
+  cont: true, id: "csr", act: 1, title: "CSR replaces the row array with row offsets",
+  steps: [
+    "Look at COO's row array: once the entries are sorted by row, it just repeats each row number. Zero, zero, one, then row 2 seven times.",
+    "CSR, compressed sparse row, keeps only where each row starts: seven offsets for six rows. There is one more offset than rows, so the last one marks the end.",
+    "Row i is the entries from offset i up to offset i plus one. Row 2 runs from 3 to 10: seven entries, side by side. Two numbers per non-zero, plus one per row: 140 bytes, ten per non-zero, the fewest so far.",
+    "The price is in updates. Adding one entry to row 0 shifts the twelve entries after it, and adds one to six offsets."
+  ],
+  svg() {
+    let s = home() + valArray() + colArray() + rowArray({ x: 1 });
+    for (let r = 0; r < NR; r++) {
+      const x1 = ax(OFF[r]) + 2, x2 = ax(OFF[r + 1] - 1) + AW - 2, y = RY + AW + 6;
+      s += P(`M${x1} ${y}v7H${x2}v-7`, { col: r === LONG ? "orange" : "ink3", sw: 2, s: 0, x: 1, d: 0.4 + r * 0.15, fx: "draw" });
+    }
+    s += T((ax(OFF[LONG]) + ax(OFF[LONG + 1] - 1) + AW) / 2, RY + AW + 34, `row ${LONG} × ${LEN[LONG]}`, { size: 17, a: "middle", col: "orange-ink", s: 0, x: 1, d: 1.4 });
+    s += offArray({ s: 1, d: 0.4, fx: "pop" }) + ticks({ s: 1, d: 1.0 });
+    s += T(AX, 262, `n + 1 = ${OFF.length} offsets: where each row starts`, { size: 18, col: "blue-ink", s: 1, d: 1.7 });
+    s += ring(ax(OFF[LONG]) - 5, 78, ax(OFF[LONG + 1] - 1) + AW + 5 - (ax(OFF[LONG]) - 5), 104, "orange", { s: 2, x: 3, d: 0.2 });
+    s += T(AX, 298, `row ${LONG} = entries ${OFF[LONG]} … ${OFF[LONG + 1] - 1}, side by side`, { size: 18, col: "orange-ink", s: 2, x: 3, d: 0.5 });
+    s += score(`${per(CSR.bytes)} B`, [["per non-zero"], [`${CSR.bytes} B in all`]], { s: 2, d: 1.0 });
+    s += ring(ax(OFF[1]) - 5, 78, ax(NNZ - 1) + AW + 5 - (ax(OFF[1]) - 5), 104, "red", { s: 3, d: 0.2 });
+    s += ring(ax(1) - 4, RY - 4, ax(NR) + AW + 4 - (ax(1) - 4), AW + 8, "red", { s: 3, d: 0.5 });
+    s += T(AX, 298, `add 1 entry to row 0: shift ${INS.shift} entries, +1 on ${INS.bump} offsets`, { size: 18, w: 600, col: "red", s: 3, d: 0.8 });
+    return s;
+  }
+});
+
+/* 5 · one thread per row */
+scene({
+  cont: true, id: "warp", act: 1, title: "One thread per row waits for the longest row",
+  steps: [
+    "The natural CSR kernel gives each row a thread. Say a warp of six threads, one per row; a real warp has thirty-two.",
+    "Each thread loops over its own row. The warp moves in lockstep, so it takes seven steps, as long as row 2. Of the forty-two lane-steps, only fourteen do work: one third, because the longest row is three times the mean.",
+    "The reads are scattered too. On the first step, the six threads read entries 0, 2, 3, 10, 12 and 13. They are not next to each other, so the loads are not coalesced.",
+    "Kernels work around this, with a whole warp for a long row, or by splitting the non-zeros evenly instead of the rows. CSR makes each row easy to find; balancing the work is left to the kernel."
+  ],
+  svg() {
+    let s = home() + csrArrays();
+    s += threads({ s: 0, d: 0.3 }) + stepHead({ s: 0, d: 0.6 });
+    for (let k = 0; k < MAXL; k++) for (let r = 0; r < NR; r++) s += k < LEN[r] ? work(r, k, { s: 1, d: 0.2 + k * 0.28 }) : idle(r, k, { s: 1, d: 0.2 + k * 0.28 });
+    s += score(`${MAXL} steps`, [[`busy: ${NNZ} of ${NR * MAXL} lane-steps (${pct(MEAN / MAXL)})`], [`longest ÷ mean = ${MAXL} ÷ ${MEAN.toFixed(2)} = ${IMB.toFixed(1)}`, "orange-ink"]], { s: 1, d: 2.2 });
+    READS.forEach((v, r) => { s += ring(ax(v) - 3, VY - 3, AW + 6, AW + 6, "orange", { s: 2, d: 0.3 + r * 0.1 }); });
+    s += ring(LX - 4, LY - 4, LW + 8, (NR - 1) * LP + LW + 8, "orange", { s: 2, d: 0.2 });
+    s += T(800, 330, "step 1 reads entries", { size: 19, col: "ink2", s: 2, d: 0.9 });
+    s += T(800, 362, READS.join(", "), { size: 22, f: "mono", w: 600, col: "orange-ink", s: 2, d: 1.1 });
+    s += T(800, 396, "not adjacent: not coalesced", { size: 19, w: 600, col: "red", s: 2, d: 1.4 });
+    s += T(800, 456, "fixes in the kernel:", { size: 19, col: "ink2", s: 3, d: 0.2 });
+    s += T(800, 488, "· a warp per long row", { size: 19, s: 3, d: 0.6 });
+    s += T(800, 520, "· split non-zeros evenly", { size: 19, s: 3, d: 1.0 });
+    return s;
+  }
+});
+
+/* 6 · ELL */
+scene({
+  cont: true, id: "ell", act: 1, title: "ELL pads every row to the longest one",
+  steps: [
+    "ELL turns that idle picture into storage. It pads every row to the length of the longest, seven, so every thread runs the same seven steps.",
+    "It stores the slots column by column: the first slot of every row, then the second, and so on. At each step the six threads read six neighbouring slots, so every load is coalesced.",
+    "The price is the padding. Forty-two slots hold fourteen non-zeros, so twenty-eight are padding: the same two thirds that sat idle in CSR. With a value and a column index in every slot, that's 336 bytes, more than the dense matrix."
+  ],
+  svg() {
+    let s = home() + threads() + lanes(idle);
+    s += slotHead({ s: 0, d: 0.3 });
+    for (let r = 0; r < NR; r++) for (let k = LEN[r]; k < MAXL; k++) s += pad(r, k, { s: 0, d: 0.4 + (r + k) * 0.05, fx: "pop" });
+    s += T(LX + 7 * LP + 10, LY + 0.6 * LP, `width ${MAXL} = longest row`, { size: 18, col: "orange-ink", s: 0, d: 1.2 });
+    const SX = 420, SP = 16, SW = 14, GAP = 10, gw = NR * SP + GAP;
+    s += T(SX, 76, "in memory, slot by slot:", { size: 16, col: "ink3", s: 1, d: 0.2 });
+    for (let k = 0; k < MAXL; k++) {
+      s += T(SX + k * gw + (NR * SP - 2) / 2, 100, "slot " + k, { size: 14, a: "middle", f: "mono", col: "ink3", s: 1, d: 0.3 + k * 0.12 });
+      for (let r = 0; r < NR; r++) {
+        const o = { s: 1, d: 0.3 + (k * NR + r) * 0.03, r: 2.5 };
+        s += k < LEN[r] ? B(SX + k * gw + r * SP, 110, SW, 34, "", { k: kindOf(OFF[r] + k), ...o }) : B(SX + k * gw + r * SP, 110, SW, 34, "", { k: "ghost", ...o });
+      }
+    }
+    s += ring(SX - 4, 106, NR * SP + 6, 42, "green", { s: 1, d: 1.8 });
+    s += ring(LX - 4, LY - 4, LW + 8, (NR - 1) * LP + LW + 8, "green", { s: 1, d: 1.8 });
+    s += T(SX, 186, "step 1: six neighbouring slots → one coalesced read", { size: 19, w: 600, col: "green-ink", s: 1, d: 2.1 });
+    s += score(`${per(ELL.bytes)} B`, [["per non-zero"], [`${ELL.slots} slots, ${ELL.pad} padding (${pct(ELL.pad / ELL.slots)})`, "red"], [`${ELL.bytes} B in all`, "red"], [`dense: ${DENSE.bytes} B`]], { s: 2, d: 0.2 });
+    return s;
+  }
+});
+
+/* 7 · HYB */
+scene({
+  cont: true, id: "hyb", act: 1, title: "HYB keeps ELL narrow and sends the overflow to COO",
+  steps: [
+    "All that padding comes from one long row. HYB, the hybrid format, picks a width that most rows fit in, here two, and keeps ELL only that wide.",
+    "Row 2's five extra entries move to a small COO list, one thread per entry, and the padding past the cut is gone.",
+    "Twelve ELL slots now hold nine values and three padding, plus five COO triples: 156 bytes, about eleven per non-zero, and the reads stay coalesced. Sliced ELL fixes the same problem another way: it pads each small group of rows only to that group's longest row."
+  ],
+  svg() {
+    let s = home() + threads() + slotHead();
+    for (let r = 0; r < NR; r++) for (let k = 0; k < MAXL; k++) {
+      if (k < HK) s += k < LEN[r] ? work(r, k) : pad(r, k);
+      else if (r !== LONG) s += pad(r, k, { x: 1 });
+    }
+    const HX = 880, HY = 310, HP = 40;
+    for (let k = HK; k < MAXL; k++) {
+      const [x, y] = lane(k, LONG), j = k - HK, i = OFF[LONG] + k;
+      s += G(work(LONG, k), { m: 1, md: 0.2 + j * 0.1, mx: HX + j * HP - x, my: HY - y });
+      s += B(HX + j * HP, HY + 40, LW, LW, String(NZ[i][1]), { k: "card", r: LW * 0.14, size: 17, f: "mono", s: 1, d: 1.3 + j * 0.06 });
+      s += B(HX + j * HP, HY + 80, LW, LW, String(LONG), { k: "card", r: LW * 0.14, size: 17, f: "mono", s: 1, d: 1.4 + j * 0.06 });
+    }
+    s += T(HX - 12, HY + 23, "val", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, d: 1.2 });
+    s += T(HX - 12, HY + 63, "col", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, d: 1.3 });
+    s += T(HX - 12, HY + 103, "row", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, d: 1.4 });
+    s += T(HX, HY - 16, `COO: ${HYB.over} triples`, { size: 19, w: 600, s: 1, d: 1.1 });
+    const cx = LX + HK * LP - 3;
+    s += L(cx, LY - 30, cx, LY + 5 * LP + LW + 8, { col: "red", sw: 2.5, dash: true, s: 0, d: 0.4 });
+    s += T(cx + 10, LY - 30, `width ${HK}`, { size: 18, w: 600, col: "red", s: 0, d: 0.6 });
+    s += score(`${per(HYB.bytes)} B`, [["per non-zero"], [`ELL: ${HYB.slots} slots, ${HYB.pad} padding`], [`COO: ${HYB.over} triples`], [`${HYB.bytes} B in all`]], { s: 2, d: 0.2 });
+    s += T(HX - 40, 490, "sliced ELL: pad each group", { size: 17, col: "ink2", s: 2, d: 1.4 });
+    s += T(HX - 40, 516, "of rows to its own longest", { size: 17, col: "ink2", s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 8 · blocks, and 2:4 */
+scene({
+  cont: true, id: "bsr", act: 2, title: "Blocks trade stored zeros for dense tiles",
+  steps: [
+    "Back to the whole matrix. Block formats such as BSR cut it into small dense tiles, here two by two, and keep every tile that holds a non-zero.",
+    "Eight tiles qualify. Each is stored whole, four values, with one column index per tile and one offset per row of tiles. That's thirty-two values for fourteen non-zeros, eighteen of them stored zeros: 176 bytes.",
+    "One index now covers four values, so tiles pay off when they are full. With FP32 values, a two-by-two tile needs to be more than five eighths full to beat CSR's eight bytes per non-zero, and these are 44 percent full. When the non-zeros cluster, tiles fill up, and dense tiles can run on tensor cores.",
+    "2:4 sparsity goes further. The hardware fixes the pattern, at most two non-zeros in every group of four along a row, and in return sparse tensor cores can run the math up to twice as fast. Row 2 has four and three in its two groups, so this matrix would have to be pruned to fit. That's why 2:4 is used for weights a model is trained to fit."
+  ],
+  svg() {
+    let s = matrix(...HOME, { m: 0, md: 0.2, ...toward(HOME, TILE) });
+    const [X, Y, c] = TILE;
+    let d = "";
+    for (let k = 2; k < NC; k += 2) d += `M${X + k * c} ${Y}V${Y + NR * c}`;
+    for (let r = 2; r < NR; r += 2) d += `M${X} ${Y + r * c}H${X + NC * c}`;
+    s += P(d, { col: "ink3", sw: 1.5, dash: true, s: 0, x: 3, d: 1.0 });
+    TILES.forEach(([br, bc], j) => { s += ring(X + 2 * bc * c - 3, Y + 2 * br * c - 3, 2 * c + 6, 2 * c + 6, "blue", { s: 0, x: 3, d: 1.3 + j * 0.1 }); });
+    TILES.forEach(([br, bc]) => {
+      for (let r = 2 * br; r < 2 * br + 2; r++) for (let k = 2 * bc; k < 2 * bc + 2; k++)
+        if (nzAt(r, k) < 0) s += T(X + (k + 0.5) * c, Y + (r + 0.66) * c, "0", { size: 0.42 * c, a: "middle", f: "mono", col: "red", w: 700, s: 1, x: 3, d: 0.2 });
+    });
+    const SX = 640, TP = 62, MC = 24;
+    s += T(SX, 136, "values, tile by tile", { size: 16, col: "ink3", s: 1, x: 3, d: 0.4 });
+    TILES.forEach(([br, bc], j) => {
+      let t = "";
+      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+        const i = nzAt(2 * br + a, 2 * bc + b), x = SX + j * TP + b * MC, y = 148 + a * MC;
+        t += i >= 0 ? chip(x + MC / 2, y + MC / 2, MC - 2, i) : B(x + 1, y + 1, MC - 2, MC - 2, "0", { k: "red", r: 3, size: 13, f: "mono" });
+      }
+      s += G(t, { s: 1, x: 3, d: 0.4 + j * 0.08, fx: "pop" });
+      s += cell(SX + j * TP, 212, 2 * MC, String(bc), { s: 1, x: 3, d: 1.0 + j * 0.05 });
+    });
+    TOFF.forEach((v, j) => { s += cell(SX + j * TP, 270, 2 * MC, String(v), { k: "blue", s: 1, x: 3, d: 1.4 + j * 0.05 }); });
+    s += T(SX - 12, 242, "col", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, x: 3, d: 1.0 });
+    s += T(SX - 12, 300, "offsets", { size: 16, a: "end", f: "mono", col: "ink3", s: 1, x: 3, d: 1.4 });
+    s += T(SX, 362, `${BSR.stored} values for ${NNZ} non-zeros: ${BSR.zeros} zeros`, { size: 20, s: 1, x: 3, d: 1.8 });
+    s += T(SX, 394, `${BSR.bytes} B in all · ${per(BSR.bytes)} B per non-zero`, { size: 20, w: 600, s: 1, x: 3, d: 2.1 });
+    s += T(SX, 444, `beats CSR only above ${(BREAK * 100).toFixed(1)}% full`, { size: 20, s: 2, x: 3, d: 0.3 });
+    s += T(SX, 476, `these tiles: ${pct(BSR.fill)} full`, { size: 20, w: 600, col: "red", s: 2, x: 3, d: 0.9 });
+    s += T(SX, 516, "full tiles → tensor cores", { size: 20, w: 600, col: "green-ink", s: 2, x: 3, d: 1.6 });
+    GROUPS.forEach((g, r) => {
+      g.forEach((n, j) => {
+        const e = n > 2 ? -4 : 3;
+        s += ring(X + 4 * j * c + e, Y + r * c + e, 4 * c - 2 * e, c - 2 * e, n > 2 ? "red" : "green", { sw: n > 2 ? 3.5 : 2, s: 3, d: 0.3 + r * 0.08 });
+      });
+      s += T(X + NC * c + 42, Y + (r + 0.62) * c, g.join(" | "), { size: 17, a: "middle", f: "mono", w: 600, col: g.some(n => n > 2) ? "red" : "ink3", s: 3, d: 0.5 + r * 0.08 });
+    });
+    s += T(SX, 170, "2:4 sparsity", { f: "disp", size: 30, w: 700, s: 3, d: 0.2 });
+    s += T(SX, 210, "≤ 2 non-zeros in every 4 along a row", { size: 20, s: 3, d: 0.5 });
+    s += T(SX, 250, "up to 2× tensor-core math", { size: 20, col: "green-ink", s: 3, d: 0.9 });
+    s += T(SX, 320, `row ${LONG}: ${GROUPS[LONG][0]} and ${GROUPS[LONG][1]} → must be pruned`, { size: 20, w: 600, col: "red", s: 3, d: 1.4 });
+    s += T(SX, 360, "used for weights trained to fit", { size: 20, col: "ink2", s: 3, d: 1.9 });
+    return s;
+  }
+});
+
+/* 9 · the operation */
+scene({
+  cont: true, id: "ops", act: 2, title: "The operation decides which costs matter",
+  steps: [
+    "Which format wins also depends on the operation. In SpMV, each stored byte is used once, so the fewest bytes per non-zero wins: CSR or HYB, or ELL when the rows are even.",
+    "In SpMM, the matrix times a dense matrix with k columns, each non-zero is used k times. Its index is paid for once over k times the work, and dense tiles can feed tensor cores, so block formats pay off.",
+    "For the transpose times a vector, CSR's rows become columns: threads would scatter into y with atomics, unless the matrix is converted first. COO just swaps its row and column arrays. And while a matrix is being built entry by entry, COO's cheap appends win; it is converted to CSR once it is done."
+  ],
+  svg() {
+    let s = matrix(...TILE, { m: 0, md: 0.2, ...toward(TILE, HOME) });
+    [["SpMV · y = A·x", "each stored byte is read once, for 2 flops", "favours fewest bytes: CSR, HYB; ELL if rows are even"],
+     ["SpMM · Y = A·X, X with k columns", "each non-zero is used k times: its index is paid once", "favours dense tiles on tensor cores: BSR, blocked ELL"],
+     ["transpose · Aᵀ·x", "CSR's rows become columns: scatter with atomics, or convert", "COO: swap the row and col arrays"]
+    ].forEach(([t, a, b], i) => {
+      const y = 64 + i * 160;
+      s += G(B(400, y, 750, 140, "", { k: "card", r: 14 }) + T(426, y + 44, t, { f: "mono", size: 22, w: 600 }) +
+        T(426, y + 82, a, { size: 19, col: "ink2" }) + T(426, y + 116, b, { size: 19, w: 600, col: "green-ink" }), { s: i, d: i ? 0.1 : 1.0, fx: "rise" });
+    });
+    s += T(70, 340, "building a matrix:", { size: 18, col: "ink2", s: 2, d: 1.2 });
+    s += T(70, 370, "append in COO,", { size: 18, w: 600, s: 2, d: 1.4 });
+    s += T(70, 400, "convert to CSR once", { size: 18, w: 600, s: 2, d: 1.6 });
+    return s;
+  }
+});
+
+/* 10 · side by side */
+const ROWS = [
+  ["dense", (DENSE.bytes / NNZ).toFixed(1), String(DENSE.zeros), "yes", "in place"],
+  ["COO", per(COO.bytes), "0", "yes", "append"],
+  ["CSR", per(CSR.bytes), "0", "no", `shift ${INS.shift}`],
+  ["ELL", per(ELL.bytes), String(ELL.pad), "yes", "into padding"],
+  ["HYB", per(HYB.bytes), String(HYB.pad), "yes", "append to COO"],
+  ["BSR", per(BSR.bytes), String(BSR.zeros), "yes", "fill or add a tile"]
+];
+const BEST = Math.min(...ROWS.map(r => +r[1])), WORST = Math.max(...ROWS.map(r => +r[1]));
+scene({
+  cont: true, id: "compare", act: 2, title: "Every format pays for the long row somewhere",
+  steps: [
+    "Put the formats side by side for this matrix. CSR stores the fewest bytes, ten per non-zero. ELL stores the most, because of its padding, and BSR's tiles carry eighteen zeros.",
+    "But bytes are only one column. COO and ELL read memory in order, and CSR's one-thread-per-row kernel doesn't. COO appends in place, while CSR shifts everything after a new entry.",
+    "And row 2, three times the mean row, costs something in every format: atomics in COO, idle threads in CSR, padding in ELL, a second structure in HYB."
+  ],
+  svg() {
+    let s = home();
+    const CXS = [600, 760, 915, 1070], top = 96;
+    s += T(70, 330, "FP32 values,", { size: 17, col: "ink3", s: 0, d: 0.3 }) + T(70, 356, "32-bit indices", { size: 17, col: "ink3", s: 0, d: 0.3 });
+    ["B / non-zero", "stored zeros", "coalesced", "add an entry"].forEach((h, j) => {
+      s += T(CXS[j], top, h, { size: 16, a: "middle", col: "ink3", s: j < 2 ? 0 : 1, d: 0.2 });
+    });
+    ROWS.forEach((row, i) => {
+      const y = 140 + i * 52;
+      s += L(400, y - 30, 1150, y - 30, { col: "line", sw: 1, s: 0, d: 0.1 + i * 0.08 });
+      s += T(410, y, row[0], { f: "mono", size: 21, w: 600, col: i ? "ink" : "ink3", s: 0, d: 0.2 + i * 0.1 });
+      const bc = +row[1] === BEST ? "green-ink" : +row[1] === WORST ? "red" : i ? "ink" : "ink3";
+      s += T(CXS[0], y, row[1], { f: "mono", size: 21, w: 600, a: "middle", col: bc, s: 0, d: 0.4 + i * 0.1 });
+      s += T(CXS[1], y, row[2], { f: "mono", size: 21, a: "middle", col: row[2] === "0" ? "ink" : "red", s: 0, d: 0.6 + i * 0.1 });
+      s += T(CXS[2], y, row[3], { size: 20, a: "middle", col: row[3] === "no" ? "red" : "green-ink", w: 600, s: 1, d: 0.2 + i * 0.1 });
+      s += T(CXS[3], y, row[4], { size: 19, a: "middle", col: row[0] === "CSR" ? "red" : "ink", s: 1, d: 0.5 + i * 0.1 });
+    });
+    s += T(70, 452, `row ${LONG} = ${IMB.toFixed(0)} × the mean row`, { size: 18, w: 600, col: "orange-ink", s: 2, d: 0.2 });
+    s += T(70, 480, "costs:", { size: 18, col: "ink2", s: 2, d: 0.3 });
+    [["COO", "atomics"], ["CSR", "idle threads"], ["ELL", "padding"], ["HYB", "a COO tail"]].forEach(([f, c], j) => {
+      s += B(400 + j * 190, 448, 178, 62, f, { k: "orange", size: 19, sub: c, f: "mono", s: 2, d: 0.5 + j * 0.25, fx: "pop" });
+    });
+    return s;
+  }
+});
+
+/* 11 · the answer */
+scene({
+  id: "takeaways", act: 3, title: "No format wins everywhere: measure your matrix and your operation",
+  steps: [
+    "So, back to the question. A sparse format trades bytes per non-zero against padding, load balance, how regularly memory is read, and how cheap it is to change. No format wins on all of them.",
+    "So pick by the sparsity pattern and the operation: CSR or HYB for SpMV on uneven rows, ELL when rows are even, blocks when non-zeros cluster or the operation is SpMM, and COO while the matrix is still being built.",
+    "And measure your own matrix before choosing: the bytes per non-zero of each candidate, and the longest row divided by the mean row. Those two numbers show where each format will pay."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["No format wins everywhere.", "Each trades bytes, padding, balance, regular reads and update cost.", "orange"],
+      ["Pick by the sparsity pattern and the operation.", "SpMV: fewest bytes. SpMM: dense tiles. Building: COO, then convert.", "green"],
+      ["Measure your own matrix first.", "Bytes per non-zero, and the longest row ÷ the mean row.", "blue"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["The naive sum and its cost", "Three fixes inside a block", "Across blocks", "The answer"];
+const RAIL = ["Naive", "Block", "Grid", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here, and the numbers the narration says are checked. */
+const must = (ok, what) => { if (!ok) throw new Error("number check failed: " + what); };
+const fmtN = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const N = 2 ** 24, FB = 4, BYTES = N * FB;                 // the running example: 2^24 FP32 values
+const MB = BYTES / 1e6, BW = 3e12, FLOOR_US = BYTES / BW * 1e6; // an assumed 3 TB/s of memory bandwidth
+const BT = 256, WARP = 32, WPB = BT / WARP;                // threads per block, lanes per warp, warps per block
+const ROUNDS = Math.log2(BT), SYNC_NAIVE = ROUNDS + 1;     // one barrier after the load, one per round
+const ADDS = BT - 1, BUSY = ADDS / (ROUNDS * BT);
+const PASSES = [];                                         // naive: one block per 256 values, again and again
+for (let n = N; n > 1; n = Math.ceil(n / BT)) PASSES.push(Math.ceil(n / BT));
+const NAIVE = { syncs: SYNC_NAIVE * PASSES.reduce((a, b) => a + b, 0), writes: PASSES.reduce((a, b) => a + b, 0), launches: PASSES.length };
+const GRID = 1024, THREADS = GRID * BT, VEC = 4;           // fix 1: a grid that fills the GPU, 128-bit loads
+const PER_THREAD = N / THREADS, LOADS = PER_THREAD / VEC, PER_BLOCK = N / GRID, WARP_BYTES = WARP * VEC * FB;
+const FIX1 = { syncs: SYNC_NAIVE * (GRID + 1), writes: GRID + 1, launches: 2 };
+const SHFL = Math.log2(WARP), OFFS = Array.from({ length: SHFL }, (_, k) => WARP >> (k + 1));
+const FIX3 = { syncs: 1 * (GRID + 1), writes: GRID + 1, launches: 2 };
+/* four block sums, added in different orders in FP32 */
+const PART = [8152.27, 8206.23, 8179.03, 8176.80].map(Math.fround);
+const add32 = (a, b) => Math.fround(a + b);
+const inOrder = o => o.reduce((s, i) => add32(s, PART[i]), 0);
+const ORD1 = [0, 1, 2, 3], ORD2 = [3, 2, 1, 0];
+const RUN1 = inOrder(ORD1), RUN2 = inOrder(ORD2), TREE = add32(add32(PART[0], PART[1]), add32(PART[2], PART[3]));
+const bits = f => { const b = new Float32Array([f]); return "0x" + new Uint32Array(b.buffer)[0].toString(16).toUpperCase(); };
+must(N === 16777216 && MB.toFixed(0) === "67" && FLOOR_US.toFixed(0) === "22", "input");
+must(PASSES.join() === "65536,256,1" && SYNC_NAIVE === 9 && ROUNDS === 8 && ADDS === 255 && Math.round(BUSY * 100) === 12, "naive block");
+must(NAIVE.syncs === 592137 && NAIVE.writes === 65793 && NAIVE.launches === 3, "naive totals");
+must(THREADS === 262144 && PER_THREAD === 64 && LOADS === 16 && WARP_BYTES === 512 && PER_BLOCK === 16384, "grid-stride");
+must(FIX1.syncs === 9225 && FIX1.writes === 1025, "fix 1 totals");
+must(SHFL === 5 && OFFS.join() === "16,8,4,2,1" && WPB === 8 && FIX3.syncs === 1025, "shuffles");
+must(RUN1 !== RUN2 && TREE === RUN2 && bits(RUN1) === "0x46FF94A8" && bits(RUN2) === "0x46FF94A9", "order");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const SX = 60, SWD = 1080, SH = 44, STRIP_Y = 220, HOME_Y = 64;
+function strip(y, o = {}) {                                // the input array
+  let d = "";
+  for (let k = 1; k < 64; k++) d += `M${SX + k * SWD / 64} ${y + 10}V${y + SH - 10}`;
+  return G(B(SX, y, SWD, SH, "", { k: "blue", r: 6 }) + P(d, { col: "blue", sw: 1 }), o);
+}
+const atHome = (o = {}) => strip(HOME_Y, o);
+/* the naive block's tree: one bar per round, a barrier under each */
+const FC = 400, FW = 640, FY = 182, FP = 38, FH = 22;
+const fy = r => FY + r * FP;
+const roundLabel = r => r === 0 ? `load ${BT} values` : `round ${r} · ${BT >> r} ${BT >> r > 1 ? "adds" : "add"}`;
+function funnel(o = {}, at = () => ({})) {
+  let s = `<rect x="60" y="160" width="860" height="360" fill="none"/>`;
+  for (let r = 0; r <= ROUNDS; r++) {
+    const w = Math.max(FW / 2 ** r, 3), y = fy(r) + FH + 8;
+    s += B(FC - w / 2, fy(r), w, FH, "", { k: r ? "green" : "blue", r: 4, ...at(r, 0) });
+    s += L(FC - FW / 2, y, FC + FW / 2, y, { col: "red", sw: 2, dash: true, ...at(r, 1) });
+    s += T(FC + FW / 2 + 20, fy(r) + 17, roundLabel(r), { size: 16, col: "ink2", ...at(r, 2) });
+  }
+  return G(s, o);
+}
+const THUMB = { mx: 215 - 490, my: 205 - 340, ms: 0.36 };   // the funnel's frame, shrunk into the top-left corner
+const thumb = () => `<g transform="translate(${490 + THUMB.mx - THUMB.ms * 490} ${340 + THUMB.my - THUMB.ms * 340}) scale(${THUMB.ms})">${funnel()}</g>`;
+/* the tally on the right, for the whole sum */
+const TROWS = ["barriers", "partial writes", "launches", "input read"];
+const tallyPanel = (o = {}) => B(880, 130, 270, 300, "", { k: "panel", r: 14, ...o }) + T(900, 160, "for the whole sum", { size: 16, col: "ink3", ...o }) +
+  TROWS.map((t, j) => T(900, 194 + j * 62, t, { size: 17, col: "ink2", ...o })).join("");
+const tvals = v => [v.syncs, v.writes, v.launches];
+function tallyVals(v, o = {}, live = false) {
+  return tvals(v).map((n, j) => live ? T(900, 224 + j * 62, "0", { f: "mono", size: 26, w: 600, count: n, ...o, d: (o.d || 0) + j * 0.2 })
+    : T(900, 224 + j * 62, fmtN(n), { f: "mono", size: 26, w: 600, ...o })).join("") +
+    T(900, 224 + 3 * 62, "once", { f: "mono", size: 26, w: 600, col: "green-ink", ...o });
+}
+const tally = (v, o = {}) => tallyPanel(o) + tallyVals(v, o);
+/* the warp's shuffles: one row of 32 lanes per step */
+const LX0 = 140, LP = 22, LW = 20, RY0 = 150, RP = 66, RH = 26;
+const lx = i => LX0 + i * LP, ry = k => RY0 + k * RP;
+function shuffles(o = {}, at = () => ({})) {
+  let s = `<rect x="100" y="118" width="760" height="400" fill="none"/>`;
+  s += T(LX0, 136, "__shfl_down_sync(mask, v, offset)", { f: "mono", size: 17, col: "ink2", ...at(0) });
+  for (let k = 0; k <= SHFL; k++) {
+    const act = WARP >> k;
+    let row = "";
+    for (let i = 0; i < WARP; i++) row += B(lx(i), ry(k), LW, RH, "", { k: i < act ? (k === SHFL ? "orange" : k ? "green" : "blue") : "tile", r: 3 });
+    s += G(row, at(k));
+    if (k < SHFL) {
+      let d = "";
+      for (let i = 0; i < act / 2; i++) d += `M${lx(i + act / 2) + LW / 2} ${ry(k) + RH}L${lx(i) + LW / 2} ${ry(k + 1)}`;
+      s += P(d, { col: "blue", sw: 1.2, ...at(k + 1) });
+      s += T(LX0 - 14, (ry(k) + RH + ry(k + 1)) / 2 + 6, "+" + OFFS[k], { size: 16, a: "end", f: "mono", w: 600, col: "blue-ink", ...at(k + 1) });
+    }
+  }
+  return G(s, o);
+}
+const WBX = 60, WBP = 98, WBW = 86, WBY = 160, WBH = 64;  // the block's eight warps
+const SLOT_Y = 300;
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "How do you cut the syncs and memory traffic of a parallel sum on a GPU?",
+  steps: [
+    "This episode asks one question. Summing an array is the simplest parallel job on a GPU, and the naive way to do it stops at a barrier after every step and writes tens of thousands of partial sums. How do you cut those syncs, and that memory traffic? To answer it, we'll follow one sum from a naive kernel to a fast one."
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["How do you cut the syncs", "and memory traffic of a", "parallel sum on a GPU?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the input, and the floor */
+scene({
+  id: "input", act: 0, title: "The sum is limited by memory, not by adds",
+  steps: [
+    "The running example: sum N floats, with N two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
+    "Each float is read once and used in one add: a quarter of an add per byte. Current GPUs can do on the order of ten or more FP32 operations per byte they read, so the adds are nearly free, and the sum waits on memory.",
+    "So the floor is reading 67 megabytes once. At three terabytes per second, the order of a recent data-center GPU, that takes about 22 microseconds. Every barrier, extra write and extra launch is overhead on top of it."
+  ],
+  svg() {
+    let s = strip(STRIP_Y, { s: 0, d: 0.2, fx: "grow-x" });
+    s += T(SX, STRIP_Y - 24, `N = 2²⁴ = ${fmtN(N)} floats`, { f: "disp", size: 28, w: 700, s: 0, d: 0.7 });
+    s += T(SX + SWD, STRIP_Y - 24, `× ${FB} B = ${MB.toFixed(0)} MB`, { f: "disp", size: 28, w: 700, a: "end", s: 0, d: 1.1 });
+    s += T(SX, STRIP_Y + SH + 26, "x[0]", { f: "mono", size: 17, col: "ink3", s: 0, d: 0.7 });
+    s += T(SX + SWD, STRIP_Y + SH + 26, "x[N−1]", { f: "mono", size: 17, a: "end", col: "ink3", s: 0, d: 0.7 });
+    s += B(SX, 330, 500, 90, `1 add per ${FB}-byte float`, { k: "green", size: 24, sub: `${1 / FB} add per byte`, s: 1, d: 0.2, fx: "pop" });
+    s += B(640, 330, 500, 90, "GPU: ~10+ flops per byte", { k: "blue", size: 24, sub: "of memory bandwidth", s: 1, d: 0.7, fx: "pop" });
+    s += B(SX, 450, SWD, 70, `floor: read ${MB.toFixed(0)} MB once · at ${BW / 1e12} TB/s ≈ ${FLOOR_US.toFixed(0)} µs`, { k: "amber", size: 24, s: 2, d: 0.2, fx: "rise" });
+    return s;
+  }
+});
+
+/* 2 · the naive block */
+scene({
+  cont: true, id: "tree", act: 0, title: "Each block sums 256 values in a tree, with a barrier after every round",
+  steps: [
+    "The naive kernel splits the array into blocks of 256 threads: 65,536 blocks. Each thread loads one float into the block's shared memory, and the block waits at a barrier, __syncthreads, so every value is in place.",
+    "Then it adds in a tree. In each round, half of the remaining threads each add two values, and the block waits at a barrier before the next round. 256 values take eight rounds.",
+    "That's nine barriers per block: one after the load, one per round. And most threads sit idle: 255 adds over eight rounds of 256 threads keep only 12 percent of them busy. At the end, thread 0 writes the block's sum to global memory."
+  ],
+  svg() {
+    let s = strip(STRIP_Y, { m: 0, md: 0.1, my: HOME_Y - STRIP_Y });
+    s += B(SX + 2, HOME_Y - 4, 12, SH + 8, "", { k: "orange", r: 3, s: 0, d: 1.0, fx: "pop" });
+    s += L(SX + 2, HOME_Y + SH + 4, FC - FW / 2, fy(0), { col: "orange", sw: 1.5, dash: true, s: 0, d: 1.2 }) + L(SX + 14, HOME_Y + SH + 4, FC + FW / 2, fy(0), { col: "orange", sw: 1.5, dash: true, s: 0, d: 1.2 });
+    s += T(740, 150, `1 block = ${BT} floats · ${fmtN(PASSES[0])} blocks`, { size: 18, w: 600, col: "orange-ink", s: 0, d: 1.2 });
+    s += funnel({}, (r, kind) => ({ s: r ? 1 : 0, d: r ? 0.3 + (r - 1) * 0.45 + kind * 0.2 : 1.5 + kind * 0.3 }));
+    s += L(960, fy(0) + FH + 8, 990, fy(0) + FH + 8, { col: "red", sw: 2, dash: true, s: 0, d: 2.0 }) + T(998, fy(0) + FH + 14, "__syncthreads()", { f: "mono", size: 16, col: "red", s: 0, d: 2.0 });
+    s += T(960, 330, "0", { f: "disp", size: 44, w: 750, col: "red", count: SYNC_NAIVE, s: 2, d: 0.2 });
+    s += T(960, 358, "barriers per block", { size: 17, col: "ink2", s: 2, d: 0.3 });
+    s += T(960, 420, `${Math.round(BUSY * 100)}%`, { f: "disp", size: 44, w: 750, col: "orange-ink", s: 2, d: 0.8 });
+    s += T(960, 448, "of threads busy", { size: 17, col: "ink2", s: 2, d: 0.9 });
+    s += T(FC, fy(ROUNDS) + FH + 34, "thread 0 writes the block's sum", { size: 17, a: "middle", w: 600, col: "amber-ink", s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 3 · which threads stay active */
+scene({
+  cont: true, id: "lanes", act: 0, title: "Which threads stay active decides how the warps run",
+  steps: [
+    "Look closer at round one, where 128 threads add. With interleaved addressing, the active threads are every second thread, then every fourth. All eight warps keep running with half their lanes idle: the branch diverges inside every warp.",
+    "Packing the active threads together, while the data stays interleaved, makes them hit the same shared-memory banks instead. Sequential addressing fixes both: thread t adds values t and t plus 128. Four warps are full, four have nothing to do, and neighbouring threads read neighbouring words."
+  ],
+  svg() {
+    let s = atHome() + funnel({ m: 0, md: 0.2, ...THUMB });
+    s += T(SX, 300, `zoom: round 1, ${BT / 2} adds`, { size: 17, col: "ink2", s: 0, d: 1.2 });
+    const panel = (y0, title, on, o) => {
+      let p = T(470, y0 - 12, title, { size: 18, w: 600, ...o });
+      for (let w = 0; w < WPB; w++) {
+        let row = "";
+        for (let l = 0; l < WARP; l++) row += B(520 + l * 11, y0 + w * 20, 9, 14, "", { k: on(w * WARP + l) ? "solid-blue" : "tile", r: 2 });
+        p += T(510, y0 + w * 20 + 12, "w" + w, { size: 12, a: "end", f: "mono", col: "ink3", ...o }) + G(row, { ...o, d: (o.d || 0) + w * 0.06 });
+      }
+      return p;
+    };
+    s += panel(178, "interleaved: threads 0, 2, 4 … add", t => t % 2 === 0, { s: 0, d: 1.0 });
+    s += T(895, 232, `${WPB} warps run,`, { size: 18, s: 0, d: 1.8 }) + T(895, 256, "each half idle", { size: 18, w: 600, col: "red", s: 0, d: 1.9 });
+    s += T(895, 296, "packed instead:", { size: 18, s: 1, d: 0.2 }) + T(895, 320, "bank conflicts", { size: 18, w: 600, col: "red", s: 1, d: 0.4 });
+    s += panel(388, `sequential: threads 0 … ${BT / 2 - 1} add`, t => t < BT / 2, { s: 1, d: 0.8 });
+    s += T(895, 440, `${WPB / 2} full warps,`, { size: 18, s: 1, d: 1.6 }) + T(895, 464, `${WPB / 2} warps skip`, { size: 18, w: 600, col: "green-ink", s: 1, d: 1.7 });
+    s += T(895, 504, "no bank conflicts", { size: 18, w: 600, col: "green-ink", s: 1, d: 2.0 });
+    return s;
+  }
+});
+
+/* 4 · the other passes */
+scene({
+  cont: true, id: "passes", act: 0, title: "65,536 partial sums need two more launches",
+  steps: [
+    "Back to the whole array. Every one of the 65,536 blocks writes one partial sum to global memory.",
+    "Those partials need summing too, so a second launch runs 256 blocks, and a third launch runs one. Each launch costs on the order of microseconds before any work starts, which is not small next to a 22 microsecond floor.",
+    "Add it up: three launches, 65,793 partial writes and 592,137 barriers. The input is already read only once; what the naive kernel adds is everything else."
+  ],
+  svg() {
+    let s = atHome() + thumb();
+    const xs = [60, 345, 630], labels = [`${fmtN(PASSES[0])} partials`, `${fmtN(PASSES[1])} partials`, "1 sum"];
+    xs.forEach((x, j) => {
+      const o = j ? { s: 1, d: 0.3 + (j - 1) * 0.9 } : { s: 0, d: 0.9 };
+      s += B(x, 330, 220, 84, labels[j], { k: j === 2 ? "green" : "amber", size: 23, sub: `launch ${j + 1} · ${fmtN(PASSES[j])} block${PASSES[j] > 1 ? "s" : ""}`, ...o, fx: "pop" });
+      if (j) s += AR(xs[j - 1] + 226, 372, x - 6, 372, { col: "ink2", sw: 2, ...o, d: o.d - 0.2 });
+    });
+    s += AR(215, 282, 170, 326, { col: "amber", sw: 2, s: 0, d: 0.5 });
+    s += T(234, 306, "1 partial per block", { size: 17, col: "amber-ink", s: 0, d: 0.6 });
+    s += T(60, 470, `each launch: on the order of µs · the floor: ${FLOOR_US.toFixed(0)} µs`, { size: 18, col: "ink2", s: 1, d: 2.2 });
+    s += tallyPanel({ s: 2, d: 0.1, fx: "rise" }) + tallyVals(NAIVE, { s: 2, d: 0.5 }, true);
+    return s;
+  }
+});
+
+/* 5 · fix 1: more work per thread */
+scene({
+  cont: true, id: "gridstride", act: 1, title: "Fix 1: each thread sums 64 floats before the tree",
+  steps: [
+    "Fix one: give each thread more work. Launch only enough blocks to fill the GPU, here 1,024, and let each thread walk the array with a stride of the whole grid.",
+    "With 128-bit loads, each thread reads four floats per instruction, and a warp reads 512 bytes in a row, so every load is coalesced. Sixteen loads give each thread 64 floats, summed in a register. The input is still read exactly once.",
+    "Now the tree runs once per block over 16,384 values instead of 256. That alone cuts the barriers to 9,225, and the partial writes to 1,025, in two launches."
+  ],
+  svg() {
+    let s = atHome() + tallyPanel() + tallyVals(NAIVE, { x: 2 }) + tallyVals(FIX1, { s: 2, d: 0.6 }, true);
+    let d = "";
+    for (let k = 1; k < LOADS; k++) d += `M${SX + k * SWD / LOADS} ${HOME_Y - 6}V${HOME_Y + SH + 6}`;
+    s += P(d, { col: "ink", sw: 2, s: 0, d: 0.3 });
+    for (let k = 0; k < LOADS; k++) s += B(SX + k * SWD / LOADS + 2, HOME_Y + 4, 6, SH - 8, "", { k: "solid-ink", r: 1, s: 0, d: 0.8 + k * 0.06 });
+    s += T(SX, HOME_Y + SH + 26, `thread 0 reads once per sweep: ${LOADS} sweeps`, { size: 17, w: 600, s: 0, d: 1.3 });
+    s += T(SX, 196, `${fmtN(GRID)} blocks × ${BT} threads = ${fmtN(THREADS)} threads`, { size: 22, w: 600, s: 0, d: 1.6 });
+    for (let t = 0; t < 8; t++) s += B(SX + t * 80, 226, 76, 60, "t" + t, { k: t ? "blue" : "solid-ink", size: 20, f: "mono", sub: `${VEC * FB} B`, s: 1, d: 0.2 + t * 0.08, fx: "pop" });
+    s += T(SX + 8 * 80 + 16, 264, `… t${WARP - 1}`, { size: 20, f: "mono", col: "ink3", s: 1, d: 0.9 });
+    s += P(`M${SX} 298v8H${SX + 760}v-8`, { col: "green", sw: 2, s: 1, d: 1.0, fx: "draw" });
+    s += T(SX, 334, `one warp: ${WARP} × ${VEC * FB} B = ${WARP_BYTES} B in a row → coalesced`, { size: 19, w: 600, col: "green-ink", s: 1, d: 1.3 });
+    s += T(SX, 380, `${LOADS} loads × ${VEC} floats = ${PER_THREAD} floats per thread, summed in a register`, { size: 19, s: 1, d: 1.8 });
+    s += T(SX, 410, "input still read exactly once", { size: 19, w: 600, col: "green-ink", s: 1, d: 2.1 });
+    s += B(SX, 450, 780, 64, `the tree runs once per ${fmtN(PER_BLOCK)} values, not per ${BT}`, { k: "amber", size: 22, s: 2, d: 0.1, fx: "rise" });
+    return s;
+  }
+});
+
+/* 6 · fix 2: shuffles */
+scene({
+  cont: true, id: "shuffle", act: 1, title: "Fix 2: a warp sums 32 registers in five shuffles",
+  steps: [
+    "Fix two: do the top of the tree in registers. Each thread now holds one sum. A shuffle lets a lane read a register of another lane in the same warp: with an offset of 16, lane i adds the value held by lane i plus 16.",
+    "Then offsets 8, 4, 2 and 1. After five shuffles, lane 0 holds the sum of the whole warp. There was no shared memory and no block-wide barrier: the lanes of a warp exchange registers directly."
+  ],
+  svg() {
+    let s = atHome() + tally(FIX1);
+    s += shuffles({}, k => k <= 1 ? { s: 0, d: 0.3 + k * 0.7 } : { s: 1, d: (k - 2) * 0.5 });
+    s += T(LX0, 544, `${SHFL} shuffles · registers only · no shared memory · no barrier`, { size: 18, w: 600, col: "green-ink", s: 1, d: 2.0 });
+    s += T(lx(0) + LW + 10, ry(SHFL) + 19, "lane 0: the warp's sum", { size: 17, w: 600, col: "orange-ink", s: 1, d: 1.8 });
+    return s;
+  }
+});
+
+/* 7 · fix 3: one slot per warp */
+scene({
+  cont: true, id: "slots", act: 1, title: "Fix 3: one shared slot per warp, one barrier per block",
+  steps: [
+    "Fix three: combine the warps. Each of the block's eight warps ends with one sum in lane 0, and writes it to its own slot in shared memory: eight slots, not 256 values.",
+    "One __syncthreads makes sure all eight slots are written. Then warp 0 reads them and shuffles once more, and thread 0 writes the block's sum to global memory, once.",
+    "So each block now has one barrier instead of nine: 1,025 barriers for the whole sum, with still 1,025 partial writes."
+  ],
+  svg() {
+    let s = atHome() + tallyPanel() + tallyVals(FIX1, { x: 2 }) + tallyVals(FIX3, { s: 2, d: 0.4 }, true);
+    s += shuffles({ m: 0, md: 0.2, mx: WBX + WBW / 2 - 480, my: WBY + WBH / 2 - 318, ms: WBW / 760 });
+    for (let w = 0; w < WPB; w++) {
+      const x = WBX + w * WBP, o = { s: 0, d: 1.0 + w * 0.08 };
+      s += B(x, WBY, WBW, WBH, "warp " + w, { k: "card", size: 17, f: "mono", ...o, fx: "pop" });
+      s += AR(x + WBW / 2, WBY + WBH + 4, x + WBW / 2, SLOT_Y - 4, { col: "green", sw: 2, ...o, d: o.d + 0.5 });
+      s += B(x + 13, SLOT_Y, 60, 40, "Σ" + w, { k: "green", size: 17, f: "mono", ...o, d: o.d + 0.8, fx: "pop" });
+    }
+    s += T(SX, 364, `shared memory: ${WPB} slots, one per warp`, { size: 17, col: "ink2", s: 0, x: 1, d: 2.0 });
+    s += L(SX, 388, 840, 388, { col: "red", sw: 2.5, dash: true, s: 1, d: 0.2 });
+    s += T(840, 380, "one __syncthreads()", { size: 16, f: "mono", a: "end", col: "red", s: 1, d: 0.3 });
+    for (let w = 0; w < WPB; w++) s += L(WBX + w * WBP + 43, SLOT_Y + 44, 225, 430, { col: "green", sw: 1.3, s: 1, d: 0.7 + w * 0.05 });
+    s += B(SX, 430, 330, 60, `warp 0: shuffle the ${WPB} sums`, { k: "green", size: 19, s: 1, d: 1.0, fx: "pop" });
+    s += AR(396, 460, 464, 460, { col: "amber", sw: 2, s: 1, d: 1.5 });
+    s += B(470, 430, 370, 60, "thread 0: 1 write to global", { k: "amber", size: 19, s: 1, d: 1.7, fx: "pop" });
+    return s;
+  }
+});
+
+/* 8 · across blocks */
+scene({
+  cont: true, id: "across", act: 2, title: "Across blocks: one atomic, or one partial and a second pass",
+  steps: [
+    "That leaves 1,024 block sums. One way to combine them: each block does one atomicAdd into a single total. That's one launch, after the total is set to zero.",
+    "The other way: each block writes its partial, and a second, one-block launch sums the 1,024 partials in a fixed order. A single kernel can do the same, if the last block to finish sums them.",
+    "Against the naive kernel: barriers fall from 592,137 to 1,025, partial writes from 65,793 to 1,025, and launches from three to two, or to one with atomics. The input is read once either way."
+  ],
+  svg() {
+    let s = atHome() + tally(FIX3);
+    const row = (y, o) => Array.from({ length: 14 }, (_, j) => B(SX + j * 44, y, 36, 30, "", { k: "green", r: 4, ...o, d: (o.d || 0) + j * 0.03 })).join("") +
+      T(SX + 14 * 44 + 4, y + 22, "…", { size: 20, col: "ink3", ...o });
+    s += T(SX, 168, "A · one atomicAdd per block", { size: 21, w: 600, s: 0, d: 0.2 });
+    s += row(186, { s: 0, d: 0.4 });
+    for (let j = 0; j < 14; j++) s += L(SX + j * 44 + 18, 220, 360, 262, { col: "orange", sw: 1.2, s: 0, d: 0.9 + j * 0.03 });
+    s += B(290, 262, 140, 40, "total", { k: "orange", size: 19, f: "mono", s: 0, d: 1.3, fx: "pop" });
+    s += T(460, 280, `1 launch · ${fmtN(GRID)} atomic adds`, { size: 18, s: 0, d: 1.5 }) + T(460, 302, "(total set to 0 first)", { size: 15, col: "ink3", s: 0, d: 1.6 });
+    s += T(SX, 362, "B · one partial per block, then a second pass", { size: 21, w: 600, s: 1, d: 0.2 });
+    s += row(380, { s: 1, d: 0.4 });
+    s += T(SX + 14 * 44 + 30, 402, `${fmtN(GRID)} partials`, { size: 17, col: "ink2", s: 1, d: 0.8 });
+    s += AR(360, 416, 360, 446, { col: "ink2", sw: 2, s: 1, d: 1.0 });
+    s += B(170, 450, 380, 46, "launch 2: 1 block, fixed order", { k: "blue", size: 18, s: 1, d: 1.2, fx: "pop" });
+    s += T(570, 480, "or: the last block to finish", { size: 16, col: "ink3", s: 1, d: 1.8 }) + T(570, 500, "sums them, in one kernel", { size: 16, col: "ink3", s: 1, d: 1.8 });
+    [NAIVE.syncs, NAIVE.writes, NAIVE.launches].forEach((n, j) => { s += T(1135, 224 + j * 62, "was " + fmtN(n), { size: 15, a: "end", col: "red", s: 2, d: 0.3 + j * 0.3 }); });
+    s += T(1135, 224 + 3 * 62, "same", { size: 15, a: "end", col: "ink3", s: 2, d: 1.2 });
+    return s;
+  }
+});
+
+/* 9 · the order of atomics */
+scene({
+  cont: true, id: "order", act: 2, title: "Atomic order can change the last bit",
+  steps: [
+    "The two ways don't always give the same bits. Float addition rounds after every add, so the order of the adds can change the result. Say four blocks finish with these sums.",
+    "With atomicAdd, the order is whichever block finishes first. One run adds them in the order 0, 1, 2, 3; another run adds them 3, 2, 1, 0. The totals differ in the last bit.",
+    "The two-pass version adds them in the same tree every time, so it gives the same bits on every run, for the same GPU and code. That's why a library reduction such as CUB's is run-to-run deterministic by default, and offers atomics as a faster option for when the bits may vary."
+  ],
+  svg() {
+    let s = atHome() + tally(FIX3);
+    s += T(SX, 168, "FP32 rounds after every add", { size: 22, w: 600, s: 0, d: 0.3 });
+    PART.forEach((p, j) => { s += B(SX + j * 195, 190, 175, 62, p.toFixed(2), { k: "card", size: 22, f: "mono", sub: "block " + j, s: 0, d: 0.6 + j * 0.15, fx: "pop" }); });
+    const line = (y, head, v, col, o) => T(SX, y, head, { size: 19, ...o }) +
+      T(SX, y + 34, `${v.toFixed(6)}   ${bits(v)}`, { f: "mono", size: 24, w: 600, col, ...o, d: (o.d || 0) + 0.4 });
+    s += line(300, `run 1 · atomics arrive ${ORD1.join(", ")}`, RUN1, "red", { s: 1, d: 0.2 });
+    s += line(384, `run 2 · atomics arrive ${ORD2.join(", ")}`, RUN2, "red", { s: 1, d: 1.0 });
+    s += T(620, 352, "last bit differs", { size: 18, w: 600, col: "red", s: 1, d: 1.8 });
+    s += line(468, "two passes · always (0 + 1) + (2 + 3)", TREE, "green-ink", { s: 2, d: 0.2 });
+    s += T(620, 502, "every run", { size: 18, w: 600, col: "green-ink", s: 2, d: 1.0 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "takeaways", act: 3, title: "Read once, add in registers, sync once and write once per block",
+  steps: [
+    "So, back to the question. The sum is memory-bound, so first read the input once, at full bandwidth: many floats per thread, 128-bit coalesced loads, and about a thousand blocks.",
+    "Then keep the adds in registers: each thread's own sum, then shuffles inside each warp. That leaves one barrier per block, to combine the warps through one shared slot each.",
+    "And write once per block: one atomicAdd if the last bits may vary, or one partial and a fixed-order second pass if every run must give the same bits."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["Read the input once, at full bandwidth.", "Many floats per thread, 128-bit coalesced loads, ~1,000 blocks.", "blue"],
+      ["Add in registers; sync once per block.", "Per-thread sums, warp shuffles, one shared slot per warp.", "green"],
+      ["Write once per block.", "One atomicAdd, or one partial and a fixed-order second pass for the same bits.", "orange"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+return SCENES;
+})()
+];
+
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("qv-stage"), tabs = $("qv-tabs"), dots = $("qv-dots");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let ci = 0, fi = 0, playing = !reduce, timer = 0;
+  const flat = [];
+  SPEC.chapters.forEach((c, i) => c.frames.forEach((f, j) => flat.push([i, j])));
+  function draw(sc, from, to) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("class", "active");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.innerHTML = `<g>${sc.svg()}</g>`;
+    const items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    const set = k => items.forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        el.classList.toggle("on", (d.s == null || +d.s <= k) && (d.x == null || k < +d.x));
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+      if (d.count != null) el.textContent = d.fmt.replace("{}", Number(d.count).toLocaleString("en-US", { minimumFractionDigits: +(d.dec || 0), maximumFractionDigits: +(d.dec || 0) }));
+    });
+    set(from);
+    stage.replaceChildren(svg);
+    if (reduce) set(to); else requestAnimationFrame(() => requestAnimationFrame(() => set(to)));
+  }
+  function show(i, j) {
+    ci = i; fi = j;
+    const c = SPEC.chapters[i], f = c.frames[j];
+    const sc = SCENES_BY[i].find(s => s.id === f.scene);
+    const prev = j > 0 ? c.frames[j - 1] : null;
+    const from = prev && prev.scene === f.scene && prev.step < f.step ? prev.step : -1;
+    draw(sc, from, f.step);
+    $("qv-title").textContent = f.title;
+    $("qv-say").textContent = f.say;
+    $("qv-full").href = c.href;
+    [...tabs.children].forEach((b, k) => k === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"));
+    dots.replaceChildren(...c.frames.map((_, k) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = k + 1; b.setAttribute("aria-label", `${UI.next} ${k + 1}`);
+      if (k === j) b.setAttribute("aria-current", "true");
+      b.onclick = () => { stop(); show(i, k); };
+      return b;
+    }));
+    const n = flat.findIndex(([a, b]) => a === i && b === j);
+    $("qv-count").textContent = `${n + 1} ${UI.of} ${flat.length}`;
+    arm();
+  }
+  function step(d) { const n = flat.findIndex(([a, b]) => a === ci && b === fi); const [i, j] = flat[(n + d + flat.length) % flat.length]; show(i, j); }
+  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(22000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
+  function stop() { playing = false; clearTimeout(timer); $("qv-play").textContent = UI.play; }
+  $("qv-play").textContent = playing ? UI.pause : UI.play;
+  $("qv-play").onclick = () => { if (playing) stop(); else { playing = true; $("qv-play").textContent = UI.pause; step(1); } };
+  $("qv-prev").onclick = () => { stop(); step(-1); };
+  $("qv-next").onclick = () => { stop(); step(1); };
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { stop(); step(1); }
+    else if (e.key === "ArrowLeft") { stop(); step(-1); }
+    else if (e.key === "p" || e.key === "P") $("qv-play").click();
+  });
+  SPEC.chapters.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = c.label;
+    b.onclick = () => { stop(); show(i, 0); };
+    tabs.appendChild(b);
+  });
+  show(0, 0);
+})();
+
+</script>
+</body>
+</html>
