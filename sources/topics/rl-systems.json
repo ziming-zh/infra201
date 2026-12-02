@@ -1,0 +1,87 @@
+{
+  "title": "RL training systems",
+  "title_zh": "RL 训练系统",
+  "lede": "When an agent's reward comes only at the end of a task, the gradient never has to flow back through its tools: rollouts save plain data, and training weights each saved action's log-probability by that reward. Every frame links to the full narrated episode.",
+  "lede_zh": "agent 的奖励要等任务做完才给，梯度却不必穿过它用过的工具传回去：rollout 只存普通数据，训练时用这个奖励给每个存下动作的 log 概率加权。每一帧都链接到完整的配音版。",
+  "chapters": [
+    {
+      "slug": "policy-gradient-no-env-backprop",
+      "label": "Reward only at the end",
+      "label_zh": "奖励只在最后才给",
+      "frames": [
+        {
+          "scene": "agent",
+          "step": 1,
+          "title": "A coding agent is rewarded only at the end",
+          "title_zh": "coding agent 只在最后拿到奖励",
+          "say": "The agent reads the code, patches it and runs the tests; the model writes each step as text and the shell carries it out. Only then does a number come back: +1 if the tests pass, −1 if they fail.",
+          "say_zh": "agent 先读代码，再打 patch，然后跑测试；每一步都是模型写出的文本，由 shell 去执行。直到最后才回来一个数：测试通过是 +1，不通过是 −1。"
+        },
+        {
+          "scene": "backprop",
+          "step": 2,
+          "title": "Backpropagating through the tools needs derivatives that don't exist",
+          "title_zh": "穿过工具做反向传播，需要根本不存在的导数",
+          "say": "Sending that reward back as in ordinary backpropagation needs ∂R/∂code, ∂code/∂patch and ∂output/∂command. None exists: a test passes or fails and a shell is not differentiable, so REINFORCE and PPO never take this path.",
+          "say_zh": "像普通反向传播那样把奖励传回去，就得有 ∂R/∂code、∂code/∂patch 和 ∂output/∂command。可这些导数都不存在：测试只有过和不过，shell 也不可微，所以 REINFORCE 和 PPO 从不走这条路。"
+        },
+        {
+          "scene": "rollout",
+          "step": 1,
+          "title": "Phase one: run the task for real, and keep only data",
+          "title_zh": "第一阶段：真的跑一遍，只留下数据",
+          "say": "They split training in two instead. The rollout runs the task for real and saves plain data, the inputs the model saw, the tokens it sampled and R, with no graph of the environment.",
+          "say_zh": "它们的做法是把训练拆成两个阶段。rollout 把任务真的跑一遍，只存普通数据：模型看到的输入、采样出的 token 和 R，环境的计算图一点也不留。"
+        },
+        {
+          "scene": "replay",
+          "step": 2,
+          "title": "Phase two: score the saved actions under the current model",
+          "title_zh": "第二阶段：用当前的模型给存下的动作打分",
+          "say": "Training feeds each saved input to the current model and asks what probability it now gives the action actually taken: teacher forcing, with the saved action as the label. One forward pass builds a new graph, with only the model in it.",
+          "say_zh": "训练时把每个存下的输入喂给当前的模型，问它现在给当时实际选的动作多大概率：这就是 teacher forcing，存下的动作就是标签。一次前向建出一张新的计算图，图里只有模型。"
+        },
+        {
+          "scene": "loss",
+          "step": 2,
+          "title": "The reward multiplies every step's log-probability",
+          "title_zh": "奖励乘在每一步的 log 概率上",
+          "say": "R arrived after step three, but it is just a number: L = −R · Σ log π(aₜ | sₜ). The gradient is a sum of terms, one per step, not a chain of derivatives through the tools, so step one gets R directly.",
+          "say_zh": "R 在第三步之后才到，可它只是一个数：L = −R · Σ log π(aₜ | sₜ)。梯度是每步一项、逐项相加，不是穿过工具的导数连乘，所以第一步直接拿到 R。"
+        },
+        {
+          "scene": "prob",
+          "step": 2,
+          "title": "The action is fixed; its probability is not",
+          "title_zh": "动作是固定的，它的概率不是",
+          "say": "Step one's action, opening the file with the bug, is read from disk, but the probability the model gives it depends on θ, as p(cat | image) does for a fixed label. This run passed, so one gradient step raises it from 30% to 46%.",
+          "say_zh": "第一步的动作是打开有 bug 的文件，从磁盘读出来，改不了；可模型给它的概率随 θ 变，就像标签“猫”固定，p(猫 | 图像) 照样能求导。这条轨迹通过了，一步梯度把这个概率从 30% 推到 46%。"
+        },
+        {
+          "scene": "samples",
+          "step": 3,
+          "title": "The first step's later effect is learned from many runs",
+          "title_zh": "第一步对后面的影响，靠很多条轨迹学到",
+          "say": "Opening the right file pays off later, through the environment, and the environment has no θ in it. So the effect is learned from statistics: runs that open it pass 3 in 4, the others 0 in 2, and one fails anyway, from a later mistake.",
+          "say_zh": "打开对的文件，好处要经过环境、到后面才显出来，而环境的转移和 θ 无关。所以这个影响靠统计学到：先打开它的轨迹 4 次过了 3 次，另一种 2 次一次没过；也有一条照样失败，错在后面一步。"
+        },
+        {
+          "scene": "credit",
+          "step": 3,
+          "title": "Step one gets the whole signal, and can get the wrong blame",
+          "title_zh": "第一步拿到完整的信号，却可能被怪错",
+          "say": "Backprop through 20 steps at 70% each would leave step one about 0.001; here every step gets the same R. The hard part is credit: a run wrong only at its last step pushes all 20 down, which critics, GAE and process rewards correct.",
+          "say_zh": "沿时间反传 20 步、每步缩到 70%，第一步只剩约 0.001；这里每一步都乘同一个 R。真正难的是信用分配：只错在最后一步，20 步也全被压低，所以要靠 critic、GAE 或过程奖励分清每一步的功劳。"
+        },
+        {
+          "scene": "answer",
+          "step": 2,
+          "title": "No: the environment stays outside the graph",
+          "title_zh": "不需要：环境始终在计算图之外",
+          "say": "The rollout saves what the model saw and did, and the reward. Training weights each action's log-probability by that reward and adds the terms. What stays hard is credit, not a vanishing gradient.",
+          "say_zh": "rollout 只存下模型看到的、做出的动作和奖励；训练时用奖励给每个动作的 log 概率加权再相加。真正难的是信用分配，而不是梯度消失。"
+        }
+      ]
+    }
+  ]
+}

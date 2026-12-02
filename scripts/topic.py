@@ -103,7 +103,7 @@ PANEL_JS = r"""
     arm();
   }
   function step(d) { const n = flat.findIndex(([a, b]) => a === ci && b === fi); const [i, j] = flat[(n + d + flat.length) % flat.length]; show(i, j); }
-  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(16000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
+  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(22000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
   function stop() { playing = false; clearTimeout(timer); $("qv-play").textContent = UI.play; }
   $("qv-play").textContent = playing ? UI.pause : UI.play;
   $("qv-play").onclick = () => { if (playing) stop(); else { playing = true; $("qv-play").textContent = UI.pause; step(1); } };

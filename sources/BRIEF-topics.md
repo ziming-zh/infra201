@@ -11,7 +11,7 @@ Each topic (chapter) of Infra 201 has a quick version: one page that strings its
 ## What to write: `sources/topics/<topic>.json`
 
 - One chapter per episode, in the order a reader should meet them (the simpler idea first).
-- 4–7 frames per chapter. Pick the scene and step where each key idea is fully on screen; usually the last step of a scene. Skip the opening question scene. Keep the episode's own order.
+- 4–7 frames per chapter. Pick the scene and step where each key idea is fully on screen; usually the last step of a scene. Skip the opening question scene. Keep the episode's own order. The chapter's last frame is the episode's answer (its last scene, at its last step), so every chapter closes its question.
 - A frame's title states its claim, like a scene title. Its caption is one or two short sentences that say what the picture shows and why it matters, with the episode's real numbers.
 - The frames read as one line: within a chapter each caption follows from the last, the first frame of a chapter picks up from where the previous chapter ended, and the last frame of a chapter leads to the next when it can.
 - Write the Chinese captions as Chinese (`title_zh`, `say_zh`, `label_zh`), not translations; keep the English terms engineers use (batch, kernel, scale, warp, cache, bandwidth, all-reduce…), as the episodes do.

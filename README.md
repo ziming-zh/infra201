@@ -18,6 +18,8 @@ Quick version: [English](topics/quantization/) · [中文](topics/quantization/z
 
 ### RL training systems · RL 训练系统
 
+Quick version: [English](topics/rl-systems/) · [中文](topics/rl-systems/zh/)
+
 - [If the reward comes only at the end, must the gradient flow back through the environment?](episodes/policy-gradient-no-env-backprop/) · [中文](episodes/policy-gradient-no-env-backprop/zh/) — An agent is rewarded only when its task is done, yet policy-gradient training never differentiates the shell or the tests: it weights each saved action's log-probability by the reward.
 
 ### GPU kernels and memory · GPU kernel 与访存
@@ -33,6 +35,8 @@ Quick version: [English](topics/quantization/) · [中文](topics/quantization/z
 - [PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?](episodes/interconnects-pcie-nvlink-rdma/) · [中文](episodes/interconnects-pcie-nvlink-rdma/zh/) — Follow one gradient all-reduce across two GPU nodes: PCIe joins the CPU to the GPUs and network cards, NVLink joins GPUs, RDMA joins nodes, and the bottleneck is the slowest link for the bytes it carries.
 
 ### Hardware portability · 硬件可移植性
+
+Quick version: [English](topics/hardware-portability/) · [中文](topics/hardware-portability/zh/)
 
 - [Moving a CUDA kernel to an Intel GPU: what do you check first?](episodes/porting-kernels-to-intel-gpus/) · [中文](episodes/porting-kernels-to-intel-gpus/zh/) — Follow one CUDA matmul kernel to an Intel GPU: list the hardware facts it assumes (warp size, shared memory, async copy, Tensor Core tiles, occupancy, atomics), match a reference, then retune.
 
