@@ -4,7 +4,7 @@
 
 Short animated explainers for problems that come up in AI infrastructure work: quantization and number formats, precision, storage, communication, kernels, and training and inference systems.
 
-Site: https://ziming-zh.github.io/infra201/
+Site: https://aisys.me/infra201/
 
 ## Episodes
 
