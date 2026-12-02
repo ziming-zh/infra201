@@ -51,7 +51,7 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
    python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html
    python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --lang zh
    ```
-   Re-run both after every narration change. edge-tts uses Microsoft's read-aloud service, which is not an officially licensed API; it suits public narration only.
+   If Kokoro mispronounces a term, add it to `sources/<slug>/say.json` and pass `--say sources/<slug>/say.json` on every English run (the clip cache keys on the spoken text). Re-run both after every narration change. edge-tts uses Microsoft's read-aloud service, which is not an officially licensed API; it suits public narration only.
 6. **Music.** Pick a style that fits the episode, and vary it across episodes: `python3 $AT/scripts/make_music.py --list` lists them (calm, bright, deep, pulse, dusk). Then:
    ```bash
    python3 $AT/scripts/make_music.py --style <style> --out episodes/<slug>/music.m4a
