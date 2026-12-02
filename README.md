@@ -22,6 +22,8 @@ Site: https://aisys.me/infra201/
 
 - [What does each sparse matrix format trade off?](episodes/sparse-matrix-formats/) · [中文](episodes/sparse-matrix-formats/zh/) — One 6 × 8 matrix with one long row, stored as COO, CSR, ELL, HYB and BSR: each format pays for that row somewhere, in bytes, padding, idle threads or atomics.
 - [How do you cut the syncs and memory traffic of a parallel sum on a GPU?](episodes/parallel-reduction/) · [中文](episodes/parallel-reduction/zh/) — Summing 16.8 million floats: from a naive tree with 592,137 barriers and three launches to a kernel that reads the input once, adds in registers, and syncs and writes once per block.
+- [When does double buffering hide memory latency, and when doesn't it?](episodes/double-buffering/) · [中文](episodes/double-buffering/zh/) — Two buffers turn L + C per tile into max(L, C) when the next load can be issued early; the L:C ratio, the tile count and the occupancy decide whether that is a gain.
+- [Can this kernel's cache hit rate still go up?](episodes/cache-hit-rate/) · [中文](episodes/cache-hit-rate/zh/) — Only as far as measured DRAM traffic is above the compulsory floor: compute the floor, measure, find what makes the gap, and check the kernel is memory-bound.
 
 <!-- catalog:end -->
 

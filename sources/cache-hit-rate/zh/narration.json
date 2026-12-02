@@ -1,0 +1,86 @@
+{
+ "start": {
+  "title": "这个 kernel 的 cache hit rate 还能再高吗？",
+  "steps": [
+   "这一集只讨论一个问题。profiler 报告了一个 kernel 的 L2 hit rate。这个数还能再往上提吗？怎么判断？我们拿一个流量能手算出来的 kernel 来回答。"
+  ]
+ },
+ "kernel": {
+  "title": "每个 block 读 X 的一个 panel 和 W 的一个 panel",
+  "steps": [
+   "拿推理里的一个矩阵乘来说：512 个 token 的激活 X，乘以一个 8192 乘 8192 的权重 W，都是 FP16。输出 Y 切成 8 行、64 列的 tile，每个 tile 一个 thread block。",
+   "每个 block 通过 L2 读自己那一行的 X panel，1 MiB，和那一列的 W panel，2 MiB。512 个 block 加起来，一共向 L2 请求了 1,536 MiB 的读。",
+   "假设 profiler 显示，这些读的 L2 hit rate 是 66%。它还能更高吗？"
+  ]
+ },
+ "misses": {
+  "title": "只有 miss 会去 DRAM，花时间的是 DRAM 字节",
+  "steps": [
+   "这 1,536 MiB 里，hit 的部分由 L2 直接给出，miss 的部分才去 DRAM：hit rate 是 66% 时，就是 520 MiB。",
+   "memory-bound 的 kernel，时间就花在搬 DRAM 字节上，所以真正要看的是这些字节。hit rate 只是 hit 数除以请求数，请求数一变，它也跟着变。它是症状，不是目标。"
+  ]
+ },
+ "compulsory": {
+  "title": "每个字节至少要从 DRAM 过一次：下限是 144 MiB",
+  "steps": [
+   "有些 miss 是躲不掉的。X 和 W 的每个字节至少要从 DRAM 读一次，Y 的每个字节至少要写回一次：8 加 128 加 8，一共 144 MiB。这是必需的流量，也就是下限。",
+   "所以读里至少有 136 MiB 必然 miss。不管 block 按什么顺序跑，读的 hit rate 都超不过 91%。"
+  ]
+ },
+ "gap": {
+  "title": "实测流量是下限的 3.7 倍",
+  "steps": [
+   "现在测一下 kernel 实际搬了多少。Nsight Compute 会报告 DRAM 读写的字节数：这里读了 520 MiB，写了 8 MiB，一共 528 MiB。",
+   "这是下限的 3.7 倍。高出下限的 384 MiB，是从 DRAM 重复读进来的数据，也只有这部分还可能变成 hit。",
+   "如果实测值接近下限，hit rate 就没有上升的空间了：剩下的 miss 都是第一次读。那时能做的只有少搬字节，比如融合 kernel、换更小的数据类型，或者让计算更快。"
+  ]
+ },
+ "reuse": {
+  "title": "W 的 panel 再次被用到时，已经被挤出 L2 了",
+  "steps": [
+   "那 W 为什么会被读不止一次？看 block 的执行顺序。假设 GPU 一次跑 128 个 block，按行发射。这样每个 wave 覆盖 2 行 tile，要用到 W 的全部 64 个 panel。",
+   "下一个 wave 又要用同样的 W panel。可在这之间，第一个 wave 已经让 130 MiB 流过了 L2，而 L2 假设只有 50 MiB。同一份数据两次使用之间碰过的不同数据量，叫 reuse distance（重用距离）。它比 cache 大时，第二次用到时数据通常已经被逐出了。",
+   "于是 4 个 wave 每个都从 DRAM 读一遍完整的 W：512 MiB，而不是 128 MiB。差距全在这里。"
+  ]
+ },
+ "order": {
+  "title": "让共用一个 panel 的 block 一起跑",
+  "steps": [
+   "修法是改顺序，而不是改 cache。改成按列发射：一个 wave 覆盖全部 8 行、16 列，于是共用同一个 W panel 的 8 个 block 同时运行，这个 panel 只从 DRAM 读一次。",
+   "X 有 8 MiB，每个 wave 都要用，它的 reuse distance 现在是一个 wave，40 MiB，放得进 L2。流量降到 144 MiB，正好是下限，读的 hit rate 从 66% 升到 91%，也就是它的上限。在真实硬件上，实测会比下限高几个百分点。",
+   "一般来说，就是把 reuse distance 缩到 cache 装得下：对循环做 tiling 或分块，或者调整、swizzle block 的顺序。从 Ampere 开始，NVIDIA GPU 还能设置 L2 persistence window，让常用的 buffer 不被流过的数据挤掉。"
+  ]
+ },
+ "sectors": {
+  "title": "一次请求搬的是整个 32 字节的 sector",
+  "steps": [
+   "第二个原因：取来了却没用上的字节。cache 和 DRAM 以 32 字节的 sector 为单位搬数据。一个 warp 的 32 个线程读 32 个相邻的 2 字节值时，这次请求只碰到 2 个 sector，取来的每个字节都用上了。",
+   "如果每个线程读的值和邻居隔了 16 KiB，比如沿着行主序矩阵的一列往下走，同一次请求就要碰 32 个 sector，每个只用 2 个字节。除非别的请求在它被逐出之前用掉剩下的部分，否则从 DRAM 搬来的字节是需要的 16 倍。",
+   "Nsight Compute 用每个请求的 sector 数来反映这一点：合并访问时，它等于 warp 要的字节数除以 32，不合并时会更多。我们的矩阵乘读的是连续的行，所以问题不在这里。"
+  ]
+ },
+ "evict": {
+  "title": "共用 L2 的其他工作会把数据挤出去",
+  "steps": [
+   "第三个原因：数据被别的东西挤出去了。L2 由 GPU 上正在运行的所有工作共用。另一个 stream 里同时跑的 kernel，也在让自己的字节流过同一个 cache。",
+   "按列发射时，X 能留在 L2 里，是因为两次使用之间只流过 40 MiB。如果另一个 kernel 在这段时间里流过 20 MiB，距离就变成 60 MiB，超过了 L2 的容量。于是 X 每个 wave 都会 miss，流量涨到 168 MiB。",
+   "办法是别让这类 kernel 重叠运行，或者用 access policy window 把 X 标成 persisting，让流式数据先被逐出。"
+  ]
+ },
+ "roofline": {
+  "title": "只有 kernel 是 memory-bound 时，更多 hit 才有用",
+  "steps": [
+   "最后一项检查，其实应该最先做：内存到底是不是瓶颈？这个矩阵乘要做 690 亿次浮点运算。假设 GPU 的 FP16 算力是每秒 1000 万亿次，DRAM 带宽是每秒 3.3 TB，大致相当于近几年的数据中心 GPU。",
+   "流量是 528 MiB 时，光搬字节就至少要 168 微秒，而计算只要 69 微秒。kernel 是 memory-bound，所以重复读确实在花时间。",
+   "到了下限，搬字节只要 46 微秒，比计算还短。kernel 变成 compute-bound，大约 69 微秒，最多快 2.4 倍。从这里开始，再提高 hit rate，甚至再少搬字节，都不会让它更快。"
+  ]
+ },
+ "takeaways": {
+  "title": "最多只能提高到流量降到下限为止",
+  "steps": [
+   "回到开头的问题。先算下限：每个输入字节读一次，每个输出字节写一次。再测 DRAM 字节数。hit rate 能提高多少，取决于实测流量比下限高出多少：这里是从 66% 最多到 91%。",
+   "如果有差距，就找出它的来源：数据被挤出 cache 之后才再次用到，sector 取来了只用上一部分，或者同一个 L2 里的其他工作把它挤了出去。各有各的修法：调整顺序或做 tiling，改访问方式，或者保护这份数据。",
+   "还要确认 kernel 到底是不是 memory-bound。如果是 compute-bound，cache 就不是该动的地方。如果已经在下限、仍是 memory-bound，就只能少搬字节：融合 kernel，或者用更小的类型。"
+  ]
+ }
+}
