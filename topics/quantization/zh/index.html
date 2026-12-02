@@ -1,0 +1,1228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>量化与数值格式 · 速览 · Infra 201</title>
+<meta name="description" content="把量化这一章的几集串起来看，每集几帧，按顺序讲：FP4 能表示什么，NVFP4 为什么比 MXFP4 更精确，以及它的张量级 scale 怎样让 batch 改变一个请求的 bit。每一节都链接到完整的配音版。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --f-body:"Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,"PingFang SC","Noto Sans SC",monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+
+body{margin:0;background:var(--bg)}
+.qv{width:min(1100px,calc(100vw - 32px));margin:0 auto;padding:18px 0 48px}
+.qv-head{display:flex;justify-content:space-between;align-items:center;font:500 13px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-head a{color:var(--ink-3);text-decoration:none}.qv-head a:hover{color:var(--accent)}
+.qv-head .lang a{margin-left:12px}.qv-head .lang a[aria-current]{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:3px}
+.qv h1{font:750 clamp(26px,3.4vw,40px)/1.15 var(--f-disp);margin:22px 0 8px;color:var(--ink)}
+.qv .lede{font:400 16px/1.6 var(--f-body);color:var(--ink-2);margin:0 0 18px;max-width:780px}
+.qv-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.qv-tabs button{font:500 13px/1 var(--f-body);padding:8px 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--ink-2);cursor:pointer}
+.qv-tabs button[aria-current]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.qv .stage{cursor:default}
+.qv .stage svg{opacity:1;visibility:visible;transform:none}
+.qv-cap{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;margin-top:12px}
+.qv-cap h2{font:650 19px/1.35 var(--f-disp);margin:0;color:var(--ink)}
+.qv-cap p{grid-column:1/-1;font:400 16px/1.65 var(--f-body);color:var(--ink-2);margin:0;min-height:3.3em}
+.qv-cap .full{font:500 13px/1.4 var(--f-body);color:var(--accent);text-decoration:none;white-space:nowrap}
+.qv-ctrl{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+.qv-ctrl button{height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--ink);cursor:pointer;font:500 13px/1 var(--f-body);padding:0 10px}
+.qv-dots{display:flex;gap:5px;margin-left:6px}
+.qv-dots button{width:26px;min-width:26px;height:26px;border-radius:50%;padding:0;font:500 11px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-dots button[aria-current]{background:var(--accent);border-color:var(--accent);color:var(--paper)}
+.qv-count{margin-left:auto;font:500 12px/1 var(--f-ui-mono);color:var(--ink-3)}
+</style>
+</head>
+<body>
+<main class="qv">
+  <div class="qv-head"><a href="../../../">← Infra 201</a>
+    <span class="lang"><a href="../" lang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a></span></div>
+  <h1>量化与数值格式</h1>
+  <p class="lede">把量化这一章的几集串起来看，每集几帧，按顺序讲：FP4 能表示什么，NVFP4 为什么比 MXFP4 更精确，以及它的张量级 scale 怎样让 batch 改变一个请求的 bit。每一节都链接到完整的配音版。</p>
+  <nav class="qv-tabs" id="qv-tabs" aria-label="量化与数值格式"></nav>
+  <div class="stage" id="qv-stage"></div>
+  <div class="qv-cap"><h2 id="qv-title"></h2><a class="full" id="qv-full" href="#">看完整一集 →</a><p id="qv-say" aria-live="polite"></p></div>
+  <div class="qv-ctrl">
+    <button type="button" id="qv-prev" aria-label="上一帧">←</button>
+    <button type="button" id="qv-play"></button>
+    <button type="button" id="qv-next" aria-label="下一帧">→</button>
+    <span class="qv-dots" id="qv-dots"></span>
+    <span class="qv-count" id="qv-count"></span>
+  </div>
+</main>
+<script>
+"use strict";
+
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+
+const UI = {"home": "← Infra 201", "play": "播放", "pause": "暂停", "prev": "上一帧", "next": "下一帧", "full": "看完整一集 →", "kind": "速览", "of": "/"};
+const SPEC = {"chapters": [{"label": "MXFP4 与 NVFP4", "href": "../../../episodes/mxfp4-vs-nvfp4/zh/", "frames": [{"scene": "fp4", "step": 1, "title": "4 个 bit 只有 8 个大小", "say": "两种格式都把每个值存成 E2M1：1 位符号、2 位指数、1 位尾数。所以只能表示 0、0.5、1、1.5、2、3、4 和 6。"}, {"scene": "scale", "step": 2, "title": "block scale 把值放到格点上", "say": "一个 block 先除以一个 scale，让最大值落在 6 上；每个值再舍入到格点，scale 每个 block 存一份。"}, {"scene": "clip", "step": 1, "title": "MXFP4：2 的幂 scale 向下取会截断", "say": "MXFP4 的 scale 是 E8M0，只能是 2 的幂。这里理想的 scale 是 1.17，向下取成 1，最大值落在 7，超出格子，被截成 6。"}, {"scene": "roundup", "step": 1, "title": "……向上取又浪费了格子顶端", "say": "改成向上取 2，就不会截断，可顶端的 6 永远用不上，每个值都在粗一倍的格子上舍入。"}, {"scene": "e4m3", "step": 2, "title": "NVFP4：FP8 scale 让最大值落在 6 附近", "say": "NVFP4 把 scale 存成带 3 位尾数的 FP8 E4M3。这样一个 block 的最大值落在大约 5.6 到 6.4 之间，而不是 3 到 8 之间的任何地方。"}, {"scene": "outlier", "step": 2, "title": "16 个值一个 block，离群值只影响自己那块", "say": "32 个值一个 block 时，一个离群值让 32 个值都用粗的 scale，一半小值被舍入成 0。16 个一块时，另一块保住了自己细的 scale。"}, {"scene": "cost", "step": 1, "title": "代价：多 0.25 bit，外加一个张量级 scale", "say": "NVFP4 每个值 4.5 bit，MXFP4 是 4.25 bit；而且 E4M3 的范围窄，所以要再加一个 FP32 的张量级 scale。下一节就从这个 scale 讲起。"}]}, {"label": "张量级 scale 与 batch", "href": "../../../episodes/nvfp4-global-scale/zh/", "frames": [{"scene": "global", "step": 2, "title": "每个张量一个 FP32 scale", "say": "读回一个值 = 格点值 × FP8 block scale × g，g 是整个张量的一个 FP32 scale。权重的 g 是常数；激活的 g 要针对正在量化的张量现算。"}, {"scene": "batch", "step": 2, "title": "对激活来说，张量就是整个 batch", "say": "请求 A 单独跑时 g 约为 0.0019。和含一个 300 的请求 B 放进同一个 batch，g 约为 0.11，大了 60 倍，而 A 本身一点没变。"}, {"scene": "snap", "step": 2, "title": "A 的 block scale 被舍入到另一个 FP8 值", "say": "g 变大后，A 的 block scale 除以 g 是 7.47，被 FP8 舍入到 7.5，A 实际用的 scale 从 0.8333 变成 0.8371。"}, {"scene": "flip", "step": 2, "title": "一个值越过了中点", "say": "2.0875 单独跑时除下来是 2.505，存成 3；和 B 一起时是 2.494，存成 2。同一个请求、同一个值，存下的 4 个 bit 不同。"}, {"scene": "takeaways", "step": 2, "title": "让激活的 scale 不随 batch 变化", "say": "只要激活的 scale 按整个 batch 算，一个请求的 bit 就取决于它的邻居。用离线校准的常数或每个 token 单独的 scale；权重和 MXFP4 不受影响。"}]}]};
+const SCENES_BY = [
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["4 个 bit 和一个 scale", "scale 怎么存", "block 大小与代价", "答案"];
+const RAIL = ["格式", "Scale", "Block", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. */
+const FP4 = [0, 0.5, 1, 1.5, 2, 3, 4, 6];
+const FP4L = ["0", "0.5", "1", "1.5", "2", "3", "4", "6"];
+// round to the nearest E2M1 magnitude, ties to the even code, saturating at 6 (OCP MX spec 5.3.3)
+const q4 = v => { const a = Math.min(Math.abs(v), 6); let k = 0; for (let i = 1; i < 8; i++) { const d = Math.abs(FP4[i] - a), e = Math.abs(FP4[k] - a); if (d < e || (d === e && i % 2 === 0)) k = i; } return Math.sign(v) * FP4[k]; };
+const e4m3 = v => { let e = Math.floor(Math.log2(v)), m = v / 2 ** e; m = Math.round((m - 1) * 8) / 8 + 1; if (m >= 2) { m = 1; e++; } return Math.min(m * 2 ** e, 448); };
+const r2 = v => String(Math.round(v * 100) / 100);
+
+/* the running block */
+const V = [0.6, 1.3, 2.2, 3.1, 4.4, 5.3, 7];
+const AMAX = Math.max(...V);                                  // 7
+const IDEAL = AMAX / 6;                                       // the scale that puts the largest value on 6
+const P2 = 2 ** Math.floor(Math.log2(AMAX));                  // largest power of two at or below AMAX: 4
+const MXD = P2 / 4;                                           // OCP MX rule (spec 6.3): divide by 4, E2M1's largest power of two
+const MXU = 2 ** Math.ceil(Math.log2(AMAX / 6));              // the power of two rounded up, so nothing clips: 2
+const NVS = e4m3(AMAX / 6);                                   // NVFP4's E4M3 block scale: 1.125
+const back = s => q4(AMAX / s) * s;                           // what the largest value reads back as
+// where a block's largest value can land on the grid, for any block
+const R_DOWN = [4, 8], R_UP = [3, 6], R_NV = [6 / (1 + 1 / 16), 6 / (1 - 1 / 16)];
+
+/* a row of 32 small values with one outlier */
+const ROW = [0.42, -0.85, 0.18, 1.1, -0.33, 12, 0.61, -0.27, 0.95, -0.12, 0.47, -0.71, 0.08, 1.24, -0.55, 0.36,
+  -0.64, 0.29, 1.05, -0.41, 0.77, -0.15, 0.52, -0.9, 0.23, 1.25, -0.38, 0.06, -0.69, 0.44, -1.02, 0.31];
+const OUT = 5, SMALL = ROW.length - 1;
+const amaxOf = a => Math.max(...a.map(Math.abs));
+const SMX = 2 ** Math.floor(Math.log2(amaxOf(ROW))) / 4;      // one MXFP4 scale for all 32: 2
+const S1 = e4m3(amaxOf(ROW.slice(0, 16)) / 6), S2 = e4m3(amaxOf(ROW.slice(16)) / 6);
+const ZMX = ROW.map(v => q4(v / SMX) === 0);
+const ZNV = ROW.map((v, i) => q4(v / (i < 16 ? S1 : S2)) === 0);
+const NMX = ZMX.filter(Boolean).length, NNV = ZNV.filter(Boolean).length, NNV2 = ZNV.slice(16).filter(Boolean).length;
+
+/* the cost */
+const BMX = 4 + 8 / 32, BNV = 4 + 8 / 16;
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const px = v => 140 + v * 125;                                // the E2M1 grid; room on the right for values past 6
+function gridLine(o = {}) {
+  let s = L(px(0), 380, px(6), 380, { col: "line2", sw: 2, ...o });
+  FP4.forEach((v, k) => { s += circ(px(v), 380, 12, { col: "blue", ...o }) + T(px(v), 428, FP4L[k], { f: "disp", size: 24, w: 700, a: "middle", ...o }); });
+  return s;
+}
+const ring = (cx, cy, r, o = {}) => P(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`, { col: "orange", sw: 3, ...o });
+// the block divided by scale sc, as dots above the grid; with o.m and `to`, they slide to the positions for scale `to`
+function dots(sc, o = {}, to = null) {
+  return V.map((v, k) => circ(px(v / sc), 330, 11, { col: "amber", ...o, ...(to ? { mx: px(v / to) - px(v / sc), md: (o.md || 0) + k * 0.05 } : {}) })).join("");
+}
+const sx = v => 140 + (v - 0.5) / 1.75 * 900;                // the scale axis, 0.5 to 2.25
+const E8 = [0.5, 1, 2];
+const E4 = []; for (let v = 0.5; v <= 2.25; v += 2 ** Math.floor(Math.log2(v)) / 8) E4.push(v);
+function scaleAxis(o = {}) {
+  let s = L(sx(0.5) - 20, 232, sx(2.25), 232, { col: "line2", sw: 2, ...o });
+  E8.forEach(v => { s += circ(sx(v), 232, 10, { col: "blue", ...o }) + T(sx(v), 268, String(v), { size: 20, w: 700, a: "middle", ...o }); });
+  s += T(sx(2.25) + 14, 238, "scale", { size: 18, col: "ink3", ...o });
+  return s;
+}
+const idealLabel = (o = {}) => T(sx(IDEAL), 205, "理想值 " + r2(IDEAL), { size: 19, a: "middle", col: "orange-ink", ...o });
+const idealDot = (o = {}) => circ(sx(IDEAL), 232, 9, { col: "orange", ...o });
+function mxBits(o = {}) {
+  return T(140, 76, "MXFP4 的 scale：E8M0，每 32 个值一个", { size: 18, col: "ink2", ...o }) +
+    B(140, 90, 352, 54, "指数 × 8", { k: "blue", size: 19, ...o });
+}
+function nvBits(o = {}) {
+  return T(640, 76, "NVFP4 的 scale：E4M3，每 16 个值一个", { size: 18, col: "ink2", ...o }) +
+    B(640, 90, 44, 54, "±", { k: "tile", size: 19, ...o }) + B(690, 90, 176, 54, "指数 × 4", { k: "blue", size: 17, ...o }) +
+    B(872, 90, 132, 54, "尾数 × 3", { k: "green", size: 17, ...o });
+}
+const bx = i => 120 + i * 30, bh = v => Math.min(Math.abs(v) * 70, 190);
+function rowBars(o = {}) {
+  let s = ROW.map((v, i) => B(bx(i), 440 - bh(v), 24, bh(v), "", { k: i === OUT ? "orange" : "blue", r: 3, ...o })).join("");
+  s += P(`M${bx(OUT) - 3} 318l30 -9M${bx(OUT) - 3} 328l30 -9`, { col: "paper", sw: 4, ...o });   // the outlier's bar is cut short
+  return s + T(bx(OUT) + 12, 440 - bh(ROW[OUT]) - 12, String(ROW[OUT]), { f: "disp", size: 22, w: 700, a: "middle", col: "orange-ink", ...o });
+}
+const zeroDot = (i, o = {}) => circ(bx(i) + 12, 458, 5, { col: "red", ...o });
+function blockScales(o = {}) {
+  return L(120, 215, 594, 215, { col: "orange", sw: 2.5, ...o }) + T(357, 188, `block 1：自己的 scale，${r2(S1)}`, { size: 21, a: "middle", col: "orange-ink", ...o }) +
+    L(606, 215, 1074, 215, { col: "blue", sw: 2.5, ...o }) + T(840, 188, `block 2：自己的 scale，${S2.toFixed(3)}`, { size: 21, a: "middle", col: "blue-ink", ...o });
+}
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "同样 4 个 bit：为什么 NVFP4 比 MXFP4 更精确？",
+  steps: [
+    "MXFP4 和 NVFP4 都用同样的 4 个 bit 存一个值，可 NVFP4 更精确。这一集就问：为什么？要回答它，得从这 4 个 bit 讲起。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["同样 4 个 bit，", "为什么 NVFP4", "比 MXFP4 更精确？"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · 量化", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the four bits */
+scene({
+  id: "fp4", act: 0, title: "两种格式都把值存成 E2M1：只有 8 个大小",
+  steps: [
+    "两种格式都把每个值存成 E2M1：1 位符号、2 位指数、1 位尾数。它就是一个普通的浮点数，只是非常小。",
+    "这样一共只有 8 个大小：0、0.5、1、1.5、2、3、4 和 6。越往大，间隔越宽，最大的是 6。"
+  ],
+  svg() {
+    let s = "";
+    s += T(300, 92, "两种格式都用 E2M1", { size: 19, col: "ink2", s: 0 });
+    s += B(300, 110, 130, 66, "符号", { k: "tile", size: 21, s: 0, fx: "pop" });
+    s += B(442, 110, 250, 66, "指数 × 2", { k: "blue", size: 21, s: 0, d: 0.15, fx: "pop" });
+    s += B(704, 110, 160, 66, "尾数 × 1", { k: "green", size: 21, s: 0, d: 0.3, fx: "pop" });
+    s += T(890, 152, "= 4 bit", { f: "disp", size: 30, w: 700, s: 0, d: 0.5 });
+    s += L(px(0), 380, px(6), 380, { col: "line2", sw: 2, s: 1 });
+    FP4.forEach((v, k) => {
+      s += circ(px(v), 380, 12, { col: "blue", s: 1, d: 0.2 + k * 0.18, fx: "pop" });
+      s += T(px(v), 428, FP4L[k], { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 0.2 + k * 0.18 });
+    });
+    s += T(px(6), 466, "最大", { size: 18, a: "middle", col: "ink3", s: 1, x: 2, d: 1.8 });
+    return s;
+  }
+});
+
+/* 2 · a block and its scale */
+scene({
+  cont: true, id: "scale", act: 0, title: "除以一个 scale，让 block 的最大值落在 6 上",
+  steps: [
+    "真实的值得先放到这 8 个格点上。取一个 block 的值，其中最大的是 7。",
+    "把整个 block 除以一个 scale，让最大值正好落在 6 上。这里理想的 scale 是 7 除以 6，约等于 1.17。",
+    "每个值再舍入到最近的格点。存下来的是每个值一个格点，加上整个 block 一个 scale。两种格式都是这么做的，区别在于 scale 怎么存，以及几个值共用一个 scale。"
+  ],
+  svg() {
+    let s = gridLine();
+    s += L(px(0), 200, 1060, 200, { col: "line2", sw: 2, s: 0, x: 2, d: 0.3 });
+    s += T(px(0) - 10, 206, "一个 block", { size: 18, a: "end", col: "ink3", s: 0, x: 2, d: 0.3 });
+    V.forEach((v, k) => {
+      s += circ(px(v), 200, 11, { col: "amber", s: 0, d: 0.5 + k * 0.08, fx: "pop", m: 1, mx: px(v / IDEAL) - px(v), my: 130, md: k * 0.06 });
+    });
+    s += T(px(AMAX), 160, "最大值 = " + AMAX, { size: 19, a: "middle", col: "ink2", s: 0, x: 1, d: 1.1 });
+    s += T(600, 266, `÷ scale ${AMAX}/6 = ${r2(IDEAL)}：最大值落在 6 上`, { size: 21, a: "middle", col: "blue-ink", s: 1, x: 2, d: 0.9 });
+    V.forEach((v, k) => { s += ring(px(q4(v / IDEAL)), 380, 19, { s: 2, d: 0.2 + k * 0.08, fx: "draw" }); });
+    s += T(600, 505, "存下：每个值一个格点，每个 block 一个 scale", { size: 21, a: "middle", col: "ink2", s: 2, d: 0.9 });
+    return s;
+  }
+});
+
+/* 3 · MXFP4's scale is a power of two */
+scene({
+  cont: true, id: "e8m0", act: 1, title: "MXFP4 的 scale 只能是 2 的幂",
+  steps: [
+    "先看 scale 怎么存。MXFP4 给它 8 个 bit，格式叫 E8M0：8 位全是指数，没有尾数，每 32 个值共用一个。所以 scale 只能是 2 的幂：0.5、1、2，依此类推。",
+    "理想的 scale 是 1.17，落在 1 和 2 之间。MXFP4 只能二选一，选哪个都要损失精度。"
+  ],
+  svg() {
+    let s = gridLine() + dots(IDEAL);
+    s += mxBits({ s: 0, fx: "rise" });
+    s += G(scaleAxis(), { s: 0, d: 0.8 });
+    s += idealDot({ s: 1, fx: "pop" }) + idealLabel({ s: 1, d: 0.2 });
+    s += T(sx(1.5), 205, "?", { f: "disp", size: 30, w: 800, a: "middle", col: "orange", s: 1, d: 0.8 });
+    return s;
+  }
+});
+
+/* 4 · round the scale down: clip */
+scene({
+  cont: true, id: "clip", act: 1, title: "scale 向下取，最大值被截断",
+  steps: [
+    "OCP MX 规范的做法是向下取：先取不超过 7 的最大的 2 的幂，也就是 4，再除以 4，也就是格子里最大的 2 的幂。得到的 scale 是 1。",
+    "scale 为 1 时，最大值落在 7，超出了格子的尽头。它被截断到 6，读回来是 6，而不是 7。"
+  ],
+  svg() {
+    let s = gridLine() + mxBits() + scaleAxis() + idealDot() + idealLabel();
+    s += ring(sx(MXD), 232, 18, { s: 0, fx: "draw" });
+    s += T(640, 104, "OCP MX 规则：向下取", { size: 19, col: "ink2", s: 0, d: 0.2 });
+    s += T(640, 136, `2^⌊log₂ ${AMAX}⌋ ÷ 4 = ${P2} ÷ 4 = ${MXD}`, { f: "mono", size: 22, s: 0, d: 0.4, type: true });
+    s += dots(IDEAL, { m: 0, md: 1.4 }, MXD);
+    s += L(px(6), 380, px(AMAX / MXD), 380, { col: "red", sw: 4, dash: true, s: 1 });
+    s += AR(px(AMAX / MXD) - 10, 346, px(6) + 16, 368, { col: "red", s: 1, d: 0.3 });
+    s += T(px(AMAX / MXD), 300, "截断到 6", { size: 19, a: "middle", col: "red", s: 1, d: 0.5 });
+    s += T(600, 505, `${AMAX} 读回来是 ${back(MXD)}`, { f: "disp", size: 28, w: 700, a: "middle", col: "red", s: 1, d: 1 });
+    return s;
+  }
+});
+
+/* 5 · round the scale up: unused grid */
+scene({
+  cont: true, id: "roundup", act: 1, title: "scale 向上取，格子顶端空着",
+  steps: [
+    "为了不截断，实现也可以把 scale 向上取，取成 2。这样最大值落在 3.5。",
+    "这回没有截断，可最顶端的格点 6 永远用不到，而且每个值都在一个比 scale 为 1 时粗一倍的格子上舍入。"
+  ],
+  svg() {
+    let s = gridLine() + mxBits() + scaleAxis() + idealDot() + idealLabel();
+    s += ring(sx(MXU), 232, 18, { s: 0, fx: "draw" });
+    s += T(640, 104, "改成向上取", { size: 19, col: "ink2", s: 0, d: 0.2 });
+    s += T(640, 136, `scale = ${MXU}`, { f: "mono", size: 22, s: 0, d: 0.4, type: true });
+    s += dots(MXD, { m: 0, md: 1.2 }, MXU);
+    // 6 is used only by values that land above 5, the midpoint between 4 and 6; this block's largest lands at 3.5
+    s += B(px(5), 362, px(6) + 22 - px(5), 36, "", { k: "ghost", r: 10, s: 1 });
+    s += T((px(5) + px(6) + 22) / 2, 300, "6：永远用不到", { size: 19, a: "middle", col: "ink3", s: 1, d: 0.3 });
+    s += T(600, 505, `每一格的间距是 scale 为 ${MXD} 时的 ${MXU / MXD} 倍`, { f: "disp", size: 28, w: 700, a: "middle", col: "ink2", s: 1, d: 1 });
+    return s;
+  }
+});
+
+/* 6 · NVFP4's scale is FP8 */
+scene({
+  cont: true, id: "e4m3", act: 1, title: "NVFP4 的 FP8 scale 让最大值落在 6 附近",
+  steps: [
+    "NVFP4 给 scale 加上了尾数。它用 FP8 的 E4M3 格式存 scale：4 位指数、3 位尾数，每 16 个值共用一个。在相邻两个 2 的幂之间，E4M3 有 8 档。",
+    "于是理想的 1.17 舍入到最近的一档：1.125。最大值落在 6.22，略微超过 6，被截掉一点，读回来是 6.75。",
+    "这不只是这一个 block 的情况。2 的幂的 scale 向下取时，block 的最大值可能落在 4 到 8 之间的任何地方；向上取时，落在 3 到 6 之间。E4M3 的 scale 能把它放在大约 5.6 到 6.4 之间。"
+  ],
+  svg() {
+    let s = gridLine() + mxBits() + scaleAxis({ x: 2 }) + idealLabel({ x: 2 });
+    s += nvBits({ s: 0, fx: "rise" });
+    E4.forEach((v, k) => { if (!E8.includes(v)) s += circ(sx(v), 232, 5, { col: "blue", s: 0, x: 2, d: 0.8 + k * 0.04, fx: "pop" }); });
+    s += idealDot({ x: 2, m: 1, mx: sx(NVS) - sx(IDEAL) });
+    s += T(sx(NVS), 296, String(NVS), { size: 19, w: 700, a: "middle", col: "orange-ink", s: 1, x: 2, d: 0.6 });
+    s += dots(MXU, { x: 2, m: 1, md: 1.2 }, NVS);
+    s += T(px(AMAX / NVS), 300, (AMAX / NVS).toFixed(2), { size: 19, a: "middle", col: "orange-ink", s: 1, x: 2, d: 2.2 });
+    s += T(600, 505, `${AMAX} 读回来是 ${back(NVS)}`, { f: "disp", size: 28, w: 700, a: "middle", col: "green-ink", s: 1, x: 2, d: 2.6 });
+    // where a block's largest value lands, for any block
+    s += T(140, 186, "block 的最大值落在哪里", { size: 19, col: "ink2", s: 2, d: 0.5 });
+    s += L(px(6), 194, px(6), 362, { col: "ink3", sw: 1.5, dash: true, s: 2, d: 0.6 });
+    const row = (y, [a, b], label, k, d) =>
+      B(px(a), y - 8, px(Math.min(b, 6)) - px(a), 16, "", { k, r: 4, s: 2, d, fx: "grow-x" }) +
+      (b > 6 ? B(px(6), y - 8, px(b) - px(6), 16, "", { k: "red", r: 4, s: 2, d: d + 0.3, fx: "grow-x" }) : "") +
+      T(px(a) - 14, y + 6, label, { size: 19, a: "end", s: 2, d });
+    s += row(216, R_DOWN, `MXFP4，向下取：${R_DOWN[0]} 到 ${R_DOWN[1]}`, "blue", 0.8);
+    s += T(px(7), 202, "被截断", { size: 16, a: "middle", col: "red", s: 2, d: 1.2 });
+    s += row(266, R_UP, `MXFP4，向上取：${R_UP[0]} 到 ${R_UP[1]}`, "blue", 1.4);
+    s += row(316, R_NV, `NVFP4：${R_NV[0].toFixed(1)} 到 ${R_NV[1].toFixed(1)}`, "green", 2);
+    return s;
+  }
+});
+
+/* 7 · the block size */
+scene({
+  cont: true, id: "outlier", act: 2, title: "block 只有 16 个值时，离群值只拖累自己那 16 个",
+  steps: [
+    "第二个区别是几个值共用一个 scale。取一行 32 个小值，其中有一个离群值 12。在 MXFP4 里，这 32 个值共用一个 scale，由离群值决定：2。",
+    "scale 为 2 时，除了 0 之外能存的最小值是 1，所以小于 0.5 的值都被舍入成 0。这里 31 个小值里有 16 个变成了 0。",
+    "NVFP4 把这一行分成两个 16 个值的 block。离群值所在的 block 还是 scale 2，可另一个 block 有自己的 scale，0.203，里面没有一个值变成 0。总共只有 8 个 0，而不是 16 个。"
+  ],
+  svg() {
+    let s = mxBits() + nvBits();
+    s += rowBars({ s: 0, d: 0.3, fx: "grow-y" });
+    s += L(120, 215, 1074, 215, { col: "ink3", sw: 2, s: 0, x: 2, d: 1 });
+    s += T(597, 188, `MXFP4：32 个值共用一个 scale，由离群值决定：${SMX}`, { size: 21, a: "middle", s: 0, x: 2, d: 1.1 });
+    ROW.forEach((v, i) => {
+      if (ZMX[i] && ZNV[i]) s += zeroDot(i, { s: 1, d: 0.2 + i * 0.03, fx: "pop" });
+      else if (ZMX[i]) s += zeroDot(i, { s: 1, x: 2, d: 0.2 + i * 0.03, fx: "pop" });
+      else if (ZNV[i]) s += zeroDot(i, { s: 2, d: 1 + i * 0.03, fx: "pop" });
+    });
+    s += T(600, 512, `MXFP4：${SMALL} 个小值里有 ${NMX} 个变成 0`, { f: "disp", size: 26, w: 700, a: "middle", col: "red", s: 1, x: 2, d: 1.2 });
+    s += blockScales({ s: 2, d: 0.2 });
+    s += T(600, 512, `NVFP4：${SMALL} 个小值里有 ${NNV} 个变成 0`, { f: "disp", size: 26, w: 700, a: "middle", col: "green-ink", s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 8 · the cost */
+scene({
+  cont: true, id: "cost", act: 2, title: "NVFP4 每个值多花四分之一 bit，外加一个张量级 scale",
+  steps: [
+    "这份精度要用存储来换。每个值占 4 个 bit，再分摊 8 bit 的 scale：MXFP4 是 8 bit 分给 32 个值，每个值 4.25 bit；NVFP4 是 8 bit 分给 16 个值，每个值 4.5 bit。",
+    "而且 E4M3 的范围比 E8M0 窄得多：大约是 2 的负 9 次方到 448，而 E8M0 是 2 的负 127 次方到 2 的 127 次方。所以 NVFP4 给每个张量再加一个 FP32 的 scale，每个 block 的 E4M3 scale 都相对它来存。",
+    "另外，MXFP4 的 scale 是 2 的幂，乘起来更便宜：只需要加到指数上。"
+  ],
+  svg() {
+    let s = mxBits() + nvBits();
+    const row = (y, label, share, bits, d) =>
+      T(140, y + 33, label, { f: "disp", size: 24, w: 700, s: 0, d }) +
+      B(300, y, 480, 50, "4 bit 的值", { k: "amber", size: 19, s: 0, d, fx: "grow-x" }) +
+      B(780, y, share * 120, 50, "", { k: "blue", r: 4, s: 0, d: d + 0.4, fx: "pop" }) +
+      T(780 + share * 60, y - 8, share === 0.25 ? "8 ÷ 32" : "8 ÷ 16", { size: 16, a: "middle", col: "blue-ink", s: 0, d: d + 0.5 }) +
+      T(780 + share * 120 + 20, y + 33, `每个值 ${bits} bit`, { size: 22, w: 700, s: 0, d: d + 0.7 });
+    s += row(205, "MXFP4", 8 / 32, BMX, 0.3) + row(285, "NVFP4", 8 / 16, BNV, 0.9);
+    const lx = e => 730 + e * 2.85;
+    s += T(140, 403, "E8M0：2⁻¹²⁷ 到 2¹²⁷", { size: 19, s: 1 }) + B(lx(-127), 390, lx(127) - lx(-127), 18, "", { k: "blue", r: 4, s: 1, d: 0.2, fx: "grow-x" });
+    s += T(140, 448, "E4M3：2⁻⁹ 到 448", { size: 19, s: 1, d: 0.6 }) + B(lx(-9), 435, lx(Math.log2(448)) - lx(-9), 18, "", { k: "green", r: 4, s: 1, d: 0.8, fx: "pop" });
+    s += B(360, 482, 480, 54, "NVFP4 每个张量再加一个 FP32 scale", { k: "green", size: 20, s: 1, d: 1.6, fx: "rise" });
+    s += T(140, 176, "乘上它：只需加到指数上", { size: 17, col: "green-ink", s: 2, d: 0.2 });
+    return s;
+  }
+});
+
+/* 9 · the answer */
+scene({
+  id: "takeaways", act: 3, title: "NVFP4 的 scale 更细，管的值更少",
+  steps: [
+    "回到开头的问题。两种格式存的是同样的 4 个 bit，可 NVFP4 的 block scale 有 3 位尾数，能让 block 的最大值落在 6 附近。MXFP4 的 scale 是 2 的幂，要么截断最大值，要么让格子顶端空着。",
+    "而且 NVFP4 的 block 只有一半长，一个离群值只会让它所在 block 的 16 个值变粗，而不是 32 个。",
+    "代价是每个值多四分之一个 bit，外加每个张量一个 FP32 的 scale。这个张量级的 scale 自己也会带来问题，下一集就讲它。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["FP8 的 scale 让 block 的最大值落在 6 附近。", "2 的幂的 scale 要么截断它，要么让格子顶端空着。", "blue"],
+      ["16 个值一个 block，离群值只影响本 block。", "一个离群值只让 16 个值变粗，而不是 32 个。", "green"],
+      [`代价：每个值 ${BNV} bit，而不是 ${BMX}。`, "E4M3 范围窄，每个张量还要一个 FP32 scale。", "orange"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+/* The narration states numbers too: check each against the value computed above. */
+(function checkNarration() {
+  const need = [
+    ["scale", 0, String(AMAX)], ["scale", 1, r2(IDEAL)], ["e8m0", 0, "32"], ["e8m0", 1, r2(IDEAL)],
+    ["clip", 0, String(P2)], ["clip", 0, String(MXD)], ["clip", 1, String(back(MXD))],
+    ["roundup", 0, String(MXU)], ["roundup", 0, String(AMAX / MXU)],
+    ["e4m3", 0, "16"], ["e4m3", 1, r2(IDEAL)], ["e4m3", 1, String(NVS)], ["e4m3", 1, (AMAX / NVS).toFixed(2)], ["e4m3", 1, String(back(NVS))],
+    ["e4m3", 2, R_NV[0].toFixed(1)], ["e4m3", 2, R_NV[1].toFixed(1)],
+    ["outlier", 0, String(ROW[OUT])], ["outlier", 0, String(SMX)], ["outlier", 1, String(0.5 * SMX)], ["outlier", 1, String(SMX / 4)],
+    ["outlier", 1, String(NMX)], ["outlier", 1, String(SMALL)], ["outlier", 2, S2.toFixed(3)], ["outlier", 2, String(NNV)],
+    ["cost", 0, String(BMX)], ["cost", 0, String(BNV)]
+  ];
+  const bad = need.filter(([id, k, t]) => !SCENES.find(x => x.id === id).steps[k].includes(t)).map(x => x.join(" "));
+  if (NNV2 !== 0 || AMAX / MXU >= 5 || MXU / MXD !== 2 || S1 !== SMX || BNV - BMX !== 0.25) bad.push("a claim in the narration no longer holds");
+  if (bad.length) { if (typeof window === "undefined") throw new Error("narration disagrees: " + bad.join("; ")); else console.error("narration disagrees:", bad); }
+})();
+
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["NVFP4 怎样存一个数", "batch 从哪里进来", "答案"];
+const RAIL = ["格式", "Batch", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. */
+const FP4 = [0, 0.5, 1, 1.5, 2, 3, 4, 6];
+const FP4L = ["0", "0.5", "1", "1.5", "2", "3", "4", "6"];
+// round to the nearest E2M1 value, ties to even (the code with mantissa bit 0), as the OCP spec requires
+const q4 = v => { const a = Math.min(Math.abs(v), 6); let k = 0; for (let i = 1; i < 8; i++) { const d = Math.abs(FP4[i] - a), e = Math.abs(FP4[k] - a); if (d < e || (d === e && i % 2 === 0)) k = i; } return Math.sign(v) * FP4[k]; };
+const e4m3 = v => { let e = Math.floor(Math.log2(v)), m = v / 2 ** e; m = Math.round((m - 1) * 8) / 8 + 1; if (m >= 2) { m = 1; e++; } return Math.min(m * 2 ** e, 448); };
+const AV = [0.4, 1.1, 1.9, 2.4, 3.3, 4.2, 5];          // a row of request A's activations
+const AMAX = 5, SCALE = AMAX / 6, VAL = 2.0875;
+const G1 = AMAX / (6 * 448), R1 = SCALE / G1, S1 = e4m3(R1) * G1;
+const G2 = 300 / (6 * 448), R2 = SCALE / G2, B2 = e4m3(R2), S2 = B2 * G2;
+const A1 = VAL / S1, A2 = VAL / S2, D1 = q4(A1) * S1, D2 = q4(A2) * S2;
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const px6 = v => 150 + v / 6 * 900;                    // the FP4 grid
+function gridLine(o = {}) {
+  let s = L(150, 380, 1050, 380, { col: "line2", sw: 2, ...o });
+  FP4.forEach((v, k) => { s += circ(px6(v), 380, 12, { col: "blue", ...o }) + T(px6(v), 428, FP4L[k], { f: "disp", size: 24, w: 700, a: "middle", ...o }); });
+  return s;
+}
+const ring = (cx, cy, r, o = {}) => P(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`, { col: "orange", sw: 3, ...o });
+function landed(o = {}) {                               // A's row after dividing by the scale and snapping
+  let s = "";
+  AV.forEach(v => { s += circ(px6(v / SCALE), 330, 11, { col: "amber", ...o }) + ring(px6(q4(v / SCALE)), 380, 19, o); });
+  return s;
+}
+const BARS = [34, 52, 28, 46, 40, 170, 30, 50, 36, 44, 26, 48, 38, 32, 54, 42, 40, 30, 50, 36, 46, 28, 52, 34, 44, 38, 30, 48, 36, 42, 26, 50];
+const bars = (o = {}) => BARS.map((h, i) => B(120 + i * 30, 430 - h, 24, h, "", { k: i === 5 ? "orange" : "blue", r: 3, ...o })).join("");
+function blockScales(o = {}) {
+  return L(120, 215, 594, 215, { col: "orange", sw: 2.5, ...o }) + T(357, 188, "block 1：自己的 scale", { size: 21, a: "middle", col: "orange-ink", ...o }) +
+    L(606, 215, 1080, 215, { col: "blue", sw: 2.5, ...o }) + T(843, 188, "block 2：自己的 scale", { size: 21, a: "middle", col: "blue-ink", ...o });
+}
+function fp8Bits(y, o = {}) {
+  return B(250, y, 120, 66, "符号", { k: "tile", size: 21, ...o }) + B(382, y, 330, 66, "指数 × 4", { k: "blue", size: 21, ...o }) +
+    B(724, y, 230, 66, "尾数 × 3", { k: "green", size: 21, ...o });
+}
+const px8 = v => 150 + (v - 4) / 4 * 900;               // the FP8 scale grid between 4 and 8
+function fp8Axis(o = {}) {
+  let s = L(150, 380, 1050, 380, { col: "line2", sw: 2, ...o });
+  [4, 5, 6, 7, 8].forEach(t => { s += L(px8(t), 372, px8(t), 388, { col: "line2", sw: 2, ...o }) + T(px8(t), 418, String(t), { size: 18, a: "middle", col: "ink3", ...o }); });
+  for (let k = 0; k < 8; k++) s += circ(px8(4 + k * 0.5), 380, 11, { col: "blue", ...o });
+  return s;
+}
+const gBox = (x, y, label, g, k, o = {}) => B(x, y, 360, 90, label, { k, size: 22, sub: "g ≈ " + g, ...o });
+const scaleBox = (x, y, label, v, k, o = {}) => B(x, y, 360, 90, label, { k, size: 22, sub: v, ...o });
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "batch 会改变 NVFP4 对一个请求的量化吗？",
+  steps: [
+    "这一集只讨论一个问题：NVFP4 模型量化你这个请求的激活时，同一个 batch 里的其他请求，会不会改变量化的结果？要回答它，先得看 NVFP4 怎样存一个数。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["batch 会改变", "NVFP4 对一个请求的", "量化吗？"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · 量化", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the four bits */
+scene({
+  id: "fp4", act: 0, title: "4 个 bit 只能表示 8 个大小",
+  steps: [
+    "NVFP4 用 4 个 bit 存一个值：1 位符号、2 位指数、1 位尾数。它就是一个普通的浮点数，只是非常小。",
+    "这样一共只有 8 个大小：0、0.5、1、1.5、2、3、4 和 6。而且越往大越稀，4 和 6 之间什么都没有。"
+  ],
+  svg() {
+    let s = "";
+    s += B(300, 110, 130, 66, "符号", { k: "tile", size: 21, s: 0, fx: "pop" });
+    s += B(442, 110, 250, 66, "指数 × 2", { k: "blue", size: 21, s: 0, d: 0.15, fx: "pop" });
+    s += B(704, 110, 160, 66, "尾数 × 1", { k: "green", size: 21, s: 0, d: 0.3, fx: "pop" });
+    s += T(890, 152, "= 4 bit", { f: "disp", size: 30, w: 700, s: 0, d: 0.5 });
+    s += L(150, 380, 1050, 380, { col: "line2", sw: 2, s: 1 });
+    FP4.forEach((v, k) => {
+      s += circ(px6(v), 380, 12, { col: "blue", s: 1, d: 0.2 + k * 0.18, fx: "pop" });
+      s += T(px6(v), 428, FP4L[k], { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 0.2 + k * 0.18 });
+    });
+    s += P(`M${px6(4) + 18} 340 L${px6(4) + 18} 326 L${px6(6) - 18} 326 L${px6(6) - 18} 340`, { col: "red", sw: 2.5, s: 1, x: 2, d: 1.8, fx: "draw" });
+    s += T(px6(5), 300, "中间什么都没有", { size: 20, a: "middle", col: "red", s: 1, d: 2 });
+    return s;
+  }
+});
+
+/* 2 · fit a row onto the grid */
+scene({
+  cont: true, id: "scale", act: 0, title: "除以一个 scale，让最大值落在 6 上",
+  steps: [
+    "每个值都得放到这 8 个格点上。这里是请求 A 的一行激活，最大的是 5。",
+    "为了用满整个格子，这一行先除以一个 scale，让最大的那个正好落在 6 上。这里的 scale 是六分之五。",
+    "每个值再舍入到最近的格点。存下来的是这个格点和 scale，读回来时再乘回 scale。"
+  ],
+  svg() {
+    let s = gridLine();
+    s += L(150, 200, 1050, 200, { col: "line2", sw: 2, s: 0, x: 2, d: 0.3 });
+    s += T(130, 200, "请求 A", { size: 18, a: "end", col: "ink3", s: 0, x: 2, d: 0.3 });
+    AV.forEach((v, k) => {
+      s += circ(px6(v), 200, 11, { col: "amber", s: 0, d: 0.5 + k * 0.08, fx: "pop", m: 1, mx: px6(v / SCALE) - px6(v), my: 130, md: k * 0.06 });
+    });
+    s += T(px6(5), 160, "最大值 = 5", { size: 19, a: "middle", col: "ink2", s: 0, x: 1, d: 1.1 });
+    s += T(600, 250, "÷ scale 5/6：最大值落在 6 上", { size: 21, a: "middle", col: "blue-ink", s: 1, d: 0.9 });
+    AV.forEach((v, k) => { s += ring(px6(q4(v / SCALE)), 380, 19, { s: 2, d: 0.2 + k * 0.08, fx: "draw" }); });
+    s += T(600, 500, "存下：格点，加上 scale", { size: 21, a: "middle", col: "ink2", s: 2, d: 0.9 });
+    return s;
+  }
+});
+
+/* 3 · one scale per block of 16 */
+scene({
+  cont: true, id: "block", act: 0, title: "每 16 个值共用一个 scale",
+  steps: [
+    "刚才是几个值共用一个 scale。真实的一行有成千上万个值，如果全都共用一个，只要有一个大值，这一行的小值就会全被压成 0。",
+    "所以 NVFP4 让每 16 个相邻的值共用一个 scale。这样一个大值只会让它自己所在的 block 变粗。"
+  ],
+  svg() {
+    let s = G(gridLine() + landed(), { m: 0, md: 0.5, mx: -410, my: -300, ms: 0.3 });
+    s += T(190, 128, "几个值，一个 scale", { size: 15, a: "middle", col: "ink3", s: 0, d: 1.3 });
+    s += bars({ s: 0, d: 1.2, fx: "grow-y" });
+    s += L(120, 215, 1080, 215, { col: "ink3", sw: 2, s: 0, x: 1, d: 1.6 });
+    s += T(600, 188, "整行共用一个 scale", { size: 21, a: "middle", s: 0, x: 1, d: 1.7 });
+    s += T(820, 330, "小值被舍入成 0", { size: 20, a: "middle", col: "red", s: 0, x: 1, d: 2.2 });
+    s += blockScales({ s: 1, d: 0.2 });
+    s += T(843, 330, "小值保住了精度", { size: 20, a: "middle", col: "green-ink", s: 1, d: 0.9 });
+    return s;
+  }
+});
+
+/* 4 · the scale is FP8 */
+scene({
+  cont: true, id: "e4m3", act: 0, title: "block scale 本身也被舍入成 FP8",
+  steps: [
+    "这些 block scale 本身也要存，而且只有 8 个 bit：FP8 的 E4M3 格式，4 位指数、3 位尾数。",
+    "3 位尾数意味着每个 2 的幂区间里只有 8 个选择。在 4 和 8 之间，scale 只能是 4、4.5、5，一直到 7.5。所以 block scale 也会被舍入。"
+  ],
+  svg() {
+    let s = bars({ x: 1 }) + blockScales({ x: 1 });
+    s += AR(357, 230, 520, 462, { col: "orange", s: 0, x: 1, d: 0.4 }) + AR(843, 230, 700, 462, { col: "blue", s: 0, x: 1, d: 0.5 });
+    s += G(fp8Bits(470, {}), { s: 0, d: 0.9, fx: "rise", m: 1, my: -360 });
+    s += T(1000, 503, "8 bit", { f: "disp", size: 26, w: 700, s: 0, x: 1, d: 1.2 });
+    s += fp8Axis({ s: 1, d: 0.6 });
+    s += T(600, 490, "4、4.5、5 … 7.5：8 个选择", { f: "disp", size: 26, w: 700, a: "middle", s: 1, d: 1.4 });
+    return s;
+  }
+});
+
+/* 5 · the per-tensor scale */
+scene({
+  cont: true, id: "global", act: 0, title: "每个张量再加一个 FP32 scale",
+  steps: [
+    "8 个 bit 还限制了范围：FP8 最大只到 448，可有的张量需要的 block scale 比 FP8 能表示的小得多，或者大得多。",
+    "所以 NVFP4 再加一层：整个张量一个 FP32 的 scale，叫它 g。每个 block 存的是自己的 scale 除以 g，读回一个值，就是格点值乘以 FP8 的 block scale，再乘以 g。常见的取法是：g 等于张量的最大值除以 6 乘 448。",
+    "对权重来说，张量不会变，g 是个常数。对激活来说，g 得针对眼前正在量化的这个张量现算。batch 就是从这里进来的。"
+  ],
+  svg() {
+    let s = fp8Bits(110) + fp8Axis({ x: 1 });
+    s += T(1080, 345, "… 最大到 448", { size: 20, a: "end", col: "ink2", s: 0, x: 1, d: 0.5 });
+    s += T(600, 500, "有的张量需要超出 FP8 范围的 scale", { size: 21, a: "middle", col: "red", s: 0, x: 1, d: 1 });
+    s += AR(602, 180, 602, 238, { s: 1, d: 0.2 });
+    s += B(100, 240, 280, 100, "格点值", { k: "amber", size: 24, sub: "E2M1，4 bit", s: 1, d: 0.5, fx: "pop" });
+    s += T(410, 297, "×", { f: "disp", size: 40, a: "middle", s: 1, d: 0.6 });
+    s += B(440, 240, 320, 100, "block scale ÷ g", { k: "blue", size: 24, sub: "FP8，每 16 个值一个", s: 1, d: 0.3, fx: "pop" });
+    s += T(790, 297, "×", { f: "disp", size: 40, a: "middle", s: 1, d: 0.8 });
+    s += B(820, 240, 280, 100, "g", { k: "green", size: 28, sub: "FP32，每个张量一个", s: 1, d: 0.9, fx: "pop" });
+    s += T(600, 395, "g = 张量最大值 ÷ (6 × 448)", { f: "mono", size: 26, a: "middle", s: 1, d: 1.4, type: true });
+    s += B(160, 440, 400, 80, "权重：g 是常数", { k: "green", size: 22, s: 2, fx: "rise" });
+    s += B(640, 440, 400, 80, "激活：g 在线现算", { k: "amber", size: 22, s: 2, d: 0.4, fx: "rise" });
+    return s;
+  }
+});
+
+/* 6 · the batch is the tensor */
+scene({
+  cont: true, id: "batch", act: 1, title: "对激活来说，张量就是整个 batch",
+  steps: [
+    "那这个激活张量里装的是什么？是 batch 里所有的 token，而不只是你的。请求 A 的值都不大，最大是 5。",
+    "现在把 A 和请求 B 放进同一个 batch，B 里有一个 300。两个请求现在在同一个张量里。",
+    "如果 g 按这个张量来算，A 就不能决定自己的 g 了。单独跑时，g 约为 0.0019；和 B 一起跑，g 约为 0.11，大了 60 倍。"
+  ],
+  svg() {
+    let s = B(640, 440, 400, 80, "激活：g 在线现算", { k: "amber", size: 22, m: 0, md: 0.5, mx: -240, my: -410 });
+    s += B(200, 130, 860, 220, "", { k: "ghost", dash: true, r: 14, s: 1, d: 0.6 });
+    s += B(230, 150, 800, 70, "请求 A · 最大值 5", { k: "card", size: 22, s: 0, d: 1.1, fx: "pop" });
+    s += B(230, 255, 800, 70, "请求 B · 有一个 300", { k: "orange", size: 22, s: 1, fx: "rise" });
+    s += T(630, 382, "一个激活张量 → 一个 g", { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 0.9 });
+    s += gBox(200, 420, "单独跑", G1.toFixed(4), "card", { s: 2, fx: "pop" });
+    s += gBox(700, 420, "和 B 一起", G2.toFixed(3), "amber", { s: 2, d: 0.4, fx: "pop" });
+    s += T(630, 466, "0", { f: "disp", size: 30, w: 800, a: "middle", col: "orange", s: 2, d: 0.8, count: 60, fmt: "{}×" });
+    return s;
+  }
+});
+
+/* 7 · the block scale rounds differently */
+scene({
+  cont: true, id: "snap", act: 1, title: "A 的 block scale 被舍入到另一个 FP8 值",
+  steps: [
+    "把这两个 g 带进 A 的一个 block。它理想的 scale 是六分之五。单独跑时，scale 除以 g 正好是 448，FP8 能精确存下。",
+    "和 B 一起跑时，同一个 scale 除以更大的 g，大约是 7.47。这不是 FP8 能表示的值，于是被舍入到 7.5。",
+    "所以 A 真正用的 scale 从 0.8333 变成了 0.8371。A 自己的数据一点没变，变的只是它的邻居。"
+  ],
+  svg() {
+    let s = gBox(200, 420, "单独跑", G1.toFixed(4), "card", { m: 0, md: 0.4, my: -390 });
+    s += gBox(700, 420, "和 B 一起", G2.toFixed(3), "amber", { m: 0, md: 0.4, my: -390 });
+    s += T(380, 190, "scale ÷ g = 448：精确存下", { size: 20, a: "middle", s: 0, d: 1.1 });
+    s += T(880, 190, `scale ÷ g = ${R2.toFixed(3)}：不是 FP8 值`, { size: 20, a: "middle", col: "orange-ink", s: 1 });
+    const px = v => 150 + (v - 7) * 900;
+    s += L(150, 330, 1050, 330, { col: "line2", sw: 2, s: 1 });
+    [7, 7.5, 8].forEach(v => { s += circ(px(v), 330, 11, { col: "blue", s: 1, d: 0.2 }) + T(px(v), 368, String(v), { size: 18, a: "middle", col: "ink3", s: 1, d: 0.2 }); });
+    s += circ(px(R2), 330, 13, { col: "orange", s: 1, d: 0.5, fx: "pop", m: 1, mx: px(7.5) - px(R2), md: 1.6 });
+    s += T(px(R2), 292, R2.toFixed(3), { size: 19, a: "middle", col: "orange-ink", s: 1, x: 2, d: 0.5 });
+    s += T(px(7.5), 292, "舍入到 7.5", { size: 19, a: "middle", col: "orange-ink", s: 2 });
+    s += scaleBox(200, 440, "实际 scale，单独跑", S1.toFixed(4), "card", { s: 2, d: 0.3, fx: "rise" });
+    s += scaleBox(700, 440, "实际 scale，和 B 一起", S2.toFixed(4), "amber", { s: 2, d: 0.5, fx: "rise" });
+    return s;
+  }
+});
+
+/* 8 · a value crosses the midpoint */
+scene({
+  cont: true, id: "flip", act: 1, title: "一个值越过了中点",
+  steps: [
+    "现在用这两个 scale，分别量化 A 里的一个值：2.0875。单独跑时，除下来是 2.505，略高于 2 和 3 的中点，所以存成 3。",
+    "和 B 一起跑时，除下来是 2.494，略低于中点，于是存成 2。",
+    "同一个请求、同一个值，存下的 4 个 bit 却不一样。读回来，单独时是 2.5，在 batch 里是 1.67。这个 block 里的其他值读回来也都略有不同。"
+  ],
+  svg() {
+    let s = scaleBox(200, 440, "实际 scale，单独跑", S1.toFixed(4), "card", { m: 0, md: 0.4, my: -410 });
+    s += scaleBox(700, 440, "实际 scale，和 B 一起", S2.toFixed(4), "amber", { m: 0, md: 0.4, my: -410 });
+    const px = v => 150 + (v - 2.45) / 0.1 * 900;
+    s += L(150, 290, 1050, 290, { col: "line2", sw: 2, s: 0, d: 0.9 });
+    [2.45, 2.5, 2.55].forEach(t => { s += T(px(t), 328, t.toFixed(2), { size: 18, a: "middle", col: "ink3", s: 0, d: 0.9 }); });
+    s += L(px(2.5), 170, px(2.5), 305, { col: "red", sw: 2, dash: true, s: 0, d: 1 });
+    s += T(px(2.5), 152, "2 和 3 的中点", { size: 19, a: "middle", col: "red", s: 0, d: 1.1 });
+    s += T(160, 395, "← 舍入到 2", { f: "disp", size: 22, w: 700, s: 0, d: 1.2 });
+    s += T(1040, 395, "舍入到 3 →", { f: "disp", size: 22, w: 700, a: "end", s: 0, d: 1.2 });
+    s += circ(px(A1), 290, 13, { col: "ink3", s: 0, d: 1.4, fx: "pop" });
+    s += T(px(A1) + 18, 252, "单独 " + A1.toFixed(3), { size: 18, col: "ink2", s: 0, d: 1.5 });
+    s += circ(px(A1), 290, 13, { col: "orange", s: 1, fx: "pop", m: 1, mx: px(A2) - px(A1), md: 0.6 });
+    s += T(px(A2) - 18, 252, "和 B 一起 " + A2.toFixed(3), { size: 18, a: "end", col: "orange-ink", s: 1, d: 1.6 });
+    s += B(200, 440, 360, 90, "单独：编号 0101", { k: "card", size: 22, sub: "读回 " + D1.toFixed(3), s: 2, fx: "rise" });
+    s += B(700, 440, 360, 90, "和 B 一起：编号 0100", { k: "red", size: 22, sub: "读回 " + D2.toFixed(3), s: 2, d: 0.4, fx: "rise" });
+    return s;
+  }
+});
+
+/* 9 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "会，只要激活的 scale 是按 batch 算的",
+  steps: [
+    "回到开头的问题：会。只要激活的 scale 是按整个 batch 算的，一个请求量化出的 bit 就取决于它的邻居。",
+    "要避免它，就让激活的 scale 不随 batch 变化：用离线校准的常数，或者每个 token 单独算。",
+    "权重不受影响，因为它的 scale 是常数。MXFP4 根本没有张量级的 scale，它的 block scale 只看本 block 自己的值。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["会，只要激活的 scale 是按 batch 算的。", "这时一个请求的 bit 取决于它的邻居。", "orange"],
+      ["让激活的 scale 不随 batch 变化。", "用离线校准的常数，或每个 token 单独算。", "green"],
+      ["权重和 MXFP4 没有这个问题。", "权重的 scale 是常数；MXFP4 没有张量级 scale。", "blue"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+
+return SCENES;
+})()
+];
+
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("qv-stage"), tabs = $("qv-tabs"), dots = $("qv-dots");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let ci = 0, fi = 0, playing = !reduce, timer = 0;
+  const flat = [];
+  SPEC.chapters.forEach((c, i) => c.frames.forEach((f, j) => flat.push([i, j])));
+  function draw(sc, from, to) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("class", "active");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.innerHTML = `<g>${sc.svg()}</g>`;
+    const items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    const set = k => items.forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        el.classList.toggle("on", (d.s == null || +d.s <= k) && (d.x == null || k < +d.x));
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+      if (d.count != null) el.textContent = d.fmt.replace("{}", Number(d.count).toFixed(+(d.dec || 0)));
+    });
+    set(from);
+    stage.replaceChildren(svg);
+    if (reduce) set(to); else requestAnimationFrame(() => requestAnimationFrame(() => set(to)));
+  }
+  function show(i, j) {
+    ci = i; fi = j;
+    const c = SPEC.chapters[i], f = c.frames[j];
+    const sc = SCENES_BY[i].find(s => s.id === f.scene);
+    const prev = j > 0 ? c.frames[j - 1] : null;
+    const from = prev && prev.scene === f.scene && prev.step < f.step ? prev.step : -1;
+    draw(sc, from, f.step);
+    $("qv-title").textContent = f.title;
+    $("qv-say").textContent = f.say;
+    $("qv-full").href = c.href;
+    [...tabs.children].forEach((b, k) => k === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"));
+    dots.replaceChildren(...c.frames.map((_, k) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = k + 1; b.setAttribute("aria-label", `${UI.next} ${k + 1}`);
+      if (k === j) b.setAttribute("aria-current", "true");
+      b.onclick = () => { stop(); show(i, k); };
+      return b;
+    }));
+    const n = flat.findIndex(([a, b]) => a === i && b === j);
+    $("qv-count").textContent = `${n + 1} ${UI.of} ${flat.length}`;
+    arm();
+  }
+  function step(d) { const n = flat.findIndex(([a, b]) => a === ci && b === fi); const [i, j] = flat[(n + d + flat.length) % flat.length]; show(i, j); }
+  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(16000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
+  function stop() { playing = false; clearTimeout(timer); $("qv-play").textContent = UI.play; }
+  $("qv-play").textContent = playing ? UI.pause : UI.play;
+  $("qv-play").onclick = () => { if (playing) stop(); else { playing = true; $("qv-play").textContent = UI.pause; step(1); } };
+  $("qv-prev").onclick = () => { stop(); step(-1); };
+  $("qv-next").onclick = () => { stop(); step(1); };
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { stop(); step(1); }
+    else if (e.key === "ArrowLeft") { stop(); step(-1); }
+    else if (e.key === "p" || e.key === "P") $("qv-play").click();
+  });
+  SPEC.chapters.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = c.label;
+    b.onclick = () => { stop(); show(i, 0); };
+    tabs.appendChild(b);
+  });
+  show(0, 0);
+})();
+
+</script>
+</body>
+</html>

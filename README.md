@@ -11,6 +11,8 @@ Site: https://aisys.me/infra201/
 <!-- catalog:start -->
 ### Quantization and number formats · 量化与数值格式
 
+Quick version: [English](topics/quantization/) · [中文](topics/quantization/zh/)
+
 - [Same four bits: why is NVFP4 more precise than MXFP4?](episodes/mxfp4-vs-nvfp4/) · [中文](episodes/mxfp4-vs-nvfp4/zh/) — Both store E2M1 values; NVFP4's FP8 block scale lands each block's largest value near 6, where MXFP4's power-of-two scale clips it or leaves the top of the grid unused, and its blocks of 16 keep an outlier's damage local.
 - [Can the batch change how NVFP4 quantizes a request?](episodes/nvfp4-global-scale/) · [中文](episodes/nvfp4-global-scale/zh/) — Built up from the four bits of an FP4 value: when the activation scale is computed from the whole batch, a request's quantized bits depend on its neighbours.
 

@@ -73,6 +73,7 @@ Rules learned so far:
 - No article under the talk.
 - English is the default page; Chinese is a rewritten version, not a translation.
 - Every episode is a narrated talk with voice and music; an interactive page is only a companion.
+- Every chapter (topic) has a quick version: one page, no voice, that strings its episodes together a few frames each (`sources/topics/<topic>.json` → `topics/<topic>/`).
 
 When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
 
@@ -85,7 +86,14 @@ To build several episodes at once, give each worker `sources/BRIEF-episodes.md` 
 - **Nothing private.** No internal project, lab, host or person names; no paths from the user's machine; no interview framing or personal pitch; no email addresses.
 - **One episode, one problem.** Cut history, side topics and a second example.
 
-## 6. Register and check
+## 6. The chapter's quick version
+
+Each topic has a quick version at `topics/<topic>/` (and `zh/`): its episodes in order, 4–7 frames each, where a frame is one of the episode's scenes at one step with a one- or two-sentence caption. `sources/BRIEF-topics.md` says how to write the spec (`sources/topics/<topic>.json`); `sources/topics/quantization.json` is the example.
+- When you add an episode, add its chapter to the topic's spec, placed where it reads best in the line.
+- When an episode's scenes or stage text change, rebuild its topic: `python3 scripts/topic.py build <topic>` (it stops if a frame names a scene that no longer exists).
+- `catalog.py check` fails when a topic's quick version is missing an episode or isn't built.
+
+## 7. Register and check
 
 ```bash
 python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --music <style> \
@@ -98,8 +106,8 @@ python3 scripts/catalog.py check
 
 Run `python3 $AT/scripts/check_scenes.py episodes/<slug>/index.html episodes/<slug>/zh/index.html` (script errors, unparsable scenes, elements under the subtitles, and the story's own check that the narration's numbers match). Render `render_cuts.py` (every continuous cut, end beside opening: nothing may jump) and `render_steps.py` (every step) and look at them. Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
 
-## 7. Publish
+## 8. Publish
 
-- Commit only this episode's folder, `sources/<slug>/`, `episodes.json`, `index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
+- Commit only this episode's folder, `sources/<slug>/`, the topic's quick version (`sources/topics/<topic>.json`, `topics/<topic>/`), `episodes.json`, `index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
 - Push to `main` when the user asked to publish or upload. If they only asked for a draft, show the local page and ask before pushing.
 - The GitHub Actions workflow deploys the site. Check the run, then `curl` the English page, the `zh/` page and one clip, and give the user the episode's URL: `https://aisys.me/infra201/episodes/<slug>/`.
