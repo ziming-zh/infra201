@@ -11,12 +11,17 @@ Site: https://aisys.me/infra201/
 <!-- catalog:start -->
 ### Quantization and number formats · 量化与数值格式
 
-- [MXFP4 vs NVFP4: same 4 bits, different precision](episodes/mxfp4-vs-nvfp4/) — Both store E2M1 elements; the difference is the scale: a power of two or FP8, shared by 32 values or by 16. Drag the block maximum and an outlier.
+- [MXFP4 vs NVFP4: same 4 bits, different precision](episodes/mxfp4-vs-nvfp4/) · [中文](episodes/mxfp4-vs-nvfp4/zh/) — Both store E2M1 elements; the difference is the scale: a power of two or FP8, shared by 32 values or by 16. Drag the block maximum and an outlier.
 - [Can the batch change how NVFP4 quantizes a request?](episodes/nvfp4-global-scale/) · [中文](episodes/nvfp4-global-scale/zh/) — Built up from the four bits of an FP4 value: when the activation scale is computed from the whole batch, a request's quantized bits depend on its neighbours.
 
 ### RL training systems · RL 训练系统
 
-- [The reward comes last, but gradients don't flow through the environment](episodes/policy-gradient-no-env-backprop/) — A multi-step agent is rewarded at the end; policy gradients differentiate each action's probability and weight it by the return.
+- [If the reward comes only at the end, must the gradient flow back through the environment?](episodes/policy-gradient-no-env-backprop/) · [中文](episodes/policy-gradient-no-env-backprop/zh/) — An agent is rewarded only when its task is done, yet policy-gradient training never differentiates the shell or the tests: it weights each saved action's log-probability by the reward.
+
+### GPU kernels and memory · GPU kernel 与访存
+
+- [What does each sparse matrix format trade off?](episodes/sparse-matrix-formats/) · [中文](episodes/sparse-matrix-formats/zh/) — One 6 × 8 matrix with one long row, stored as COO, CSR, ELL, HYB and BSR: each format pays for that row somewhere, in bytes, padding, idle threads or atomics.
+- [How do you cut the syncs and memory traffic of a parallel sum on a GPU?](episodes/parallel-reduction/) · [中文](episodes/parallel-reduction/zh/) — Summing 16.8 million floats: from a naive tree with 592,137 barriers and three launches to a kernel that reads the input once, adds in registers, and syncs and writes once per block.
 
 <!-- catalog:end -->
 

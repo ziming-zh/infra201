@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>奖励在最后，梯度不穿过环境</title>
+<meta name="description" content="多步 agent 的奖励在最后才出现，策略梯度却不需要对 shell 和文件系统求导：它对每一步动作的概率求导，用回报加权后相加。">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
+<link rel="stylesheet" href="../../assets/infra201.css">
+<style>
+#pg svg{display:block}
+#pg .fade{animation:fd .5s ease both}
+@keyframes fd{from{opacity:0}to{opacity:1}}
+#pg .dot{width:26px;height:26px;border-radius:50%;border:0.5px solid var(--border-strong);background:transparent;font-size:12px;color:var(--text-secondary);padding:0;cursor:pointer}
+#pg .dot.on{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
+#pg .bar{transition:width 1.2s ease}
+#pg #pp,#pg #prev,#pg #next{width:34px;height:30px;padding:0}
+</style>
+</head>
+<body>
+<main class="ep">
+<a class="back" href="../../">← Infra 201</a>
+<h1>奖励在最后，梯度不穿过环境</h1>
+<p class="lede">一个 coding agent 读代码、改代码、跑测试，测试通过才拿到奖励。“奖励在第三步之后才出现”并不意味着训练时要让梯度从测试结果沿着 shell 和文件系统一路传回第一步。</p>
+
+<div class="widget">
+<h2 class="sr-only">An eight-frame animation showing that policy-gradient RL takes gradients of action log-probabilities weighted by the reward, instead of backpropagating through the environment.</h2>
+<div id="pg" style="padding:0.5rem 0">
+<div style="font-size:15px;font-weight:500;margin-bottom:4px" id="ttl"></div>
+<div id="stage" style="min-height:270px"></div>
+<div id="say" style="font-size:14px;color:var(--text-secondary);line-height:1.6;min-height:48px;margin:6px 0 10px"></div>
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+<button id="pp" aria-label="Pause"><i class="ti ti-player-pause" aria-hidden="true"></i></button>
+<button id="prev" aria-label="Previous"><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+<button id="next" aria-label="Next"><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+<span id="dots" style="display:flex;gap:4px;margin-left:6px"></span>
+</div>
+</div>
+</div>
+
+<section class="notes">
+<h2>两种完全不同的“往回传”</h2>
+<p>容易想象的训练方式是：测试通过给出一个梯度，穿过测试程序、穿过文件修改、穿过读取代码，回到模型参数。这要求每一环都可微，可“测试是否通过”是离散的结果，执行 shell、修改文件也是普通程序，没有可用的导数。常见的 PPO、REINFORCE 不走这条路。</p>
+<p>它们分两个阶段。rollout 阶段真的让 agent 去做任务，把输入、动作和奖励存成普通数据，不需要保存环境的计算图。训练阶段把当时的输入喂给当前模型，问它：对已经记录下来的这个动作，你现在给多大的概率？这和 SFT 里用 teacher forcing 计算指定答案的 logprob 一样。</p>
+
+<h2>用奖励加权，三项相加</h2>
+<p>最简单的 policy gradient 的 loss 是 L = −R · [log π(a₁|s₁) + log π(a₂|s₂) + log π(a₃|s₃)]。奖励虽然在第三步之后才知道，但它是一个数，可以直接乘在第一步的 logprob 梯度上。</p>
+<blockquote>这是三个梯度项相加，不是三个环境步骤的导数连乘。把最终结果用于更新早期动作叫信用分配，它不要求对中间环境做反向传播。</blockquote>
+<p>动作固定了为什么还有梯度？固定的是动作的取值，不是模型给这个动作的概率。就像图片标签固定为“猫”，照样能对“模型预测为猫的概率”求导。</p>
+
+<h2>第一步对后面状态的影响靠统计学到</h2>
+<p>完整的推导是 ∇J = E[ R(τ) · Σₜ ∇ log π(aₜ|sₜ) ]：环境转移不依赖模型参数，所以不用对环境求导。代价是靠采样，单条轨迹很吵，要看足够多的轨迹，或者用更好的优势估计，才能分清哪一步真的好。</p>
+
+<h2>梯度消失和信用分配困难不是一回事</h2>
+<table>
+<tr><th></th><th>穿过环境求导（像 RNN 的 BPTT）</th><th>常见的 policy gradient</th></tr>
+<tr><td>跨步的数学结构</td><td>多个 Jacobian 连乘</td><td>多个加权梯度项求和</td></tr>
+<tr><td>长时序的典型困难</td><td>梯度消失或爆炸</td><td>奖励噪声、信用分配、采样方差</td></tr>
+<tr><td>是否需要环境可微</td><td>需要</td><td>不需要</td></tr>
+</table>
+<p>前 19 步都对、第 20 步错了，最粗糙的轨迹奖励会让前 19 步也收到负信号。它们不是收不到梯度，而是收到的信号不准。GAE、critic 和过程奖励主要改善的是这一点。</p>
+
+<h2>Transformer 内部仍然有反向传播</h2>
+<p>后面的 token 会读前面的 token，所以 loss 可以通过 attention 改变前面位置的表示和参数。但前面采出的 token ID 是固定输入：梯度不会对“这个 token 当时为什么被采出来”求导，也不会穿过 shell 和文件系统。那个选择由它自己位置上的策略梯度项来更新。</p>
+</section>
+</main>
+<script>
+const D='<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>';
+const S=(h,b)=>`<svg width="100%" viewBox="0 0 680 ${h}" role="img"><title>frame</title><desc>animation frame</desc>${D}${b}</svg>`;
+const box=(x,y,w,h,c,t,s)=>`<g class="${c}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" stroke-width="0.5"/><text class="th" x="${x+w/2}" y="${s?y+h/2-9:y+h/2}" text-anchor="middle" dominant-baseline="central">${t}</text>${s?`<text class="ts" x="${x+w/2}" y="${y+h/2+10}" text-anchor="middle" dominant-baseline="central">${s}</text>`:''}</g>`;
+const ar=(x1,y1,x2,y2,col,dash)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col||'var(--t)'}" stroke-width="1.5" ${dash?'stroke-dasharray="5 4"':''} marker-end="url(#arrow)"/>`;
+const tx=(x,y,t,c,a)=>`<text class="${c||'ts'}" x="${x}" y="${y}" text-anchor="${a||'middle'}" dominant-baseline="central">${t}</text>`;
+const traj=y=>box(40,y,130,50,'c-coral','① 读取代码','cat main.py')+ar(172,y+25,208,y+25)+box(210,y,130,50,'c-coral','② 修改代码','生成补丁')+ar(342,y+25,378,y+25)+box(380,y,130,50,'c-coral','③ 运行测试','pytest')+ar(512,y+25,548,y+25)+box(550,y,90,50,'c-teal','R = +1','测试通过');
+const RED='#E24B4A',BLUE='#378ADD',TEAL='#1D9E75',PUR='#7F77DD';
+const F=[
+{t:'1. 容易想象的路径：梯度穿过环境',s:'测试结果 → 文件修改 → shell → 模型。这要求每一环都可微，可“测试是否通过”是离散的，shell 和文件系统也没有导数。常见的 PPO/REINFORCE 不走这条路。',
+ d:()=>S(250,traj(40)+`<path d="M595 92 Q595 150 445 150 Q275 150 105 150 L105 96" fill="none" stroke="${RED}" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)"/>`+tx(260,170,'∂ 测试是否通过 / ∂ 文件内容','ts')+tx(445,170,'∂ 文件内容 / ∂ 命令','ts')+box(230,195,220,40,'c-red','✗ 没有可用的导数'))},
+{t:'2. 第一阶段 rollout：真的去做，只保存数据',s:'工具真的执行了命令，得到 R = 1。保存下来的 token、工具输出和奖励都是普通数据，可以写到磁盘、关掉 rollout 进程。不需要保存环境的 autograd 图。',
+ d:()=>S(260,traj(30)+ar(340,84,340,128,'var(--t)',1)+box(150,130,380,56,'c-gray','磁盘上的轨迹','(s₁,a₁)  (s₂,a₂)  (s₃,a₃)  R = 1')+tx(340,210,'没有计算图，只有数字和 token','ts'))},
+{t:'3. 第二阶段：训练端重算“这些动作的概率”',s:'把当时的输入 sₜ 喂给当前模型，问它：对已经记录下来的动作 aₜ，你现在给多大的概率？不重新采样，和 SFT 的 teacher forcing 一样。',
+ d:()=>{let b='';[0,1,2].forEach(i=>{const x=50+i*205;b+=box(x,20,170,40,'c-gray',`输入 s${'₁₂₃'[i]}`)+ar(x+85,62,x+85,86)+box(x,88,170,46,'c-purple','模型 π_θ','新的计算图')+ar(x+85,136,x+85,160)+box(x,162,170,46,'c-purple',`log π_θ(a${'₁₂₃'[i]} | s${'₁₂₃'[i]})`)+tx(x+85,226,`a${'₁₂₃'[i]} 固定（来自磁盘）`,'ts')});return S(250,b)}},
+{t:'4. 用 R 给这些 logprob 加权：三项相加，不是连乘',s:'L = −R·[log π(a₁|s₁) + log π(a₂|s₂) + log π(a₃|s₃)]。奖励在第三步之后才知道，但它作为一个数，直接乘在第一步的梯度上。这叫信用分配，不需要穿过环境。',
+ d:()=>{let b=box(270,20,140,44,'c-teal','R = +1','一个数');[0,1,2].forEach(i=>{const x=50+i*205;b+=`<path d="M340 66 L340 92 L${x+85} 92 L${x+85} 134" fill="none" stroke="${TEAL}" stroke-width="1.5" marker-end="url(#arrow)"/>`+box(x,136,170,46,'c-purple',`∇ log π(a${'₁₂₃'[i]}|s${'₁₂₃'[i]})`)});b+=tx(222,159,'+','th')+tx(427,159,'+','th')+tx(340,210,'∇L = −R · ( 项₁ + 项₂ + 项₃ )','th');return S(240,b)}},
+{t:'5. 动作固定了，为什么还有梯度？',s:'固定的是动作的取值 A，不是模型给 A 的概率。p_θ(A) 仍是参数的函数，L = −log p_θ(A) 可以照常 backward。就像图片标签固定为“猫”，照样能对“预测为猫的概率”求导。',
+ d:()=>S(220,tx(60,40,'A：改对的文件','t','start')+tx(60,110,'B：改错的文件','t','start')+`<rect x="200" y="28" width="400" height="24" rx="4" fill="var(--bg-neutral)"/><rect id="ba" class="bar" x="200" y="28" width="120" height="24" rx="4" fill="${TEAL}"/><rect x="200" y="98" width="400" height="24" rx="4" fill="var(--bg-neutral)"/><rect id="bb" class="bar" x="200" y="98" width="280" height="24" rx="4" fill="#888780"/>`+`<text id="la" class="ts" x="610" y="40" dominant-baseline="central">0.30</text><text id="lb" class="ts" x="610" y="110" dominant-baseline="central">0.70</text>`+tx(340,165,'这次采到 A，且成功 → 梯度推高 p(A)','ts')+tx(340,190,'被采到的 A 是固定标签，概率条是可导的','ts')),
+ after:()=>setTimeout(()=>{const a=document.getElementById('ba');if(!a)return;a.setAttribute('width',180);document.getElementById('bb').setAttribute('width',220);document.getElementById('la').textContent='0.45';document.getElementById('lb').textContent='0.55'},700)},
+{t:'6. 第一步影响后面的状态，这个影响靠统计学到',s:'∇J = E[ R(τ) · Σₜ ∇ log π(aₜ|sₜ) ]。环境转移不依赖 θ，所以不用求环境的导数。代价是靠采样：单条轨迹很吵，要看很多条，才能看出“第一步选 A”平均更好。',
+ d:()=>{let b='';const rows=[['A',1],['B',-1],['A',1],['B',-1],['A',-1],['A',1]];rows.forEach((r,i)=>{const y=14+i*34,ok=r[1]>0;b+=`<g class="fade" style="animation-delay:${i*0.35}s">`+box(60,y,70,26,r[0]=='A'?'c-purple':'c-gray',`第一步 ${r[0]}`)+`<line x1="134" y1="${y+13}" x2="420" y2="${y+13}" stroke="var(--b)" stroke-width="0.5" stroke-dasharray="3 4"/>`+box(430,y,90,26,ok?'c-teal':'c-red',ok?'R = +1':'R = −1')+'</g>'});b+=`<g class="fade" style="animation-delay:2.4s">`+box(545,70,110,60,'c-purple','A 平均更好','p(A) ↑')+'</g>';return S(230,b)}},
+{t:'7. 梯度消失 vs 信用分配困难',s:'BPTT 把多个 Jacobian 连乘，第一步的梯度可能缩到接近 0。策略梯度是加权求和，第一步一定收到信号，只是可能被错怪：前 19 步都对、第 20 步错了，粗糙的奖励会让前 19 步也收到负信号。GAE、critic、过程奖励改善的是后者。',
+ d:()=>{let b=tx(170,18,'穿过环境求导（BPTT）','th')+tx(510,18,'策略梯度','th');[1,0.5,0.25,0.12,0.06].forEach((v,i)=>{b+=`<rect class="fade" style="animation-delay:${i*0.3}s" x="${50+i*50}" y="${110-v*70}" width="34" height="${v*70}" rx="3" fill="${PUR}"/>`});b+=tx(170,128,'每乘一个 Jacobian 就变小','ts')+tx(170,146,'第一步 ≈ 0：梯度消失','ts');for(let i=0;i<20;i++){const bad=i==19;b+=`<rect class="fade" style="animation-delay:${0.2+i*0.06}s" x="${370+(i%10)*28}" y="${44+Math.floor(i/10)*34}" width="22" height="26" rx="3" fill="${RED}" opacity="${bad?1:0.45}" ${bad?'stroke="var(--p)" stroke-width="1.5"':''}/>`}b+=tx(510,128,'20 步都收到 R = −1 的信号','ts')+tx(510,146,'只有最后一步真的错了','ts')+box(110,170,120,40,'c-gray','问题：信号消失')+box(450,170,130,40,'c-amber','问题：信号不准');return S(230,b)}},
+{t:'8. Transformer 内部：注意力有梯度，采样和环境没有',s:'后面的 token 读前面的 token，所以 loss 可以经 attention 改变前面位置的表示和参数。但前面采出的 token ID 是固定输入：梯度不会对“它当时为什么被采出来”求导，也不会穿过 shell。那个选择由它自己位置上的策略梯度项来更新。',
+ d:()=>{let b='';const tk=[['cat','c-purple'],['shell 输出','c-coral'],['补丁','c-purple'],['pytest','c-purple']];tk.forEach((t,i)=>{b+=box(60+i*150,150,120,40,t[1],t[0])});b+=`<path d="M570 148 Q480 70 120 148" fill="none" stroke="${BLUE}" stroke-width="1.5" marker-end="url(#arrow)"/>`+tx(345,72,'loss → attention → 前面位置的表示（有梯度）','ts')+`<line x1="120" y1="192" x2="120" y2="220" stroke="${RED}" stroke-width="1.5" stroke-dasharray="4 4"/>`+tx(120,234,'✗ 不对采样求导','ts')+`<line x1="270" y1="192" x2="270" y2="220" stroke="${RED}" stroke-width="1.5" stroke-dasharray="4 4"/>`+tx(270,234,'✗ 不穿过 shell','ts')+tx(500,224,'紫色：模型生成的 token','ts')+tx(500,242,'珊瑚色：环境返回的内容','ts');return S(255,b)}}
+];
+let i=0,play=true,tm=null;const st=document.getElementById('stage'),dots=document.getElementById('dots');
+F.forEach((_,k)=>{const b=document.createElement('button');b.className='dot';b.textContent=k+1;b.setAttribute('aria-label','Frame '+(k+1));b.onclick=()=>{go(k);stop()};dots.appendChild(b)});
+function go(k){i=(k+F.length)%F.length;const f=F[i];document.getElementById('ttl').textContent=f.t;st.innerHTML='<div class="fade">'+f.d()+'</div>';document.getElementById('say').textContent=f.s;[...dots.children].forEach((d,j)=>d.classList.toggle('on',j==i));if(f.after)f.after();sched()}
+function sched(){clearTimeout(tm);if(play)tm=setTimeout(()=>go(i+1),9000)}
+function stop(){play=false;clearTimeout(tm);document.querySelector('#pp i').className='ti ti-player-play'}
+document.getElementById('pp').onclick=()=>{if(play){stop()}else{play=true;document.querySelector('#pp i').className='ti ti-player-pause';sched()}};
+document.getElementById('prev').onclick=()=>{go(i-1);stop()};document.getElementById('next').onclick=()=>{go(i+1);stop()};
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)play=false;
+go(0);
+</script>
+</body>
+</html>
