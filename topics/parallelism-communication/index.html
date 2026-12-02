@@ -1,0 +1,2076 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallelism and communication · Quick version · Infra 201</title>
+<meta name="description" content="The links between GPUs, how a serving system sizes its parallelism around them, and how to tell which kind of parallelism is slowing a step, a few frames per episode and in order. Each chapter links to its full narrated episode.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+
+body{margin:0;background:var(--bg)}
+.qv{width:min(1100px,calc(100vw - 32px));margin:0 auto;padding:18px 0 48px}
+.qv-head{display:flex;justify-content:space-between;align-items:center;font:500 13px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-head a{color:var(--ink-3);text-decoration:none}.qv-head a:hover{color:var(--accent)}
+.qv-head .lang a{margin-left:12px}.qv-head .lang a[aria-current]{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:3px}
+.qv h1{font:750 clamp(26px,3.4vw,40px)/1.15 var(--f-disp);margin:22px 0 8px;color:var(--ink)}
+.qv .lede{font:400 16px/1.6 var(--f-body);color:var(--ink-2);margin:0 0 18px;max-width:780px}
+.qv-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.qv-tabs button{font:500 13px/1 var(--f-body);padding:8px 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--ink-2);cursor:pointer}
+.qv-tabs button[aria-current]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.qv .stage{cursor:default}
+.qv .stage svg{opacity:1;visibility:visible;transform:none}
+.qv-cap{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;margin-top:12px}
+.qv-cap h2{font:650 19px/1.35 var(--f-disp);margin:0;color:var(--ink)}
+.qv-cap p{grid-column:1/-1;font:400 16px/1.65 var(--f-body);color:var(--ink-2);margin:0;min-height:3.3em}
+.qv-cap .full{font:500 13px/1.4 var(--f-body);color:var(--accent);text-decoration:none;white-space:nowrap}
+.qv-ctrl{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+.qv-ctrl button{height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--ink);cursor:pointer;font:500 13px/1 var(--f-body);padding:0 10px}
+.qv-dots{display:flex;gap:5px;margin-left:6px}
+.qv-dots button{width:26px;min-width:26px;height:26px;border-radius:50%;padding:0;font:500 11px/1 var(--f-ui-mono);color:var(--ink-3)}
+.qv-dots button[aria-current]{background:var(--accent);border-color:var(--accent);color:var(--paper)}
+.qv-count{margin-left:auto;font:500 12px/1 var(--f-ui-mono);color:var(--ink-3)}
+</style>
+</head>
+<body>
+<main class="qv">
+  <div class="qv-head"><a href="../../">← Infra 201</a>
+    <span class="lang"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></span></div>
+  <h1>Parallelism and communication</h1>
+  <p class="lede">The links between GPUs, how a serving system sizes its parallelism around them, and how to tell which kind of parallelism is slowing a step, a few frames per episode and in order. Each chapter links to its full narrated episode.</p>
+  <nav class="qv-tabs" id="qv-tabs" aria-label="Parallelism and communication"></nav>
+  <div class="stage" id="qv-stage"></div>
+  <div class="qv-cap"><h2 id="qv-title"></h2><a class="full" id="qv-full" href="#">Watch the full episode →</a><p id="qv-say" aria-live="polite"></p></div>
+  <div class="qv-ctrl">
+    <button type="button" id="qv-prev" aria-label="Previous frame">←</button>
+    <button type="button" id="qv-play"></button>
+    <button type="button" id="qv-next" aria-label="Next frame">→</button>
+    <span class="qv-dots" id="qv-dots"></span>
+    <span class="qv-count" id="qv-count"></span>
+  </div>
+</main>
+<script>
+"use strict";
+
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+
+const UI = {"home": "← Infra 201", "play": "Play", "pause": "Pause", "prev": "Previous frame", "next": "Next frame", "full": "Watch the full episode →", "kind": "Quick version", "of": "of"};
+const SPEC = {"chapters": [{"label": "PCIe, NVLink, RDMA", "href": "../../episodes/interconnects-pcie-nvlink-rdma/", "frames": [{"scene": "cluster", "step": 2, "title": "Eight GPUs must sum their gradients", "say": "Two nodes of four GPUs each hold 2 GB of gradients. Before the optimizer step they all-reduce them, and that moves data over every kind of link in the cluster."}, {"scene": "pcie", "step": 2, "title": "PCIe joins the CPU to the GPUs and network cards", "say": "PCIe Gen5 x16 carries about 64 GB/s each way. With no other link, GPU-to-GPU data goes over PCIe too, through a shared switch or up through the CPU."}, {"scene": "nvlink", "step": 2, "title": "NVLink joins GPUs directly, inside the node", "say": "In the H100 generation NVLink gives each GPU about 450 GB/s each way, roughly 7× PCIe. But it ends at the edge of the node or NVLink domain."}, {"scene": "gdr", "step": 2, "title": "Between nodes: RDMA, with GPUDirect", "say": "A 400 Gb/s RDMA card moves about 50 GB/s and writes straight into the other node's memory; GPUDirect RDMA reads and writes GPU memory without copies through the host."}, {"scene": "ring", "step": 3, "title": "A ring all-reduce loads every link at once", "say": "Each GPU sends 2(n−1)/n of its data: 3.5 GB here, over every link of the ring at the same time. So the time is set by the slowest link."}, {"scene": "path", "step": 2, "title": "The network is the slowest hop", "say": "Laid on the hardware, the rings cross the network: 35 ms through the nodes' network cards, against 7.8 ms for the NVLink hops."}, {"scene": "measure", "step": 2, "title": "Measure against that link's peak", "say": "Map the path with nvidia-smi topo -m, then compare NCCL's bus bandwidth with the bottleneck link: 81 GB/s is 81% of the 100 GB/s two cards give each node."}, {"scene": "takeaways", "step": 2, "title": "The bottleneck is the slowest link for its bytes", "say": "Each link connects a different pair, and the slowest one for the bytes it carries sets the pace. Those limits are also what a serving system sizes its parallelism around."}]}, {"label": "Sizing prefill and decode", "href": "../../episodes/pd-disaggregation-parallelism/", "frames": [{"scene": "pools", "step": 3, "title": "One model, two pools of GPUs", "say": "A service runs prefill and decode on separate pools. The illustrative example: 140 GB of BF16 weights, 0.25 MB of KV cache per token, and 80 GB GPUs, eight to a node."}, {"scene": "bound", "step": 2, "title": "Prefill is compute-bound, decode memory-bound", "say": "Prefill does 3,000 FLOPs per byte of weights read, far past the GPU's balance point of 333. Decode with one sequence does 1, so it waits on memory."}, {"scene": "batch", "step": 2, "title": "Decode needs a big batch, and memory caps it", "say": "A larger batch moves decode toward the balance point, but each sequence's KV cache is 1 GB, and on one 80 GB GPU the weights alone don't fit."}, {"scene": "fit", "step": 2, "title": "Fit first: tensor parallelism splits the weights", "say": "TP2 leaves 10 GB per GPU for KV cache, TP8 leaves 62.5 GB. But TP all-reduces twice per layer, so it stays inside a node's fast links."}, {"scene": "prefill", "step": 2, "title": "Prefill: the smallest TP that meets the target", "say": "Against a 500 ms first-token target, TP2 serves a prompt in 230 ms at the lowest GPU time, 0.46 GPU-seconds; prefill adds data-parallel copies for throughput."}, {"scene": "decode", "step": 3, "title": "Decode: a TP that leaves room for a big batch", "say": "With the cache full, TP8 holds 500 sequences and makes 39% more tokens per GPU than TP4, within the per-token target. Here decode takes the larger TP."}, {"scene": "experts", "step": 3, "title": "With experts, decode spreads them wide", "say": "With 256 experts and 8 used per token, a decode instance gives each expert only about 16 tokens per step. So attention runs data-parallel and the experts spread over many GPUs."}, {"scene": "takeaways", "step": 2, "title": "Fit first, then size each pool from its bottleneck", "say": "Make it fit, size prefill and decode each from its own bottleneck and target, then let data-parallel copies and pool sizes follow the traffic. Once it runs, steps can still be slow, and the next chapter asks why."}]}, {"label": "Which parallelism is slow", "href": "../../episodes/tp-vs-ep-imbalance/", "frames": [{"scene": "wait", "step": 2, "title": "A collective waits for the slowest GPU", "say": "When one GPU finishes late, the others wait inside the collective. The late GPU shows the least waiting: 1.5 ms, against 4.5 ms on GPU 0."}, {"scene": "tp-straggler", "step": 2, "title": "With equal work, a late GPU is a slow GPU", "say": "Tensor parallelism gives every GPU the same work. GPU 2 at 80% speed takes 12.5 ms against 10, from a lowered clock, a failing part or a busy host CPU."}, {"scene": "ep-imbalance", "step": 2, "title": "In expert parallelism, time follows the tokens", "say": "Each GPU computes as many tokens as the router sends it. GPU 1 received 1,400 against an even share of 1,000, and its 14 ms grew with them."}, {"scene": "compare", "step": 2, "title": "One lag stays put, the other moves", "say": "Over four steps, the tensor-parallel lag stays on GPU 2. The expert-parallel lag moves from GPU 1 to 3 to 0 to 2, always to the GPU with the most tokens."}, {"scene": "per-token", "step": 3, "title": "Time per token separates them", "say": "A popular expert can keep one GPU late every step too, so which GPU is late isn't enough. Plot time against tokens: routing stays on one line, a slow GPU sits 25% above it."}, {"scene": "fix-gpu", "step": 3, "title": "A slow GPU is fixed on the GPU", "say": "Check its clocks and why the driver lowered them, its heat and power, its ECC and Xid errors, and its links; then drain or replace it."}, {"scene": "fix-routing", "step": 3, "title": "Routing is fixed in the router or the placement", "say": "A balancing loss or routing bias, a capacity factor of 1.25, and in serving, copying the popular expert to another GPU (as EPLB does) bring the GPUs to 1,000 and 1,050 tokens."}, {"scene": "answer", "step": 2, "title": "Time that follows the tokens is routing", "say": "More tokens at the same time per token is routing; the same work in more time is a slow GPU. Record compute, wait and tokens for every GPU at every step, and divide time by tokens."}]}]};
+const SCENES_BY = [
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["Three links in one cluster", "What an all-reduce costs", "Finding it on a real system", "The answer"];
+const RAIL = ["Links", "Cost", "Measure", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. Link rates are peaks, in each direction. */
+const PCIE_GT = 32, PCIE_LANES = 16, PCIE = PCIE_GT * PCIE_LANES / 8;   // PCIe Gen5 x16: 64 GB/s before encoding and protocol overhead
+const NVL_LINKS = 18, NVL_LINK = 25, NVL = NVL_LINKS * NVL_LINK;      // H100 generation: 18 links of 25 GB/s each way = 450 GB/s
+const NIC_GBIT = 400, NIC = NIC_GBIT / 8;                              // a 400 Gb/s card: 50 GB/s
+const NICS = 2, NODE_NET = NICS * NIC;                                 // two cards per node: 100 GB/s each way
+const NG = 8, PARAMS = 1e9, BPP = 2;                                   // 8 GPUs; 1 billion BF16 parameters
+const S = PARAMS * BPP / 1e9;                                          // 2 GB of gradients on each GPU
+const CHUNK = S / NG * 1000;                                           // 250 MB
+const RING = 2 * (NG - 1) / NG, SENT = RING * S;                       // 1.75, so each GPU sends 3.5 GB
+const msFor = (gb, gbs) => gb / gbs * 1000;
+const T_NVL = msFor(SENT, NVL), T_PCIE = msFor(SENT, PCIE), T_NIC = msFor(SENT, NIC), T_NET = msFor(SENT, NODE_NET);
+const HOPS_NV = 2 * (NG / 2 - 1), HOPS_NET = 2;                        // the ring on two nodes: 6 NVLink hops, 2 crossings
+const T_MEAS = 43, BUS = S / (T_MEAS / 1000) * RING, BUS_PCT = BUS / NODE_NET * 100;   // an example measurement
+const ALPHA = 5, SMALL = 1;                                            // µs per ring step (illustrative); a 1 MB all-reduce
+const LAT = 2 * (NG - 1) * ALPHA, BWT = RING * SMALL / NODE_NET * 1000;   // 70 µs of latency; 17.5 µs of bytes
+const SMALL_PCT = BWT / (LAT + BWT) * 100;                             // 20% of peak
+const f1 = v => String(Math.round(v * 10) / 10), f0 = v => String(Math.round(v));
+
+/* The cluster is drawn by one function, at one place, in every scene that shows it.
+   Node B is node A mirrored, so both nodes' network cards face the switch between them. */
+const NW = 500, NTOP = 60, NH = 315, OX = [30, 670];
+const FX = (n, rx) => n ? OX[1] + NW - rx : OX[0] + rx;
+const BXn = (n, rx, w) => n ? OX[1] + NW - rx - w : OX[0] + rx;
+const GPU_RX = [81, 167, 257, 343], GW = 76, DY = 228, DH = 55;
+const gpuId = (n, k) => n ? 7 - k : k;
+const GX = [0, 1, 2, 3, 4, 5, 6, 7].map(i => i < 4 ? FX(0, GPU_RX[i] + 38) : FX(1, GPU_RX[7 - i] + 38));
+const FRAME = '<rect x="0" y="0" width="1200" height="675" fill="none" stroke="none"/>';
+const dl = (o, dd) => (o.s != null ? { ...o, d: (o.d || 0) + dd } : o);
+const drawn = o => (o.s != null ? { ...o, fx: "draw" } : o);
+const thick = n => ({ st: "stroke-width:" + n + "px" });
+
+function cluster(p, mid = "") {
+  let base = "", ln = "", bx = "";
+  [0, 1].forEach(n => {
+    if (p.nodes) {
+      base += B(OX[n], NTOP, NW, NH, "", { k: "panel", r: 16, ...p.nodes });
+      base += T(OX[n] + 4, 46, n ? "node B" : "node A", { f: "mono", size: 15, col: "ink3", ...p.nodes });
+    }
+    if (p.pcie) {
+      const o = p.pcie, lo = { col: "blue", ...thick(2.5) };
+      bx += B(BXn(n, 150, 140), 70, 140, 48, "CPU", { k: "card", size: 18, ...o });
+      bx += B(BXn(n, 305, 110), 70, 110, 48, "memory", { k: "tile", size: 16, ...dl(o, 0.1) });
+      ln += L(FX(n, 290), 94, FX(n, 305), 94, { col: "line2", ...thick(4), ...dl(o, 0.1) });
+      [15, 257].forEach(rx => { bx += B(BXn(n, rx, 228), 160, 228, 32, "PCIe switch", { k: "blue", size: 15, r: 8, ...dl(o, 0.4) }); });
+      ln += P(`M${FX(n, 190)} 118V140H${FX(n, 129)}V160`, { ...lo, ...drawn(dl(o, 0.3)) });
+      ln += P(`M${FX(n, 250)} 118V140H${FX(n, 371)}V160`, { ...lo, ...drawn(dl(o, 0.3)) });
+      [43, 119, 205, 295, 381, 457].forEach(c => { ln += L(FX(n, c), 192, FX(n, c), DY, { ...lo, ...drawn(dl(o, 0.6)) }); });
+      [15, 429].forEach(rx => { bx += B(BXn(n, rx, 56), DY, 56, DH, "NIC", { k: "amber", size: 15, ...dl(o, 0.8) }); });
+    }
+    if (p.nvl) {
+      const o = p.nvl;
+      bx += B(BXn(n, 81, 338), 318, 338, 26, "NVSwitch", { k: "green", size: 14, r: 8, ...o });
+      GPU_RX.forEach(rx => { ln += L(FX(n, rx + 38), DY + DH, FX(n, rx + 38), 318, { col: "green", ...thick(5), ...drawn(dl(o, 0.3)) }); });
+    }
+    if (p.net) {
+      const o = p.net, sx = n ? 645 : 555;
+      ln += P(`M${FX(n, 457)} ${DY + DH}V405H${sx}`, { col: "amber", ...thick(3), ...drawn(o) });
+      ln += P(`M${FX(n, 43)} ${DY + DH}V425H${sx}`, { col: "amber", ...thick(3), ...drawn(dl(o, 0.15)) });
+    }
+    if (p.gpus) {
+      const o = p.gpus;
+      GPU_RX.forEach((rx, k) => { bx += B(BXn(n, rx, GW), DY, GW, DH, "GPU " + gpuId(n, k), { k: "core", size: 16, ...dl(o, (o.stag || 0) * gpuId(n, k)) }); });
+    }
+  });
+  if (p.net) bx += B(555, 391, 90, 48, ["network", "switch"], { k: "amber", size: 13, r: 8, ...dl(p.net, 0.5) });
+  return base + ln + mid + bx;
+}
+const ALL = { nodes: {}, pcie: {}, nvl: {}, net: {}, gpus: {} };
+
+/* Data on the move: a coloured track with dashes running along it. Drawn under the boxes, so it passes through them. */
+const pts = a => "M" + a.map(q => q.join(" ")).join("L");
+function track(a, col, o = {}) {
+  const d = pts(a);
+  return G(P(d, { col, ...thick(6) }) + `<g class="on">${P(d, { col: "paper", ...thick(2.2), c: "flow2" })}</g>`, o);
+}
+const mirror = a => a.map(([x, y]) => [1200 - x, y]);
+const hop = (i, j) => [[GX[i] + 8, DY + DH], [GX[i] + 8, 331], [GX[j] - 8, 331], [GX[j] - 8, DY + DH]];   // through the NVSwitch
+const R_SW = [[149, 228], [149, 176], [229, 176], [229, 228]];                                       // GPU 0 → 1 through their PCIe switch
+const R_CPU = [[243, 228], [243, 176], [159, 176], [159, 140], [220, 140], [220, 104], [280, 104], [280, 140], [401, 140], [401, 176], [319, 176], [319, 228]];
+const R_RDMA = [[390, 94], [280, 94], [280, 140], [401, 140], [401, 176], [487, 176], [487, 405], [713, 405], [713, 176], [799, 176], [799, 140], [920, 140], [920, 94], [810, 94]];
+const C_A = [[403, 228], [403, 188], [391, 188], [391, 128], [268, 128], [268, 104], [390, 104]];    // GPU 3 → host memory
+const C_B = mirror(C_A).reverse();                                                                   // host memory → GPU 4
+const R_AB = [[419, 228], [419, 176], [487, 176], [487, 405], [713, 405], [713, 176], [781, 176], [781, 228]];   // GPU 3 → GPU 4
+const R_BA = [[1059, 228], [1059, 176], [1127, 176], [1127, 425], [73, 425], [73, 176], [141, 176], [141, 228]];  // GPU 7 → GPU 0
+const R2_BA = [[797, 228], [797, 184], [721, 184], [721, 397], [479, 397], [479, 184], [403, 184], [403, 228]];   // a second ring, the other way
+const R2_AB = [[157, 228], [157, 184], [81, 184], [81, 433], [1119, 433], [1119, 184], [1043, 184], [1043, 228]];
+
+/* The peak of each link, kept in a band under the cluster. */
+const CARDS = [
+  [50, "blue", "PCIe Gen5 x16", "≈ " + PCIE + " GB/s"],
+  [425, "green", "NVLink, H100 generation", NVL + " GB/s"],
+  [800, "amber", NIC_GBIT + " Gb/s network card", NIC + " GB/s"]
+];
+const card = (i, o = {}) => B(CARDS[i][0], 460, 350, 80, CARDS[i][2], { k: CARDS[i][1], size: 19, sub: CARDS[i][3] + " per direction", ss: 17, ...o });
+
+/* Moving the cluster aside: FRAME pins the group's box to the stage, so a move scales about the stage centre. */
+function fit(r, x, y, s) { return { ms: s, mx: x - ((r.x - 600) * s + 600), my: y - ((r.y - 337.5) * s + 337.5) }; }
+const SMALL_AT = fit({ x: 30, y: 36 }, 20, 16, 0.42);
+const place = (inner, t) => `<g transform="translate(${t.mx} ${t.my}) translate(600 337.5) scale(${t.ms}) translate(-600 -337.5)">${inner}</g>`;
+const unplace = t => ({ ms: 1 / t.ms, mx: -t.mx, my: -t.my });
+
+function formula(o = {}) {
+  return T(560, 58, "each GPU sends 2 × " + (NG - 1) + " chunks of " + f0(CHUNK) + " MB", { size: 19, col: "ink2", ...o }) +
+    T(560, 110, "2(n−1)/n × S = " + f1(SENT) + " GB", { f: "mono", size: 30, w: 600, ...dl(o, 0.4) }) +
+    T(560, 158, "time = " + f1(SENT) + " GB ÷ bandwidth of the slowest link", { size: 21, w: 650, col: "orange-ink", ...dl(o, 0.9) });
+}
+function topo(o = {}) {
+  let s = B(530, 16, 650, 190, "", { k: "term", r: 12, ...o });
+  const C = [650, 735, 820, 905, 990, 1075], H = ["GPU0", "GPU1", "GPU2", "GPU3", "NIC0", "NIC1"];
+  const ROWS = [["GPU0", ["X", "NV18", "NV18", "NV18", "PIX", "NODE"]], ["GPU3", ["NV18", "NV18", "NV18", "X", "NODE", "PIX"]]];
+  const colOf = v => v === "X" ? "code-dim" : v.startsWith("NV") ? "code-str" : v === "PIX" ? "code-fn" : "code-warn";
+  s += T(552, 48, "$ nvidia-smi topo -m", { f: "mono", size: 16, col: "code-fg", ...dl(o, 0.2) });
+  H.forEach((h, i) => { s += T(C[i], 80, h, { f: "mono", size: 15, a: "middle", col: "code-dim", ...dl(o, 0.4) }); });
+  ROWS.forEach(([r, v], j) => {
+    s += T(552, 108 + j * 26, r, { f: "mono", size: 15, col: "code-dim", ...dl(o, 0.5 + 0.1 * j) });
+    v.forEach((c, i) => { s += T(C[i], 108 + j * 26, c, { f: "mono", size: 15, a: "middle", col: colOf(c), ...dl(o, 0.5 + 0.1 * j) }); });
+  });
+  s += T(552, 170, "NV#: NVLink · PIX, PXB: through PCIe switches", { f: "mono", size: 13, col: "code-dim", ...dl(o, 0.8) });
+  s += T(552, 192, "PHB, NODE: through a CPU · SYS: across CPU sockets", { f: "mono", size: 13, col: "code-dim", ...dl(o, 0.9) });
+  return s;
+}
+function gauge(o = {}) {
+  const W = 700, X0 = 250, Y = 384, w = W * BUS / NODE_NET;
+  return B(X0, Y, W, 36, "", { k: "tile", r: 18, ...o }) +
+    B(X0, Y, w, 36, "", { k: "green", r: 18, ...dl(o, 0.2), ...(o.s != null ? { fx: "grow-x" } : {}) }) +
+    T(X0 + W + 18, Y + 28, f0(BUS_PCT) + "%", { f: "disp", size: 30, w: 800, col: "green-ink", ...dl(o, 0.9) }) +
+    T(X0, Y + 66, "peak: " + NICS + " cards × " + NIC + " GB/s = " + NODE_NET + " GB/s per node", { size: 17, col: "ink2", ...dl(o, 0.5) });
+}
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+  steps: [
+    "This episode asks two questions. A GPU cluster moves data over PCIe, over NVLink and over an RDMA network. What does each of them connect, and which one limits how fast the data moves? To answer, we follow one transfer through a small cluster."
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 176, ["PCIe, NVLink, RDMA:", "what does each connect,", "and which one is the bottleneck?"], { f: "disp", size: 56, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 410, "Infra 201 · communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 470, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 487v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the running example */
+scene({
+  id: "cluster", act: 0, title: "Eight GPUs in two nodes must sum their gradients",
+  steps: [
+    "Here is the cluster: two nodes, A and B, with four GPUs each. The eight GPUs train one model together, each on its own share of the batch.",
+    "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16: that is 2 GB of gradients on every GPU.",
+    "Before the optimizer step, the GPUs all-reduce those gradients, so that every GPU ends up with the sum of all eight. Building that sum moves data between GPUs, and between the two nodes."
+  ],
+  svg() {
+    let s = cluster({ nodes: { s: 0, fx: "pop" }, gpus: { s: 0, d: 0.4, stag: 0.07, fx: "pop" } });
+    GX.forEach((x, i) => {
+      s += B(x - 32, 292, 64, 24, f0(S) + " GB", { k: "amber", size: 14, r: 12, s: 1, x: 2, d: 0.3 + 0.06 * i, fx: "pop" });
+      s += B(x - 32, 292, 64, 24, "sum", { k: "green", size: 14, r: 12, s: 2, d: 0.9 + 0.06 * i, fx: "pop" });
+    });
+    s += T(600, 488, f0(PARAMS / 1e9) + " billion BF16 parameters → " + f0(S) + " GB per GPU", { f: "disp", size: 24, w: 700, a: "middle", s: 1, x: 2, d: 0.9 });
+    s += AR(545, 244, 655, 244, { col: "orange", ...thick(3), s: 2, d: 0.2 }) + AR(655, 270, 545, 270, { col: "orange", ...thick(3), s: 2, d: 0.4 });
+    s += T(600, 488, "all-reduce: every GPU ends with the sum of all " + NG, { f: "disp", size: 24, w: 700, a: "middle", s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 2 · PCIe */
+scene({
+  cont: true, id: "pcie", act: 0, title: "PCIe connects the CPU to the GPUs and network cards",
+  steps: [
+    "Start with what connects the parts of one node: PCIe. The CPU sits at the top, next to its memory, and through PCIe switches it reaches the four GPUs and two network cards.",
+    "A PCIe Gen5 link sixteen lanes wide carries about 64 GB/s in each direction. It is the general-purpose bus: the CPU loads data and launches work over it.",
+    "With no other link, data between two GPUs goes over PCIe too: through the switch they share, or up through the CPU when they sit under different switches."
+  ],
+  svg() {
+    let s = cluster({ nodes: {}, gpus: {}, pcie: { s: 0, d: 0.2, fx: "pop" } },
+      track(R_SW, "orange", { s: 2 }) + track(R_CPU, "orange", { s: 2, d: 0.6 }));
+    s += card(0, { s: 1, fx: "rise" });
+    s += T(440, 494, "GPU 0 → 1: through their switch", { size: 18, col: "orange-ink", s: 2, d: 0.2 });
+    s += T(440, 526, "GPU 1 → 2: through the CPU", { size: 18, col: "orange-ink", s: 2, d: 0.8 });
+    return s;
+  }
+});
+
+/* 3 · NVLink */
+scene({
+  cont: true, id: "nvlink", act: 0, title: "NVLink joins the GPUs directly, at about 7× the bandwidth of PCIe",
+  steps: [
+    "GPUs exchange far more data than that, so they get links of their own. NVLink connects each GPU to an NVSwitch, which joins every GPU in the node to every other. GPU 1 now reaches GPU 2 without going near the CPU.",
+    "On the H100 generation, each GPU has eighteen NVLink links of 25 GB/s each way: 450 GB/s in each direction, about 7 times a PCIe Gen5 link.",
+    "But here NVLink ends at the edge of the node. Some systems stretch one NVLink domain across a whole rack, yet past the domain's edge, data needs the network."
+  ],
+  svg() {
+    let s = cluster({ nodes: {}, gpus: {}, pcie: {}, nvl: { s: 0, d: 0.2, fx: "pop" } }, track(hop(1, 2), "orange", { s: 0, d: 1.3 }));
+    s += card(0) + card(1, { s: 1, fx: "rise" });
+    s += T(440, 494, "GPU 1 → 2: through the NVSwitch", { size: 18, col: "orange-ink", s: 0, x: 1, d: 1.5 });
+    s += T(600, 446, "≈ " + f0(NVL / PCIE) + "× PCIe Gen5 x16", { size: 17, a: "middle", col: "green-ink", s: 1, x: 2, d: 0.7 });
+    s += T(600, 206, ["no NVLink", "between nodes"], { size: 15, a: "middle", col: "red-ink", lh: 1.3, s: 2 });
+    s += XX(600, 262, 22, "red", { ...thick(4), s: 2, d: 0.3 });
+    return s;
+  }
+});
+
+/* 4 · RDMA */
+scene({
+  cont: true, id: "rdma", act: 0, title: "RDMA lets a network card write straight into another node's memory",
+  steps: [
+    "To leave the node, data goes through a network card. Each card here runs at 400 Gb/s, which is 50 GB/s in each direction, and the cards of both nodes plug into one network switch.",
+    "These cards use RDMA. In ordinary networking, the receiving CPU copies each message out of kernel buffers. With RDMA, the card writes the data straight into memory the application registered, and the remote CPU does no work for it.",
+    "RDMA runs over InfiniBand, or over Ethernet as RoCE. Either way, at 50 GB/s per card, the network is the slowest of the three links so far."
+  ],
+  svg() {
+    let s = cluster({ ...ALL, net: { s: 0, d: 0.2 } }, track(R_RDMA, "orange", { s: 1, d: 0.3 }));
+    s += card(0) + card(1) + card(2, { s: 0, d: 1, fx: "rise" });
+    s += T(1030, 100, "CPU cores: no work", { size: 14, col: "ink3", s: 1, d: 1.4 });
+    s += T(600, 352, ["InfiniBand", "or RoCE"], { size: 14, a: "middle", col: "amber-ink", lh: 1.3, s: 2 });
+    s += T(1150, 452, "slowest of the three", { size: 15, a: "end", col: "orange-ink", s: 2, d: 0.5 });
+    return s;
+  }
+});
+
+/* 5 · GPUDirect RDMA */
+scene({
+  cont: true, id: "gdr", act: 0, title: "GPUDirect RDMA skips the copies through host memory",
+  steps: [
+    "But the gradients live in GPU memory, not host memory. Without help, each transfer is first copied from the GPU into host memory, sent from there, and copied again into the GPU on the other side.",
+    "GPUDirect RDMA removes both copies. The network card reads GPU memory directly over PCIe, through the switch they share, and the card on the far side writes straight into the GPU.",
+    "So data between nodes crosses PCIe, the network, and PCIe again. Data inside a node crosses NVLink."
+  ],
+  svg() {
+    let s = cluster(ALL,
+      track(R_RDMA, "orange", { x: 1 }) + track(C_A, "ink2", { s: 0, d: 0.3, x: 1 }) + track(C_B, "ink2", { s: 0, d: 0.9, x: 1 }) +
+      track(R_AB, "orange", { s: 1, d: 0.4 }) + track(hop(2, 3), "orange", { s: 2, d: 0.2 }) + track(hop(4, 5), "orange", { s: 2, d: 0.5 }));
+    s += card(0) + card(1) + card(2);
+    s += T(600, 318, ["+ 2 copies", "through", "host memory"], { size: 14, a: "middle", col: "red-ink", lh: 1.3, s: 0, x: 1, d: 1.2 });
+    s += T(600, 336, ["GPUDirect", "RDMA"], { size: 15, a: "middle", col: "orange-ink", lh: 1.3, s: 1, d: 1 });
+    return s;
+  }
+});
+
+/* 6 · the ring all-reduce */
+const RX = i => 56 + i * 136, RY = 250;
+const sumAt = (i, j) => ((i - (j - 2)) % NG + NG) % NG;    // hops from where chunk j is finished to GPU i
+scene({
+  cont: true, id: "ring", act: 1, title: "A ring all-reduce sends 2(n−1)/n of the data over every link",
+  steps: [
+    "Now the all-reduce itself. The common algorithm is a ring: the eight GPUs pass data around a loop, and each one cuts its 2 GB into eight chunks of 250 MB.",
+    "At each step, every GPU sends one chunk to the next, which adds in its own copy. After seven steps, each GPU holds one chunk that is fully summed.",
+    "Seven more steps pass the finished chunks around the ring, until every GPU has all eight.",
+    "So each GPU sends fourteen chunks: 3.5 GB, which is two times seven eighths of 2 GB. Every link in the ring carries that at the same time, so the all-reduce takes 3.5 GB divided by the bandwidth of the slowest link."
+  ],
+  svg() {
+    let s = G(cluster(ALL) + FRAME, { m: 0, md: 0.1, ...SMALL_AT });
+    for (let i = 0; i < NG; i++) {
+      s += B(RX(i), RY, 110, 52, "GPU " + i, { k: "core", size: 17, s: 0, d: 0.8 + 0.05 * i, fx: "pop" });
+      if (i < NG - 1) s += AR(RX(i) + 113, RY + 26, RX(i + 1) - 3, RY + 26, { col: "ink3", hs: 8, s: 0, d: 1.2 + 0.05 * i });
+      for (let j = 0; j < NG; j++) {
+        const x = RX(i) + 14 * j, y = RY + 62;
+        s += B(x, y, 12, 16, "", { k: "tile", r: 2, s: 0, d: 1.6 });
+        if (j === 1 && i < NG - 1) s += B(x, y, 12, 16, "", { k: "orange", r: 2, s: 1, x: 2, d: 0.3 + 0.28 * i, fx: "pop" });
+        const h = sumAt(i, j);
+        s += B(x, y, 12, 16, "", { k: "green", r: 2, s: h ? 2 : 1, d: h ? 0.3 + 0.25 * h : 2.4 + 0.04 * i, fx: "pop" });
+      }
+    }
+    s += P(`M${RX(NG - 1) + 113} ${RY + 26}H1176V352H24V${RY + 26}H${RX(0) - 12}`, { col: "ink3", s: 0, d: 1.5, fx: "draw" });
+    s += G(head(RX(0) - 3, RY + 26, 0, { col: "ink3", hs: 8 }), { s: 0, d: 2.3 });
+    s += T(600, 392, f0(S) + " GB per GPU = " + NG + " chunks × " + f0(CHUNK) + " MB", { size: 18, a: "middle", col: "ink2", s: 0, d: 1.8 });
+    s += T(80, 446, "0", { f: "disp", size: 26, w: 700, s: 1, count: NG - 1, fmt: "reduce-scatter: {} steps", cdur: 2000 });
+    s += T(80, 478, "each GPU ends with one chunk fully summed", { size: 17, col: "ink2", s: 1, d: 2.4 });
+    s += T(640, 446, "0", { f: "disp", size: 26, w: 700, s: 2, count: NG - 1, fmt: "all-gather: {} more steps", cdur: 1800 });
+    s += T(640, 478, "every GPU has every summed chunk", { size: 17, col: "ink2", s: 2, d: 2 });
+    s += formula({ s: 3 });
+    return s;
+  }
+});
+
+/* 7 · the time over each link */
+scene({
+  cont: true, id: "times", act: 1, title: "Over NVLink it takes 7.8 ms; through one network card, 70",
+  steps: [
+    "Put each link's bandwidth into that. If every hop of the ring ran over NVLink, the all-reduce would take 7.8 ms.",
+    "Over PCIe Gen5, it would take about 55 ms, and through a single 400 Gb/s card, 70. These are peak rates; real transfers reach only part of them."
+  ],
+  svg() {
+    let s = place(cluster(ALL) + FRAME, SMALL_AT) + formula();
+    s += T(320, 252, "if every hop of the ring ran over one kind of link", { size: 17, col: "ink3", s: 0 });
+    [["NVLink", NVL, T_NVL, "green", f1], ["PCIe Gen5 x16", PCIE, T_PCIE, "blue", f0], [NIC_GBIT + " Gb/s card", NIC, T_NIC, "amber", f0]].forEach(([name, gbs, t, k, fmt], i) => {
+      const y = 280 + i * 88, w = Math.max(6, t / T_NIC * 740), o = { s: i ? 1 : 0, d: i === 2 ? 0.7 : 0.2 };
+      s += T(300, y + 26, name, { f: "disp", size: 22, w: 700, a: "end", ...o });
+      s += T(300, y + 50, gbs + " GB/s", { size: 16, a: "end", col: "ink3", ...o });
+      s += B(320, y, w, 52, "", { k, r: 8, ...dl(o, 0.2), fx: "grow-x" });
+      s += T(320 + w + 14, y + 35, fmt(t) + " ms", { f: "disp", size: 24, w: 750, ...dl(o, 0.9) });
+    });
+    s += T(320, 545, "peak rates: real transfers reach only part of them", { size: 16, col: "ink3", s: 1, d: 1.6 });
+    return s;
+  }
+});
+
+/* 8 · the ring on the cluster */
+scene({
+  cont: true, id: "path", act: 1, title: "The ring runs at the pace of its slowest hop: the network",
+  steps: [
+    "Our ring isn't made of one kind of link. Laid on the cluster, six of its hops run over NVLink, and two cross the network, going over PCIe to a network card and back.",
+    "A ring moves at the pace of its slowest hop. With one card carrying each crossing, that is 70 ms, while the NVLink hops alone would finish in 7.8.",
+    "Libraries like NCCL run several rings at once, so traffic flows both ways through every card. Still, with these rings 3.5 GB leaves each node, and two cards give it 100 GB/s: 35 ms at best. PCIe moves the same bytes at up to 64 GB/s per card, so it keeps up."
+  ],
+  svg() {
+    const ring = [hop(0, 1), hop(1, 2), hop(2, 3), hop(4, 5), hop(5, 6), hop(6, 7)].map((h, i) => track(h, "orange", { s: 0, d: 1.2 + 0.08 * i })).join("") +
+      track(R_AB, "orange", { s: 0, d: 1.7 }) + track(R_BA, "orange", { s: 0, d: 1.9 }) +
+      track(R2_BA, "ink2", { s: 2, d: 0.2 }) + track(R2_AB, "ink2", { s: 2, d: 0.5 });
+    let s = G(place(cluster(ALL, ring) + FRAME, SMALL_AT), { m: 0, md: 0.1, ...unplace(SMALL_AT) });
+    s += T(600, 500, HOPS_NV + " NVLink hops · " + HOPS_NET + " network crossings", { f: "disp", size: 24, w: 700, a: "middle", s: 0, x: 1, d: 2.2 });
+    s += B(60, 462, 520, 78, "network crossings: " + f0(T_NIC) + " ms", { k: "orange", size: 22, sub: f1(SENT) + " GB ÷ " + NIC + " GB/s, one card", ss: 17, s: 1, x: 2, d: 0.2, fx: "rise" });
+    s += B(60, 462, 520, 78, "network crossings: " + f0(T_NET) + " ms", { k: "orange", size: 22, sub: f1(SENT) + " GB ÷ " + NODE_NET + " GB/s, two cards", ss: 17, s: 2, d: 1, fx: "pop" });
+    s += B(620, 462, 520, 78, "NVLink hops: " + f1(T_NVL) + " ms", { k: "green", size: 22, sub: f1(SENT) + " GB ÷ " + NVL + " GB/s", ss: 17, s: 1, d: 0.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 9 · measure */
+scene({
+  cont: true, id: "measure", act: 2, title: "Map the path, then measure against that link's peak",
+  steps: [
+    "That was arithmetic with peak rates. On a real cluster, first map the path. nvidia-smi topo -m shows how each GPU and card connect: NV for NVLink, PIX or PXB through PCIe switches, PHB or NODE through a CPU, and SYS across CPU sockets.",
+    "Then measure. NCCL's tests report a bus bandwidth: the size over the time, scaled by the ring's factor, 1.75 here. That makes it directly comparable with the peak of the bottleneck link.",
+    "Say the 2 GB all-reduce takes 43 ms. That is a bus bandwidth of 81 GB/s: 81% of the 100 GB/s that two cards give each node. That link is close to full."
+  ],
+  svg() {
+    let s = G(cluster(ALL) + FRAME, { m: 0, md: 0.1, ...SMALL_AT });
+    s += topo({ s: 0, d: 0.8 });
+    s += T(600, 266, "bus bandwidth = S ÷ t × 2(n−1)/n", { f: "mono", size: 26, a: "middle", s: 1, type: true });
+    s += T(600, 304, "comparable with the peak of the bottleneck link", { size: 19, a: "middle", col: "ink2", s: 1, d: 0.9 });
+    s += T(600, 356, f0(S) + " GB ÷ " + T_MEAS + " ms × " + RING + " = " + f0(BUS) + " GB/s", { f: "mono", size: 24, a: "middle", s: 2 });
+    s += gauge({ s: 2, d: 0.6 });
+    return s;
+  }
+});
+
+/* 10 · when it is far below peak */
+scene({
+  cont: true, id: "gap", act: 2, title: "Far below peak? Check the message size, the path, and the overlap",
+  steps: [
+    "When the number is far below peak, check the message size first. Every ring step also pays a fixed latency of a few microseconds; say 5 µs. For a 1 MB all-reduce, fourteen steps cost 70 µs against 17.5 µs for the bytes, so the link reaches only 20% of its peak.",
+    "Then check the path. With NCCL_DEBUG set to INFO, NCCL's log shows GDRDMA on connections that use GPUDirect RDMA. And topo -m shows SYS when a GPU and its card sit on different CPU sockets, so the traffic crosses the link between them.",
+    "Finally, look at a timeline of the training step. While the backward pass is still computing, an all-reduce running alongside it costs nothing. Only the part that outlasts the compute adds to the step time."
+  ],
+  svg() {
+    let s = G(gauge(), { m: 0, md: 0.1, my: -320 });
+    const panel = (x, o) => B(x, 150, 350, 370, "", { k: "card", r: 16, ...o, fx: "rise" });
+    // message size
+    let o = { s: 0, d: 0.6 }, w = 300 * LAT / (LAT + BWT);
+    s += panel(40, o) + T(64, 194, "Message size", { f: "disp", size: 26, w: 750, ...dl(o, 0.2) });
+    s += T(64, 228, "a " + SMALL + " MB all-reduce", { size: 18, col: "ink2", ...dl(o, 0.2) });
+    s += B(64, 252, w, 36, "", { k: "red", r: 6, ...dl(o, 0.5), fx: "grow-x" }) + B(64 + w, 252, 300 - w, 36, "", { k: "blue", r: 6, ...dl(o, 0.9), fx: "grow-x" });
+    s += T(64, 322, "latency: " + 2 * (NG - 1) + " × " + ALPHA + " µs = " + LAT + " µs", { size: 17, col: "red-ink", ...dl(o, 0.6) });
+    s += T(64, 348, "bytes: " + f1(BWT) + " µs", { size: 17, col: "blue-ink", ...dl(o, 1) });
+    s += T(64, 414, f0(SMALL_PCT) + "% of peak", { f: "disp", size: 34, w: 800, col: "red", ...dl(o, 1.4) });
+    s += T(64, 460, "send fewer, larger messages", { size: 18, col: "ink2", ...dl(o, 1.8) });
+    // the path
+    o = { s: 1 };
+    s += panel(425, o) + T(449, 194, "The path", { f: "disp", size: 26, w: 750, ...dl(o, 0.2) });
+    s += B(449, 218, 302, 42, "NET/IB/0/GDRDMA", { k: "term", f: "mono", size: 17, w: 500, ...dl(o, 0.4) });
+    s += CK(462, 286, 18, "green", { ...thick(3), ...dl(o, 0.7) }) + T(482, 293, "GPUDirect RDMA in use", { size: 18, col: "green-ink", ...dl(o, 0.7) });
+    s += B(449, 322, 302, 42, "GPU ↔ NIC: SYS", { k: "term", f: "mono", size: 17, w: 500, ...dl(o, 1.2) });
+    s += XX(462, 390, 16, "red", { ...thick(3), ...dl(o, 1.5) }) + T(482, 397, "crosses CPU sockets", { size: 18, col: "red-ink", ...dl(o, 1.5) });
+    s += T(449, 460, "NCCL_DEBUG=INFO · topo -m", { f: "mono", size: 15, col: "ink3", ...dl(o, 1.8) });
+    // overlap
+    o = { s: 2 };
+    s += panel(810, o) + T(834, 194, "Overlap", { f: "disp", size: 26, w: 750, ...dl(o, 0.2) });
+    s += T(834, 234, "backward", { size: 16, col: "ink3", ...dl(o, 0.3) }) + B(834, 244, 260, 32, "", { k: "blue", r: 6, ...dl(o, 0.4), fx: "grow-x" });
+    s += T(834, 306, "all-reduce", { size: 16, col: "ink3", ...dl(o, 0.7) });
+    [[900, 56], [968, 56], [1036, 100]].forEach(([x, bw], i) => { s += B(x, 316, bw, 32, "", { k: "amber", r: 6, ...dl(o, 0.8 + 0.25 * i), fx: "grow-x" }); });
+    s += B(1094, 316, 42, 32, "", { k: "red", r: 6, ...dl(o, 1.7) });
+    s += L(1094, 230, 1094, 360, { col: "red", dash: true, ...dl(o, 1.6) });
+    s += T(1115, 384, "exposed", { size: 16, a: "middle", col: "red-ink", ...dl(o, 1.8) });
+    s += T(834, 436, ["hidden while compute runs;", "only the tail adds time"], { size: 18, col: "ink2", lh: 1.35, ...dl(o, 2) });
+    return s;
+  }
+});
+
+/* 11 · the answer */
+scene({
+  id: "takeaways", act: 3, title: "Each connects a different pair; the bottleneck is the slowest link for its bytes",
+  steps: [
+    "So, back to the questions. PCIe connects the CPU to the GPUs and network cards. NVLink connects GPUs to each other. And the RDMA network connects nodes, with GPUDirect letting a card reach GPU memory directly.",
+    "The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it. In this cluster, that is the network: 35 ms, against 7.8 on NVLink.",
+    "To find it on a real system, map the path, measure achieved bandwidth against that link's peak, and check the timeline to see whether it costs you time at all."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["Each link connects a different pair.", "PCIe: CPU to GPUs and cards · NVLink: GPU to GPU · RDMA: node to node", "blue"],
+      ["The bottleneck: the slowest link, for its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"],
+      ["Measure achieved against that link's peak.", "topo -m for the path · NCCL bus bandwidth · a timeline for overlap", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["Two phases, two bottlenecks", "Fit first", "The prefill pool", "The decode pool", "Sizing the pools", "The answer"];
+const RAIL = ["Phases", "Fit", "Prefill", "Decode", "Size", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The inputs are illustrative round numbers, not one product. */
+const PARAMS = 70e9, BYTES = 2;                  // a dense model: 70 billion parameters in BF16
+const W = PARAMS * BYTES / 1e9;                  // 140 GB of weights
+const KV_MB = 0.25;                              // KV cache per token, in MB
+const PROMPT = 3000, ANSWER = 1000, SEQ = PROMPT + ANSWER;
+const KV_SEQ = SEQ * KV_MB / 1000;               // 1 GB per sequence at full length
+const MEM = 80, BW = 3, TFLOPS = 1000;           // per GPU: GB of memory, TB/s, TFLOP/s (peak)
+const NODE = 8, LINK = 400;                      // GPUs per node; GB/s per GPU on the links inside a node
+const HID = 8192, LAYERS = 80, ARS = 2 * LAYERS; // hidden size; TP all-reduces twice per layer
+const TTFT_T = 500, TPOT_T = 50;                 // latency targets, ms
+const RATE = 50;                                 // requests per second
+const LONG = 30000;                              // a long prompt, in tokens
+const EXPERTS = 256, TOPK = 8, SHARE = EXPERTS / TOPK;   // mixture-of-experts: each expert sees one token in 32
+
+const BAL = TFLOPS / BW;                         // 333 FLOPs per byte: the GPU's balance point
+const PF_GS = 2 * PARAMS * PROMPT / (TFLOPS * 1e12);     // 0.42 GPU-seconds of compute per prompt, at peak
+const DEC1 = W / BW;                             // ms to read 140 GB at 3 TB/s (GB ÷ TB/s = ms)
+const TPS = [1, 2, 4, 8];
+const free = t => MEM - W / t;                   // GB per GPU left after the weights
+const seqs = t => (free(t) > 0 ? free(t) * t / KV_SEQ : 0);   // full-length sequences per instance
+const perGpu = t => seqs(t) / t;
+const arMs = (t, tok) => (t > 1 ? ARS * 2 * (t - 1) / t * tok * HID * BYTES / (LINK * 1e9) * 1000 : 0);   // ring all-reduce, bandwidth term only
+const pfC = t => PF_GS / t * 1000, pfA = t => arMs(t, PROMPT), pfT = t => pfC(t) + pfA(t);   // ms per prompt
+const pfGS = t => pfT(t) * t / 1000;             // GPU-seconds per prompt
+const longS = t => 2 * PARAMS * LONG / (TFLOPS * 1e12) / t;  // seconds of compute alone, long prompt
+const FULL = MEM / BW;                           // ms to read a full GPU once: 26.7
+const stepMs = t => FULL + arMs(t, seqs(t));     // decode step with the cache full
+const tokS = t => perGpu(t) / stepMs(t) * 1000;  // tokens per second per GPU
+const PF_TP = 2, DEC_TP = 8;                     // what the example picks
+const pfCap = 1000 / pfT(PF_TP);                 // prompts per second per prefill instance
+const decCap = seqs(DEC_TP) / (ANSWER * stepMs(DEC_TP) / 1000);   // requests per second per decode instance
+const pfInst = RATE / pfCap, decInst = RATE / decCap;
+const pfGpus = pfInst * PF_TP, decGpus = decInst * DEC_TP;
+const XFER_GB = PROMPT * KV_MB / 1000, XFER = XFER_GB * RATE;      // 0.75 GB per request; GB/s between the pools
+const perExp = seqs(DEC_TP) / SHARE;             // tokens per expert per step from one decode instance
+const needTok = SHARE * BAL;                     // tokens per step for every expert to reach the balance point
+const needGpus = needTok / perGpu(DEC_TP);
+const pfPerExp = PROMPT / SHARE, pfPrompts = Math.ceil(BAL / pfPerExp);
+
+const cm = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const r0 = v => cm(Math.round(v));
+const f1 = v => (Math.round(v * 10) / 10).toFixed(1), f2 = v => (Math.round(v * 100) / 100).toFixed(2);
+const gbs = v => (Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10));   // 70, 17.5, 62.5
+
+/* ---- drawing helpers ---- */
+const frameR = f => `<rect x="${f[0]}" y="${f[1]}" width="${f[2]}" height="${f[3]}" fill="none" stroke="none"/>`;
+/* a framed drawing, drawn where a move by (mx, my, ms) about its frame's centre leaves it */
+function placed(inner, f, mv) {
+  const cx = f[0] + f[2] / 2, cy = f[1] + f[3] / 2;
+  return `<g transform="translate(${cx + mv.mx} ${cy + mv.my}) scale(${mv.ms}) translate(${-cx} ${-cy})">${inner}</g>`;
+}
+const moveTo = (f, g) => ({ mx: g[0] + g[2] / 2 - (f[0] + f[2] / 2), my: g[1] + g[3] / 2 - (f[1] + f[3] / 2), ms: g[2] / f[2] });
+const dl = (o, dd) => (o.s != null ? { ...o, d: (o.d || 0) + dd } : o);
+const fxo = (o, fx) => (o.s != null ? { ...o, fx } : o);
+
+/* a GPU, and an instance: a group of t GPUs that serves one copy of the model */
+const gsq = (x, y, z, o = {}) => B(x, y, z, z, "", { k: "core", r: 4, ...o });
+const instW = t => t * 26 + 12;
+function inst(x, y, t, o = {}) {
+  let s = B(x, y, instW(t), 38, "", { k: o.ghost ? "ghost" : "card", r: 8 });
+  for (let i = 0; i < t; i++) s += o.ghost ? "" : gsq(x + 8 + i * 26, y + 8, 22);
+  if (o.ghost) s += T(x + instW(t) / 2, y + 25, r0(o.ghost * 100) + "%", { size: 14, w: 600, a: "middle", col: "ink3" });
+  const { ghost, ...rest } = o;
+  return G(s, rest);
+}
+
+/* 1 · the two pools: prompt → prefill → KV cache → decode → answer */
+const POOLF = [30, 140, 1140, 220];
+function poolBox(x, name, sub, o) {
+  let s = B(x, 150, 300, 200, "", { k: "panel", r: 16, ...o });
+  s += T(x + 150, 182, name, { f: "disp", size: 23, w: 700, a: "middle", ...o });
+  for (let i = 0; i < 4; i++) s += gsq(x + 33 + i * 62, 208, 48, dl(o, 0.1 + i * 0.06));
+  return s;
+}
+function poolsPic(o = {}) {
+  let s = frameR(POOLF);
+  s += B(40, 205, 150, 80, "prompt", { k: "card", size: 21, sub: cm(PROMPT) + " tokens", ...fxo(o, "rise") });
+  s += AR(196, 245, 254, 245, dl(o, 0.3));
+  s += poolBox(260, "prefill pool", "", dl(o, 0.4));
+  s += AR(566, 245, 634, 245, { col: "amber", ...dl(o, 1.0) });
+  s += T(600, 232, "KV cache", { size: 15, a: "middle", col: "amber-ink", ...dl(o, 1.0) });
+  s += poolBox(640, "decode pool", "", dl(o, 1.3));
+  s += AR(946, 245, 1000, 245, dl(o, 1.8));
+  s += B(1006, 195, 158, 100, "answer", { k: "card", size: 21, sub: [cm(ANSWER) + " tokens,", "one at a time"], ...fxo(dl(o, 1.9), "rise") });
+  return s;
+}
+const latLabels = (o = {}) =>
+  T(410, 318, "time to first token", { size: 18, a: "middle", col: "blue-ink", ...o }) +
+  T(790, 318, "time per output token", { size: 18, a: "middle", col: "blue-ink", ...dl(o, 0.3) });
+const POOL_UP = { mx: 0, my: -156, ms: 0.55 };
+
+/* 2 · the gauge: FLOPs per byte of weights read, on a log scale */
+const GY = 330;
+const gx = v => 150 + Math.log10(v) / 4 * 900;
+function gaugeAxis(o = {}) {
+  let s = L(150, GY, 1050, GY, { col: "line2", sw: 2, ...o });
+  [1, 10, 100, 1000, 10000].forEach(v => {
+    s += L(gx(v), GY - 7, gx(v), GY + 7, { col: "line2", sw: 2, ...o });
+    s += T(gx(v), GY + 30, cm(v), { size: 16, a: "middle", col: "ink3", ...o });
+  });
+  s += T(600, GY + 62, "FLOPs per byte of weights read", { size: 17, a: "middle", col: "ink3", ...o });
+  return s;
+}
+function gaugeBal(o = {}) {
+  return L(gx(BAL), GY - 74, gx(BAL), GY + 8, { col: "amber", sw: 2.5, dash: true, ...o }) +
+    T(gx(BAL), GY - 88, "GPU balance: " + r0(BAL), { size: 18, w: 600, a: "middle", col: "amber-ink", ...o }) +
+    T(gx(BAL) - 18, GY - 34, "← waits on memory", { size: 17, a: "end", col: "ink2", ...dl(o, 0.3) }) +
+    T(gx(BAL) + 18, GY - 34, "waits on compute →", { size: 17, col: "ink2", ...dl(o, 0.3) });
+}
+const dotP = (o = {}) => circ(gx(PROMPT), GY, 12, { col: "blue", ...o });
+const dotD = (o = {}) => circ(gx(1), GY, 12, { col: "orange", ...o });
+
+/* 3–7 · memory per GPU: one row per TP size */
+const MX0 = 200, SC = 6, RH = 44;
+const RY = { 1: 110, 2: 200, 4: 290, 8: 380 };
+const MEMF = [100, 78, 960, 362];
+function memRow(y, t, o = {}) {
+  const w = W / t, inside = Math.min(w, MEM);
+  let s = T(MX0 - 16, y + 29, t === 1 ? "1 GPU" : "TP" + t, { f: "disp", size: 22, w: 700, a: "end", ...o });
+  s += T(MX0 + MEM * SC, y - 8, MEM + " GB", { size: 14, a: "middle", col: "ink3", ...o });
+  s += B(MX0, y, MEM * SC, RH, "", { k: "card", r: 6, ...o });
+  s += B(MX0, y, inside * SC, RH, (inside * SC > 140 ? "weights " : "") + gbs(w) + " GB", { k: "blue", r: 6, size: 16, ...dl(o, 0.2) });
+  if (w > MEM) {
+    s += B(MX0 + MEM * SC, y, (w - MEM) * SC, RH, gbs(w - MEM) + " GB over", { k: "red", r: 6, size: 16, dash: true, ...dl(o, 0.5) });
+  } else {
+    s += T(MX0 + (w + free(t) / 2) * SC, y + 28, gbs(free(t)) + " GB", { size: 16, w: 600, a: "middle", col: "ink2", ...dl(o, 0.4) });
+  }
+  return s;
+}
+const memRows = (o = {}) => frameR(MEMF) + TPS.map(t => memRow(RY[t], t, o)).join("");
+const THUMB = [40, 72, MEMF[2] * 0.36, MEMF[3] * 0.36];
+const TO_THUMB = moveTo(MEMF, THUMB), FROM_THUMB = { mx: -TO_THUMB.mx, my: -TO_THUMB.my, ms: 1 / TO_THUMB.ms };
+const MB_Y = 440;                                // the one-GPU row, where the batch scene draws it
+
+/* 5–6 · prefill time per prompt, per TP size */
+const CX0 = 260, PXMS = 1.3, CY = { 2: 300, 4: 380, 8: 460 };
+const tx = ms => CX0 + ms * PXMS;
+function prefillChart(o = {}, show = { ar: true, gs: true }) {
+  let s = T(CX0, 262, "compute", { size: 15, col: "ink2", ...o }) + B(CX0 - 22, 250, 14, 14, "", { k: "blue", r: 3, ...o });
+  s += L(CX0, 276, CX0, 516, { col: "line2", sw: 2, ...o });
+  [2, 4, 8].forEach((t, i) => {
+    const y = CY[t];
+    s += T(CX0 - 16, y + 29, "TP" + t, { f: "disp", size: 22, w: 700, a: "end", ...o });
+    s += B(CX0, y, pfC(t) * PXMS, RH, r0(pfC(t)) + " ms", { k: "blue", r: 4, size: 15, ...fxo(dl(o, 0.3 + i * 0.25), "grow-x") });
+  });
+  return s;
+}
+function prefillAr(o = {}) {
+  let s = T(CX0 + 110, 262, "all-reduce", { size: 15, col: "ink2", ...o }) + B(CX0 + 88, 250, 14, 14, "", { k: "orange", r: 3, ...o });
+  [2, 4, 8].forEach((t, i) => {
+    const y = CY[t];
+    s += B(tx(pfC(t)), y, pfA(t) * PXMS, RH, "", { k: "orange", r: 4, ...fxo(dl(o, 0.2 + i * 0.25), "grow-x") });
+    s += T(tx(pfT(t)) + 10, y + 28, r0(pfT(t)) + " ms", { size: 17, w: 600, col: "ink", ...dl(o, 0.5 + i * 0.25) });
+  });
+  return s;
+}
+const gsCol = (o = {}) => T(1100, 262, "GPU·s per prompt", { size: 15, a: "middle", col: "ink3", ...o }) +
+  [2, 4, 8].map((t, i) => T(1100, CY[t] + 29, f2(pfGS(t)), { f: "disp", size: 22, w: 700, a: "middle", col: i ? "orange-ink" : "ink", ...dl(o, 0.9 + i * 0.25) })).join("");
+const target = (o = {}) => L(tx(TTFT_T), 272, tx(TTFT_T), 520, { col: "amber", sw: 2.5, dash: true, ...o }) +
+  T(tx(TTFT_T), 240, "target " + TTFT_T + " ms", { size: 16, w: 600, a: "middle", col: "amber-ink", ...o });
+const copies = (t, n, x, y, label, o = {}) => T(x, y - 10, label, { size: 16, col: "ink2", ...o }) +
+  Array.from({ length: n }, (_, k) => inst(x + k * (instW(t) + 22), y, t, dl(o, 0.2 + k * 0.12))).join("") +
+  T(x + n * (instW(t) + 22) + 4, y + 26, "…", { size: 22, col: "ink3", ...dl(o, 0.2 + n * 0.12) });
+
+/* 8–10 · the decode instance that carries on: TP8 */
+const DI = [60, 484];                             // where the decode scene leaves it
+const DI_UP = [60, 110];                          // where the experts scene puts it
+function decGlyph(x, y, o = {}) {
+  return inst(x, y, DEC_TP, o) + T(x + instW(DEC_TP) / 2, y + 60, r0(seqs(DEC_TP)) + " sequences", { size: 16, a: "middle", col: "ink2", ...o });
+}
+const DIF = [DI[0] - 4, DI[1] - 4, instW(DEC_TP) + 8, 72];
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
+  steps: [
+    "A disaggregated LLM service runs prefill and decode on separate pools of GPUs. This episode asks one question: how do you choose the tensor, data and expert parallel sizes for each pool? To answer it, we follow one model through both pools."
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 180, ["Prefill and decode on separate GPUs:", "how do you choose tensor, data", "and expert parallel sizes for each?"], { f: "disp", size: 50, w: 750, lh: 1.16, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 400, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 460, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 477v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the running example */
+scene({
+  id: "pools", act: 0, title: "One model, served by two pools of GPUs",
+  steps: [
+    "Take one model, served by two pools of GPUs. The prefill pool reads the whole prompt in one pass, builds its KV cache, the keys and values of every prompt token, and produces the first output token. The decode pool takes that cache over and writes the rest of the answer, one token at a time.",
+    "Each pool has its own latency target. Prefill sets the time to first token. Decode sets the time per output token after that. Because the pools are separate, each one can be split across GPUs in its own way.",
+    "The numbers in this example are illustrative round numbers. The model has 70 billion parameters in BF16, so 140 GB of weights, and its KV cache takes 0.25 MB per token. Each request has a 3,000-token prompt and a 1,000-token answer.",
+    "Each GPU has 80 GB of memory, reads it at 3 TB/s and computes 1,000 TFLOP/s, roughly a recent data-centre GPU. Eight GPUs share a node, joined by fast links of 400 GB/s per GPU."
+  ],
+  svg() {
+    let s = poolsPic({ s: 0 });
+    s += latLabels({ s: 1 });
+    s += T(600, 394, "illustrative numbers", { f: "mono", size: 14, col: "ink3", a: "middle", ls: 1.2, s: 2 });
+    s += B(60, 408, 520, 140, "", { k: "card", r: 14, s: 2, fx: "rise" });
+    s += T(84, 438, "model", { f: "mono", size: 14, col: "ink3", s: 2 });
+    s += T(84, 476, W + " GB of weights", { f: "disp", size: 27, w: 700, s: 2, d: 0.2 });
+    s += T(84, 506, PARAMS / 1e9 + " billion parameters × " + BYTES + " bytes (BF16)", { size: 17, col: "ink2", s: 2, d: 0.35 });
+    s += T(84, 532, "KV cache: " + KV_MB + " MB per token", { size: 17, col: "ink2", s: 2, d: 0.5 });
+    s += B(620, 408, 520, 140, "", { k: "card", r: 14, s: 3, fx: "rise" });
+    s += T(644, 438, "GPU", { f: "mono", size: 14, col: "ink3", s: 3 });
+    s += T(644, 476, MEM + " GB · " + BW + " TB/s · " + cm(TFLOPS) + " TFLOP/s", { f: "disp", size: 27, w: 700, s: 3, d: 0.2 });
+    s += T(644, 506, NODE + " GPUs per node, " + LINK + " GB/s links inside it", { size: 17, col: "ink2", s: 3, d: 0.35 });
+    return s;
+  }
+});
+
+/* 2 · compute-bound and memory-bound */
+scene({
+  cont: true, id: "bound", act: 0, title: "Prefill is limited by compute, decode by memory bandwidth",
+  steps: [
+    "The two pools read the same weights, but do very different amounts of work with them. A BF16 weight is 2 bytes and does 2 FLOPs per token, so each byte read does one FLOP for every token that uses it. The GPU can do 333 FLOPs in the time it reads one byte.",
+    "Prefill uses each weight for all 3,000 prompt tokens: 3,000 FLOPs per byte, far past that balance point. So compute sets its time: 0.42 GPU-seconds per prompt, at full speed.",
+    "Decode makes one token per sequence per step, and every step reads all 140 GB of weights. For one sequence that is one FLOP per byte, so the GPU waits on memory: reading 140 GB at 3 TB/s takes 47 ms, for a single token."
+  ],
+  svg() {
+    let s = G(poolsPic() + latLabels(), { m: 0, md: 0.2, ...POOL_UP });
+    s += T(600, 200, "BF16 weight: " + BYTES + " bytes, " + BYTES + " FLOPs per token", { size: 19, a: "middle", col: "ink2", s: 0, d: 0.9 });
+    s += gaugeAxis({ s: 0, d: 1.2 });
+    s += gaugeBal({ s: 0, d: 1.8 });
+    s += dotP({ s: 1, fx: "pop" });
+    s += T(gx(PROMPT), GY + 104, "prefill: " + cm(PROMPT) + " FLOPs per byte", { size: 19, w: 600, a: "middle", col: "blue-ink", s: 1, d: 0.3 });
+    s += T(gx(PROMPT), GY + 130, "compute-bound: " + f2(PF_GS) + " GPU·s per prompt", { size: 17, a: "middle", col: "ink2", s: 1, d: 0.6 });
+    s += dotD({ s: 2, fx: "pop" });
+    s += T(120, GY + 104, "decode, one sequence: 1 FLOP per byte", { size: 19, w: 600, col: "orange-ink", s: 2, d: 0.3 });
+    s += T(120, GY + 130, "memory-bound: " + r0(DEC1) + " ms per token", { size: 17, col: "ink2", s: 2, d: 0.6 });
+    return s;
+  }
+});
+
+/* 3 · decode needs a batch, and the KV cache caps it */
+scene({
+  cont: true, id: "batch", act: 0, title: "Decode needs a large batch, and the KV cache caps it",
+  steps: [
+    "So decode runs many sequences in one batch. One read of the weights then serves them all: each sequence added is one more token per step, without reading the weights again. Up to about 333 sequences, the compute keeps up.",
+    "But each sequence brings its own KV cache. It stays in memory, and every step reads it again. At its full length of 4,000 tokens, that is 1 GB per sequence.",
+    "So the batch can only grow into the memory left after the weights. And on one 80 GB GPU nothing is left: the 140 GB of weights alone do not fit."
+  ],
+  svg() {
+    let g = gaugeAxis() + gaugeBal() + dotP();
+    g += G(dotD(), { m: 0, md: 0.5, mx: gx(BAL) - gx(1) });
+    g += T(gx(BAL) - 40, GY + 104, "batch of B sequences: B FLOPs per byte", { size: 19, w: 600, a: "end", col: "orange-ink", s: 0, d: 1.2 });
+    let s = G(g, { m: 1, my: -190 });
+    s += B(300, 290, 600, 80, "KV cache of one sequence", { k: "amber", size: 21, sub: cm(SEQ) + " tokens × " + KV_MB + " MB = " + KV_SEQ + " GB", s: 1, d: 0.8, fx: "pop" });
+    s += memRow(MB_Y, 1, { s: 2 });
+    s += T(MX0 + MEM * SC + 10, MB_Y + 72, "no room left for the KV cache", { size: 18, col: "red", a: "middle", s: 2, d: 1 });
+    return s;
+  }
+});
+
+/* 4 · fit first: tensor parallelism */
+scene({
+  cont: true, id: "fit", act: 1, title: "Fit first: tensor parallelism splits the weights and the KV cache",
+  steps: [
+    "So for both pools, the first step is to make the model fit. Tensor parallelism splits every weight matrix across a group of GPUs. At TP4, each GPU holds a quarter of every matrix, and a quarter of every sequence's KV cache: its share of the attention heads.",
+    "Here is the memory per GPU, leaving aside the few GB that activations and the runtime need. At TP2, each GPU holds 70 GB of weights and has 10 GB left. At TP4, 35 GB of weights leave 45 GB, and at TP8, 17.5 GB leave 62.5.",
+    "The price is communication. Tensor parallelism all-reduces the activations twice in every layer, and every GPU waits for it. So it stays inside one node's fast links: here, at most eight GPUs."
+  ],
+  svg() {
+    let s = G(memRow(MB_Y, 1), { m: 0, my: RY[1] - MB_Y, md: 0.2 });
+    /* the pictogram: one weight matrix cut into four column strips, one per GPU */
+    s += T(380, 236, "one weight matrix", { size: 17, a: "middle", col: "ink2", s: 0, x: 1, d: 1.0 });
+    s += B(300, 250, 160, 160, "", { k: "ghost", r: 2, s: 0, x: 1, d: 1.0 });
+    for (let k = 0; k < 4; k++) {
+      s += B(620 + k * 120, 280, 100, 100, "", { k: "card", r: 10, s: 0, x: 1, d: 1.3 + k * 0.08 });
+      s += T(670 + k * 120, 404, "GPU " + (k + 1), { size: 15, a: "middle", col: "ink3", s: 0, x: 1, d: 1.3 + k * 0.08 });
+    }
+    for (let k = 0; k < 4; k++) s += G(B(300 + k * 40, 250, 40, 160, "", { k: "blue", r: 2 }), { s: 0, x: 1, d: 1.0, m: 0, md: 1.8 + k * 0.15, mx: 350 + k * 80, my: 0, ms: 0.6 });
+    s += T(850, 266, "TP4", { f: "disp", size: 22, w: 700, a: "middle", s: 0, x: 1, d: 1.3 });
+    s += T(850, 440, "each: ¼ of every matrix, ¼ of every KV cache", { size: 18, a: "middle", col: "blue-ink", s: 0, x: 1, d: 2.6 });
+    [2, 4, 8].forEach((t, i) => { s += memRow(RY[t], t, { s: 1, d: 0.2 + i * 0.5 }); });
+    /* the node: TP stays on its fast links */
+    s += T(600, 462, "TP all-reduce: twice per layer, inside one node", { size: 17, a: "middle", col: "orange-ink", s: 2, d: 0.6 });
+    s += B(220, 474, 760, 74, "", { k: "panel", r: 12, s: 2 });
+    s += T(236, 494, "one node", { f: "mono", size: 13, col: "ink3", s: 2 });
+    s += L(330, 511, 870, 511, { col: "orange", sw: 4, s: 2, d: 0.4, fx: "draw" });
+    for (let k = 0; k < NODE; k++) s += gsq(330 + k * 70, 491, 40, { s: 2, d: 0.1 + k * 0.05 });
+    return s;
+  }
+});
+
+/* 5 · prefill: the smallest TP that meets the target */
+scene({
+  cont: true, id: "prefill", act: 2, title: "Prefill: the smallest TP that meets the first-token target",
+  steps: [
+    "Now the prefill pool. Every size from TP2 up fits, since a prompt's KV cache is small, so the choice is about speed. More GPUs split the compute: a 3,000-token prompt takes 210 ms at TP2, 105 at TP4 and 53 at TP8, at full speed.",
+    "But TP splits the compute, not the all-reduce: each GPU still exchanges at least the whole activation, twice per layer. Unless that is overlapped with compute, it adds 20, 29 and 34 ms. So each step up in TP buys less time and costs more GPU time per prompt: 0.46, 0.54, then 0.70 GPU-seconds.",
+    "Say the target for the first token is 500 ms. TP2 meets it with room to spare for queueing, at the lowest GPU time per prompt. So this prefill pool runs TP2, and more traffic gets more TP2 copies: data parallelism."
+  ],
+  svg() {
+    let s = G(memRows(), { m: 0, md: 0.2, ...TO_THUMB });
+    s += prefillChart({ s: 0, d: 1.0 });
+    s += prefillAr({ s: 1 });
+    s += gsCol({ s: 1 });
+    s += target({ s: 2 });
+    s += circ(tx(pfT(2)) + 108, CY[2] + 22, 13, { col: "green", s: 2, d: 0.6, fx: "pop" }) + CK(tx(pfT(2)) + 108, CY[2] + 22, 13, "paper", { s: 2, d: 0.6 });
+    s += copies(PF_TP, 6, 470, 120, "more traffic: more TP2 copies", { s: 2, d: 1.0 });
+    return s;
+  }
+});
+
+/* 6 · long prompts */
+scene({
+  cont: true, id: "longprompt", act: 2, title: "Long prompts push prefill TP up, then context parallelism",
+  steps: [
+    "Long prompts change that. A 30,000-token prompt needs at least ten times the compute: 2.1 seconds at TP2, and 0.53 even at TP8, over the 500 ms target before any all-reduce. And attention's cost grows with the square of the length.",
+    "So the longest prompts you must serve set the prefill TP, up to the eight GPUs of a node. Past that, context parallelism splits the prompt's tokens across GPUs, even across nodes. Each GPU works on its own chunk of tokens, and for attention only keys and values pass around a ring: little traffic next to the compute of a long prompt."
+  ],
+  svg() {
+    let s = placed(memRows(), MEMF, TO_THUMB);
+    s += prefillChart() + prefillAr() + target();
+    s += circ(tx(pfT(2)) + 108, CY[2] + 22, 13, { col: "green" }) + CK(tx(pfT(2)) + 108, CY[2] + 22, 13, "paper");
+    s += copies(PF_TP, 6, 470, 120, "more traffic: more TP2 copies", { s: 0, x: 1 });
+    /* the long prompt: compute alone, drawn under each bar */
+    s += B(640, 250, 14, 14, "", { k: "red", r: 3, s: 0, d: 0.2 }) + T(662, 262, cm(LONG) + "-token prompt", { size: 15, col: "red-ink", s: 0, d: 0.2 });
+    [2, 4, 8].forEach((t, i) => {
+      const y = CY[t] + 50, end = tx(longS(t) * 1000), cut = end > 1150;
+      const v = longS(t), lab = (v >= 1 ? String(Math.round(v * 100) / 100) : f2(v)) + " s";
+      s += B(CX0, y, (cut ? 1150 : end) - CX0, 18, "", { k: "red", r: 3, s: 0, d: 0.4 + i * 0.3, fx: "grow-x" });
+      s += T(cut ? 1142 : end + 8, y + 14, cut ? lab + " →" : lab, { size: 14, w: 600, a: cut ? "end" : "start", col: "red-ink", s: 0, d: 0.9 + i * 0.3 });
+    });
+    /* context parallelism: the prompt's tokens split across GPUs in two nodes, K and V passed around a ring */
+    s += T(470, 92, "context parallelism", { size: 16, w: 600, col: "ink2", s: 1 });
+    for (let k = 0; k < 4; k++) {
+      s += B(470 + k * 165, 104, 155, 22, "", { k: "red", r: 3, s: 1, d: 0.2 + k * 0.1 });
+      s += AR(547 + k * 165, 130, 547 + k * 165, 150, { s: 1, d: 0.5 + k * 0.1, hs: 8 });
+      s += gsq(527 + k * 165, 152, 40, { s: 1, d: 0.6 + k * 0.1 });
+    }
+    s += B(510, 146, 290, 52, "", { k: "ghost", r: 8, s: 1, d: 0.8 }) + B(840, 146, 290, 52, "", { k: "ghost", r: 8, s: 1, d: 0.8 });
+    [[569, 690], [734, 855], [899, 1020]].forEach(([a, b], i) => {
+      s += AR(a, 172, b, 172, { col: "orange", sw: 2.5, hs: 9, s: 1, d: 1.2 + i * 0.15 });
+      s += T((a + b) / 2, 164, "K, V", { size: 13, a: "middle", col: "orange-ink", s: 1, d: 1.2 + i * 0.15 });
+    });
+    s += ARC([1042, 194, 1042, 216, 547, 216, 547, 196], { col: "orange", sw: 2.5, hs: 9, s: 1, d: 1.7 });
+    return s;
+  }
+});
+
+/* 7 · decode: room for the batch */
+scene({
+  cont: true, id: "decode", act: 3, title: "Decode: a TP that leaves room for a large batch",
+  steps: [
+    "Now the decode pool, where memory decides. Back to the memory per GPU: what is left after the weights holds the batch's KV cache, 1 GB per sequence.",
+    "TP2 leaves room for only 20 sequences per instance, 10 per GPU. TP4 holds 180 sequences, 45 per GPU, and TP8 holds 500, 62.5 per GPU.",
+    "With the cache full, each step reads nearly all 80 GB of each GPU: about 27 ms, inside a 50 ms target for the time per token. So the tokens each GPU makes per second grow with its sequences: TP4 makes about four times as many as TP2.",
+    "TP8 holds 39% more per GPU than TP4, but its all-reduces span eight GPUs, in every layer of every step. So decode takes TP8 here, as long as its all-reduces stay cheap, with TP4 as the candidate to measure it against. More traffic gets more TP8 copies: data parallelism."
+  ],
+  svg() {
+    let s = G(placed(memRows(), MEMF, TO_THUMB), { m: 0, md: 0.2, ...FROM_THUMB });
+    [2, 4, 8].forEach((t, i) => {
+      const y = RY[t], x0 = MX0 + W / t * SC;
+      s += B(x0, y, free(t) * SC, RH, (free(t) * SC > 150 ? "KV cache " : "") + gbs(free(t)) + " GB", { k: "amber", r: 6, size: 15, s: 0, d: 1.3 + i * 0.2, fx: "grow-x" });
+      s += T(720, y + 20, r0(seqs(t)) + " sequences · " + gbs(perGpu(t)) + " per GPU", { size: 18, w: 600, s: 1, d: 0.2 + i * 0.4 });
+      s += T(720, y + 43, cm(Math.round(tokS(t) / 10) * 10) + " tokens/s per GPU", { size: 16, col: "green-ink", s: 2, d: 0.8 + i * 0.3 });
+    });
+    s += T(600, 478, "cache full: each step reads ~" + MEM + " GB per GPU → " + r0(FULL) + " ms, target " + TPOT_T + " ms", { size: 18, a: "middle", col: "ink2", s: 2, x: 3, d: 0.2 });
+    s += B(700, RY[8] - 6, 400, RH + 12, "", { k: "ring-amber", r: 10, s: 3, d: 0.2 });
+    s += T(1100, RY[8] - 14, "+" + r0((perGpu(8) / perGpu(4) - 1) * 100) + "% per GPU over TP4", { size: 15, w: 600, a: "end", col: "amber-ink", s: 3, d: 0.4 });
+    s += decGlyph(DI[0], DI[1], { s: 3, d: 0.6, fx: "rise" });
+    s += T(DI[0] + instW(DEC_TP) + 30, DI[1] - 10, "more traffic: more TP8 copies", { size: 16, col: "ink2", s: 3, d: 0.9 });
+    for (let k = 1; k < 4; k++) s += inst(DI[0] + k * (instW(DEC_TP) + 30), DI[1], DEC_TP, { s: 3, d: 0.9 + k * 0.15 });
+    return s;
+  }
+});
+
+/* 8 · experts: pool many GPUs' batches */
+scene({
+  cont: true, id: "experts", act: 3, title: "With experts, decode spreads them across many GPUs",
+  steps: [
+    "Now take that decode instance of 500 sequences to a mixture-of-experts model. Say each feed-forward layer were 256 experts, with 8 used per token. Then each expert sees one token in 32: only about 16 tokens per step.",
+    "An expert's weights are used well only near the balance point of 333 tokens per read. That takes about 10,700 tokens in every step: at TP8's 62.5 sequences per GPU, about 170 GPUs' worth. So attention runs data-parallel, each GPU with its own sequences and KV cache, and the experts are spread across all of them: expert parallelism.",
+    "An all-to-all sends each token to the GPUs of its 8 experts, and back. Unlike TP's all-reduce, it often crosses nodes: each GPU sends only its own tokens, and the exchange can overlap with another micro-batch's compute.",
+    "Prefill needs much less: one 3,000-token prompt already gives each expert about 94 tokens, and 4 prompts in a step pass the balance point. So prefill pools can use a modest expert-parallel size, and decode pools use a larger one, often several times larger."
+  ],
+  svg() {
+    let s = G(decGlyph(DI[0], DI[1]) + frameR(DIF), { m: 0, md: 0.2, mx: DI_UP[0] - DI[0], my: DI_UP[1] - DI[1] });
+    /* 256 experts: 32 × 8; one token lights 8 of them */
+    const EX = 470, EY = 84, lit = [3, 37, 70, 101, 142, 175, 203, 250];
+    for (let i = 0; i < EXPERTS; i++) {
+      const c = i % 32, r = Math.floor(i / 32), on = lit.includes(i);
+      s += B(EX + c * 20, EY + r * 18, 15, 13, "", { k: on ? "orange" : "tile", r: 2, s: 0, d: on ? 1.6 : 0.8 + c * 0.012 });
+    }
+    s += T(EX, 74, EXPERTS + " experts per layer · " + TOPK + " per token", { size: 16, col: "ink2", s: 0, d: 0.8 });
+    s += T(DI_UP[0] + instW(DEC_TP) / 2, 210, "≈ " + r0(perExp) + " tokens per expert", { size: 18, w: 600, a: "middle", col: "red", s: 0, d: 2.0 });
+    /* many GPUs, each with its own attention batch and a share of the experts */
+    s += T(600, 252, "≈ " + cm(Math.round(needTok / 100) * 100) + " tokens per step → ≈ " + Math.round(needGpus / 10) * 10 + " GPUs", { f: "disp", size: 22, w: 700, a: "middle", s: 1, d: 0.2 });
+    for (let k = 0; k < 11; k++) {
+      const x = 60 + k * 96;
+      s += B(x, 296, 84, 100, "", { k: "card", r: 8, s: 1, d: 0.8 + k * 0.06 });
+      s += B(x + 6, 302, 72, 42, "attention", { k: "blue", r: 5, size: 12, sub: "own KV", s: 1, d: 1.0 + k * 0.06 });
+      s += B(x + 9, 352, 30, 36, "", { k: "orange", r: 4, s: 1, d: 1.6 + k * 0.06 }) + B(x + 45, 352, 30, 36, "", { k: "orange", r: 4, s: 1, d: 1.65 + k * 0.06 });
+    }
+    s += T(1120, 352, "…", { size: 28, a: "middle", col: "ink3", s: 1, d: 1.9 });
+    s += B(300, 270, 14, 14, "", { k: "blue", r: 3, s: 1, d: 2.2 }) + T(322, 282, "attention: data parallel", { size: 16, w: 600, col: "blue-ink", s: 1, d: 2.2 });
+    s += B(640, 270, 14, 14, "", { k: "orange", r: 3, s: 1, d: 2.4 }) + T(662, 282, "experts: expert parallel", { size: 16, w: 600, col: "orange-ink", s: 1, d: 2.4 });
+    /* the all-to-all */
+    [[0, 3], [1, 6], [2, 9], [4, 8], [5, 10], [7, 2]].forEach(([a, b], i) => {
+      const xa = 102 + a * 96, xb = 102 + b * 96, h = 22 + Math.abs(b - a) * 4;
+      s += ARC([xa, 398, xa, 398 + h, xb, 398 + h, xb, 400], { col: "orange", sw: 2, hs: 9, s: 2, d: 0.2 + i * 0.12 });
+    });
+    s += T(600, 488, "all-to-all: each token to its experts' GPUs, and back", { size: 17, a: "middle", col: "orange-ink", s: 2, d: 1.0 });
+    s += B(90, 504, 495, 48, "prefill: ≈ " + r0(pfPerExp) + " per expert from one prompt → modest EP", { k: "blue", r: 10, size: 16, s: 3, fx: "rise" });
+    s += B(615, 504, 495, 48, "decode: ≈ " + r0(perExp) + " per expert from one instance → wide EP", { k: "orange", r: 10, size: 16, s: 3, d: 0.3, fx: "rise" });
+    return s;
+  }
+});
+
+/* 9 · how many of each */
+scene({
+  cont: true, id: "ratio", act: 4, title: "The pool sizes follow the lengths and the request rate",
+  steps: [
+    "Back to our dense model, and one last question: how many instances of each? A TP2 prefill instance takes 230 ms per prompt: about 4.4 prompts per second. A TP8 decode instance holds 500 sequences for 1,000 steps of 32 ms: about 15 requests per second.",
+    "Say 50 requests arrive per second. At full load that is 23 GPUs of prefill and 26 of decode, plus headroom, since prompts that wait in a queue add to the time to first token. Longer prompts shift GPUs toward prefill, longer answers toward decode.",
+    "Each request's KV cache, 0.75 GB, then crosses the network between the pools: 37.5 GB per second at this rate. It leaves prefill split two ways and must arrive split eight ways, so the transfer re-splits it.",
+    "These estimates assume full speed and leave out queueing and uneven lengths, so they only narrow the candidates: prefill at TP2 or TP4, decode at TP4 or TP8, and a range of pool sizes. Run each with real traffic, and keep the one that serves the most requests per GPU while both latency targets hold."
+  ],
+  svg() {
+    const D0 = [672, 186];
+    let s = B(50, 96, 510, 330, "", { k: "panel", r: 16, s: 0 }) + B(640, 96, 510, 330, "", { k: "panel", r: 16, s: 0 });
+    s += G(decGlyph(DI_UP[0], DI_UP[1]) + frameR([DI_UP[0] - 4, DI_UP[1] - 4, DIF[2], DIF[3]]), { m: 0, md: 0.5, mx: D0[0] - DI_UP[0], my: D0[1] - DI_UP[1] });
+    s += T(70, 128, "prefill pool · TP" + PF_TP, { f: "disp", size: 22, w: 700, s: 0 }) + T(660, 128, "decode pool · TP" + DEC_TP, { f: "disp", size: 22, w: 700, s: 0 });
+    s += T(70, 156, r0(pfT(PF_TP)) + " ms per prompt → " + f1(pfCap) + " prompts/s each", { size: 16, col: "ink2", s: 0, d: 0.6 });
+    s += T(660, 156, r0(stepMs(DEC_TP)) + " ms × " + cm(ANSWER) + " steps → " + r0(decCap) + " requests/s each", { size: 16, col: "ink2", s: 0, d: 1.2 });
+    s += T(600, 78, RATE + " requests per second, at full load", { size: 17, w: 600, a: "middle", s: 1 });
+    const nP = Math.ceil(pfInst), nD = Math.ceil(decInst);
+    /* whole instances, and the last one only partly used at this rate */
+    for (let k = 0; k < nP; k++) s += inst(76 + (k % 4) * 118, 186 + Math.floor(k / 4) * 58, PF_TP, { s: k ? 1 : 0, d: k ? 0.2 + k * 0.08 : 0.4, fx: k ? undefined : "pop", ghost: k === nP - 1 ? pfInst - (nP - 1) : 0 });
+    for (let k = 1; k < nD; k++) s += inst(D0[0] + (k % 2) * 238, D0[1] + Math.floor(k / 2) * 92, DEC_TP, { s: 1, d: 0.6 + k * 0.15, ghost: k === nD - 1 ? decInst - (nD - 1) : 0 });
+    s += T(305, 404, "≈ " + r0(pfGpus) + " GPUs", { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 1.4 });
+    s += T(895, 404, "≈ " + r0(decGpus) + " GPUs", { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 1.6 });
+    s += AR(562, 300, 638, 300, { col: "amber", sw: 3, s: 2 });
+    s += T(600, 286, XFER_GB + " GB", { size: 14, w: 600, a: "middle", col: "amber-ink", s: 2, d: 0.3 });
+    s += T(600, 324, f1(XFER) + " GB/s", { size: 14, w: 600, a: "middle", col: "amber-ink", s: 2, d: 0.5 });
+    s += T(600, 344, "÷" + PF_TP + " → ÷" + DEC_TP, { size: 14, a: "middle", col: "ink2", s: 2, d: 0.8 });
+    [["prefill TP2", "blue"], ["prefill TP4", "blue"], ["decode TP4", "orange"], ["decode TP8", "orange"], ["pool sizes", "card"]].forEach(([l, k], i) => {
+      s += B(70 + i * 214, 448, 196, 44, l, { k, r: 22, size: 17, s: 3, d: 0.1 + i * 0.1, fx: "pop" });
+    });
+    s += T(600, 530, "keep: most requests per GPU with both targets met", { size: 18, w: 600, a: "middle", col: "green-ink", s: 3, d: 0.9 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "takeaways", act: 5, title: "Choose each pool from its own bottleneck and its own target",
+  steps: [
+    "So, back to the question. Decide each pool separately, from its own bottleneck and its own latency target. First make it fit: weights plus KV cache set the smallest tensor- or expert-parallel size, and tensor parallelism stays inside a node.",
+    "Then prefill, limited by compute, takes the smallest TP that meets the time to first token, more for long prompts, and context parallelism past a node. Decode, limited by memory, takes a TP that leaves room for a large batch, and for experts, a wide expert-parallel group with data-parallel attention.",
+    "Last, data-parallel copies and the size of each pool follow the lengths and the request rate. Then benchmark the candidates, and keep the one that serves the most requests per GPU within both targets."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["Make it fit first.", "Weights plus KV cache set the smallest TP or EP; TP stays inside a node.", "blue"],
+      ["Size each pool from its own bottleneck.", "Prefill: smallest TP meeting the first-token target. Decode: room for a big batch; wide EP.", "orange"],
+      ["Then add copies, size the pools, measure.", "DP and pool sizes follow the traffic; keep the most requests per GPU.", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+/* The narration says numbers too: each step must say exactly the numbers computed for it (digits only;
+   a number glued to a letter, as in TP8 or BF16, is a name, not a number). Runs on both languages. */
+(function checkNarration() {
+  const need = {
+    start: [[]],
+    pools: [[], [], [PARAMS / 1e9, W, KV_MB, cm(PROMPT), cm(ANSWER)], [MEM, BW, cm(TFLOPS), LINK]],
+    bound: [[BYTES, BYTES, r0(BAL)], [cm(PROMPT), f2(PF_GS)], [W, BW, r0(DEC1)]],
+    batch: [[r0(BAL)], [cm(SEQ), KV_SEQ], [MEM, W]],
+    fit: [[], [gbs(W / 2), gbs(free(2)), gbs(W / 4), gbs(free(4)), gbs(W / 8), gbs(free(8))], []],
+    prefill: [[cm(PROMPT), r0(pfC(2)), r0(pfC(4)), r0(pfC(8))], [r0(pfA(2)), r0(pfA(4)), r0(pfA(8)), f2(pfGS(2)), f2(pfGS(4)), f2(pfGS(8))], [TTFT_T]],
+    longprompt: [[cm(LONG), f1(longS(2)), f2(longS(8)), TTFT_T], []],
+    decode: [[KV_SEQ], [r0(seqs(2)), gbs(perGpu(2)), r0(seqs(4)), gbs(perGpu(4)), r0(seqs(8)), gbs(perGpu(8))], [MEM, r0(FULL), TPOT_T], [r0((perGpu(8) / perGpu(4) - 1) * 100)]],
+    experts: [[EXPERTS, TOPK, SHARE, r0(seqs(DEC_TP)), r0(perExp)], [r0(BAL), cm(Math.round(needTok / 100) * 100), gbs(perGpu(DEC_TP)), Math.round(needGpus / 10) * 10], [TOPK], [cm(PROMPT), r0(pfPerExp), pfPrompts]],
+    ratio: [[r0(pfT(PF_TP)), f1(pfCap), r0(seqs(DEC_TP)), cm(ANSWER), r0(stepMs(DEC_TP)), r0(decCap)], [RATE, r0(pfGpus), r0(decGpus)], [XFER_GB, f1(XFER)], []],
+    takeaways: [[], [], []]
+  };
+  const norm = v => String(v).replace(/,/g, "");
+  const said = t => { const out = []; const re = /(?:^|[^A-Za-z0-9.])(\d[\d,]*(?:\.\d+)?)/g; let m; while ((m = re.exec(t))) out.push(norm(m[1].replace(/,$/, ""))); return out; };
+  const bad = [];
+  SCENES.forEach(sc => {
+    const want = need[sc.id];
+    if (!want || want.length !== sc.steps.length) { bad.push(sc.id + ': no number list for every step'); return; }
+    sc.steps.forEach((t, k) => {
+      const uniq = xs => [...new Set(xs)].sort().join(" ");
+      const a = uniq(said(t)), b = uniq(want[k].map(norm));
+      if (a !== b) bad.push(`${sc.id}-${k}: says [${a}], computed [${b}]`);
+    });
+  });
+  /* the claims the narration makes in words */
+  if (Math.round(tokS(4) / tokS(2)) !== 4) bad.push('TP4 makes about four times TP2\'s tokens per GPU');
+  if (!(pfT(2) < TTFT_T && longS(8) * 1000 > TTFT_T && LONG / PROMPT === 10)) bad.push('TTFT claims');
+  if (!(FULL < TPOT_T && stepMs(DEC_TP) < TPOT_T && tokS(8) > tokS(4) && pfGS(2) < pfGS(4))) bad.push('decode claims');
+  if (!(W > MEM && W / 2 < MEM && seqs(DEC_TP) > BAL && seqs(4) < BAL)) bad.push('fit claims');
+  if (bad.length) { if (typeof window === "undefined") throw new Error('narration disagrees: ' + bad.join("; ")); else console.error('narration disagrees:', bad); }
+})();
+
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["Waiting at a collective", "Tensor parallelism", "Expert parallelism", "Telling them apart", "Fixing each one", "The answer"];
+const RAIL = ["Waiting", "Tensor", "Expert", "Tell apart", "Fix", "Answer"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The example is made up: four GPUs, four steps, times in ms. */
+const GPUS = [0, 1, 2, 3];
+const nf = v => String(+v.toFixed(2));                    // 12.5 -> "12.5", 10 -> "10"
+const msL = v => nf(v) + " ms";
+const sum = a => a.reduce((x, y) => x + y, 0);
+const late = c => c.indexOf(Math.max(...c));              // the GPU that finishes computing last
+const COLL = 1.5;                                          // the collective's own transfer, once every GPU has joined
+const W1 = [9.5, 11, 12.5, 10];                            // any four compute times, to show the wait
+const M1 = Math.max(...W1), INC1 = W1.map(v => M1 - v + COLL);   // what a profiler shows as time in the collective
+// tensor parallel: every GPU multiplies all of the step's tokens by its quarter of the weights
+const TPTOK = [4000, 3200, 4800, 3600];                    // tokens in each of four steps
+const TPRATE = 2.5;                                        // ms per 1000 tokens for a quarter of the layer, healthy GPU
+const SPEED = 0.8, SLOW = 2;                               // GPU 2 runs at 80% of the others' speed
+const TPC = TPTOK.map(n => GPUS.map(g => n * TPRATE / 1000 / (g === SLOW ? SPEED : 1)));
+const TP1 = TPC[0], TPW = Math.max(...TP1) - TP1[0];       // step 1, and how long the healthy GPUs wait
+const EXTRA = (1 / SPEED - 1) * 100;                       // percent more time for the same work
+// expert parallel: eight experts, two per GPU, one expert per token; tokens per expert in four steps
+const EPRATE = 10;                                         // ms per 1000 tokens, the same on every GPU
+const TOTAL = 4000, NEXP = 8, EVEN = TOTAL / GPUS.length;
+const MOVE = [[450, 450, 880, 520, 500, 500, 350, 350], [520, 480, 430, 420, 400, 400, 560, 790],
+              [820, 480, 450, 450, 520, 480, 420, 380], [430, 420, 500, 450, 650, 800, 380, 370]];   // the popular expert changes
+const STAY = [[480, 500, 470, 500, 600, 800, 330, 320], [520, 480, 430, 420, 600, 750, 420, 380],
+              [470, 480, 450, 450, 580, 720, 400, 450], [430, 420, 500, 450, 650, 800, 380, 370]];   // expert 5 stays popular
+const HOT = 5, HG = Math.floor(HOT / 2);                   // the popular expert, and the GPU that holds it
+const perGpu = ex => GPUS.map(g => ex[2 * g] + ex[2 * g + 1]);
+const epC = ex => perGpu(ex).map(n => n * EPRATE / 1000);
+const MOVEC = MOVE.map(epC), STAYC = STAY.map(epC), EP1 = MOVEC[0], TOK1 = perGpu(MOVE[0]);
+const EPW = EP1.map(v => Math.max(...EP1) - v);            // how long each GPU waits in step 1
+// the first all-to-all, in dots of 100 tokens: row = the GPU a token starts on, column = the GPU of its expert
+const DOT = 100, DM = [[3, 3, 2, 2], [2, 4, 3, 1], [2, 3, 3, 2], [2, 4, 2, 2]];
+// the fixes, on step 1 of the stay-popular pattern
+const EX = STAY[0], GT = perGpu(EX), RG = GT.indexOf(Math.min(...GT));   // RG: the GPU with the most room
+const CF = 1.25, CAP = TOTAL / NEXP * CF, DROP = EX[HOT] - CAP, GT_CAP = GT[HG] - DROP;
+const HALF = EX[HOT] / 2, GT_REP = GT.map((n, g) => g === HG ? n - HALF : g === RG ? n + HALF : n);
+
+/* the timeline: one row per GPU */
+const TX0 = 310, PX = 42, RY = [140, 235, 330, 425], BH = 20;
+const tx = t => TX0 + t * PX;
+const dur = c => Math.max(...c) + COLL;
+const stg = (o, i, k = 0.12) => (o.s != null ? { ...o, d: (o.d || 0) + i * k } : o);   // stagger entrances
+// a bar whose stroke width is set on the rect, so a bar drawn small matches a big one scaled down
+const bar = (x, y, w, h, k, z, o = {}) =>
+  `<g${at(o, "k-" + k)}><rect x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" width="${+w.toFixed(2)}" height="${+h.toFixed(2)}" rx="${+(4 * z).toFixed(2)}" style="stroke-width:${+(1.5 * z).toFixed(2)}px"/></g>`;
+const BIG = { x: tx, y: g => RY[g], z: 1 };
+function stepBars(c, t0 = 0, oc = {}, ow = {}, ox = {}, geo = BIG) {   // compute, then waiting in the collective, then its transfer
+  const M = Math.max(...c), z = geo.z, h = 2 * BH * z, X = geo.x;
+  let s = "";
+  c.forEach((v, g) => {
+    const y = geo.y(g) - BH * z;
+    s += bar(X(t0), y, X(t0 + v) - X(t0), h, "solid-blue", z, stg(oc, g));
+    if (M - v > 1e-9) s += bar(X(t0 + v), y, X(t0 + M) - X(t0 + v), h, "amber", z, stg(ow, g));
+    s += bar(X(t0 + M), y, X(t0 + M + COLL) - X(t0 + M), h, "solid-ink", z, stg(ox, g));
+  });
+  return s;
+}
+const cLab = (c, o = {}) => c.map((v, g) => T(tx(v) - 10, RY[g] + 7, msL(v), { a: "end", size: 19, w: 700, col: "paper", ...stg(o, g) })).join("");
+const wLab = (c, o = {}) => {
+  const M = Math.max(...c);
+  return c.map((v, g) => M - v > 1e-9 ? T(tx((v + M) / 2), RY[g] + 6, nf(M - v), { a: "middle", size: 17, w: 700, col: "amber-ink", ...stg(o, g) }) : "").join("");
+};
+const syncL = (M, o = {}) => L(tx(M), 106, tx(M), 452, { col: "ink3", dash: true, ...o }) + T(tx(M), 96, "last GPU joins", { a: "middle", size: 16, col: "ink3", ...o });
+function axis(o = {}) {
+  let s = L(tx(0), 468, tx(16), 468, { col: "line2", ...o });
+  [0, 5, 10, 15].forEach(t => { s += L(tx(t), 462, tx(t), 474, { col: "line2", ...o }) + T(tx(t), 494, String(t), { a: "middle", size: 16, col: "ink3", ...o }); });
+  return s + T(tx(16) + 8, 494, "ms", { size: 16, col: "ink3", ...o });
+}
+function legend(o = [{}, {}, {}]) {
+  const it = (x, k, label, oo) => G(B(x, 51, 18, 18, "", { k, r: 3 }) + T(x + 26, 66, label, { size: 17, col: "ink2" }), oo);
+  return it(310, "solid-blue", "compute", o[0]) + it(430, "amber", "waiting", o[1]) + it(545, "solid-ink", "data transfer", o[2]);
+}
+const chips = (o = {}) => GPUS.map(g => B(40, RY[g] - 30, 130, 60, "GPU " + g, { k: "card", size: 21, ...stg(o, g, 0.1) })).join("");
+const slowMark = (o = {}) => G(P(`M34 ${RY[SLOW] - 36}h142v72h-142z`, { col: "orange", sw: 3 }) +
+  T(240, RY[SLOW] + 6, `${nf(SPEED * 100)}% speed`, { a: "middle", size: 17, w: 700, col: "orange-ink" }), o);
+const VANISH = { m: 0, ms: 0.01, md: 0.1 }, OUT_R = { m: 0, mx: 1250, md: 0.1 }, OUT_L = { m: 0, mx: -1250, md: 0.1 };
+
+/* scene 1's picture, as it ends */
+const incCol = (o = k => ({})) => T(1085, 100, "in the collective", { a: "middle", size: 18, col: "ink2", ...o(0) }) +
+  GPUS.map(g => T(1085, RY[g] + 8, msL(INC1[g]), { a: "middle", size: 24, w: 700, col: g === late(W1) ? "orange" : "ink", ...o(g + 1) })).join("");
+const stepSpan = (o = {}) => L(tx(0), 516, tx(M1 + COLL), 516, { col: "ink2", sw: 2, ...o }) + L(tx(0), 508, tx(0), 524, { col: "ink2", sw: 2, ...o }) +
+  L(tx(M1 + COLL), 508, tx(M1 + COLL), 524, { col: "ink2", sw: 2, ...o }) +
+  T(tx((M1 + COLL) / 2), 545, `one step: ${nf(M1)} + ${nf(COLL)} = ${nf(M1 + COLL)} ms`, { a: "middle", size: 18, w: 600, ...o });
+const scene1End = () => legend() + axis() + stepBars(W1) + cLab(W1) + syncL(M1) + incCol() + stepSpan();
+
+/* tensor parallelism: the same tokens times a quarter of the weights, then an all-reduce */
+const SUB = ["₀", "₁", "₂", "₃"];
+function tpDiagram(live) {
+  const o = (step, d, more = {}) => (live ? { s: step, d, ...more } : {});
+  let s = "";
+  GPUS.forEach(g => {
+    const x0 = 420 + g * 60, y0 = 30, x1 = 390, y1 = RY[g] - 28;
+    if (live) s += G(B(x0, y0, 60, 56, "W" + SUB[g], { k: "blue", r: 6, size: 21 }), { s: 0, d: 0.6, fx: "pop", m: 0, mx: x1 - x0, my: y1 - y0, md: 1.5 + g * 0.15 });
+    else s += B(x1, y1, 60, 56, "W" + SUB[g], { k: "blue", r: 6, size: 21 });
+  });
+  if (live) s += T(680, 66, "one layer's weights, in four slices", { size: 19, col: "ink2", s: 0, x: 1, d: 0.8 });
+  GPUS.forEach(g => {
+    const y = RY[g] - 28;
+    s += B(200, y, 140, 56, "tokens", { k: "card", size: 19, ...o(1, 0.1 + g * 0.1, { fx: "pop" }) });
+    s += T(365, RY[g] + 10, "×", { f: "disp", size: 30, a: "middle", ...o(1, 0.5) });
+    s += T(475, RY[g] + 10, "=", { f: "disp", size: 30, a: "middle", ...o(1, 0.7) });
+    s += B(500, y, 150, 56, "partial sum", { k: "blue", size: 19, ...o(1, 0.9 + g * 0.1, { fx: "pop" }) });
+  });
+  s += T(600, 520, "same tokens, same shapes: equal work", { f: "disp", size: 24, w: 700, a: "middle", ...o(1, 1.5) });
+  s += B(745, 110, 130, 345, ["all-", "reduce"], { k: "solid-ink", size: 22, ...o(2, 0.6, { fx: "pop" }) });
+  GPUS.forEach(g => {
+    s += AR(655, RY[g], 740, RY[g], { col: "ink3", ...o(2, 0.2) });
+    s += AR(880, RY[g], 950, RY[g], { col: "ink3", ...o(2, 1.1) });
+    s += B(955, RY[g] - 28, 170, 56, "full output", { k: "green", size: 19, ...o(2, 1.4 + g * 0.1, { fx: "pop" }) });
+  });
+  s += T(810, 96, "the GPUs meet here", { a: "middle", size: 18, col: "ink2", ...o(2, 0.9) });
+  return s;
+}
+
+/* scene 3's picture, as it ends */
+const causes = (o = i => ({})) =>
+  T(925, 150, "same work, more time:", { size: 18, w: 700, col: "orange-ink", ...o(0) }) +
+  B(925, 170, 245, 66, "lower clock", { k: "orange", size: 20, sub: "heat or power limit", ...o(1) }) +
+  B(925, 250, 245, 66, "a failing part", { k: "orange", size: 20, ...o(2) }) +
+  B(925, 330, 245, 66, "busy host CPU", { k: "orange", size: 20, sub: "kernels launch late", ...o(3) });
+const sameTok = (o = {}) => T(310, 100, `every GPU: the same ${TPTOK[0]} tokens`, { size: 18, col: "ink2", ...o });
+const scene3End = () => legend() + axis() + sameTok() + stepBars(TP1) + cLab(TP1) + syncL(Math.max(...TP1)) + wLab(TP1) + causes();
+
+/* expert parallelism: two experts per GPU, tokens as dots of 100 */
+const GCOL = ["blue", "green", "amber", "ink3"], GK = ["blue", "green", "amber", "tile"];
+const experts = (o = {}) => GPUS.map(g => [0, 1].map(j =>
+  B(190 + j * 54, RY[g] - 22, 46, 44, "E" + (2 * g + j), { k: GK[g], size: 17, r: 8, ...stg(o, 2 * g + j, 0.06) })).join("")).join("");
+const DOTS = (() => {
+  const out = [], fill = [0, 0, 0, 0];
+  DM.forEach((row, r) => {
+    const left = row.slice(), seq = [];
+    const turn = [[0, 1, 2, 3], [2, 0, 3, 1], [1, 3, 0, 2], [3, 2, 1, 0]][r];   // a different order on each GPU
+    while (seq.length < sum(row)) turn.forEach(g => { if (left[g] > 0) { seq.push(g); left[g]--; } });
+    seq.forEach((g, j) => out.push({ r, j, g, k: fill[g]++ }));
+  });
+  return out;
+})();
+const srcX = j => 330 + j * 24, dstX = k => 640 + k * 24;
+const tokL = n => n + " tokens";
+const counts = (o = {}) => GPUS.map(g => T(1170, RY[g] + 7, tokL(TOK1[g]), { a: "end", size: 20, w: 600, ...stg(o, g, 0.12) })).join("");
+const dotsEnd = () => DOTS.map(q => circ(dstX(q.k), RY[q.g], 9, { col: GCOL[q.g] })).join("") +
+  T(330, 96, "each GPU's own tokens", { size: 18, col: "ink2" }) + T(640, 96, "after the all-to-all", { size: 18, col: "ink2" });
+const evenX = tx(EVEN * EPRATE / 1000);
+const evenL = (o = {}) => L(evenX, 106, evenX, 452, { col: "green", dash: true, ...o }) + T(evenX, 96, `even share: ${EVEN} tokens`, { a: "middle", size: 16, col: "green-ink", ...o });
+const countRing = (o = {}) => P(`M1036 ${RY[late(EP1)] - 22}h140v44h-140z`, { col: "orange", sw: 2.5, ...o });
+
+/* the small traces: four steps of each group, drawn at one third of the timeline's size */
+const FR = { x: 300, y: 110, w: 700, h: 345 }, SC = 0.4, FCX = FR.x + FR.w / 2, FCY = FR.y + FR.h / 2;
+const bigFrame = `<rect x="${FR.x}" y="${FR.y}" width="${FR.w}" height="${FR.h}" fill="none"/>`;
+const TR0 = 120, TPY = 152, EPY = 376, SROW = (RY[1] - RY[0]) * SC, SPX = PX * SC;
+const trMx = TR0 - (FCX + (TX0 - FCX) * SC), trMy = y0 => y0 - (FCY + (RY[0] - FCY) * SC);
+// the big timeline's geometry scaled by SC about the frame's centre and moved so row 0 lands at y0
+const smallGeo = y0 => ({ x: t => FCX + (tx(t) - FCX) * SC + trMx, y: g => FCY + (RY[g] - FCY) * SC + trMy(y0), z: SC });
+const starts = cs => cs.map((c, k) => sum(cs.slice(0, k).map(dur)));
+const trace = (cs, y0, os = []) => { const t0 = starts(cs); return cs.map((c, k) => os[k] === null ? "" : G(stepBars(c, t0[k], {}, {}, {}, smallGeo(y0)), os[k] || {})).join(""); };
+function lateMarks(cs, y0, yl, o = {}) {
+  const t0 = starts(cs);
+  let s = "";
+  cs.forEach((c, k) => {
+    const g = late(c), x = TR0 + t0[k] * SPX, y = y0 + g * SROW, h = 2 * BH * SC, w = c[g] * SPX;
+    s += P(`M${(x - 3).toFixed(1)} ${(y - h / 2 - 3).toFixed(1)}h${(w + 6).toFixed(1)}v${(h + 6).toFixed(1)}h${(-w - 6).toFixed(1)}z`, { col: "orange", sw: 2.5, ...stg(o, k, 0.35) });
+    s += T(TR0 + (t0[k] + dur(c) / 2) * SPX, yl, "GPU " + g, { a: "middle", size: 15, w: 700, col: "orange-ink", ...stg(o, k, 0.35) });
+  });
+  return s;
+}
+const STEPL = ["step 1", "step 2", "step 3", "step 4"];
+const stepLabels = (cs, y, o = {}) => starts(cs).map((t, k) => T(TR0 + (t + dur(cs[k]) / 2) * SPX, y, STEPL[k], { a: "middle", size: 15, col: "ink3", ...stg(o, k, 0.3) })).join("");
+const gpuLabels = (y0, o = {}) => GPUS.map(g => T(105, y0 + g * SROW + 5, "GPU " + g, { a: "end", size: 15, col: "ink2", ...o })).join("");
+const groupTitle = (title, y0, o = {}) => T(30, y0 - 40, title, { size: 19, w: 700, ...o });
+const TPT = "tensor parallel", EPT = "expert parallel", LATEY = 146;
+const record = (o = {}) => T(1170, 66, "recorded per GPU, per step: compute · wait · tokens", { a: "end", size: 16, col: "ink2", ...o });
+const tpTrack = () => groupTitle(TPT, TPY) + gpuLabels(TPY) + stepLabels(TPC, TPY - 22) + trace(TPC, TPY) + lateMarks(TPC, TPY, TPY + LATEY);
+const epFrame = () => groupTitle(EPT, EPY) + gpuLabels(EPY) + stepLabels(MOVEC, EPY - 22);
+
+/* compute time against tokens, one point per GPU per step */
+const SY0 = 470, SH = 330, SW = 400, YMAX = 16;
+const PTP = { x0: 150, xmax: 5000, ticks: [0, 2500, 5000] }, PEP = { x0: 690, xmax: 1600, ticks: [0, 800, 1600] };
+const sx = (p, n) => p.x0 + n / p.xmax * SW, sy = v => SY0 - v / YMAX * SH;
+function panel(p, title, o = {}) {
+  let s = T(p.x0, 100, title, { size: 20, w: 700, ...o });
+  s += L(p.x0, SY0, p.x0 + SW + 10, SY0, { col: "line2", ...o }) + L(p.x0, SY0, p.x0, SY0 - SH - 10, { col: "line2", ...o });
+  p.ticks.forEach(n => { s += T(sx(p, n), SY0 + 24, String(n), { a: "middle", size: 15, col: "ink3", ...o }); });
+  [0, YMAX / 2, YMAX].forEach(v => { s += T(p.x0 - 10, sy(v) + 5, v === YMAX ? `${YMAX} ms` : String(v), { a: "end", size: 15, col: "ink3", ...o }); });
+  return s + T(p.x0 + SW / 2, SY0 + 50, "tokens on this GPU", { a: "middle", size: 16, col: "ink2", ...o });
+}
+const rateLine = (p, rate, o = {}) => L(sx(p, 0), sy(0), sx(p, p.xmax), sy(p.xmax * rate / 1000), { col: "ink3", sw: 2, ...o });
+const PTS_TP = TPC.flatMap((c, k) => GPUS.map(g => ({ n: TPTOK[k], v: c[g], g })));
+const PTS_EP = STAY.flatMap((ex, k) => GPUS.map(g => ({ n: perGpu(ex)[g], v: STAYC[k][g], g })));
+const points = (p, pts, o = {}) => pts.map((q, i) => circ(sx(p, q.n), sy(q.v), 7, { col: q.g === SLOW ? "orange" : "blue", ...stg(o, i, 0.04) })).join("");
+const tpNote = (o = {}) => T(165, 140, `GPU ${SLOW}: ${nf(EXTRA)}% more time, same tokens`, { size: 17, w: 700, col: "orange-ink", ...o });
+const epNote = (o = {}) => T(705, 140, `${EPRATE} ms per 1000 tokens on every GPU`, { size: 17, w: 700, col: "blue-ink", ...o });
+const tpPanel = () => panel(PTP, "tensor parallel") + rateLine(PTP, TPRATE) + points(PTP, PTS_TP) + tpNote();
+const epPanel = () => panel(PEP, "expert parallel") + rateLine(PEP, EPRATE) + points(PEP, PTS_EP) + epNote();
+// the tensor-parallel panel, shrunk into the left column for the hardware checks
+const TPF = { x: 90, y: 80, w: 480, h: 450 }, TPS = 0.7, TPX = 30, TPYT = 140;
+const tpfr = `<rect x="${TPF.x}" y="${TPF.y}" width="${TPF.w}" height="${TPF.h}" fill="none"/>`;
+const TPMX = TPX - (TPF.x + TPF.w / 2 - TPF.w * TPS / 2), TPMY = TPYT - (TPF.y + TPF.h / 2 - TPF.h * TPS / 2);
+const tpThumb = () => `<g transform="translate(${((TPF.x + TPF.w / 2) * (1 - TPS) + TPMX).toFixed(3)} ${((TPF.y + TPF.h / 2) * (1 - TPS) + TPMY).toFixed(3)}) scale(${TPS})">${tpfr + tpPanel()}</g>`;
+const CHECKS = ["clocks, and why the driver lowered them", "temperature and power draw", "error counters: ECC memory, Xid",
+  "links: NVLink and PCIe width and speed", "per-rank logs, e.g. a straggler detector", "then drain or replace the GPU"];
+const gpuCard = (o = {}) => B(400, 100, 770, 64, `GPU ${SLOW}: same work, ${nf(EXTRA)}% more time`, { k: "orange", size: 22, ...o });
+const checkRow = (i, o = {}) => G(B(400, 186 + i * 58, 770, 48, CHECKS[i], { k: "card", size: 19, a: "start", pad: 52 }) + circ(426, 210 + i * 58, 7, { col: "orange" }), o);
+
+/* tokens per expert, stacked by GPU */
+const SUBI = `<tspan dy="6" font-size="15">i</tspan><tspan dy="-6"> </tspan>`;
+const COLX = [250, 470, 690, 910], CW = 140, YB = 470, PXT = 0.22;
+const segY = (base, n) => YB - (base + n) * PXT;
+const seg = (g, base, n, label, sub, k, o = {}) => B(COLX[g], segY(base, n), CW, n * PXT, label, { k, size: 18, sub, ss: 16, r: 4, ...o });
+const colTot = (g, n, o = {}) => T(COLX[g] + CW / 2, segY(0, n) - 12, String(n), { a: "middle", size: 22, w: 700, ...o });
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  steps: [
+    "This episode asks one question. A step of a training or inference job is slow, and the trace shows one GPU finishing late while the others wait. The model uses both tensor parallelism and expert parallelism. Which one is unbalanced, and how can you tell from measurements?"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 200, ["A step is slow and", "one GPU is behind:", "tensor or expert parallelism?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · a collective waits for the last GPU */
+scene({
+  id: "wait", act: 0, title: "A collective waits for the slowest GPU",
+  steps: [
+    "Start with what every parallel step has in common. Each GPU computes its share, then all of them meet in a collective, such as an all-reduce or an all-to-all. Here four GPUs finish computing after 9.5, 11, 12.5 and 10 milliseconds.",
+    "A collective can't finish until every GPU has joined it. So the GPUs that finish early sit inside it, waiting for GPU 2.",
+    "A profiler counts that waiting as time spent in the collective. So the late GPU shows the least of it, 1.5 milliseconds, while GPU 0 shows 4.5. The step lasts as long as the slowest GPU's compute, plus the collective itself."
+  ],
+  svg() {
+    let s = chips({ s: 0, fx: "pop" });
+    s += legend([{ s: 0, d: 0.4 }, { s: 1, d: 0.5 }, { s: 1, d: 1.1 }]);
+    s += axis({ s: 0, d: 0.4 });
+    s += stepBars(W1, 0, { s: 0, d: 0.7, fx: "grow-x" }, { s: 1, d: 0.6, fx: "grow-x" }, { s: 1, d: 1.2, fx: "grow-x" });
+    s += cLab(W1, { s: 0, d: 1.4 });
+    s += syncL(M1, { s: 1, d: 0.2 });
+    s += incCol(k => ({ s: 2, d: 0.2 + k * 0.15 }));
+    s += stepSpan({ s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 2 · tensor parallelism: equal work by construction */
+scene({
+  cont: true, id: "tp", act: 1, title: "Tensor parallelism gives every GPU the same work",
+  steps: [
+    "Which GPU is late, and why, depends on how the work was split. Tensor parallelism splits each weight matrix of a layer into slices, one per GPU: here, four quarters.",
+    "Every GPU gets the same tokens and multiplies them by its own slice. The shapes are the same on every GPU, so the work is equal by construction.",
+    "Each GPU now holds only part of the result, so an all-reduce adds the parts together, and that all-reduce is where the GPUs meet. In Megatron-LM's layout, a transformer layer needs two of them in the forward pass and two in the backward pass."
+  ],
+  svg() {
+    let s = chips();
+    s += G(scene1End(), OUT_R);
+    s += tpDiagram(true);
+    return s;
+  }
+});
+
+/* 3 · a tensor-parallel straggler */
+scene({
+  cont: true, id: "tp-straggler", act: 1, title: "With equal work, a late GPU is a slow GPU",
+  steps: [
+    "Put four tensor-parallel GPUs on that timeline. This step has 4000 tokens, and a healthy GPU needs 10 milliseconds for its share. Say GPU 2 runs at 80 percent of the others' speed: it needs 12.5.",
+    "The other three wait 2.5 milliseconds in the all-reduce. The work is the same on every GPU, so the data can't be the cause. The cause is GPU 2 itself.",
+    "Equal work can take longer on one GPU for a few reasons: heat or a power limit has lowered its clock, a part is failing, or its host CPU is busy and launches kernels late. Each of these stays with that GPU or its node, so the same GPU is late step after step."
+  ],
+  svg() {
+    let s = chips();
+    s += G(tpDiagram(false), OUT_R);
+    s += legend([{ s: 0, d: 0.7 }, { s: 1, d: 0.5 }, { s: 1, d: 1.1 }]);
+    s += axis({ s: 0, d: 0.7 }) + sameTok({ s: 0, d: 0.9 });
+    s += stepBars(TP1, 0, { s: 0, d: 1.1, fx: "grow-x" }, { s: 1, d: 0.6, fx: "grow-x" }, { s: 1, d: 1.2, fx: "grow-x" });
+    s += cLab(TP1, { s: 0, d: 1.9 });
+    s += slowMark({ s: 0, d: 2.3, fx: "pop" });
+    s += syncL(Math.max(...TP1), { s: 1, d: 0.2 }) + wLab(TP1, { s: 1, d: 1.4 });
+    s += causes(i => ({ s: 2, d: 0.2 + i * 0.35, fx: "rise" }));
+    return s;
+  }
+});
+
+/* 4 · expert parallelism: tokens go to their experts */
+scene({
+  cont: true, id: "ep", act: 2, title: "Expert parallelism sends each token to its expert's GPU",
+  steps: [
+    "Now the same four GPUs run a mixture-of-experts layer with expert parallelism. Each GPU holds two of the eight experts, and starts with its own 1000 tokens.",
+    "A router picks an expert for each token, shown here by the color of the GPU that holds it. In this example each token goes to one expert; many models send each token to several, and then each copy counts.",
+    "An all-to-all sends every token to the GPU that holds its expert. Now the GPUs hold 900, 1400, 1000 and 700 tokens. A GPU's work is the number of tokens it received, and the router decides that."
+  ],
+  svg() {
+    let s = chips();
+    s += G(scene3End(), OUT_R) + G(slowMark(), VANISH);
+    s += experts({ s: 0, d: 0.6, fx: "pop" });
+    s += T(330, 96, "each GPU's own tokens", { size: 18, col: "ink2", s: 0, d: 1.0 });
+    DOTS.forEach((q, i) => {
+      s += circ(srcX(q.j), RY[q.r], 9, { col: "line2", s: 0, x: 1, d: 1.1 + q.j * 0.03 + q.r * 0.05, fx: "pop" });
+      s += G(circ(srcX(q.j), RY[q.r], 9, { col: GCOL[q.g] }), { s: 1, d: 0.2 + i * 0.03, fx: "pop", m: 2, mx: dstX(q.k) - srcX(q.j), my: RY[q.g] - RY[q.r], md: 0.3 + i * 0.025 });
+    });
+    s += T(640, 96, "after the all-to-all", { size: 18, col: "ink2", s: 2, d: 0.2 });
+    s += counts({ s: 2, d: 1.9 });
+    return s;
+  }
+});
+
+/* 5 · expert-parallel imbalance: time follows tokens */
+scene({
+  cont: true, id: "ep-imbalance", act: 2, title: "In expert parallelism, compute time follows the token count",
+  steps: [
+    "Put these four on the same timeline. All four run at the same speed, 10 milliseconds per 1000 tokens, so their compute times are 9, 14, 10 and 7 milliseconds.",
+    "After the experts run, a second all-to-all sends the results back, and it can't finish until GPU 1 is done. So the other three wait in it, GPU 3 for 7 milliseconds.",
+    "Nothing is wrong with GPU 1. The router sent it 1400 tokens, against an even share of 1000, and its time grew with them."
+  ],
+  svg() {
+    let s = chips() + counts();
+    s += G(experts(), VANISH) + G(dotsEnd(), { m: 0, my: -560, md: 0.1 });
+    s += legend([{ s: 0, d: 0.7 }, { s: 1, d: 0.5 }, { s: 1, d: 1.1 }]);
+    s += axis({ s: 0, d: 0.7 });
+    s += stepBars(EP1, 0, { s: 0, d: 1.0, fx: "grow-x" }, { s: 1, d: 0.6, fx: "grow-x" }, { s: 1, d: 1.2, fx: "grow-x" });
+    s += cLab(EP1, { s: 0, d: 1.8 });
+    s += syncL(Math.max(...EP1), { s: 1, d: 0.2 }) + wLab(EP1, { s: 1, d: 1.4 });
+    s += evenL({ s: 2, d: 0.3 }) + countRing({ s: 2, d: 1.0 });
+    return s;
+  }
+});
+
+/* 6 · four steps of each group */
+scene({
+  cont: true, id: "compare", act: 3, title: "Over several steps, one lag stays on a GPU and the other moves with the tokens",
+  steps: [
+    "One step can't tell these two cases apart, so record several. For each GPU and each step, record three numbers: compute time, time waiting in the collective, and tokens received. Here are four steps of each group.",
+    "Mark the late GPU in each step. In the tensor-parallel group it is GPU 2 every time, though every step has a different batch.",
+    "In the expert-parallel group it moves with the batch: GPU 1, then GPU 3, then GPU 0, then GPU 2. Each time, it is the GPU that received the most tokens."
+  ],
+  svg() {
+    let s = legend();
+    s += G(chips(), { m: 0, mx: -400, md: 0.1 }) + G(counts() + countRing(), { m: 0, mx: 400, md: 0.1 });
+    s += G(bigFrame + stepBars(EP1), { m: 0, mx: trMx, my: trMy(EPY), ms: SC, md: 0.4 });
+    s += G(axis(), VANISH) + cLab(EP1, VANISH) + wLab(EP1, VANISH) + syncL(Math.max(...EP1), VANISH) + evenL(VANISH);
+    s += groupTitle(TPT, TPY, { s: 0, d: 1.2 }) + gpuLabels(TPY, { s: 0, d: 1.2 }) + stepLabels(TPC, TPY - 18, { s: 0, d: 1.4 });
+    s += groupTitle(EPT, EPY, { s: 0, d: 1.3 }) + gpuLabels(EPY, { s: 0, d: 1.3 }) + stepLabels(MOVEC, EPY - 18, { s: 0, d: 1.4 });
+    s += trace(TPC, TPY, [0, 1, 2, 3].map(k => ({ s: 0, d: 1.5 + k * 0.3 })));
+    s += trace(MOVEC, EPY, [null, 1, 2, 3].map(k => (k === null ? null : { s: 0, d: 1.6 + k * 0.3 })));
+    s += record({ s: 0, d: 2.8 });
+    s += lateMarks(TPC, TPY, TPY + LATEY, { s: 1, d: 0.3 });
+    s += lateMarks(MOVEC, EPY, EPY + LATEY, { s: 2, d: 0.3 });
+    return s;
+  }
+});
+
+/* 7 · time per token */
+scene({
+  cont: true, id: "per-token", act: 3, title: "Time per token separates routing from a slow GPU",
+  steps: [
+    "But which GPU is late is not proof. Some experts stay popular over many steps, which is why expert load balancers can plan from past counts. Say expert 5, on GPU 2, is popular in every batch: now GPU 2 is late in every step of both groups.",
+    "So compare each GPU's compute time with the tokens it processed, one point per GPU per step.",
+    "In the expert-parallel group, every point lies on one line: 10 milliseconds per 1000 tokens on every GPU, GPU 2 included. GPU 2 is late only because it has more tokens.",
+    "In the tensor-parallel group, all four GPUs process the same tokens, yet GPU 2's points sit above the line: 25 percent more time for the same work. That is a slow GPU."
+  ],
+  svg() {
+    let tr = legend() + record() + tpTrack() + epFrame();
+    tr += G(trace(MOVEC, EPY) + lateMarks(MOVEC, EPY, EPY + LATEY), OUT_R);
+    tr += trace(STAYC, EPY, [0, 1, 2, 3].map(k => ({ s: 0, d: 0.9 + k * 0.25 })));
+    tr += lateMarks(STAYC, EPY, EPY + LATEY, { s: 0, d: 1.9 });
+    tr += T(200, EPY - 40, `say expert ${HOT}, on GPU ${HG}, is popular in every step`, { size: 16, w: 700, col: "orange-ink", s: 0, d: 0.7 });
+    let s = G(tr, { m: 1, my: -640, md: 0.1 });
+    s += panel(PTP, "tensor parallel", { s: 1, d: 0.8 }) + panel(PEP, "expert parallel", { s: 1, d: 1.0 });
+    s += rateLine(PEP, EPRATE, { s: 2, d: 0.2, fx: "draw" }) + points(PEP, PTS_EP, { s: 2, d: 0.6 }) + epNote({ s: 2, d: 1.6 });
+    s += rateLine(PTP, TPRATE, { s: 3, d: 0.2, fx: "draw" }) + points(PTP, PTS_TP, { s: 3, d: 0.6 }) + tpNote({ s: 3, d: 1.6 });
+    return s;
+  }
+});
+
+/* 8 · fixing a slow GPU */
+scene({
+  cont: true, id: "fix-gpu", act: 4, title: "A slow GPU is fixed on the GPU, not in the router",
+  steps: [
+    "That is the hardware case, and moving tokens won't fix it: GPU 2 already has the same work as the others. The fix is to find out why that one GPU is slow.",
+    "Check its clocks, and the reasons the driver reports for lowering them, such as a thermal slowdown or a power cap. Check its temperature and power draw.",
+    "Check its error counters, such as ECC memory errors and the driver's Xid errors. Check its links too: an NVLink or PCIe link running below its normal width or speed slows every collective that crosses it.",
+    "Some frameworks report this per rank. Megatron-Core's straggler detector, for example, measures each rank's timing, power, temperature and clock, and logs which ranks are fastest and slowest. Once found, the GPU is drained or replaced."
+  ],
+  svg() {
+    let s = G(epPanel(), { m: 0, mx: 700, md: 0.1 });
+    s += G(tpfr + tpPanel(), { m: 0, mx: TPMX, my: TPMY, ms: TPS, md: 0.3 });
+    s += gpuCard({ s: 0, d: 1.2, fx: "rise" });
+    s += checkRow(0, { s: 1, d: 0.2, fx: "rise" }) + checkRow(1, { s: 1, d: 1.6, fx: "rise" });
+    s += checkRow(2, { s: 2, d: 0.2, fx: "rise" }) + checkRow(3, { s: 2, d: 1.6, fx: "rise" });
+    s += checkRow(4, { s: 3, d: 0.2, fx: "rise" }) + checkRow(5, { s: 3, d: 2.4, fx: "rise" });
+    return s;
+  }
+});
+
+/* 9 · fixing routing imbalance */
+scene({
+  cont: true, id: "fix-routing", act: 4, title: "Routing imbalance is fixed in the router or the placement",
+  steps: [
+    "In the routing case the GPUs are fine, so the fix is to change where the tokens go. Here is one step's count for each of the eight experts, stacked by GPU. Expert 5 got 800 tokens, so GPU 2 has 1400, against an even share of 1000.",
+    "During training, the usual fix is an auxiliary load-balancing loss that teaches the router to spread tokens out. The Switch Transformer's version is smallest when every expert gets an equal share of the tokens and of the router's probability. DeepSeek-V3 relies mainly on a routing bias for each expert instead, nudged up or down, and keeps only a very small auxiliary loss.",
+    "A capacity factor caps what each expert takes in one step. With a factor of 1.25, each expert takes at most 625 tokens. Expert 5's other 175 tokens skip the expert and continue through the residual connection, so GPU 2 drops to 1225 tokens, but those tokens miss this layer's expert.",
+    "In serving, a third fix is an expert-placement load balancer, such as DeepSeek's EPLB: it copies popular experts and re-places them, using token counts from the past. Copy expert 5 to GPU 3 and split its tokens: GPU 2 has 1000 and GPU 3 has 1050."
+  ],
+  svg() {
+    let s = G(tpThumb() + gpuCard() + [0, 1, 2, 3, 4, 5].map(i => checkRow(i)).join(""), OUT_L);
+    const o0 = (i, more = {}) => ({ s: 0, d: 0.7 + i * 0.12, fx: "grow-y", ...more });
+    s += L(230, YB, 1070, YB, { col: "line2", s: 0, d: 0.6 });
+    GPUS.forEach(g => {
+      const lo = 2 * g, hi = 2 * g + 1;
+      s += seg(g, 0, EX[lo], "E" + lo, String(EX[lo]), "tile", o0(lo));
+      if (hi !== HOT) s += seg(g, EX[lo], EX[hi], "E" + hi, String(EX[hi]), "tile", o0(hi));
+      s += T(COLX[g] + CW / 2, 500, "GPU " + g, { a: "middle", size: 18, col: "ink2", s: 0, d: 0.6 });
+    });
+    // expert 5: whole (steps 0-1), capped (step 2), split into two copies (step 3)
+    s += seg(HG, EX[HOT - 1], EX[HOT], "E" + HOT, String(EX[HOT]), "orange", o0(HOT, { x: 2 }));
+    s += seg(HG, EX[HOT - 1], CAP, "E" + HOT, String(CAP), "orange", { s: 2, x: 3 });
+    s += G(seg(HG, EX[HOT - 1] + CAP, DROP, String(DROP), null, "red", {}), { s: 2, x: 3, d: 0.3, fx: "pop", m: 2, mx: COLX[RG] - COLX[HG] + 10, md: 1.2 });
+    s += seg(HG, EX[HOT - 1], HALF, "E" + HOT, String(HALF), "orange", { s: 3 });
+    s += G(seg(HG, EX[HOT - 1] + HALF, HALF, "E" + HOT + " copy", String(HALF), "orange", {}), { s: 3, fx: "pop", m: 3, mx: COLX[RG] - COLX[HG], my: segY(GT[RG], HALF) - segY(EX[HOT - 1] + HALF, HALF), md: 0.5 });
+    // totals per GPU
+    GPUS.forEach(g => {
+      if (g === HG) s += colTot(g, GT[g], { s: 0, x: 2, d: 1.6 }) + colTot(g, GT_CAP, { s: 2, x: 3, d: 2.3, col: "orange-ink" }) + colTot(g, GT_REP[g], { s: 3, d: 1.6, col: "green-ink" });
+      else if (g === RG) s += colTot(g, GT[g], { s: 0, x: 3, d: 1.6 }) + colTot(g, GT_REP[g], { s: 3, d: 1.6, col: "green-ink" });
+      else s += colTot(g, GT[g], { s: 0, d: 1.6 });
+    });
+    s += L(230, segY(0, EVEN), 1056, segY(0, EVEN), { col: "green", dash: true, s: 0, d: 1.9 });
+    s += T(222, segY(0, EVEN) - 5, ["even share", String(EVEN)], { a: "end", size: 16, lh: 1.2, col: "green-ink", s: 0, d: 2.0 });
+    // step 1: an auxiliary loss
+    s += T(250, 112, `aux loss = α · N · Σ f${SUBI}· P${SUBI}`, { f: "mono", size: 22, raw: true, s: 1, x: 2, d: 0.3 });
+    s += T(250, 142, "smallest when the load is even", { size: 17, col: "ink2", s: 1, x: 2, d: 1.2 });
+    s += AR(COLX[HG] + CW + 18, segY(0, GT[HG]) + 6, COLX[HG] + CW + 18, segY(0, EVEN) - 6, { col: "blue", s: 1, x: 2, d: 1.6 });
+    s += AR(COLX[RG] + CW + 12, segY(0, GT[RG]) - 6, COLX[RG] + CW + 12, segY(0, EVEN) + 8, { col: "blue", s: 1, x: 2, d: 1.8 });
+    // step 2: a capacity factor
+    s += T(250, 112, `capacity factor ${nf(CF)}: at most ${CAP} per expert`, { size: 20, w: 700, s: 2, x: 3, d: 0.2 });
+    s += T(250, 142, "extra tokens skip the expert", { size: 17, col: "ink2", s: 2, x: 3, d: 0.5 });
+    s += L(COLX[HG] - 10, segY(EX[HOT - 1], CAP), COLX[HG] + CW + 10, segY(EX[HOT - 1], CAP), { col: "red", dash: true, sw: 2.5, s: 2, x: 3, d: 0.6 });
+    s += T(COLX[HG] + CW + 16, segY(EX[HOT - 1], CAP) + 22, `cap ${CAP}`, { size: 16, w: 700, col: "red-ink", s: 2, x: 3, d: 0.7 });
+    s += T(COLX[RG] + 10 + CW / 2, segY(EX[HOT - 1] + CAP, DROP) - 10, `${DROP} dropped`, { a: "middle", size: 17, w: 700, col: "red-ink", s: 2, x: 3, d: 2.1 });
+    // step 3: copy the popular expert
+    s += T(250, 112, "serving: copy popular experts, e.g. EPLB", { size: 20, w: 700, s: 3, d: 0.2 });
+    s += T(250, 142, "placed using past token counts", { size: 17, col: "ink2", s: 3, d: 0.5 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "answer", act: 5, title: "Time that follows the tokens is routing; a GPU slow at equal work is hardware",
+  steps: [
+    "So, back to the question. If the late GPU is the one with the most tokens, and every GPU spends the same time per token, expert parallelism is unbalanced: fix the routing or the placement.",
+    "If the late GPU is slower at the same work, it is a slow GPU. Tensor parallelism shows this most plainly, because its work is equal by construction; a slow GPU in an expert-parallel group also sits above the line.",
+    "To tell them apart, record compute time, collective wait and tokens for every GPU at every step, and compare time per token. Which GPU is late is not enough, because a popular expert can keep the same GPU late too."
+  ],
+  svg() {
+    let s = "";
+    [
+      ["More tokens, same time per token: expert routing.", "Fix the router or the expert placement.", "blue"],
+      ["Same work, more time: a slow GPU.", "Check its clocks, heat, error counters and links.", "orange"],
+      ["Record compute, wait and tokens per GPU, per step.", "Which GPU is late is not enough: divide time by tokens.", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+/* The narration states numbers too: check each against the value computed above, and check the example's claims. */
+(function checkNarration() {
+  const step = (id, k) => SCENES.find(x => x.id === id).steps[k];
+  const num = t => new RegExp("(^|[^\\d.])" + t.replace(/\./g, "\\.") + "(?![\\d]|\\.\\d)");
+  const inOrder = (str, parts) => { let i = 0; for (const p of parts) { const j = str.indexOf(p, i); if (j < 0) return false; i = j + p.length; } return true; };
+  const need = [
+    ["wait", 0, W1.map(nf)], ["wait", 2, [nf(INC1[late(W1)]), nf(INC1[0])]],
+    ["tp-straggler", 0, [String(TPTOK[0]), nf(TP1[0]), nf(SPEED * 100), nf(TP1[SLOW])]], ["tp-straggler", 1, [nf(TPW)]],
+    ["ep", 0, [String(EVEN)]], ["ep", 2, TOK1.map(String)],
+    ["ep-imbalance", 0, [String(EPRATE), "1000", ...EP1.map(nf)]], ["ep-imbalance", 1, [nf(EPW[3])]],
+    ["ep-imbalance", 2, [String(TOK1[late(EP1)]), String(EVEN)]],
+    ["per-token", 0, [String(HOT)]], ["per-token", 2, [String(EPRATE), "1000"]], ["per-token", 3, [nf(EXTRA)]],
+    ["fix-routing", 0, [String(HOT), String(EX[HOT]), String(GT[HG]), String(EVEN)]],
+    ["fix-routing", 2, [nf(CF), String(CAP), String(DROP), String(GT_CAP)]],
+    ["fix-routing", 3, [String(HOT), String(GT_REP[HG]), String(GT_REP[RG])]]
+  ];
+  const bad = [];
+  need.forEach(([id, k, ts]) => ts.forEach(t => { if (!num(t).test(step(id, k))) bad.push(`${id} ${k}: ${t}`); }));
+  const g = n => "GPU " + n;
+  const lateMove = MOVEC.map(late);
+  [["wait", 1, [g(late(W1))]], ["tp-straggler", 0, [g(SLOW)]], ["ep-imbalance", 1, [g(late(EP1)), g(3)]],
+   ["compare", 1, [g(SLOW)]], ["compare", 2, lateMove.map(g)], ["per-token", 0, [g(HG)]],
+   ["fix-routing", 0, [g(HG)]], ["fix-routing", 3, [g(RG), g(HG), g(RG)]]].forEach(([id, k, ps]) => {
+    if (!inOrder(step(id, k), ps)) bad.push(`${id} ${k}: ${ps.join(", ")}`);
+  });
+  const claims = [
+    [MOVE.concat(STAY).every(r => sum(r) === TOTAL), "tokens-per-step"],
+    [TPC.every(c => late(c) === SLOW), "tp-late-gpu-fixed"],
+    [new Set(lateMove).size === 4 && lateMove.every((x, k) => perGpu(MOVE[k]).indexOf(Math.max(...perGpu(MOVE[k]))) === x), "ep-late-gpu-moves"],
+    [STAYC.every(c => late(c) === HG) && STAY.every(r => r.indexOf(Math.max(...r)) === HOT), "ep-hot-expert-stays"],
+    [MOVEC.every((c, k) => dur(c) === dur(STAYC[k])), "same-step-lengths"],
+    [DM.every(r => sum(r) * DOT === EVEN) && GPUS.every(c => sum(DM.map(r => r[c])) * DOT === TOK1[c]), "dots-match-counts"],
+    [INC1[late(W1)] === Math.min(...INC1) && late(EPW) === 3, "late-gpu-waits-least"],
+    [EX.every((n, i) => i === HOT || n <= CAP) && RG === 3 && Math.max(...GT_REP) < GT[HG], "cap-and-copy"],
+    [TR0 + sum(MOVEC.map(dur)) * SPX < 1170 && TR0 + sum(TPC.map(dur)) * SPX < 1170, "traces-fit"]
+  ];
+  claims.forEach(([ok, what]) => { if (!ok) bad.push("claim: " + what); });
+  if (bad.length) { if (typeof window === "undefined") throw new Error(`narration disagrees: ${bad.join("; ")}`); else console.error(`narration disagrees`, bad); }
+})();
+
+return SCENES;
+})()
+];
+
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("qv-stage"), tabs = $("qv-tabs"), dots = $("qv-dots");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let ci = 0, fi = 0, playing = !reduce, timer = 0;
+  const flat = [];
+  SPEC.chapters.forEach((c, i) => c.frames.forEach((f, j) => flat.push([i, j])));
+  function draw(sc, from, to) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("class", "active");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.innerHTML = `<g>${sc.svg()}</g>`;
+    const items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    const set = k => items.forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        el.classList.toggle("on", (d.s == null || +d.s <= k) && (d.x == null || k < +d.x));
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+      if (d.count != null) el.textContent = d.fmt.replace("{}", Number(d.count).toLocaleString("en-US", { minimumFractionDigits: +(d.dec || 0), maximumFractionDigits: +(d.dec || 0) }));
+    });
+    set(from);
+    stage.replaceChildren(svg);
+    if (reduce) set(to); else requestAnimationFrame(() => requestAnimationFrame(() => set(to)));
+  }
+  function show(i, j) {
+    ci = i; fi = j;
+    const c = SPEC.chapters[i], f = c.frames[j];
+    const sc = SCENES_BY[i].find(s => s.id === f.scene);
+    const prev = j > 0 ? c.frames[j - 1] : null;
+    const from = prev && prev.scene === f.scene && prev.step < f.step ? prev.step : -1;
+    draw(sc, from, f.step);
+    $("qv-title").textContent = f.title;
+    $("qv-say").textContent = f.say;
+    $("qv-full").href = c.href;
+    [...tabs.children].forEach((b, k) => k === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"));
+    dots.replaceChildren(...c.frames.map((_, k) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = k + 1; b.setAttribute("aria-label", `${UI.next} ${k + 1}`);
+      if (k === j) b.setAttribute("aria-current", "true");
+      b.onclick = () => { stop(); show(i, k); };
+      return b;
+    }));
+    const n = flat.findIndex(([a, b]) => a === i && b === j);
+    $("qv-count").textContent = `${n + 1} ${UI.of} ${flat.length}`;
+    arm();
+  }
+  function step(d) { const n = flat.findIndex(([a, b]) => a === ci && b === fi); const [i, j] = flat[(n + d + flat.length) % flat.length]; show(i, j); }
+  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(22000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
+  function stop() { playing = false; clearTimeout(timer); $("qv-play").textContent = UI.play; }
+  $("qv-play").textContent = playing ? UI.pause : UI.play;
+  $("qv-play").onclick = () => { if (playing) stop(); else { playing = true; $("qv-play").textContent = UI.pause; step(1); } };
+  $("qv-prev").onclick = () => { stop(); step(-1); };
+  $("qv-next").onclick = () => { stop(); step(1); };
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { stop(); step(1); }
+    else if (e.key === "ArrowLeft") { stop(); step(-1); }
+    else if (e.key === "p" || e.key === "P") $("qv-play").click();
+  });
+  SPEC.chapters.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = c.label;
+    b.onclick = () => { stop(); show(i, 0); };
+    tabs.appendChild(b);
+  });
+  show(0, 0);
+})();
+
+</script>
+</body>
+</html>

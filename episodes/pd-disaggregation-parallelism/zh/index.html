@@ -1,0 +1,1572 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？ · Infra 201</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="PD 分离的 LLM 服务里，prefill 组和 decode 组的张量、数据、专家并行各该怎么选。">
+<meta property="og:title" content="prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？">
+<meta property="og:description" content="一个模型，两组 GPU：先装得下，再按各自的瓶颈（prefill 看算力，decode 看显存）和各自的延迟目标定并行规模。一段带配音的动画讲解。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --f-body:"Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,"PingFang SC","Noto Sans SC",monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a href="../../../">← Infra 201</a>
+  <span class="meta"><span class="date">2026 年 12 月</span><nav class="lang" aria-label="Language"><a href="../" lang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a></nav></span>
+</header>
+<main>
+  <section class="player" id="player" aria-label="prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？动画讲解">
+    <nav class="rail" id="rail" aria-label="场景"></nav>
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="下一句" aria-describedby="narr">
+      <div class="tick" id="tick"></div>
+      <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
+      <div class="hint" id="hint">点击继续 →</div>
+      <p class="narr" id="narr" aria-hidden="true"></p>
+    </div>
+    <div class="below">
+      <div class="cap">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h2 id="title"></h2>
+        <p class="sr" id="narrFull" aria-live="polite"></p>
+      </div>
+      <div class="ctrl">
+        <button id="prev" type="button" aria-label="上一句"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
+        <button id="next" type="button" aria-label="下一句"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="snd" type="button" aria-label="声音开" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button id="fs" type="button" aria-label="全屏" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="count" id="count"></span>
+      </div>
+      <p class="rotate">把手机横过来，画面更大。滑动或点击逐步播放。</p>
+      <p class="keys"><kbd>→</kbd> 或点击：下一句 &nbsp;·&nbsp; <kbd>←</kbd> 上一句 &nbsp;·&nbsp; <kbd>P</kbd> 播放或暂停 &nbsp;·&nbsp; <kbd>M</kbd> 声音开关 &nbsp;·&nbsp; <kbd>C</kbd> 字幕开关 &nbsp;·&nbsp; <kbd>F</kbd> 全屏</p>
+    </div>
+  </section>
+  <div class="after">
+    <footer class="foot">
+      <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
+      <a href="../../../">Infra 201</a>
+    </footer>
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["两个阶段，两种瓶颈", "先装得下", "prefill 这一组", "decode 这一组", "定规模", "答案"];
+const RAIL = ["阶段", "装下", "Prefill", "Decode", "规模", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The inputs are illustrative round numbers, not one product. */
+const PARAMS = 70e9, BYTES = 2;                  // a dense model: 70 billion parameters in BF16
+const W = PARAMS * BYTES / 1e9;                  // 140 GB of weights
+const KV_MB = 0.25;                              // KV cache per token, in MB
+const PROMPT = 3000, ANSWER = 1000, SEQ = PROMPT + ANSWER;
+const KV_SEQ = SEQ * KV_MB / 1000;               // 1 GB per sequence at full length
+const MEM = 80, BW = 3, TFLOPS = 1000;           // per GPU: GB of memory, TB/s, TFLOP/s (peak)
+const NODE = 8, LINK = 400;                      // GPUs per node; GB/s per GPU on the links inside a node
+const HID = 8192, LAYERS = 80, ARS = 2 * LAYERS; // hidden size; TP all-reduces twice per layer
+const TTFT_T = 500, TPOT_T = 50;                 // latency targets, ms
+const RATE = 50;                                 // requests per second
+const LONG = 30000;                              // a long prompt, in tokens
+const EXPERTS = 256, TOPK = 8, SHARE = EXPERTS / TOPK;   // mixture-of-experts: each expert sees one token in 32
+
+const BAL = TFLOPS / BW;                         // 333 FLOPs per byte: the GPU's balance point
+const PF_GS = 2 * PARAMS * PROMPT / (TFLOPS * 1e12);     // 0.42 GPU-seconds of compute per prompt, at peak
+const DEC1 = W / BW;                             // ms to read 140 GB at 3 TB/s (GB ÷ TB/s = ms)
+const TPS = [1, 2, 4, 8];
+const free = t => MEM - W / t;                   // GB per GPU left after the weights
+const seqs = t => (free(t) > 0 ? free(t) * t / KV_SEQ : 0);   // full-length sequences per instance
+const perGpu = t => seqs(t) / t;
+const arMs = (t, tok) => (t > 1 ? ARS * 2 * (t - 1) / t * tok * HID * BYTES / (LINK * 1e9) * 1000 : 0);   // ring all-reduce, bandwidth term only
+const pfC = t => PF_GS / t * 1000, pfA = t => arMs(t, PROMPT), pfT = t => pfC(t) + pfA(t);   // ms per prompt
+const pfGS = t => pfT(t) * t / 1000;             // GPU-seconds per prompt
+const longS = t => 2 * PARAMS * LONG / (TFLOPS * 1e12) / t;  // seconds of compute alone, long prompt
+const FULL = MEM / BW;                           // ms to read a full GPU once: 26.7
+const stepMs = t => FULL + arMs(t, seqs(t));     // decode step with the cache full
+const tokS = t => perGpu(t) / stepMs(t) * 1000;  // tokens per second per GPU
+const PF_TP = 2, DEC_TP = 8;                     // what the example picks
+const pfCap = 1000 / pfT(PF_TP);                 // prompts per second per prefill instance
+const decCap = seqs(DEC_TP) / (ANSWER * stepMs(DEC_TP) / 1000);   // requests per second per decode instance
+const pfInst = RATE / pfCap, decInst = RATE / decCap;
+const pfGpus = pfInst * PF_TP, decGpus = decInst * DEC_TP;
+const XFER_GB = PROMPT * KV_MB / 1000, XFER = XFER_GB * RATE;      // 0.75 GB per request; GB/s between the pools
+const perExp = seqs(DEC_TP) / SHARE;             // tokens per expert per step from one decode instance
+const needTok = SHARE * BAL;                     // tokens per step for every expert to reach the balance point
+const needGpus = needTok / perGpu(DEC_TP);
+const pfPerExp = PROMPT / SHARE, pfPrompts = Math.ceil(BAL / pfPerExp);
+
+const cm = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const r0 = v => cm(Math.round(v));
+const f1 = v => (Math.round(v * 10) / 10).toFixed(1), f2 = v => (Math.round(v * 100) / 100).toFixed(2);
+const gbs = v => (Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10));   // 70, 17.5, 62.5
+
+/* ---- drawing helpers ---- */
+const frameR = f => `<rect x="${f[0]}" y="${f[1]}" width="${f[2]}" height="${f[3]}" fill="none" stroke="none"/>`;
+/* a framed drawing, drawn where a move by (mx, my, ms) about its frame's centre leaves it */
+function placed(inner, f, mv) {
+  const cx = f[0] + f[2] / 2, cy = f[1] + f[3] / 2;
+  return `<g transform="translate(${cx + mv.mx} ${cy + mv.my}) scale(${mv.ms}) translate(${-cx} ${-cy})">${inner}</g>`;
+}
+const moveTo = (f, g) => ({ mx: g[0] + g[2] / 2 - (f[0] + f[2] / 2), my: g[1] + g[3] / 2 - (f[1] + f[3] / 2), ms: g[2] / f[2] });
+const dl = (o, dd) => (o.s != null ? { ...o, d: (o.d || 0) + dd } : o);
+const fxo = (o, fx) => (o.s != null ? { ...o, fx } : o);
+
+/* a GPU, and an instance: a group of t GPUs that serves one copy of the model */
+const gsq = (x, y, z, o = {}) => B(x, y, z, z, "", { k: "core", r: 4, ...o });
+const instW = t => t * 26 + 12;
+function inst(x, y, t, o = {}) {
+  let s = B(x, y, instW(t), 38, "", { k: o.ghost ? "ghost" : "card", r: 8 });
+  for (let i = 0; i < t; i++) s += o.ghost ? "" : gsq(x + 8 + i * 26, y + 8, 22);
+  if (o.ghost) s += T(x + instW(t) / 2, y + 25, r0(o.ghost * 100) + "%", { size: 14, w: 600, a: "middle", col: "ink3" });
+  const { ghost, ...rest } = o;
+  return G(s, rest);
+}
+
+/* 1 · the two pools: prompt → prefill → KV cache → decode → answer */
+const POOLF = [30, 140, 1140, 220];
+function poolBox(x, name, sub, o) {
+  let s = B(x, 150, 300, 200, "", { k: "panel", r: 16, ...o });
+  s += T(x + 150, 182, name, { f: "disp", size: 23, w: 700, a: "middle", ...o });
+  for (let i = 0; i < 4; i++) s += gsq(x + 33 + i * 62, 208, 48, dl(o, 0.1 + i * 0.06));
+  return s;
+}
+function poolsPic(o = {}) {
+  let s = frameR(POOLF);
+  s += B(40, 205, 150, 80, "prompt", { k: "card", size: 21, sub: cm(PROMPT) + " 个 token", ...fxo(o, "rise") });
+  s += AR(196, 245, 254, 245, dl(o, 0.3));
+  s += poolBox(260, "prefill 组", "", dl(o, 0.4));
+  s += AR(566, 245, 634, 245, { col: "amber", ...dl(o, 1.0) });
+  s += T(600, 232, "KV cache", { size: 15, a: "middle", col: "amber-ink", ...dl(o, 1.0) });
+  s += poolBox(640, "decode 组", "", dl(o, 1.3));
+  s += AR(946, 245, 1000, 245, dl(o, 1.8));
+  s += B(1006, 195, 158, 100, "回答", { k: "card", size: 21, sub: [cm(ANSWER) + " 个 token，", "一次一个"], ...fxo(dl(o, 1.9), "rise") });
+  return s;
+}
+const latLabels = (o = {}) =>
+  T(410, 318, "首 token 时间", { size: 18, a: "middle", col: "blue-ink", ...o }) +
+  T(790, 318, "每个输出 token 的时间", { size: 18, a: "middle", col: "blue-ink", ...dl(o, 0.3) });
+const POOL_UP = { mx: 0, my: -156, ms: 0.55 };
+
+/* 2 · the gauge: FLOPs per byte of weights read, on a log scale */
+const GY = 330;
+const gx = v => 150 + Math.log10(v) / 4 * 900;
+function gaugeAxis(o = {}) {
+  let s = L(150, GY, 1050, GY, { col: "line2", sw: 2, ...o });
+  [1, 10, 100, 1000, 10000].forEach(v => {
+    s += L(gx(v), GY - 7, gx(v), GY + 7, { col: "line2", sw: 2, ...o });
+    s += T(gx(v), GY + 30, cm(v), { size: 16, a: "middle", col: "ink3", ...o });
+  });
+  s += T(600, GY + 62, "每读 1 字节权重做的 FLOP 数", { size: 17, a: "middle", col: "ink3", ...o });
+  return s;
+}
+function gaugeBal(o = {}) {
+  return L(gx(BAL), GY - 74, gx(BAL), GY + 8, { col: "amber", sw: 2.5, dash: true, ...o }) +
+    T(gx(BAL), GY - 88, "GPU 平衡点：" + r0(BAL), { size: 18, w: 600, a: "middle", col: "amber-ink", ...o }) +
+    T(gx(BAL) - 18, GY - 34, "← 等显存", { size: 17, a: "end", col: "ink2", ...dl(o, 0.3) }) +
+    T(gx(BAL) + 18, GY - 34, "等算力 →", { size: 17, col: "ink2", ...dl(o, 0.3) });
+}
+const dotP = (o = {}) => circ(gx(PROMPT), GY, 12, { col: "blue", ...o });
+const dotD = (o = {}) => circ(gx(1), GY, 12, { col: "orange", ...o });
+
+/* 3–7 · memory per GPU: one row per TP size */
+const MX0 = 200, SC = 6, RH = 44;
+const RY = { 1: 110, 2: 200, 4: 290, 8: 380 };
+const MEMF = [100, 78, 960, 362];
+function memRow(y, t, o = {}) {
+  const w = W / t, inside = Math.min(w, MEM);
+  let s = T(MX0 - 16, y + 29, t === 1 ? "1 块 GPU" : "TP" + t, { f: "disp", size: 22, w: 700, a: "end", ...o });
+  s += T(MX0 + MEM * SC, y - 8, MEM + " GB", { size: 14, a: "middle", col: "ink3", ...o });
+  s += B(MX0, y, MEM * SC, RH, "", { k: "card", r: 6, ...o });
+  s += B(MX0, y, inside * SC, RH, (inside * SC > 140 ? "权重 " : "") + gbs(w) + " GB", { k: "blue", r: 6, size: 16, ...dl(o, 0.2) });
+  if (w > MEM) {
+    s += B(MX0 + MEM * SC, y, (w - MEM) * SC, RH, gbs(w - MEM) + " GB 超出", { k: "red", r: 6, size: 16, dash: true, ...dl(o, 0.5) });
+  } else {
+    s += T(MX0 + (w + free(t) / 2) * SC, y + 28, gbs(free(t)) + " GB", { size: 16, w: 600, a: "middle", col: "ink2", ...dl(o, 0.4) });
+  }
+  return s;
+}
+const memRows = (o = {}) => frameR(MEMF) + TPS.map(t => memRow(RY[t], t, o)).join("");
+const THUMB = [40, 72, MEMF[2] * 0.36, MEMF[3] * 0.36];
+const TO_THUMB = moveTo(MEMF, THUMB), FROM_THUMB = { mx: -TO_THUMB.mx, my: -TO_THUMB.my, ms: 1 / TO_THUMB.ms };
+const MB_Y = 440;                                // the one-GPU row, where the batch scene draws it
+
+/* 5–6 · prefill time per prompt, per TP size */
+const CX0 = 260, PXMS = 1.3, CY = { 2: 300, 4: 380, 8: 460 };
+const tx = ms => CX0 + ms * PXMS;
+function prefillChart(o = {}, show = { ar: true, gs: true }) {
+  let s = T(CX0, 262, "计算", { size: 15, col: "ink2", ...o }) + B(CX0 - 22, 250, 14, 14, "", { k: "blue", r: 3, ...o });
+  s += L(CX0, 276, CX0, 516, { col: "line2", sw: 2, ...o });
+  [2, 4, 8].forEach((t, i) => {
+    const y = CY[t];
+    s += T(CX0 - 16, y + 29, "TP" + t, { f: "disp", size: 22, w: 700, a: "end", ...o });
+    s += B(CX0, y, pfC(t) * PXMS, RH, r0(pfC(t)) + " ms", { k: "blue", r: 4, size: 15, ...fxo(dl(o, 0.3 + i * 0.25), "grow-x") });
+  });
+  return s;
+}
+function prefillAr(o = {}) {
+  let s = T(CX0 + 110, 262, "all-reduce", { size: 15, col: "ink2", ...o }) + B(CX0 + 88, 250, 14, 14, "", { k: "orange", r: 3, ...o });
+  [2, 4, 8].forEach((t, i) => {
+    const y = CY[t];
+    s += B(tx(pfC(t)), y, pfA(t) * PXMS, RH, "", { k: "orange", r: 4, ...fxo(dl(o, 0.2 + i * 0.25), "grow-x") });
+    s += T(tx(pfT(t)) + 10, y + 28, r0(pfT(t)) + " ms", { size: 17, w: 600, col: "ink", ...dl(o, 0.5 + i * 0.25) });
+  });
+  return s;
+}
+const gsCol = (o = {}) => T(1100, 262, "每个 prompt 的 GPU·秒", { size: 15, a: "middle", col: "ink3", ...o }) +
+  [2, 4, 8].map((t, i) => T(1100, CY[t] + 29, f2(pfGS(t)), { f: "disp", size: 22, w: 700, a: "middle", col: i ? "orange-ink" : "ink", ...dl(o, 0.9 + i * 0.25) })).join("");
+const target = (o = {}) => L(tx(TTFT_T), 272, tx(TTFT_T), 520, { col: "amber", sw: 2.5, dash: true, ...o }) +
+  T(tx(TTFT_T), 240, "目标 " + TTFT_T + " ms", { size: 16, w: 600, a: "middle", col: "amber-ink", ...o });
+const copies = (t, n, x, y, label, o = {}) => T(x, y - 10, label, { size: 16, col: "ink2", ...o }) +
+  Array.from({ length: n }, (_, k) => inst(x + k * (instW(t) + 22), y, t, dl(o, 0.2 + k * 0.12))).join("") +
+  T(x + n * (instW(t) + 22) + 4, y + 26, "…", { size: 22, col: "ink3", ...dl(o, 0.2 + n * 0.12) });
+
+/* 8–10 · the decode instance that carries on: TP8 */
+const DI = [60, 484];                             // where the decode scene leaves it
+const DI_UP = [60, 110];                          // where the experts scene puts it
+function decGlyph(x, y, o = {}) {
+  return inst(x, y, DEC_TP, o) + T(x + instW(DEC_TP) / 2, y + 60, r0(seqs(DEC_TP)) + " 个序列", { size: 16, a: "middle", col: "ink2", ...o });
+}
+const DIF = [DI[0] - 4, DI[1] - 4, instW(DEC_TP) + 8, 72];
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？",
+  steps: [
+    "有一种 LLM 服务把 prefill 和 decode 拆开，放在两组不同的 GPU 上跑，叫 PD 分离。这一集只问一个问题：每一组的张量并行、数据并行和专家并行，各该开多大？我们拿一个模型，把两组 GPU 从头走一遍。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 180, ["prefill 和 decode 分开部署：", "张量、数据、专家并行", "各该开多大？"], { f: "disp", size: 50, w: 750, lh: 1.16, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 400, "Infra 201 · 并行与通信", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 460, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 477v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the running example */
+scene({
+  id: "pools", act: 0, title: "一个模型，两组 GPU",
+  steps: [
+    "拿一个模型，用两组 GPU 来服务。prefill 这一组一次读完整个 prompt，算出它的 KV cache，也就是每个 prompt token 的 key 和 value，并给出第一个输出 token。decode 这一组接过这份 cache，一次一个 token 地写完剩下的回答。",
+    "两组各有自己的延迟目标。prefill 决定首 token 时间，decode 决定之后每个输出 token 的时间。既然两组是分开的，各自就可以用自己的方式切到多块 GPU 上。",
+    "这一集的数字都是示意用的整数。模型有 70B 参数，用 BF16 存，权重就是 140 GB；KV cache 每个 token 占 0.25 MB。每个请求的 prompt 有 3000 个 token，回答有 1000 个 token。",
+    "每块 GPU 有 80 GB 显存，读带宽 3 TB/s，算力 1000 TFLOP/s，大致相当于近几年的一块数据中心 GPU。八块 GPU 组成一个节点，节点内的高速互联每块 GPU 400 GB/s。"
+  ],
+  svg() {
+    let s = poolsPic({ s: 0 });
+    s += latLabels({ s: 1 });
+    s += T(600, 394, "示意数字", { f: "mono", size: 14, col: "ink3", a: "middle", ls: 1.2, s: 2 });
+    s += B(60, 408, 520, 140, "", { k: "card", r: 14, s: 2, fx: "rise" });
+    s += T(84, 438, "模型", { f: "mono", size: 14, col: "ink3", s: 2 });
+    s += T(84, 476, W + " GB 权重", { f: "disp", size: 27, w: 700, s: 2, d: 0.2 });
+    s += T(84, 506, PARAMS / 1e9 + "B 参数 × " + BYTES + " 字节（BF16）", { size: 17, col: "ink2", s: 2, d: 0.35 });
+    s += T(84, 532, "KV cache：" + KV_MB + " MB / token", { size: 17, col: "ink2", s: 2, d: 0.5 });
+    s += B(620, 408, 520, 140, "", { k: "card", r: 14, s: 3, fx: "rise" });
+    s += T(644, 438, "GPU", { f: "mono", size: 14, col: "ink3", s: 3 });
+    s += T(644, 476, MEM + " GB · " + BW + " TB/s · " + cm(TFLOPS) + " TFLOP/s", { f: "disp", size: 27, w: 700, s: 3, d: 0.2 });
+    s += T(644, 506, NODE + " 块 GPU 一个节点，" + LINK + " GB/s 节点内互联", { size: 17, col: "ink2", s: 3, d: 0.35 });
+    return s;
+  }
+});
+
+/* 2 · compute-bound and memory-bound */
+scene({
+  cont: true, id: "bound", act: 0, title: "prefill 受限于算力，decode 受限于显存带宽",
+  steps: [
+    "两组读的是同一份权重，拿它干的活却差得很远。一个 BF16 权重占 2 个字节，每个 token 用它做 2 次浮点运算，所以每读一个字节，每个用到它的 token 就做一次 FLOP。这块 GPU 读一个字节的工夫，能算 333 次 FLOP。",
+    "prefill 把每个权重用在全部 3000 个 prompt token 上：每字节 3000 次 FLOP，远远越过这个平衡点。所以它的时间由算力决定：满速下，每个 prompt 要 0.42 GPU·秒。",
+    "decode 每一步给每个序列只生成一个 token，却要把 140 GB 权重全读一遍。只有一个序列时，每字节只做一次 FLOP，GPU 就在等显存：按 3 TB/s 读 140 GB 要 47 ms，换来的只是一个 token。"
+  ],
+  svg() {
+    let s = G(poolsPic() + latLabels(), { m: 0, md: 0.2, ...POOL_UP });
+    s += T(600, 200, "BF16 权重：" + BYTES + " 字节，" + BYTES + " FLOP / token", { size: 19, a: "middle", col: "ink2", s: 0, d: 0.9 });
+    s += gaugeAxis({ s: 0, d: 1.2 });
+    s += gaugeBal({ s: 0, d: 1.8 });
+    s += dotP({ s: 1, fx: "pop" });
+    s += T(gx(PROMPT), GY + 104, "prefill：" + cm(PROMPT) + " FLOP / 字节", { size: 19, w: 600, a: "middle", col: "blue-ink", s: 1, d: 0.3 });
+    s += T(gx(PROMPT), GY + 130, "受限于算力：" + f2(PF_GS) + " GPU·秒 / prompt", { size: 17, a: "middle", col: "ink2", s: 1, d: 0.6 });
+    s += dotD({ s: 2, fx: "pop" });
+    s += T(120, GY + 104, "decode，一个序列：1 FLOP / 字节", { size: 19, w: 600, col: "orange-ink", s: 2, d: 0.3 });
+    s += T(120, GY + 130, "受限于显存：" + r0(DEC1) + " ms / token", { size: 17, col: "ink2", s: 2, d: 0.6 });
+    return s;
+  }
+});
+
+/* 3 · decode needs a batch, and the KV cache caps it */
+scene({
+  cont: true, id: "batch", act: 0, title: "decode 需要大 batch，而 KV cache 卡住了它",
+  steps: [
+    "所以 decode 要把很多序列放进一个 batch。读一遍权重，就能服务里面所有的序列：每多一个序列，每步就多出一个 token，不用再多读一遍权重。到大约 333 个序列为止，算力都跟得上。",
+    "可是每个序列都带着自己的 KV cache。它一直留在显存里，每一步都要再读一遍。按满长 4000 个 token 算，每个序列就是 1 GB。",
+    "所以 batch 最多只能长到权重之外剩下的那部分显存。而在一块 80 GB 的 GPU 上，一点都不剩：光 140 GB 权重就放不下。"
+  ],
+  svg() {
+    let g = gaugeAxis() + gaugeBal() + dotP();
+    g += G(dotD(), { m: 0, md: 0.5, mx: gx(BAL) - gx(1) });
+    g += T(gx(BAL) - 40, GY + 104, "B 个序列的 batch：B FLOP / 字节", { size: 19, w: 600, a: "end", col: "orange-ink", s: 0, d: 1.2 });
+    let s = G(g, { m: 1, my: -190 });
+    s += B(300, 290, 600, 80, "一个序列的 KV cache", { k: "amber", size: 21, sub: cm(SEQ) + " token × " + KV_MB + " MB = " + KV_SEQ + " GB", s: 1, d: 0.8, fx: "pop" });
+    s += memRow(MB_Y, 1, { s: 2 });
+    s += T(MX0 + MEM * SC + 10, MB_Y + 72, "KV cache 没地方放了", { size: 18, col: "red", a: "middle", s: 2, d: 1 });
+    return s;
+  }
+});
+
+/* 4 · fit first: tensor parallelism */
+scene({
+  cont: true, id: "fit", act: 1, title: "先装得下：张量并行把权重和 KV cache 一起切开",
+  steps: [
+    "所以两组 GPU 的第一步，都是先把模型装下。张量并行把每个权重矩阵切到一组 GPU 上。TP4 时，每块 GPU 拿每个矩阵的四分之一，也拿每个序列 KV cache 的四分之一，也就是分给它的那几个 attention head。",
+    "这是每块 GPU 的显存，先不算激活和运行时要用的几 GB。TP2 时，每块 GPU 放 70 GB 权重，剩 10 GB。TP4 时，35 GB 权重，剩 45 GB；TP8 时，17.5 GB 权重，剩 62.5 GB。",
+    "代价是通信。张量并行每一层都要做两次 all-reduce，每块 GPU 都得等它做完。所以 TP 只放在一个节点的高速互联里：这里最多八块 GPU。"
+  ],
+  svg() {
+    let s = G(memRow(MB_Y, 1), { m: 0, my: RY[1] - MB_Y, md: 0.2 });
+    /* the pictogram: one weight matrix cut into four column strips, one per GPU */
+    s += T(380, 236, "一个权重矩阵", { size: 17, a: "middle", col: "ink2", s: 0, x: 1, d: 1.0 });
+    s += B(300, 250, 160, 160, "", { k: "ghost", r: 2, s: 0, x: 1, d: 1.0 });
+    for (let k = 0; k < 4; k++) {
+      s += B(620 + k * 120, 280, 100, 100, "", { k: "card", r: 10, s: 0, x: 1, d: 1.3 + k * 0.08 });
+      s += T(670 + k * 120, 404, "GPU " + (k + 1), { size: 15, a: "middle", col: "ink3", s: 0, x: 1, d: 1.3 + k * 0.08 });
+    }
+    for (let k = 0; k < 4; k++) s += G(B(300 + k * 40, 250, 40, 160, "", { k: "blue", r: 2 }), { s: 0, x: 1, d: 1.0, m: 0, md: 1.8 + k * 0.15, mx: 350 + k * 80, my: 0, ms: 0.6 });
+    s += T(850, 266, "TP4", { f: "disp", size: 22, w: 700, a: "middle", s: 0, x: 1, d: 1.3 });
+    s += T(850, 440, "每块：每个矩阵的 ¼，每份 KV cache 的 ¼", { size: 18, a: "middle", col: "blue-ink", s: 0, x: 1, d: 2.6 });
+    [2, 4, 8].forEach((t, i) => { s += memRow(RY[t], t, { s: 1, d: 0.2 + i * 0.5 }); });
+    /* the node: TP stays on its fast links */
+    s += T(600, 462, "TP 的 all-reduce：每层两次，只在一个节点内", { size: 17, a: "middle", col: "orange-ink", s: 2, d: 0.6 });
+    s += B(220, 474, 760, 74, "", { k: "panel", r: 12, s: 2 });
+    s += T(236, 494, "一个节点", { f: "mono", size: 13, col: "ink3", s: 2 });
+    s += L(330, 511, 870, 511, { col: "orange", sw: 4, s: 2, d: 0.4, fx: "draw" });
+    for (let k = 0; k < NODE; k++) s += gsq(330 + k * 70, 491, 40, { s: 2, d: 0.1 + k * 0.05 });
+    return s;
+  }
+});
+
+/* 5 · prefill: the smallest TP that meets the target */
+scene({
+  cont: true, id: "prefill", act: 2, title: "prefill：选满足首 token 目标的最小 TP",
+  steps: [
+    "先看 prefill 这一组。从 TP2 起，每种切法都装得下，因为一个 prompt 的 KV cache 不大，所以要比的是速度。GPU 越多，计算分得越开：一个 3000 token 的 prompt，满速下 TP2 要 210 ms，TP4 要 105，TP8 要 53。",
+    "可是 TP 分掉的是计算，分不掉 all-reduce：每层两次，每块 GPU 交换的至少还是整份激活。如果不和计算重叠，它要多花 20、29 和 34 ms。所以 TP 每翻一倍，省下的时间越来越少，每个 prompt 花的 GPU 时间却越来越多：0.46、0.54，再到 0.70 GPU·秒。",
+    "假设首 token 的目标是 500 ms。TP2 就能达到，还给排队留了余量，而且每个 prompt 花的 GPU 时间最少。所以这一组 prefill 用 TP2；流量再大，就多开几份 TP2，这就是数据并行。"
+  ],
+  svg() {
+    let s = G(memRows(), { m: 0, md: 0.2, ...TO_THUMB });
+    s += prefillChart({ s: 0, d: 1.0 });
+    s += prefillAr({ s: 1 });
+    s += gsCol({ s: 1 });
+    s += target({ s: 2 });
+    s += circ(tx(pfT(2)) + 108, CY[2] + 22, 13, { col: "green", s: 2, d: 0.6, fx: "pop" }) + CK(tx(pfT(2)) + 108, CY[2] + 22, 13, "paper", { s: 2, d: 0.6 });
+    s += copies(PF_TP, 6, 470, 120, "流量更大：多开几份 TP2", { s: 2, d: 1.0 });
+    return s;
+  }
+});
+
+/* 6 · long prompts */
+scene({
+  cont: true, id: "longprompt", act: 2, title: "长 prompt 把 prefill 的 TP 往上推，再往上用上下文并行",
+  steps: [
+    "长 prompt 就不一样了。一个 30000 token 的 prompt，计算量至少是十倍：TP2 要 2.1 秒，TP8 也要 0.53 秒，还没算 all-reduce，就超过了 500 ms 的目标。而且 attention 的开销随长度的平方增长。",
+    "所以，要服务的最长 prompt 决定了 prefill 的 TP，最多到一个节点的八块 GPU。再往上，就用上下文并行，把 prompt 的 token 切到多块 GPU 上，甚至跨节点。每块 GPU 只算自己那一段 token，attention 要用的 key 和 value 沿着一个环传过去：和长 prompt 的计算量比，这点流量不算什么。"
+  ],
+  svg() {
+    let s = placed(memRows(), MEMF, TO_THUMB);
+    s += prefillChart() + prefillAr() + target();
+    s += circ(tx(pfT(2)) + 108, CY[2] + 22, 13, { col: "green" }) + CK(tx(pfT(2)) + 108, CY[2] + 22, 13, "paper");
+    s += copies(PF_TP, 6, 470, 120, "流量更大：多开几份 TP2", { s: 0, x: 1 });
+    /* the long prompt: compute alone, drawn under each bar */
+    s += B(640, 250, 14, 14, "", { k: "red", r: 3, s: 0, d: 0.2 }) + T(662, 262, cm(LONG) + " token 的 prompt", { size: 15, col: "red-ink", s: 0, d: 0.2 });
+    [2, 4, 8].forEach((t, i) => {
+      const y = CY[t] + 50, end = tx(longS(t) * 1000), cut = end > 1150;
+      const v = longS(t), lab = (v >= 1 ? String(Math.round(v * 100) / 100) : f2(v)) + " s";
+      s += B(CX0, y, (cut ? 1150 : end) - CX0, 18, "", { k: "red", r: 3, s: 0, d: 0.4 + i * 0.3, fx: "grow-x" });
+      s += T(cut ? 1142 : end + 8, y + 14, cut ? lab + " →" : lab, { size: 14, w: 600, a: cut ? "end" : "start", col: "red-ink", s: 0, d: 0.9 + i * 0.3 });
+    });
+    /* context parallelism: the prompt's tokens split across GPUs in two nodes, K and V passed around a ring */
+    s += T(470, 92, "上下文并行", { size: 16, w: 600, col: "ink2", s: 1 });
+    for (let k = 0; k < 4; k++) {
+      s += B(470 + k * 165, 104, 155, 22, "", { k: "red", r: 3, s: 1, d: 0.2 + k * 0.1 });
+      s += AR(547 + k * 165, 130, 547 + k * 165, 150, { s: 1, d: 0.5 + k * 0.1, hs: 8 });
+      s += gsq(527 + k * 165, 152, 40, { s: 1, d: 0.6 + k * 0.1 });
+    }
+    s += B(510, 146, 290, 52, "", { k: "ghost", r: 8, s: 1, d: 0.8 }) + B(840, 146, 290, 52, "", { k: "ghost", r: 8, s: 1, d: 0.8 });
+    [[569, 690], [734, 855], [899, 1020]].forEach(([a, b], i) => {
+      s += AR(a, 172, b, 172, { col: "orange", sw: 2.5, hs: 9, s: 1, d: 1.2 + i * 0.15 });
+      s += T((a + b) / 2, 164, "K, V", { size: 13, a: "middle", col: "orange-ink", s: 1, d: 1.2 + i * 0.15 });
+    });
+    s += ARC([1042, 194, 1042, 216, 547, 216, 547, 196], { col: "orange", sw: 2.5, hs: 9, s: 1, d: 1.7 });
+    return s;
+  }
+});
+
+/* 7 · decode: room for the batch */
+scene({
+  cont: true, id: "decode", act: 3, title: "decode：选能给大 batch 留出空间的 TP",
+  steps: [
+    "再看 decode 这一组，这里由显存说了算。回到每块 GPU 的显存：权重之外剩下的部分，用来放 batch 的 KV cache，每个序列 1 GB。",
+    "TP2 每个实例只放得下 20 个序列，每块 GPU 10 个。TP4 放得下 180 个，每块 GPU 45 个；TP8 放得下 500 个，每块 GPU 62.5 个。",
+    "cache 放满时，每一步差不多要把每块 GPU 的 80 GB 全读一遍：大约 27 ms，在每 token 50 ms 的目标以内。所以每块 GPU 每秒产出的 token 数，跟着它装下的序列数走：TP4 大约是 TP2 的四倍。",
+    "TP8 每块 GPU 比 TP4 多装 39%，可它的 all-reduce 要跨八块 GPU，每一步的每一层都要做。所以这里 decode 选 TP8，前提是 all-reduce 不贵；TP4 留作对照，一起去实测。流量再大，就多开几份 TP8，也就是数据并行。"
+  ],
+  svg() {
+    let s = G(placed(memRows(), MEMF, TO_THUMB), { m: 0, md: 0.2, ...FROM_THUMB });
+    [2, 4, 8].forEach((t, i) => {
+      const y = RY[t], x0 = MX0 + W / t * SC;
+      s += B(x0, y, free(t) * SC, RH, (free(t) * SC > 150 ? "KV cache " : "") + gbs(free(t)) + " GB", { k: "amber", r: 6, size: 15, s: 0, d: 1.3 + i * 0.2, fx: "grow-x" });
+      s += T(720, y + 20, r0(seqs(t)) + " 个序列 · " + gbs(perGpu(t)) + " 个 / GPU", { size: 18, w: 600, s: 1, d: 0.2 + i * 0.4 });
+      s += T(720, y + 43, cm(Math.round(tokS(t) / 10) * 10) + " token/s（每块 GPU）", { size: 16, col: "green-ink", s: 2, d: 0.8 + i * 0.3 });
+    });
+    s += T(600, 478, "cache 放满：每步读约 " + MEM + " GB / GPU → " + r0(FULL) + " ms，目标 " + TPOT_T + " ms", { size: 18, a: "middle", col: "ink2", s: 2, x: 3, d: 0.2 });
+    s += B(700, RY[8] - 6, 400, RH + 12, "", { k: "ring-amber", r: 10, s: 3, d: 0.2 });
+    s += T(1100, RY[8] - 14, "+" + r0((perGpu(8) / perGpu(4) - 1) * 100) + "%（每块 GPU，相对 TP4）", { size: 15, w: 600, a: "end", col: "amber-ink", s: 3, d: 0.4 });
+    s += decGlyph(DI[0], DI[1], { s: 3, d: 0.6, fx: "rise" });
+    s += T(DI[0] + instW(DEC_TP) + 30, DI[1] - 10, "流量更大：多开几份 TP8", { size: 16, col: "ink2", s: 3, d: 0.9 });
+    for (let k = 1; k < 4; k++) s += inst(DI[0] + k * (instW(DEC_TP) + 30), DI[1], DEC_TP, { s: 3, d: 0.9 + k * 0.15 });
+    return s;
+  }
+});
+
+/* 8 · experts: pool many GPUs' batches */
+scene({
+  cont: true, id: "experts", act: 3, title: "换成 MoE，decode 要把 expert 摊到很多 GPU 上",
+  steps: [
+    "现在把这个 500 个序列的 decode 实例，换到一个 MoE 模型上。假设每个 feed-forward 层有 256 个 expert，每个 token 用其中 8 个。那每个 expert 只看到 32 个 token 里的一个：每步只有大约 16 个 token。",
+    "一个 expert 的权重，要接近平衡点，每读一次服务 333 个 token，才算用得好。这需要每一步大约 10700 个 token：按 TP8 每块 GPU 62.5 个序列算，大约要 170 块 GPU。所以 attention 用数据并行，每块 GPU 管自己的序列和 KV cache，expert 则分散到所有这些 GPU 上：这就是专家并行。",
+    "一次 all-to-all 把每个 token 发到它那 8 个 expert 所在的 GPU，再发回来。和 TP 的 all-reduce 不同，它常常跨节点：每块 GPU 只发自己的 token，而且这次交换可以和另一个 micro-batch 的计算重叠。",
+    "prefill 需要的少得多：一个 3000 token 的 prompt，就能给每个 expert 大约 94 个 token，一步里放 4 个 prompt 就过了平衡点。所以 prefill 这一组的专家并行可以开得小一些，decode 这一组要开得更大，常常大好几倍。"
+  ],
+  svg() {
+    let s = G(decGlyph(DI[0], DI[1]) + frameR(DIF), { m: 0, md: 0.2, mx: DI_UP[0] - DI[0], my: DI_UP[1] - DI[1] });
+    /* 256 experts: 32 × 8; one token lights 8 of them */
+    const EX = 470, EY = 84, lit = [3, 37, 70, 101, 142, 175, 203, 250];
+    for (let i = 0; i < EXPERTS; i++) {
+      const c = i % 32, r = Math.floor(i / 32), on = lit.includes(i);
+      s += B(EX + c * 20, EY + r * 18, 15, 13, "", { k: on ? "orange" : "tile", r: 2, s: 0, d: on ? 1.6 : 0.8 + c * 0.012 });
+    }
+    s += T(EX, 74, EXPERTS + " 个 expert / 层 · " + TOPK + " 个 / token", { size: 16, col: "ink2", s: 0, d: 0.8 });
+    s += T(DI_UP[0] + instW(DEC_TP) / 2, 210, "≈ " + r0(perExp) + " 个 token / expert", { size: 18, w: 600, a: "middle", col: "red", s: 0, d: 2.0 });
+    /* many GPUs, each with its own attention batch and a share of the experts */
+    s += T(600, 252, "≈ " + cm(Math.round(needTok / 100) * 100) + " 个 token / 步 → ≈ " + Math.round(needGpus / 10) * 10 + " 块 GPU", { f: "disp", size: 22, w: 700, a: "middle", s: 1, d: 0.2 });
+    for (let k = 0; k < 11; k++) {
+      const x = 60 + k * 96;
+      s += B(x, 296, 84, 100, "", { k: "card", r: 8, s: 1, d: 0.8 + k * 0.06 });
+      s += B(x + 6, 302, 72, 42, "attention", { k: "blue", r: 5, size: 12, sub: "自己的 KV", s: 1, d: 1.0 + k * 0.06 });
+      s += B(x + 9, 352, 30, 36, "", { k: "orange", r: 4, s: 1, d: 1.6 + k * 0.06 }) + B(x + 45, 352, 30, 36, "", { k: "orange", r: 4, s: 1, d: 1.65 + k * 0.06 });
+    }
+    s += T(1120, 352, "…", { size: 28, a: "middle", col: "ink3", s: 1, d: 1.9 });
+    s += B(300, 270, 14, 14, "", { k: "blue", r: 3, s: 1, d: 2.2 }) + T(322, 282, "attention：数据并行", { size: 16, w: 600, col: "blue-ink", s: 1, d: 2.2 });
+    s += B(640, 270, 14, 14, "", { k: "orange", r: 3, s: 1, d: 2.4 }) + T(662, 282, "expert：专家并行", { size: 16, w: 600, col: "orange-ink", s: 1, d: 2.4 });
+    /* the all-to-all */
+    [[0, 3], [1, 6], [2, 9], [4, 8], [5, 10], [7, 2]].forEach(([a, b], i) => {
+      const xa = 102 + a * 96, xb = 102 + b * 96, h = 22 + Math.abs(b - a) * 4;
+      s += ARC([xa, 398, xa, 398 + h, xb, 398 + h, xb, 400], { col: "orange", sw: 2, hs: 9, s: 2, d: 0.2 + i * 0.12 });
+    });
+    s += T(600, 488, "all-to-all：每个 token 发到它的 expert 所在的 GPU，再发回", { size: 17, a: "middle", col: "orange-ink", s: 2, d: 1.0 });
+    s += B(90, 504, 495, 48, "prefill：≈ " + r0(pfPerExp) + " 个 / expert（一个 prompt）→ EP 可以小", { k: "blue", r: 10, size: 16, s: 3, fx: "rise" });
+    s += B(615, 504, 495, 48, "decode：≈ " + r0(perExp) + " 个 / expert（一个实例）→ EP 要宽", { k: "orange", r: 10, size: 16, s: 3, d: 0.3, fx: "rise" });
+    return s;
+  }
+});
+
+/* 9 · how many of each */
+scene({
+  cont: true, id: "ratio", act: 4, title: "每组开多大，看长度和请求速率",
+  steps: [
+    "回到我们的稠密模型，还剩最后一个问题：每组开几个实例？一个 TP2 的 prefill 实例，每个 prompt 要 230 ms，每秒大约 4.4 个 prompt。一个 TP8 的 decode 实例同时放 500 个序列，每个要走 1000 步、每步 32 ms：每秒大约处理 15 个请求。",
+    "假设每秒来 50 个请求。满载时，prefill 要 23 块 GPU，decode 要 26 块，还得再留余量，因为在队列里等的时间，也算进首 token 时间。prompt 越长，GPU 越往 prefill 偏；回答越长，越往 decode 偏。",
+    "每个请求的 KV cache 有 0.75 GB，要经过网络从一组传到另一组：按这个速率，每秒 37.5 GB。它离开 prefill 时切成两份，到 decode 却要切成八份，所以传的时候得重新切分。",
+    "这些估算假设满速，也没算排队和长短不一的请求，所以只能缩小候选范围：prefill 用 TP2 还是 TP4，decode 用 TP4 还是 TP8，再加上几种不同的规模。每个候选都用真实流量跑一遍，留下两个延迟目标都满足时，每块 GPU 服务请求最多的那个。"
+  ],
+  svg() {
+    const D0 = [672, 186];
+    let s = B(50, 96, 510, 330, "", { k: "panel", r: 16, s: 0 }) + B(640, 96, 510, 330, "", { k: "panel", r: 16, s: 0 });
+    s += G(decGlyph(DI_UP[0], DI_UP[1]) + frameR([DI_UP[0] - 4, DI_UP[1] - 4, DIF[2], DIF[3]]), { m: 0, md: 0.5, mx: D0[0] - DI_UP[0], my: D0[1] - DI_UP[1] });
+    s += T(70, 128, "prefill 组 · TP" + PF_TP, { f: "disp", size: 22, w: 700, s: 0 }) + T(660, 128, "decode 组 · TP" + DEC_TP, { f: "disp", size: 22, w: 700, s: 0 });
+    s += T(70, 156, r0(pfT(PF_TP)) + " ms / prompt → " + f1(pfCap) + " prompt/s（每个实例）", { size: 16, col: "ink2", s: 0, d: 0.6 });
+    s += T(660, 156, r0(stepMs(DEC_TP)) + " ms × " + cm(ANSWER) + " 步 → " + r0(decCap) + " 请求/s（每个实例）", { size: 16, col: "ink2", s: 0, d: 1.2 });
+    s += T(600, 78, RATE + " 请求/秒，满载", { size: 17, w: 600, a: "middle", s: 1 });
+    const nP = Math.ceil(pfInst), nD = Math.ceil(decInst);
+    /* whole instances, and the last one only partly used at this rate */
+    for (let k = 0; k < nP; k++) s += inst(76 + (k % 4) * 118, 186 + Math.floor(k / 4) * 58, PF_TP, { s: k ? 1 : 0, d: k ? 0.2 + k * 0.08 : 0.4, fx: k ? undefined : "pop", ghost: k === nP - 1 ? pfInst - (nP - 1) : 0 });
+    for (let k = 1; k < nD; k++) s += inst(D0[0] + (k % 2) * 238, D0[1] + Math.floor(k / 2) * 92, DEC_TP, { s: 1, d: 0.6 + k * 0.15, ghost: k === nD - 1 ? decInst - (nD - 1) : 0 });
+    s += T(305, 404, "≈ " + r0(pfGpus) + " 块 GPU", { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 1.4 });
+    s += T(895, 404, "≈ " + r0(decGpus) + " 块 GPU", { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 1.6 });
+    s += AR(562, 300, 638, 300, { col: "amber", sw: 3, s: 2 });
+    s += T(600, 286, XFER_GB + " GB", { size: 14, w: 600, a: "middle", col: "amber-ink", s: 2, d: 0.3 });
+    s += T(600, 324, f1(XFER) + " GB/s", { size: 14, w: 600, a: "middle", col: "amber-ink", s: 2, d: 0.5 });
+    s += T(600, 344, "÷" + PF_TP + " → ÷" + DEC_TP, { size: 14, a: "middle", col: "ink2", s: 2, d: 0.8 });
+    [["prefill TP2", "blue"], ["prefill TP4", "blue"], ["decode TP4", "orange"], ["decode TP8", "orange"], ["各组规模", "card"]].forEach(([l, k], i) => {
+      s += B(70 + i * 214, 448, 196, 44, l, { k, r: 22, size: 17, s: 3, d: 0.1 + i * 0.1, fx: "pop" });
+    });
+    s += T(600, 530, "留下：两个目标都满足时，每块 GPU 服务请求最多的", { size: 18, w: 600, a: "middle", col: "green-ink", s: 3, d: 0.9 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "takeaways", act: 5, title: "每组按自己的瓶颈和自己的目标来选",
+  steps: [
+    "回到开头的问题。两组分开决定，各看各的瓶颈和延迟目标。先装得下：权重加 KV cache，决定了张量并行或专家并行的最小规模，而张量并行不出节点。",
+    "然后，受限于算力的 prefill，选满足首 token 目标的最小 TP，prompt 长就再加大，超出一个节点就用上下文并行。受限于显存的 decode，选能给大 batch 留出空间的 TP；如果是 MoE，就用很宽的专家并行，配上数据并行的 attention。",
+    "最后，数据并行开几份、每组多大，跟着长度和请求速率走。再把候选方案拿去实测，留下两个目标都满足时，每块 GPU 服务请求最多的那个。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["先装得下。", "权重加 KV cache 决定 TP 或 EP 的最小规模；TP 不出节点。", "blue"],
+      ["每组按自己的瓶颈来定。", "prefill：满足首 token 目标的最小 TP。decode：给大 batch 留空间；EP 开宽。", "orange"],
+      ["再加副本、定规模、实测。", "DP 和各组规模跟着流量走；留下每块 GPU 服务请求最多的。", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+
+/* The narration says numbers too: each step must say exactly the numbers computed for it (digits only;
+   a number glued to a letter, as in TP8 or BF16, is a name, not a number). Runs on both languages. */
+(function checkNarration() {
+  const need = {
+    start: [[]],
+    pools: [[], [], [PARAMS / 1e9, W, KV_MB, cm(PROMPT), cm(ANSWER)], [MEM, BW, cm(TFLOPS), LINK]],
+    bound: [[BYTES, BYTES, r0(BAL)], [cm(PROMPT), f2(PF_GS)], [W, BW, r0(DEC1)]],
+    batch: [[r0(BAL)], [cm(SEQ), KV_SEQ], [MEM, W]],
+    fit: [[], [gbs(W / 2), gbs(free(2)), gbs(W / 4), gbs(free(4)), gbs(W / 8), gbs(free(8))], []],
+    prefill: [[cm(PROMPT), r0(pfC(2)), r0(pfC(4)), r0(pfC(8))], [r0(pfA(2)), r0(pfA(4)), r0(pfA(8)), f2(pfGS(2)), f2(pfGS(4)), f2(pfGS(8))], [TTFT_T]],
+    longprompt: [[cm(LONG), f1(longS(2)), f2(longS(8)), TTFT_T], []],
+    decode: [[KV_SEQ], [r0(seqs(2)), gbs(perGpu(2)), r0(seqs(4)), gbs(perGpu(4)), r0(seqs(8)), gbs(perGpu(8))], [MEM, r0(FULL), TPOT_T], [r0((perGpu(8) / perGpu(4) - 1) * 100)]],
+    experts: [[EXPERTS, TOPK, SHARE, r0(seqs(DEC_TP)), r0(perExp)], [r0(BAL), cm(Math.round(needTok / 100) * 100), gbs(perGpu(DEC_TP)), Math.round(needGpus / 10) * 10], [TOPK], [cm(PROMPT), r0(pfPerExp), pfPrompts]],
+    ratio: [[r0(pfT(PF_TP)), f1(pfCap), r0(seqs(DEC_TP)), cm(ANSWER), r0(stepMs(DEC_TP)), r0(decCap)], [RATE, r0(pfGpus), r0(decGpus)], [XFER_GB, f1(XFER)], []],
+    takeaways: [[], [], []]
+  };
+  const norm = v => String(v).replace(/,/g, "");
+  const said = t => { const out = []; const re = /(?:^|[^A-Za-z0-9.])(\d[\d,]*(?:\.\d+)?)/g; let m; while ((m = re.exec(t))) out.push(norm(m[1].replace(/,$/, ""))); return out; };
+  const bad = [];
+  SCENES.forEach(sc => {
+    const want = need[sc.id];
+    if (!want || want.length !== sc.steps.length) { bad.push(sc.id + ': no number list for every step'); return; }
+    sc.steps.forEach((t, k) => {
+      const uniq = xs => [...new Set(xs)].sort().join(" ");
+      const a = uniq(said(t)), b = uniq(want[k].map(norm));
+      if (a !== b) bad.push(`${sc.id}-${k}: says [${a}], computed [${b}]`);
+    });
+  });
+  /* the claims the narration makes in words */
+  if (Math.round(tokS(4) / tokS(2)) !== 4) bad.push('TP4 makes about four times TP2\'s tokens per GPU');
+  if (!(pfT(2) < TTFT_T && longS(8) * 1000 > TTFT_T && LONG / PROMPT === 10)) bad.push('TTFT claims');
+  if (!(FULL < TPOT_T && stepMs(DEC_TP) < TPOT_T && tokS(8) > tokS(4) && pfGS(2) < pfGS(4))) bad.push('decode claims');
+  if (!(W > MEM && W / 2 < MEM && seqs(DEC_TP) > BAL && seqs(4) < BAL)) bad.push('fit claims');
+  if (bad.length) { if (typeof window === "undefined") throw new Error('narration disagrees: ' + bad.join("; ")); else console.error('narration disagrees:', bad); }
+})();
+
+/* ---------- the player ---------- */
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("stage"), tickBar = $("tick"), hint = $("hint"), rail = $("rail");
+  const eyebrow = $("eyebrow"), titleEl = $("title"), narr = $("narr"), countEl = $("count");
+  const btnPrev = $("prev"), btnNext = $("next"), btnPlay = $("play"), playText = $("playText"), playIcon = $("playIcon");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const btnSnd = $("snd"), sndIcon = $("sndIcon");
+  const SND_ON = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  const SND_OFF = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.8l4.2 4.4M15.2 5.8 11 10.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+  /* narration: one clip per step, voice/<scene>-<step>.m4a */
+  const audio = new Audio(), ahead = new Audio();
+  audio.preload = ahead.preload = "auto";
+  let voiceOn = true, touched = false, clipKey = "", voiceBad = false, said = 0;
+  try { voiceOn = localStorage.getItem("agwd-voice") !== "off"; } catch (e) { /* ignore */ }
+  const clipOf = (i, k) => `voice/${SCENES[i].id}-${k}.m4a`;
+  ["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  const PLAY = '<path d="M4 2.5v11l9.5-5.5z"/>', PAUSE = '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>';
+
+  /* build every scene once */
+  SCENES.forEach(sc => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    stage.insertBefore(svg, tickBar);
+    sc.el = svg;
+    sc.items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    sc.items.forEach(el => {
+      if (el.dataset.s != null || el.dataset.x != null) el.classList.add("anim");
+      if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
+    });
+  });
+  SCENES.forEach((sc, i) => { if (SCENES[i + 1] && SCENES[i + 1].cont) sc.el.classList.add("nocam"); });
+
+  /* numbers that count and text that types */
+  const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
+  const fmt = (el, v) => { const k = +(el.dataset.dec || 0); return el.dataset.fmt.replace("{}", v.toLocaleString("en-US", { minimumFractionDigits: k, maximumFractionDigits: k })); };
+  const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
+  function finish(el) {
+    stop(el);
+    el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.count) : el._full;
+  }
+  function run(el, on, animate) {
+    stop(el);
+    if (!on) { el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.from) : ""; return; }
+    if (!animate || reduce.matches) { finish(el); return; }
+    const dur = +el.dataset.dur || 1000, t0 = performance.now() + delayOf(el);
+    const counting = el.dataset.count != null, a = +el.dataset.from, b = +el.dataset.count;
+    el.textContent = counting ? fmt(el, a) : "";
+    const step = now => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (counting) el.textContent = fmt(el, a + (b - a) * p);
+      else el.textContent = el._full.slice(0, Math.round(el._full.length * p));
+      if (p < 1) el._raf = requestAnimationFrame(step); else el._raf = 0;
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+
+  /* put scene sc at step k */
+  function apply(sc, k, animate) {
+    const svg = sc.el;
+    svg.dataset.k = k;
+    svg.classList.toggle("instant", !animate);
+    svg.classList.toggle("fwd", !!animate);
+    for (const el of sc.items) {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        const on = (d.s == null || +d.s <= k) && (d.x == null || k < +d.x);
+        const was = el.classList.contains("on");
+        const live = d.count != null || d.type != null;
+        if (on !== was) { el.classList.toggle("on", on); if (live) run(el, on, animate); }
+        else if (on && live && !animate) finish(el);
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+    }
+    if (!animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => svg.classList.remove("instant"));
+    }
+  }
+
+  /* rail of scenes, grouped by act */
+  const segs = [];
+  ACTS.forEach((name, ai) => {
+    const idx = SCENES.map((sc, i) => (sc.act === ai ? i : -1)).filter(i => i >= 0);
+    if (!idx.length) return;
+    const act = document.createElement("div");
+    act.className = "act";
+    act.style.setProperty("--n", idx.length);
+    act.style.flexGrow = idx.length + 1.6;
+    act.innerHTML = `<div class="act-name" title="${name}">${RAIL[ai] || name}</div><div class="segs"></div>`;
+    const box = act.querySelector(".segs");
+    idx.forEach(i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "seg";
+      b.setAttribute("aria-label", `第 ${i + 1} 幕：${SCENES[i].title}`);
+      b.innerHTML = "<i></i>";
+      b.addEventListener("click", e => { e.stopPropagation(); show(i, 0, "fwd"); arm(); });
+      box.appendChild(b); segs[i] = b;
+    });
+    act.dataset.act = ai;
+    rail.appendChild(act);
+  });
+
+  /* the article under the player: written for reading, in a straight line, with a few pictures */
+  let tx = "";
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
+  if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
+  (ART.sections || []).forEach(sec => {
+    const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
+    const fig = fi >= 0 ? `<figure class="stage frame" data-i="${fi}" data-k="${sec.fig.step}"></figure>` +
+      (sec.fig.caption ? `<p class="figcap">${esc(sec.fig.caption)}</p>` : "") : "";
+    const at = fi >= 0 && sec.fig.after != null ? sec.fig.after : sec.p.length - 1;
+    tx += `<section><h3>${esc(sec.h)}</h3>` + sec.p.map((p, j) => (typeof p === "string" ? `<p>${esc(p)}</p>` : p.insight ? `<p class="insight">${esc(p.insight)}</p>` :
+      p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
+      `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
+  });
+  if ($("transcript")) $("transcript").innerHTML = tx;
+  // a few still pictures at the turns of the story, drawn the first time the text is opened
+  function still(sc, k) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.setAttribute("class", "active");
+    svg.dataset.k = k;
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        if ((d.s == null || +d.s <= k) && (d.x == null || k < +d.x)) el.classList.add("on");
+      }
+      if (d.m != null && k >= +d.m) el.classList.add("moved");
+      if (d.count != null) el.textContent = fmt(el, +d.count);
+    });
+    return svg;
+  }
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
+    if (!e.target.open) return;
+    document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
+  });
+
+  /* navigation */
+  let cur = -1, step = 0, clicks = 0;
+  const last = () => cur === SCENES.length - 1 && step === SCENES[cur].steps.length - 1;
+  function show(i, k, how) {
+    const sc = SCENES[i];
+    if (i !== cur) {
+      if (cur >= 0) {
+        const old = SCENES[cur], oi = cur;
+        old.el.classList.remove("active");
+        old.el.classList.add("leaving");
+        setTimeout(() => { old.el.classList.remove("leaving"); if (cur !== oi) apply(old, -1, false); }, 700);
+        if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
+      }
+      stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
+      sc.el.classList.remove("leaving");
+      sc.el.classList.add("active");
+      if (how === "back" || reduce.matches) apply(sc, k, false);
+      else {
+        apply(sc, -1, false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (cur === i) apply(sc, step, true); }));
+      }
+    } else apply(sc, k, how !== "back");
+    cur = i; step = k;
+    ui();
+    speak();
+  }
+  function nextStep() {
+    const sc = SCENES[cur];
+    if (step < sc.steps.length - 1) show(cur, step + 1, "step");
+    else if (cur < SCENES.length - 1) show(cur + 1, 0, "fwd");
+    else pause();
+  }
+  function prevStep() {
+    if (step > 0) show(cur, step - 1, "back");
+    else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
+  }
+  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
+  function next() { if (!toLine(subAt + 1)) nextStep(); }
+  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  function ui() {
+    const sc = SCENES[cur];
+    eyebrow.textContent = cur === 0 ? "动画故事" : ACTS[sc.act];
+    titleEl.textContent = sc.title;
+    $("narrFull").textContent = sc.steps[step];
+    subsFor(sc.steps[step]);
+    countEl.textContent = `${cur + 1} / ${SCENES.length}`;
+    segs.forEach((b, i) => {
+      const p = i < cur ? 1 : i > cur ? 0 : (step + 1) / SCENES[i].steps.length;
+      b.firstChild.style.setProperty("--p", p);
+      if (i === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    rail.querySelectorAll(".act").forEach(a => a.classList.toggle("cur", +a.dataset.act === sc.act));
+    btnPrev.disabled = cur === 0 && step === 0;
+    btnNext.disabled = last();
+    try { history.replaceState(null, "", cur === 0 ? location.pathname + location.search : "#" + sc.id); } catch (e) { /* ignore */ }
+  }
+
+  /* subtitles: a step's narration one short line at a time, in step with its voice */
+  const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+  function splitLong(p, max, cjk, out) {
+    if (p.length <= max) { out.push(p); return; }
+    const seps = cjk ? /[，：、]/g : /(, |: |; | — )/g;
+    let best = -1, m;
+    const mid = p.length / 2;
+    while ((m = seps.exec(p))) { const at = m.index + m[0].length; if (Math.abs(at - mid) < Math.abs(best - mid)) best = at; }
+    if (best <= 0 || best >= p.length) { out.push(p); return; }
+    splitLong(p.slice(0, best).trim(), max, cjk, out);
+    splitLong(p.slice(best).trim(), max, cjk, out);
+  }
+  function lines(text) {
+    const cjk = CJK.test(text), out = [];
+    const parts = text.match(cjk ? /[^。！？；]+[。！？；]?/g : /[\s\S]+?[.!?]+["'’”)]*(?=\s|$)|[\s\S]+$/g) || [text];
+    parts.map(t => t.trim()).filter(Boolean).forEach(t => splitLong(t, cjk ? 44 : 105, cjk, out));
+    return out;
+  }
+  // how long a line takes to say or read: a Chinese character counts for more than a letter
+  const weight = t => t.length + (t.match(/[\u3000-\u9fff]/g) || []).length * 1.6;
+  let subs = [], subAt = -1, subTimer = 0, subsOn = true;
+  try { subsOn = localStorage.getItem("agwd-subs") !== "off"; } catch (e) { /* ignore */ }
+  function showSub(i) {
+    if (i === subAt || !subs[i]) return;
+    subAt = i;
+    narr.textContent = subs[i];
+    narr.classList.remove("swap"); void narr.offsetWidth; narr.classList.add("swap");
+  }
+  function subsFor(text) {
+    clearTimeout(subTimer);
+    subs = lines(text); subAt = -1;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    showSub(0);
+    readOn();
+  }
+  // with no voice to follow, each line stays up about as long as it takes to read
+  function readOn() {
+    clearTimeout(subTimer);
+    if (subAt >= subs.length - 1) return;
+    subTimer = setTimeout(() => { if (!voiceDriving()) { showSub(subAt + 1); readOn(); } }, 700 + weight(subs[subAt]) * 62);
+  }
+  const voiceDriving = () => clipKey && clipKey === clipOf(cur, step) && !audio.paused && isFinite(audio.duration);
+  /* where each subtitle line starts in its clip: first a guess from the line's share of
+     the text, then, once the clip is decoded, the pause in the voice nearest each guess */
+  const cues = {};
+  function guessCues(ls, d) {
+    const W = ls.map(weight), total = W.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return W.map(w => { const t = sum / total * d; sum += w; return t; });
+  }
+  function findCues(key, text) {
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C || key in cues) return;
+    cues[key] = null;
+    fetch(key).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => new C(1, 1, 44100).decodeAudioData(b, ok, no)))
+      .then(buf => {
+        const x = buf.getChannelData(0), F = Math.round(buf.sampleRate / 100), n = Math.floor(x.length / F), d = buf.duration;
+        const e = new Float32Array(n);
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = i * F; j < i * F + F; j++) s += x[j] * x[j];
+          e[i] = Math.sqrt(s / F); peak = Math.max(peak, e[i]);
+        }
+        const gaps = [];   // quiet stretches of at least 0.12 s, in seconds, not counting the silence at the end
+        for (let i = 0, g = -1; i <= n; i++) {
+          const q = i < n && e[i] < peak * 0.05;
+          if (q && g < 0) g = i;
+          if (!q && g >= 0) { if (i - g >= 12 && i / 100 < d - 0.15) gaps.push([g / 100, i / 100]); g = -1; }
+        }
+        // pick one pause per line break, in order: a long pause near its guess scores best, and
+        // a break with no pause near enough keeps its guess at a cost
+        const ls = lines(text), guess = guessCues(ls, d), k = ls.length - 1, m = gaps.length, near = Math.max(1.2, d * 0.12);
+        const NO = -1e9, sc = [], back = [];
+        for (let i = 0; i <= k; i++) { sc.push(new Array(m + 1).fill(NO)); back.push(new Array(m + 1).fill(null)); }
+        sc[0][0] = 0;   // sc[i][j]: the best score with breaks 1..i placed and gaps before j used up
+        for (let i = 1; i <= k; i++) for (let j = 0; j <= m; j++) {
+          if (sc[i - 1][j] === NO) continue;
+          if (sc[i - 1][j] - 0.6 > sc[i][j]) { sc[i][j] = sc[i - 1][j] - 0.6; back[i][j] = [j, -1]; }
+          for (let g = j; g < m; g++) {
+            const dist = Math.abs((gaps[g][0] + gaps[g][1]) / 2 - guess[i]);
+            if (dist >= near) continue;
+            const v = sc[i - 1][j] + gaps[g][1] - gaps[g][0] - 0.15 * dist;
+            if (v > sc[i][g + 1]) { sc[i][g + 1] = v; back[i][g + 1] = [j, g]; }
+          }
+        }
+        let j = 0;
+        for (let jj = 1; jj <= m; jj++) if (sc[k][jj] > sc[k][j]) j = jj;
+        const out = new Array(k + 1).fill(0);
+        for (let i = k; i > 0; i--) { const [pj, g] = back[i][j]; out[i] = g < 0 ? guess[i] : Math.max(gaps[g][0], gaps[g][1] - 0.08); j = pj; }
+        for (let i = 1; i <= k; i++) out[i] = Math.max(out[i], out[i - 1] + 0.2);
+        cues[key] = out;
+      }).catch(() => {});
+  }
+  const cueTimes = () => (cues[clipKey] && cues[clipKey].length === subs.length ? cues[clipKey] : guessCues(subs, audio.duration));
+  audio.addEventListener("timeupdate", () => {
+    if (!voiceDriving() || !subs.length) return;
+    clearTimeout(subTimer);
+    const c = cueTimes();
+    let i = 0;
+    while (i < c.length - 1 && audio.currentTime >= c[i + 1]) i++;
+    showSub(i);
+  });
+  // go to subtitle line i of this step, taking the voice with it; false when there is no such line
+  function toLine(i) {
+    if (i < 0 || i >= subs.length) return false;
+    const voice = voiced() && clipKey === clipOf(cur, step) && isFinite(audio.duration);
+    if (!voice && (voiced() || !subsOn)) return false;
+    showSub(i);
+    if (voice) { audio.currentTime = cueTimes()[i] + 0.01; if (audio.paused) audio.play().catch(() => {}); }
+    else readOn();
+    return true;
+  }
+  function toggleSubs() {
+    subsOn = !subsOn;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    try { localStorage.setItem("agwd-subs", subsOn ? "on" : "off"); } catch (e) { /* ignore */ }
+  }
+
+  /* autoplay */
+  let playing = false, timer = 0;
+  const voiced = () => voiceOn && touched && !voiceBad;
+  function speak() {
+    audio.pause();
+    if (!voiceOn || !touched) { clipKey = ""; return; }
+    const key = clipOf(cur, step);
+    clipKey = key; voiceBad = false;
+    audio.src = key;
+    findCues(key, SCENES[cur].steps[step]);
+    const tok = ++said, p = audio.play();
+    if (p && p.catch) p.catch(e => { if (tok === said && e.name !== "AbortError") { voiceBad = true; if (playing) arm(); } });
+    musicOn();
+    const n = step < SCENES[cur].steps.length - 1 ? [cur, step + 1] : cur < SCENES.length - 1 ? [cur + 1, 0] : null;
+    if (n) { ahead.src = clipOf(n[0], n[1]); findCues(clipOf(n[0], n[1]), SCENES[n[0]].steps[n[1]]); }
+  }
+  /* a longer breath between scenes than between steps */
+  const gap = () => (step === SCENES[cur].steps.length - 1 ? 1300 : 650);
+  const advance = () => { if (last()) { pause(); return; } nextStep(); arm(); };
+  const tick = ms => { void tickBar.offsetWidth; tickBar.style.animation = `tick ${ms}ms linear forwards`; };
+  audio.addEventListener("ended", () => {
+    if (!playing || !voiced()) return;
+    clearTimeout(timer); timer = setTimeout(advance, gap());
+  });
+  audio.addEventListener("error", () => { if (!audio.src || !clipKey) return; voiceBad = true; if (playing) arm(); });
+  const dwell = () => Math.min(11500, Math.max(4200, 2000 + SCENES[cur].steps[step].length * 46));
+  function arm() {
+    clearTimeout(timer);
+    tickBar.style.animation = "none";
+    if (!playing) return;
+    if (voiced()) {
+      const key = clipKey;
+      const go = () => { if (key === clipKey && playing && voiced()) tick(Math.max(0, audio.duration - audio.currentTime) * 1000 + gap()); };
+      if (audio.readyState >= 1 && isFinite(audio.duration)) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
+      return;
+    }
+    const ms = dwell();
+    tick(ms);
+    timer = setTimeout(advance, ms);
+  }
+  const flash = $("flash");
+  let flashT = 0;
+  function flashAct(a) {
+    flash.querySelector("b").textContent = ACTS[a];
+    flash.classList.add("show");
+    clearTimeout(flashT);
+    flashT = setTimeout(() => flash.classList.remove("show"), 2800);
+  }
+  function setPlayUI() {
+    stage.classList.toggle("playing", playing);
+    playIcon.innerHTML = playing ? PAUSE : PLAY;
+    playText.textContent = playing ? "暂停" : last() ? "重播" : "播放";
+    btnPlay.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function play() {
+    if (last()) show(0, 0, "fwd");
+    else if (cur === 0 && step === 0 && !voiceOn) nextStep();
+    else if (voiceOn && clipKey === clipOf(cur, step) && !audio.ended && audio.currentTime > 0) { if (audio.paused) audio.play().catch(() => {}); }
+    else speak();
+    playing = true; setPlayUI(); arm(); seen(); musicOn();
+  }
+  function pause() { playing = false; clearTimeout(timer); tickBar.style.animation = "none"; audio.pause(); musicOff(last() ? 3 : 1); setPlayUI(); }
+
+  /* background music: a seamless loop that starts with the voice, whether the talk
+     plays itself or is stepped by hand, and dips while the voice speaks. Stepped by
+     hand, it fades out a while after the last clip ends. */
+  const MUS = 0.2, DUCK = 0.1, IDLE = 9000;
+  let actx = null, mgain = null, msrc = null, mbuf = null, mload = null, mwant = false, midle = 0;
+  function fade(v, sec) {
+    const t = actx.currentTime;
+    mgain.gain.cancelScheduledValues(t);
+    mgain.gain.setValueAtTime(mgain.gain.value, t);
+    mgain.gain.linearRampToValueAtTime(v, t + sec);
+  }
+  async function musicOn() {
+    if (!voiceOn) return;
+    mwant = true; clearTimeout(midle);
+    if (!actx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      actx = new C(); mgain = actx.createGain(); mgain.gain.value = 0; mgain.connect(actx.destination);
+    }
+    if (actx.state === "suspended") actx.resume();
+    if (!mbuf) {
+      mload = mload || fetch("../music.m4a").then(r => r.arrayBuffer())
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
+      await mload;
+      if (!mbuf || !mwant || !voiceOn) return;
+    }
+    if (!msrc) { msrc = actx.createBufferSource(); msrc.buffer = mbuf; msrc.loop = true; msrc.connect(mgain); msrc.start(); }
+    fade(audio.paused ? MUS : DUCK, 1.6);
+  }
+  function musicOff(sec) { mwant = false; clearTimeout(midle); if (actx) fade(0, sec); }
+  const musicIdle = () => { if (!playing) { clearTimeout(midle); midle = setTimeout(() => musicOff(3), IDLE); } };
+  audio.addEventListener("play", () => { if (mwant && msrc) fade(DUCK, 0.35); });
+  audio.addEventListener("ended", () => { if (mwant && msrc) { fade(MUS, 0.9); musicIdle(); } });
+  audio.addEventListener("error", () => { if (mwant) musicIdle(); });
+  function setSndUI() {
+    sndIcon.innerHTML = voiceOn ? SND_ON : SND_OFF;
+    btnSnd.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    btnSnd.setAttribute("aria-label", voiceOn ? "声音开" : "声音关");
+    btnSnd.title = voiceOn ? "声音开：配音和音乐（M）" : "声音关（M）";
+  }
+  function toggleVoice() {
+    voiceOn = !voiceOn; voiceBad = false;
+    try { localStorage.setItem("agwd-voice", voiceOn ? "on" : "off"); } catch (e) { /* ignore */ }
+    setSndUI();
+    if (voiceOn) { speak(); if (playing) musicOn(); } else { audio.pause(); clipKey = ""; musicOff(0.4); }
+    arm();
+  }
+  const toggle = () => (playing ? pause() : play());
+  function seen() { if (++clicks >= 1) hint.classList.add("gone"); }
+
+  /* input */
+  let swiped = false;
+  stage.addEventListener("click", e => {
+    if (swiped) { swiped = false; return; }
+    const act = e.target.closest && e.target.closest("[data-act]");
+    if (act && act.dataset.act === "play") { play(); return; }
+    if (act && act.dataset.act === "replay") { show(0, 0, "fwd"); play(); return; }
+    next(); seen(); arm(); setPlayUI();
+  });
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+  });
+  let tx0 = null, ty0 = 0;
+  stage.addEventListener("touchstart", e => { const t = e.changedTouches[0]; tx0 = t.clientX; ty0 = t.clientY; }, { passive: true });
+  stage.addEventListener("touchend", e => {
+    if (tx0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+    tx0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      if (dx < 0) next(); else prev();
+      seen(); arm(); setPlayUI();
+    }
+  }, { passive: true });
+  btnNext.addEventListener("click", () => { next(); seen(); arm(); setPlayUI(); });
+  btnPrev.addEventListener("click", () => { prev(); arm(); setPlayUI(); });
+  btnPlay.addEventListener("click", toggle);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const onButton = /BUTTON|SUMMARY|A/.test(tag);
+    if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !onButton)) { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); arm(); setPlayUI(); }
+    else if (e.key === "Home") { show(0, 0, "fwd"); arm(); setPlayUI(); }
+    else if (e.key === "End") { show(SCENES.length - 1, SCENES[SCENES.length - 1].steps.length - 1, "back"); pause(); }
+    else if (e.key === "p" || e.key === "P") toggle();
+    else if (e.key === "m" || e.key === "M") toggleVoice();
+    else if (e.key === "c" || e.key === "C") toggleSubs();
+  });
+
+  /* full screen */
+  const player = document.getElementById("player"), btnFs = document.getElementById("fs");
+  const FS_ON = 'Full screen', FS_OFF = 'Exit full screen';
+  const fsIcon = on => on
+    ? '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const setFs = on => {
+    player.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-lock", on);
+    btnFs.setAttribute("aria-label", on ? FS_OFF : FS_ON);
+    btnFs.setAttribute("aria-pressed", on ? "true" : "false");
+    btnFs.querySelector("svg").innerHTML = fsIcon(on);
+  };
+  const toggleFs = () => {
+    const on = !player.classList.contains("fs");
+    if (on) {
+      setFs(true);
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    } else {
+      setFs(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    stage.focus({ preventScroll: true });
+  };
+  const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFs(false); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  btnFs.addEventListener("click", toggleFs);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")) return;
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFs(); }
+    else if (e.key === "Escape" && player.classList.contains("fs") && !document.fullscreenElement) setFs(false);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) pause(); });
+  const fromHash = () => {
+    const id = location.hash.replace(/^#/, "");
+    const i = SCENES.findIndex(sc => sc.id === id);
+    return i < 0 ? 0 : i;
+  };
+  window.addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) { show(i, 0, "fwd"); arm(); } });
+
+  btnSnd.addEventListener("click", toggleVoice);
+  setSndUI();
+  show(fromHash(), 0, "fwd");
+  setPlayUI();
+})();
+</script>
+</body>
+</html>
