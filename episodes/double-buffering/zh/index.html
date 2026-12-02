@@ -1,0 +1,1399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>双缓冲什么时候能藏住访存延迟，什么时候不能？ · Infra 201</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="双缓冲什么时候能藏住 GPU kernel 的访存延迟，什么时候不能：L 和 C 的比例、tile 数、依赖的加载和 occupancy。">
+<meta property="og:title" content="双缓冲什么时候能藏住访存延迟，什么时候不能？">
+<meta property="og:description" content="双缓冲在下一次加载能提前发出时，把每个 tile 的 L + C 变成 max(L, C)；有没有收益，取决于 L 和 C 的比例、tile 数和 occupancy。带配音的动画讲解。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --f-body:"Inter","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,"PingFang SC","Noto Sans SC",monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+svg[data-k="2"] .flow,svg[data-k="3"] .flow{animation-play-state:paused;opacity:.15}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a href="../../../">← Infra 201</a>
+  <span class="meta"><span class="date">2026 年 12 月</span><nav class="lang" aria-label="Language"><a href="../" lang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a></nav></span>
+</header>
+<main>
+  <section class="player" id="player" aria-label="双缓冲什么时候能藏住访存延迟，什么时候不能？动画讲解">
+    <nav class="rail" id="rail" aria-label="场景"></nav>
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="下一句" aria-describedby="narr">
+      <div class="tick" id="tick"></div>
+      <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
+      <div class="hint" id="hint">点击继续 →</div>
+      <p class="narr" id="narr" aria-hidden="true"></p>
+    </div>
+    <div class="below">
+      <div class="cap">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h2 id="title"></h2>
+        <p class="sr" id="narrFull" aria-live="polite"></p>
+      </div>
+      <div class="ctrl">
+        <button id="prev" type="button" aria-label="上一句"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
+        <button id="next" type="button" aria-label="下一句"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="snd" type="button" aria-label="声音开" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button id="fs" type="button" aria-label="全屏" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="count" id="count"></span>
+      </div>
+      <p class="rotate">把手机横过来，画面更大。滑动或点击逐步播放。</p>
+      <p class="keys"><kbd>→</kbd> 或点击：下一句 &nbsp;·&nbsp; <kbd>←</kbd> 上一句 &nbsp;·&nbsp; <kbd>P</kbd> 播放或暂停 &nbsp;·&nbsp; <kbd>M</kbd> 声音开关 &nbsp;·&nbsp; <kbd>C</kbd> 字幕开关 &nbsp;·&nbsp; <kbd>F</kbd> 全屏</p>
+    </div>
+  </section>
+  <div class="after">
+    <footer class="foot">
+      <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
+      <a href="../../../">Infra 201</a>
+    </footer>
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  if (o.sw) a += ` stroke-width="${o.sw}"`;
+  return `<path${a}${at(o, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["tile 循环", "什么时候没用", "答案"];
+const RAIL = ["循环", "局限", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* Every number shown or said is computed here. The running example: one thread block walks
+   along K, loading 8 tiles. A load takes L = 4 units of time, a compute C = 3. */
+const L0 = 4, C0 = 3, N0 = 8;
+/* A small schedule simulator. Each block loads tile k, then computes it on the SM's math units,
+   which serve one compute at a time. With one buffer, the next load starts when the compute ends;
+   with two, it starts when the compute starts. Loads in flight do not slow each other. */
+function sim({ L = L0, C = C0, n = N0, blocks = 1, bufs = 1 } = {}) {
+  const loads = [], comps = [];
+  const st = [];
+  for (let b = 0; b < blocks; b++) { st.push({ k: 0, ready: L, last: 0 }); loads.push({ b, k: 0, s: 0, e: L }); }
+  let free = 0, left = blocks * n;
+  while (left > 0) {
+    let pick = -1, at = Infinity;
+    st.forEach((q, b) => { if (q.k < n) { const r = Math.max(q.ready, q.last); if (r < at) { at = r; pick = b; } } });
+    const q = st[pick], s = Math.max(at, free), e = s + C;
+    comps.push({ b: pick, k: q.k, s, e });
+    free = e; q.last = e;
+    if (q.k + 1 < n) { const ls = bufs === 2 ? s : e; loads.push({ b: pick, k: q.k + 1, s: ls, e: ls + L }); q.ready = ls + L; }
+    q.k++; left--;
+  }
+  const total = Math.max(...comps.map(c => c.e));
+  return { loads, comps, total, L, C, n };
+}
+/* time per tile once the loop is running: spacing of compute starts over a long run */
+const perTile = o => { const r = sim({ ...o, n: 200 }); const c = r.comps.map(x => x.s).sort((a, b) => a - b); return (c[c.length - 1] - c[c.length - 101]) / 100; };
+const r2 = v => Math.round(v * 100) / 100;
+const fx = v => String(r2(v));
+const SER = sim(), DBL = sim({ bufs: 2 });
+const TS = SER.total, TD = DBL.total, SPEED = TS / TD;
+const SPLITS = [[4, 3], [3.5, 3.5], [6, 1]];                       // per-tile cases, each with L + C = 7
+const NCOUNTS = [1, 2, 4, 8, 16, 64];                                   // tile counts for the fill-and-drain curve
+const gain = n => sim({ n }).total / sim({ n, bufs: 2 }).total;
+const LIMIT = (L0 + C0) / Math.max(L0, C0);
+const TWO = sim({ blocks: 2 });                                    // two single-buffered blocks on one SM
+const PT_DBL = perTile({ bufs: 2 }), PT_2B = perTile({ blocks: 2 }), PT_3B = perTile({ blocks: 3 });
+const SMEM = 160, BUF = 48;                                        // KiB: shared memory per SM, one tile buffer (an example)
+const FIT1 = Math.floor(SMEM / BUF), FIT2 = Math.floor(SMEM / (2 * BUF));
+const PT_FIT1 = perTile({ blocks: FIT1 }), PT_FIT2 = perTile({ blocks: FIT2, bufs: 2 });
+const SLOWER = Math.round((PT_FIT2 / PT_FIT1 - 1) * 100);
+/* the narration states these numbers in words: stop if they ever disagree */
+const must = (ok, what) => { if (!ok) throw new Error("narration out of date: " + what); };
+must(TS === 56 && TD === 35 && fx(SPEED) === "1.6", "totals 56, 35, 1.6x");
+must(fx(gain(2)) === "1.27" && fx(gain(8)) === "1.6" && fx(gain(64)) === "1.73" && LIMIT === 1.75 && sim({ n: 2 }).total === 14 && sim({ n: 2, bufs: 2 }).total === 11, "fill and drain");
+must(PT_DBL === 4 && PT_2B === 3.5 && PT_3B === 3, "per tile 4, 3.5, 3");
+must(TWO.comps.filter(c => c.b === 0).every((c, k) => c.s === SER.comps[k].s), "block 1 keeps its serial timeline");
+must(FIT1 === 3 && FIT2 === 1 && PT_FIT1 === 3 && PT_FIT2 === 4 && SLOWER === 33, "occupancy");
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const PX = 17, X0 = 150, LH = 32, LP = 40;                          // timeline: px per unit, origin, lane height, lane pitch
+const tx = t => X0 + t * PX;
+const LANES = ["加载", "计算"];
+function laneNames(y, o = {}) {
+  return T(X0 - 12, y + 21, LANES[0], { size: 15, a: "end", col: "ink3", ...o }) + T(X0 - 12, y + LP + 21, LANES[1], { size: 15, a: "end", col: "ink3", ...o });
+}
+/* one block's timeline: loads at y, computes at y + LP. f(item, kind) adds options per box. */
+function timeline(r, y, f = () => ({}), b = 0, letters = false) {
+  let s = "";
+  r.loads.filter(l => l.b === b).forEach(l => {
+    s += B(tx(l.s), y, (l.e - l.s) * PX, LH, "L" + l.k, { k: "blue", r: 5, size: 14, ...f(l, "L") });
+    if (letters) s += T(tx(l.s) + (l.e - l.s) * PX / 2, y - 6, ["A", "B"][l.k % 2], { size: 13, a: "middle", col: "ink3", ...f(l, "L") });
+  });
+  r.comps.filter(c => c.b === b).forEach(c => { s += B(tx(c.s), y + LP, (c.e - c.s) * PX, LH, "C" + c.k, { k: "amber", r: 5, size: 14, ...f(c, "C") }); });
+  return s;
+}
+const pop = (base, step) => (it => ({ s: step, d: base + it.s * 0.045, fx: "pop" }));
+function diagram(two, o = {}) {
+  let s = T(150, 84, "global memory", { size: 16, col: "ink3", ...o });
+  for (let i = 0; i < N0; i++) s += B(150 + i * 46, 96, 40, 40, String(i), { k: "tile", r: 4, size: 15, ...o });
+  s += AR(530, 116, 640, 116, { col: "blue", sw: 2.5, ...o }) + T(585, 104, "加载 · L", { size: 16, a: "middle", col: "blue-ink", ...o });
+  s += T(740, 78, "shared memory", { size: 16, a: "middle", col: "ink3", ...o });
+  if (!two) s += B(650, 86, 180, 60, "1 个 buffer", { k: "card", size: 19, ...o });
+  s += AR(840, 116, 950, 116, { col: "amber", sw: 2.5, ...o }) + T(895, 104, "计算 · C", { size: 16, a: "middle", col: "amber-ink", ...o });
+  s += B(960, 86, 140, 60, "计算单元", { k: "card", size: 18, ...o });
+  return s;
+}
+const twoBufs = (o = {}) => B(650, 86, 86, 60, "A", { k: "card", size: 22, ...o }) + B(744, 86, 86, 60, "B", { k: "card", size: 22, ...o });
+/* the total formula, monospaced, so a term can be ringed by its character position */
+const FORM = "L + (n − 1) · max(L, C) + C", FS = 28, FCW = FS * 0.6, FX = 600 - FORM.length * FCW / 2;
+const formula = (y, o = {}) => T(FX, y, FORM, { f: "mono", size: FS, ...o });
+const termRing = (y, i, len, o = {}) => B(FX + i * FCW - 7, y - FS + 2, len * FCW + 14, FS + 12, "", { k: "ring-amber", r: 8, ...o });
+/* per-tile results that scene 8 ends on and scene 9 opens with */
+const PTB = [["1 个 block，2 个 buffer", `每 tile ${fx(PT_DBL)}`, "blue"], ["2 个 block，1 个 buffer", `每 tile ${fx(PT_2B)}`, "card"], ["3 个 block，1 个 buffer", `每 tile ${fx(PT_3B)}`, "green"]];
+const roundRing = (x, y, w, h, o = {}, r = 14) => P(`M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`, o);
+const perTileBoxes = (y, f = () => ({})) => PTB.map(([t, sub, k], i) => B(150 + i * 320, y, 300, 60, t, { k, size: 19, sub, ss: 17, ...f(i) })).join("");
+
+/* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
+     id: "x", act: N, title: "...",
+     steps: [ one narration string per step ],
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "双缓冲什么时候能藏住访存延迟，什么时候不能？",
+  steps: [
+    "这一集只讨论一个问题。双缓冲（double buffering）是 GPU kernel 里藏访存延迟的常用做法。它什么时候真能藏住延迟，什么时候藏不住？先从一个加载和计算轮流进行的循环说起。"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 190, ["双缓冲什么时候", "能藏住访存延迟，", "什么时候不能？"], { f: "disp", size: 58, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernel 与内存", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · the serial loop */
+scene({
+  id: "serial", act: 0, title: "先加载、再计算：每个 tile 花 L + C",
+  steps: [
+    "拿矩阵乘法里的一个 thread block 来说，它沿着 K 方向一次处理一个 tile。每个 tile 先从 global memory 加载到 shared memory，耗时 L；再在上面做计算，耗时 C。",
+    "假设加载要 4 个时间单位，计算要 3 个。两件事轮流做，每个 tile 花 7，而且一边在干活时，另一边都闲着。",
+    "8 个 tile，就是 8 乘 7：一共 56 个单位。"
+  ],
+  svg() {
+    let s = diagram(false, { s: 0, d: 0.2, fx: "rise" });
+    s += laneNames(225, { s: 1 });
+    s += timeline(SER, 225, pop(0.2, 1));
+    s += T(tx(5.5), 252, "空闲", { size: 14, a: "middle", col: "red", s: 1, d: 2.2 });
+    s += T(tx(9), 292, "空闲", { size: 14, a: "middle", col: "red", s: 1, d: 2.4 });
+    s += P(`M${tx(0)} 318v8H${tx(TS)}v-8`, { col: "ink3", sw: 2, s: 2, fx: "draw" });
+    s += T(600, 362, `${N0} × (${L0} + ${C0}) = ${TS}`, { f: "disp", size: 30, w: 700, a: "middle", s: 2, d: 0.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 2 · two buffers */
+scene({
+  cont: true, id: "overlap", act: 0, title: "两个 buffer：下一次加载和这次计算重叠",
+  steps: [
+    "现在给 shared memory 再加一个 buffer。计算单元在 buffer A 里的 tile 上计算时，下一个 tile 已经在往 buffer B 里加载。算完之后，两个 buffer 对调。",
+    "这样每次加载都和前一个 tile 的计算同时进行。第一次加载之后，每 4 个单位完成一个 tile，也就是 L 和 C 里较大的那个。",
+    "合起来是：第一次加载，加上 7 段各 4 个单位，再加上最后一次计算。一共 35 个单位，而不是 56，快了 1.6 倍。一般地说，总时间是 L，加上 n 减 1 乘以 L 和 C 中较大的那个，再加上 C。"
+  ],
+  svg() {
+    let s = diagram(true) + laneNames(225) + timeline(SER, 225);
+    s += twoBufs({ s: 0, d: 0.1, fx: "pop" });
+    s += T(X0, 213, "1 个 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 0.5 });
+    s += T(tx(TS) + 10, 289, String(TS), { f: "disp", size: 24, w: 700, s: 0, d: 0.6 });
+    s += T(X0, 340, "2 个 buffer", { size: 15, w: 700, col: "ink2", s: 1 });
+    s += laneNames(365, { s: 1 });
+    s += timeline(DBL, 365, pop(0.2, 1), 0, true);
+    s += P(`M${tx(8)} 446v8H${tx(12)}v-8`, { col: "orange", sw: 2.5, s: 1, d: 2.2, fx: "draw" });
+    s += T(tx(10), 476, `每 ${fx(PT_DBL)} 一个`, { size: 16, a: "middle", col: "orange-ink", s: 1, d: 2.4 });
+    s += T(tx(TD) + 10, 429, String(TD), { f: "disp", size: 24, w: 700, s: 2 });
+    s += T(1000, 425, `快 ${fx(SPEED)} 倍`, { f: "disp", size: 34, w: 750, a: "middle", col: "orange", s: 2, d: 0.4, fx: "pop" });
+    s += T(600, 528, `${FORM} = ${L0} + ${N0 - 1} × ${Math.max(L0, C0)} + ${C0} = ${TD}`, { f: "mono", size: 22, a: "middle", s: 2, d: 0.9, type: true, tdur: 1400 });
+    return s;
+  }
+});
+
+/* 3 · what the overlap needs */
+scene({
+  cont: true, id: "async", act: 0, title: "加载要早发出、晚等待",
+  steps: [
+    "这种重叠有个前提：warp 在计算时，加载得真的在后台进行。在最简单的循环里，每个线程读到一个值，马上就写进 shared memory，于是 warp 只能停下来等数据到达。加载和计算还是轮流进行。",
+    "双缓冲的循环先发出下一个 tile 的加载，接着在当前 buffer 上计算，最后才去等这次加载。早发出、晚等待，两件事才能重叠。",
+    "GPU 上有三种做法。普通的 load 读进寄存器：warp 只有用到这个寄存器时才会停，所以下一个 tile 可以先放在寄存器里，等计算完再写进 shared memory。Ampere 及更新的 GPU 有 cp.async，把数据从 global memory 直接拷进 shared memory，不经过寄存器。Hopper 及更新的 GPU 有 TMA，一个线程就能发起整个 tile 的拷贝。",
+    "host 和 GPU 之间也是同一个思路：copy engine 在自己的 stream 里，从 pinned memory 搬下一批数据，同时 kernel 处理当前这一批。"
+  ],
+  svg() {
+    let s = G(laneNames(365) + timeline(DBL, 365, () => ({}), 0, true), { m: 0, md: 0.2, my: -275 });
+    const code = (x, lines, o) => {
+      let c = B(x, 190, 500, 180, "", { k: "code", r: 12 });
+      lines.forEach(([t, col], i) => { c += T(x + 24, 224 + i * 31, t, { f: "mono", size: 16, col }); });
+      return G(c, o);
+    };
+    s += code(80, [["for k in tiles:", "code-fg"], ["  smem ← load(tile k)", "code-fg"], ["  __syncthreads()", "code-fg"], ["  compute(smem)", "code-fg"]], { s: 0, d: 0.9, fx: "rise" });
+    s += T(330, 255, "// 在这里停住", { f: "mono", size: 16, col: "code-bad", s: 0, d: 1.7 });
+    s += XX(552, 214, 22, "red", { s: 0, d: 1.9, sw: 4 });
+    s += code(620, [["issue load(tile 0 → buf 0)", "code-fg"], ["for k in tiles:", "code-fg"], ["  issue load(tile k+1 → other buf)", "code-str"], ["  compute(this buf)", "code-fg"], ["  wait(tile k+1); __syncthreads()", "code-warn"]], { s: 1, fx: "rise" });
+    s += CK(1092, 214, 26, "green", { s: 1, d: 1.2, fx: "draw", sw: 4.5 });
+    [["普通 load → 寄存器", "用到这个寄存器时才停"], ["cp.async", "global → shared，不经寄存器 · Ampere+"], ["TMA", "一个线程拷整个 tile · Hopper+"]].forEach(([t, sub], i) => {
+      s += B(80 + i * 353, 400, 334, 92, t, { k: "blue", size: 21, sub, ss: 15, s: 2, d: 0.2 + i * 0.9, fx: "pop" });
+    });
+    s += T(600, 535, "host ↔ GPU：copy engine、独立的 stream、pinned memory", { size: 18, a: "middle", col: "ink2", s: 3 });
+    return s;
+  }
+});
+
+/* 4 · only the shorter one is hidden */
+scene({
+  cont: true, id: "ratio", act: 1, title: "只有 L 和 C 中较短的那个能被藏住",
+  steps: [
+    "现在看公式中间那一项。每个 tile 的代价是 L 和 C 中较大的那个，所以双缓冲只能藏住较小的那个。L 是 4、C 是 3 时，一个 tile 从 7 个单位降到 4 个。",
+    "最好的情况是 L 等于 C：每个 tile 的时间减半。这也是两个 buffer 最多能带来的收益：2 倍。",
+    "加载占大头时，能藏的就很少了。L 是 6、C 是 1，一个 tile 只从 7 降到 6，循环大部分时间仍在等内存。",
+    "这时该怎么办，要看加载为什么慢。如果主要是延迟，就让更多加载同时在路上。如果内存带宽已经跑满，怎么排都没用，只能少搬一些字节。"
+  ],
+  svg() {
+    let s = laneNames(90) + timeline(DBL, 90, () => ({}), 0, true);
+    s += formula(215, { s: 0, fx: "rise" }) + termRing(215, 14, 9, { s: 0, d: 0.6, fx: "pop" });
+    s += T(195, 314, "1 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 });
+    s += T(195, 378, "2 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 });
+    const U = 40;
+    SPLITS.forEach(([l, c], i) => {
+      const x = 210 + i * 330, o = { s: i, d: i ? 0.2 : 1 };
+      const hd = l === c ? `L = C = ${l}` : `L = ${l}, C = ${c}`;
+      s += T(x, 274, hd, { f: "disp", size: 21, w: 700, ...o });
+      s += B(x, 292, l * U, 30, "L", { k: "blue", r: 5, size: 14, ...o, fx: "grow-x" }) + B(x + l * U, 292, c * U, 30, "C", { k: "amber", r: 5, size: 14, ...o, d: o.d + 0.3, fx: "grow-x" });
+      s += T(x + (l + c) * U + 8, 314, fx(l + c), { size: 18, w: 700, ...o, d: o.d + 0.5 });
+      s += B(x, 340, l * U, 30, "L", { k: "blue", r: 5, size: 14, ...o, d: o.d + 0.6, fx: "grow-x" }) + B(x, 376, c * U, 30, "C", { k: "amber", r: 5, size: 14, ...o, d: o.d + 0.6, fx: "grow-x" });
+      s += T(x + Math.max(l, c) * U + 8, 380, fx(Math.max(l, c)), { size: 18, w: 700, ...o, d: o.d + 1 });
+      s += T(x, 450, fx((l + c) / Math.max(l, c)) + "×", { f: "disp", size: 34, w: 750, col: i === 1 ? "green" : i === 2 ? "red" : "orange", ...o, d: o.d + 1.3, fx: "pop" });
+    });
+    s += B(870, 474, 280, 32, "延迟：让更多加载同时在路上", { k: "blue", size: 15, s: 3, d: 0.3, fx: "rise" });
+    s += B(870, 514, 280, 32, "带宽跑满：只能少搬字节", { k: "red", size: 15, s: 3, d: 1.6, fx: "rise" });
+    return s;
+  }
+});
+
+/* 5 · filling and draining */
+scene({
+  cont: true, id: "fill", act: 1, title: "tile 太少时，流水线的填充和排空占了大头",
+  steps: [
+    "再看公式两头。第一次加载没有计算可以藏，最后一次计算也没有加载可以藏，这就是流水线的填充和排空。只有 2 个 tile 时，循环只从 14 个单位降到 11 个。",
+    "tile 越多，收益越大：2 个 tile 是 1.27 倍，8 个是 1.6 倍，64 个是 1.73 倍。它会逼近、但到不了 L 加 C 除以两者中较大的那个，也就是 1.75 倍。",
+    "K 很短的矩阵乘法，或者 split-K 让每个 block 只分到几个 tile，都落在这条曲线的左边。"
+  ],
+  svg() {
+    let s = G(formula(215), { m: 0, md: 0.2, my: -145 });
+    s += termRing(70, 0, 1, { s: 0, d: 1.1, fx: "pop" }) + termRing(70, FORM.length - 1, 1, { s: 0, d: 1.3, fx: "pop" });
+    const U = 24, x0 = 200, two = sim({ n: 2 }), twoD = sim({ n: 2, bufs: 2 });
+    const mini = (r, y, o) => {
+      let m = "";
+      r.loads.forEach(l => { m += B(x0 + l.s * U, y, (l.e - l.s) * U, 28, "L" + l.k, { k: "blue", r: 5, size: 13, ...o }); });
+      r.comps.forEach(c => { m += B(x0 + c.s * U, y + 34, (c.e - c.s) * U, 28, "C" + c.k, { k: "amber", r: 5, size: 13, ...o }); });
+      return m + T(x0 + r.total * U + 10, y + 56, String(r.total), { f: "disp", size: 22, w: 700, ...o });
+    };
+    s += T(x0, 146, "1 个 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 1.5 }) + mini(two, 156, { s: 0, d: 1.6 });
+    s += T(x0, 266, "2 个 buffer", { size: 15, w: 700, col: "ink2", s: 0, d: 2.2 }) + mini(twoD, 276, { s: 0, d: 2.3 });
+    // the curve: gain against the number of tiles
+    const gx = i => 680 + i * 80, gy = v => 440 - (v - 1) * 300;
+    s += L(650, 440, 1110, 440, { col: "line2", s: 1 }) + L(650, 140, 650, 440, { col: "line2", s: 1 });
+    s += T(640, 446, "1×", { size: 15, a: "end", col: "ink3", s: 1 }) + T(640, 146, "2×", { size: 15, a: "end", col: "ink3", s: 1 });
+    s += L(650, gy(LIMIT), 1110, gy(LIMIT), { col: "orange", dash: true, s: 1, d: 0.3 });
+    s += T(660, gy(LIMIT) - 10, `上限 ${fx(LIMIT)}× = (L + C) / max(L, C)`, { size: 15, col: "orange-ink", s: 1, d: 0.4 });
+    s += T(880, 498, "每个 block 的 tile 数", { size: 15, a: "middle", col: "ink3", s: 1 });
+    NCOUNTS.forEach((n, i) => {
+      const g = gain(n), o = { s: 1, d: 0.6 + i * 0.35 };
+      s += T(gx(i), 468, String(n), { size: 16, a: "middle", col: "ink2", s: 1 });
+      s += circ(gx(i), gy(g), 8, { col: "blue", ...o, fx: "pop" });
+      s += T(gx(i), gy(g) + (i ? 26 : -14), fx(g) + "×", { size: 14, a: "middle", col: "ink2", ...o });
+    });
+    s += P(`M${gx(0) - 14} 512v8H${gx(2) + 14}v-8`, { col: "red", sw: 2.5, s: 2, fx: "draw" });
+    s += T(gx(1), 546, "K 很短、split-K", { size: 16, a: "middle", col: "red", s: 2, d: 0.5 });
+    return s;
+  }
+});
+
+/* 6 · a load that depends on the result */
+scene({
+  cont: true, id: "depend", act: 1, title: "下一个地址要从这个 tile 里读出来时，加载没法提前",
+  steps: [
+    "前面一直假设：下一次加载可以在当前计算开始前发出。这要求先知道下一个 tile 的地址。",
+    "假设每个 tile 里存着下一个 tile 的地址，比如一串用地址连起来的 block，或者一次搜索，要根据刚读到的内容决定下一个节点。那么地址只有在计算结束后才知道。",
+    "于是每次加载都得等上一次计算。加载一个个往后挪，循环又变回串行：56 个单位，跟只有一个 buffer 一样。",
+    "如果地址来自一个索引列表，就先把这个列表加载进来，后面的 tile 又可以提前发出了。"
+  ],
+  svg() {
+    let s = formula(70);
+    const shift = it => (SER[it.kind === "L" ? "loads" : "comps"][it.k].s - it.s) * PX;
+    const mv = (it, kind) => ({ s: 0, d: 0.2 + it.s * 0.04, fx: "pop", m: 2, md: 0.1 + it.k * 0.12, mx: shift({ ...it, kind }) });
+    s += laneNames(170, { s: 0 }) + timeline(DBL, 170, mv, 0, true);
+    s += T(tx(TD) + 10, 233, String(TD), { f: "disp", size: 24, w: 700, s: 0, x: 2, d: 1.8 });
+    DBL.comps.slice(0, -1).forEach(c => {
+      s += L(tx(c.e), 160, tx(c.e), 252, { col: "red", sw: 2.5, dash: true, s: 1, d: 0.6 + c.k * 0.12, m: 2, md: 0.1 + (c.k + 1) * 0.12, mx: (SER.comps[c.k].e - c.e) * PX });
+    });
+    s += T(tx(DBL.comps[0].e) - 8, 280, "到这里才知道下一个地址", { size: 16, col: "red", s: 1, d: 0.5 });
+    s += T(tx(TS) + 10, 233, String(TS), { f: "disp", size: 24, w: 700, col: "red", s: 2, d: 1.6 });
+    s += B(150, 330, 560, 56, "索引列表 → 先加载列表，再提前取 tile", { k: "green", size: 19, s: 3, fx: "rise" });
+    return s;
+  }
+});
+
+/* 7 · other blocks already hide the wait */
+scene({
+  cont: true, id: "warps", act: 1, title: "SM 上的其他 block 可能早就把等待藏住了",
+  steps: [
+    "前面的串行循环是基准，但它假设 SM 上只有一个 block。实际上一个 SM 通常同时跑好几个。这是同时启动的第二个 block：它先等了一次计算单元，之后就和 block 1 错开了。",
+    "两个 block 共用 SM 的计算单元，block 1 加载时，block 2 在计算。只要内存带宽还有富余，计算单元每 7 个单位里有 6 个在忙：每 7 个单位完成两个 tile，也就是每个 tile 3.5。这已经比一个双缓冲 block 的每 tile 4 要快。",
+    "再来第三个 block，剩下的空隙也会被填满：每个 tile 3，也就是 C，计算单元能做到的最快速度。只要驻留的 block 或 warp 够多，延迟本来就藏住了，双缓冲已经没有什么可藏的。"
+  ],
+  svg() {
+    let s = laneNames(170) + timeline(SER, 170);
+    s += T(X0, 162, "block 1", { size: 15, w: 700, col: "ink2", s: 0 });
+    s += T(X0, 272, "block 2", { size: 15, w: 700, col: "ink2", s: 0, d: 0.4 });
+    s += laneNames(280, { s: 0, d: 0.4 }) + timeline(TWO, 280, pop(0.5, 0), 1);
+    s += T(X0 - 12, 411, "计算单元", { size: 15, a: "end", col: "ink3", s: 1 });
+    TWO.comps.forEach(c => { s += B(tx(c.s), 390, (c.e - c.s) * PX, LH, String(c.b + 1), { k: c.b ? "orange" : "amber", r: 5, size: 14, s: 1, d: 0.2 + c.s * 0.03, fx: "pop" }); });
+    s += T(600, 466, `每 ${L0 + C0} 个单位完成 2 个 tile → 每 tile ${fx(PT_2B)}`, { f: "disp", size: 22, w: 700, a: "middle", s: 1, d: 2.2 });
+    s += perTileBoxes(485, i => ({ s: 2, d: [0.2, 0.5, 1.2][i], fx: "rise" }));
+    return s;
+  }
+});
+
+/* 8 · the cost of the second buffer */
+scene({
+  cont: true, id: "occupancy", act: 1, title: "第二个 buffer 可能挤掉原本在藏延迟的 block",
+  steps: [
+    "双缓冲也不是免费的：两个 buffer 让每个 block 需要的 shared memory 翻倍。假设一个 tile buffer 是 48 KiB，SM 有 160 KiB 的 shared memory，具体多少取决于 GPU。一个 buffer 时放得下三个 block，两个 buffer 时只放得下一个。",
+    "所以这里真正的选择是：三个单 buffer 的 block，每个 tile 3；或者一个双缓冲的 block，每个 tile 4。第二个 buffer 反而让这个循环慢了三分之一。",
+    "每个 tile 还要多一次等待拷贝和一次 barrier，所以即使 occupancy 没变，收益也得先抵掉这些开销。"
+  ],
+  svg() {
+    let s = G(perTileBoxes(485), { m: 0, md: 0.2, my: -405 });
+    const K = 5, x0 = 200;
+    s += T(x0, 196, `每个 SM 的 shared memory：${SMEM} KiB`, { size: 17, w: 700, col: "ink2", s: 0, d: 0.8 });
+    s += T(185, 241, "1 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 0.9 }) + T(185, 331, "2 个 buffer", { size: 16, a: "end", col: "ink2", s: 0, d: 1.6 });
+    for (let i = 0; i < FIT1; i++) s += B(x0 + i * BUF * K, 210, BUF * K - 4, 50, `block ${i + 1}`, { k: "green", r: 6, size: 16, s: 0, d: 1 + i * 0.2, fx: "grow-x" });
+    s += B(x0 + FIT1 * BUF * K, 210, (SMEM - FIT1 * BUF) * K, 50, "", { k: "ghost", r: 6, s: 0, d: 1.6 });
+    s += B(x0, 300, BUF * K - 4, 50, "block 1 · A", { k: "blue", r: 6, size: 16, s: 0, d: 1.8, fx: "grow-x" }) + B(x0 + BUF * K, 300, BUF * K - 4, 50, "block 1 · B", { k: "blue", r: 6, size: 16, s: 0, d: 2, fx: "grow-x" });
+    s += B(x0 + 2 * BUF * K, 300, (SMEM - 2 * BUF) * K, 50, `剩 ${SMEM - 2 * BUF} KiB：放不下`, { k: "ghost", r: 6, size: 15, s: 0, d: 2.3 });
+    s += T(1015, 241, `放得下 ${FIT1} 个 block`, { size: 18, w: 700, col: "green-ink", s: 0, d: 1.5 }) + T(1015, 331, `只放得下 ${FIT2} 个`, { size: 18, w: 700, col: "red", s: 0, d: 2.5 });
+    s += B(144, 74, 312, 72, "", { k: "ring-red", r: 14, s: 1, d: 0.2 }) + roundRing(784, 74, 312, 72, { col: "green", sw: 3, s: 1, d: 0.4 });
+    s += T(600, 440, `这里第二个 buffer 让它慢了 ${SLOWER}%`, { f: "disp", size: 32, w: 750, a: "middle", col: "red", s: 1, d: 0.9, fx: "rise" });
+    s += T(600, 500, "+ 每个 tile 一次等待、一次 barrier", { size: 20, a: "middle", col: "ink2", s: 2 });
+    return s;
+  }
+});
+
+/* 9 · the answer */
+scene({
+  id: "takeaways", act: 2, title: "它藏住 L 和 C 中较短的那个，前提是没有别的机制已经藏住",
+  steps: [
+    "回到开头的问题。双缓冲把每个 tile 的 L 加 C 变成 L 和 C 中较大的那个，但前提是下一次加载能提前一个 tile 发出：地址事先知道，并且用异步拷贝或寄存器预取。",
+    "指望收益之前，先查三个数。L 和 C 的比例：最好的情况是 L 等于 C 时的 2 倍。tile 的数量：tile 太少，时间大多花在填充和排空上。还有 occupancy：驻留的 warp 够多时，延迟本来就藏住了，而第二个 buffer 可能会挤掉其中一些。",
+    "更深的流水线，也就是三级或更多级，道理一样。它们让更多加载同时在路上，在一次加载比一次计算更久时有用，而每多一级就多一个 buffer。不管几级，都越不过内存带宽。"
+  ],
+  svg() {
+    let s = "";
+    [
+      ["两个 buffer 把每个 tile 的 L + C 变成 max(L, C)。", "前提是下一次加载能提前一个 tile 发出。", "orange"],
+      ["先查 L : C、tile 数和 occupancy。", "最多 2 倍（L = C 时）；驻留的 warp 可能早已藏住等待。", "blue"],
+      ["更多级：更多加载在路上，也要更多 buffer。", "L > C 时有用；但都越不过内存带宽。", "green"]
+    ].forEach(([t, sub, col], i) => {
+      const y = 70 + i * 160;
+      s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
+      s += T(190, y + 60, t, { f: "disp", size: 29, w: 750, s: i, d: 0.15, fx: "rise" });
+      s += T(190, y + 98, sub, { size: 20, col: "ink2", s: i, d: 0.3 });
+    });
+    return s;
+  }
+});
+/* ---------- the player ---------- */
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("stage"), tickBar = $("tick"), hint = $("hint"), rail = $("rail");
+  const eyebrow = $("eyebrow"), titleEl = $("title"), narr = $("narr"), countEl = $("count");
+  const btnPrev = $("prev"), btnNext = $("next"), btnPlay = $("play"), playText = $("playText"), playIcon = $("playIcon");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const btnSnd = $("snd"), sndIcon = $("sndIcon");
+  const SND_ON = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  const SND_OFF = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.8l4.2 4.4M15.2 5.8 11 10.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+  /* narration: one clip per step, voice/<scene>-<step>.m4a */
+  const audio = new Audio(), ahead = new Audio();
+  audio.preload = ahead.preload = "auto";
+  let voiceOn = true, touched = false, clipKey = "", voiceBad = false, said = 0;
+  try { voiceOn = localStorage.getItem("agwd-voice") !== "off"; } catch (e) { /* ignore */ }
+  const clipOf = (i, k) => `voice/${SCENES[i].id}-${k}.m4a`;
+  ["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  const PLAY = '<path d="M4 2.5v11l9.5-5.5z"/>', PAUSE = '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>';
+
+  /* build every scene once */
+  SCENES.forEach(sc => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    stage.insertBefore(svg, tickBar);
+    sc.el = svg;
+    sc.items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    sc.items.forEach(el => {
+      if (el.dataset.s != null || el.dataset.x != null) el.classList.add("anim");
+      if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
+    });
+  });
+
+  /* numbers that count and text that types */
+  const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
+  const fmt = (el, v) => el.dataset.fmt.replace("{}", Math.round(v).toLocaleString("en-US"));
+  const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
+  function finish(el) {
+    stop(el);
+    el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.count) : el._full;
+  }
+  function run(el, on, animate) {
+    stop(el);
+    if (!on) { el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.from) : ""; return; }
+    if (!animate || reduce.matches) { finish(el); return; }
+    const dur = +el.dataset.dur || 1000, t0 = performance.now() + delayOf(el);
+    const counting = el.dataset.count != null, a = +el.dataset.from, b = +el.dataset.count;
+    el.textContent = counting ? fmt(el, a) : "";
+    const step = now => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (counting) el.textContent = fmt(el, a + (b - a) * p);
+      else el.textContent = el._full.slice(0, Math.round(el._full.length * p));
+      if (p < 1) el._raf = requestAnimationFrame(step); else el._raf = 0;
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+
+  /* put scene sc at step k */
+  function apply(sc, k, animate) {
+    const svg = sc.el;
+    svg.dataset.k = k;
+    svg.classList.toggle("instant", !animate);
+    svg.classList.toggle("fwd", !!animate);
+    for (const el of sc.items) {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        const on = (d.s == null || +d.s <= k) && (d.x == null || k < +d.x);
+        const was = el.classList.contains("on");
+        const live = d.count != null || d.type != null;
+        if (on !== was) { el.classList.toggle("on", on); if (live) run(el, on, animate); }
+        else if (on && live && !animate) finish(el);
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+    }
+    if (!animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => svg.classList.remove("instant"));
+    }
+  }
+
+  /* rail of scenes, grouped by act */
+  const segs = [];
+  ACTS.forEach((name, ai) => {
+    const idx = SCENES.map((sc, i) => (sc.act === ai ? i : -1)).filter(i => i >= 0);
+    if (!idx.length) return;
+    const act = document.createElement("div");
+    act.className = "act";
+    act.style.setProperty("--n", idx.length);
+    act.style.flexGrow = idx.length + 1.6;
+    act.innerHTML = `<div class="act-name" title="${name}">${RAIL[ai] || name}</div><div class="segs"></div>`;
+    const box = act.querySelector(".segs");
+    idx.forEach(i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "seg";
+      b.setAttribute("aria-label", `第 ${i + 1} 幕：${SCENES[i].title}`);
+      b.innerHTML = "<i></i>";
+      b.addEventListener("click", e => { e.stopPropagation(); show(i, 0, "fwd"); arm(); });
+      box.appendChild(b); segs[i] = b;
+    });
+    act.dataset.act = ai;
+    rail.appendChild(act);
+  });
+
+  /* the article under the player: written for reading, in a straight line, with a few pictures */
+  let tx = "";
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
+  if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
+  (ART.sections || []).forEach(sec => {
+    const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
+    const fig = fi >= 0 ? `<figure class="stage frame" data-i="${fi}" data-k="${sec.fig.step}"></figure>` +
+      (sec.fig.caption ? `<p class="figcap">${esc(sec.fig.caption)}</p>` : "") : "";
+    const at = fi >= 0 && sec.fig.after != null ? sec.fig.after : sec.p.length - 1;
+    tx += `<section><h3>${esc(sec.h)}</h3>` + sec.p.map((p, j) => (typeof p === "string" ? `<p>${esc(p)}</p>` : p.insight ? `<p class="insight">${esc(p.insight)}</p>` :
+      p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
+      `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
+  });
+  if ($("transcript")) $("transcript").innerHTML = tx;
+  // a few still pictures at the turns of the story, drawn the first time the text is opened
+  function still(sc, k) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.setAttribute("class", "active");
+    svg.dataset.k = k;
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        if ((d.s == null || +d.s <= k) && (d.x == null || k < +d.x)) el.classList.add("on");
+      }
+      if (d.m != null && k >= +d.m) el.classList.add("moved");
+      if (d.count != null) el.textContent = fmt(el, +d.count);
+    });
+    return svg;
+  }
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
+    if (!e.target.open) return;
+    document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
+  });
+
+  /* navigation */
+  let cur = -1, step = 0, clicks = 0;
+  const last = () => cur === SCENES.length - 1 && step === SCENES[cur].steps.length - 1;
+  function show(i, k, how) {
+    const sc = SCENES[i];
+    if (i !== cur) {
+      if (cur >= 0) {
+        const old = SCENES[cur], oi = cur;
+        old.el.classList.remove("active");
+        old.el.classList.add("leaving");
+        setTimeout(() => { old.el.classList.remove("leaving"); if (cur !== oi) apply(old, -1, false); }, 700);
+        if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
+      }
+      stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
+      sc.el.classList.remove("leaving");
+      sc.el.classList.add("active");
+      if (how === "back" || reduce.matches) apply(sc, k, false);
+      else {
+        apply(sc, -1, false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (cur === i) apply(sc, step, true); }));
+      }
+    } else apply(sc, k, how !== "back");
+    cur = i; step = k;
+    ui();
+    speak();
+  }
+  function nextStep() {
+    const sc = SCENES[cur];
+    if (step < sc.steps.length - 1) show(cur, step + 1, "step");
+    else if (cur < SCENES.length - 1) show(cur + 1, 0, "fwd");
+    else pause();
+  }
+  function prevStep() {
+    if (step > 0) show(cur, step - 1, "back");
+    else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
+  }
+  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
+  function next() { if (!toLine(subAt + 1)) nextStep(); }
+  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  function ui() {
+    const sc = SCENES[cur];
+    eyebrow.textContent = cur === 0 ? "动画故事" : ACTS[sc.act];
+    titleEl.textContent = sc.title;
+    $("narrFull").textContent = sc.steps[step];
+    subsFor(sc.steps[step]);
+    countEl.textContent = `${cur + 1} / ${SCENES.length}`;
+    segs.forEach((b, i) => {
+      const p = i < cur ? 1 : i > cur ? 0 : (step + 1) / SCENES[i].steps.length;
+      b.firstChild.style.setProperty("--p", p);
+      if (i === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    rail.querySelectorAll(".act").forEach(a => a.classList.toggle("cur", +a.dataset.act === sc.act));
+    btnPrev.disabled = cur === 0 && step === 0;
+    btnNext.disabled = last();
+    try { history.replaceState(null, "", cur === 0 ? location.pathname + location.search : "#" + sc.id); } catch (e) { /* ignore */ }
+  }
+
+  /* subtitles: a step's narration one short line at a time, in step with its voice */
+  const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+  function splitLong(p, max, cjk, out) {
+    if (p.length <= max) { out.push(p); return; }
+    const seps = cjk ? /[，：、]/g : /(, |: |; | — )/g;
+    let best = -1, m;
+    const mid = p.length / 2;
+    while ((m = seps.exec(p))) { const at = m.index + m[0].length; if (Math.abs(at - mid) < Math.abs(best - mid)) best = at; }
+    if (best <= 0 || best >= p.length) { out.push(p); return; }
+    splitLong(p.slice(0, best).trim(), max, cjk, out);
+    splitLong(p.slice(best).trim(), max, cjk, out);
+  }
+  function lines(text) {
+    const cjk = CJK.test(text), out = [];
+    const parts = text.match(cjk ? /[^。！？；]+[。！？；]?/g : /[\s\S]+?[.!?]+["'’”)]*(?=\s|$)|[\s\S]+$/g) || [text];
+    parts.map(t => t.trim()).filter(Boolean).forEach(t => splitLong(t, cjk ? 44 : 105, cjk, out));
+    return out;
+  }
+  // how long a line takes to say or read: a Chinese character counts for more than a letter
+  const weight = t => t.length + (t.match(/[\u3000-\u9fff]/g) || []).length * 1.6;
+  let subs = [], subAt = -1, subTimer = 0, subsOn = true;
+  try { subsOn = localStorage.getItem("agwd-subs") !== "off"; } catch (e) { /* ignore */ }
+  function showSub(i) {
+    if (i === subAt || !subs[i]) return;
+    subAt = i;
+    narr.textContent = subs[i];
+    narr.classList.remove("swap"); void narr.offsetWidth; narr.classList.add("swap");
+  }
+  function subsFor(text) {
+    clearTimeout(subTimer);
+    subs = lines(text); subAt = -1;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    showSub(0);
+    readOn();
+  }
+  // with no voice to follow, each line stays up about as long as it takes to read
+  function readOn() {
+    clearTimeout(subTimer);
+    if (subAt >= subs.length - 1) return;
+    subTimer = setTimeout(() => { if (!voiceDriving()) { showSub(subAt + 1); readOn(); } }, 700 + weight(subs[subAt]) * 62);
+  }
+  const voiceDriving = () => clipKey && clipKey === clipOf(cur, step) && !audio.paused && isFinite(audio.duration);
+  /* where each subtitle line starts in its clip: first a guess from the line's share of
+     the text, then, once the clip is decoded, the pause in the voice nearest each guess */
+  const cues = {};
+  function guessCues(ls, d) {
+    const W = ls.map(weight), total = W.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return W.map(w => { const t = sum / total * d; sum += w; return t; });
+  }
+  function findCues(key, text) {
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C || key in cues) return;
+    cues[key] = null;
+    fetch(key).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => new C(1, 1, 44100).decodeAudioData(b, ok, no)))
+      .then(buf => {
+        const x = buf.getChannelData(0), F = Math.round(buf.sampleRate / 100), n = Math.floor(x.length / F), d = buf.duration;
+        const e = new Float32Array(n);
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = i * F; j < i * F + F; j++) s += x[j] * x[j];
+          e[i] = Math.sqrt(s / F); peak = Math.max(peak, e[i]);
+        }
+        const gaps = [];   // quiet stretches of at least 0.12 s, in seconds, not counting the silence at the end
+        for (let i = 0, g = -1; i <= n; i++) {
+          const q = i < n && e[i] < peak * 0.05;
+          if (q && g < 0) g = i;
+          if (!q && g >= 0) { if (i - g >= 12 && i / 100 < d - 0.15) gaps.push([g / 100, i / 100]); g = -1; }
+        }
+        // pick one pause per line break, in order: a long pause near its guess scores best, and
+        // a break with no pause near enough keeps its guess at a cost
+        const ls = lines(text), guess = guessCues(ls, d), k = ls.length - 1, m = gaps.length, near = Math.max(1.2, d * 0.12);
+        const NO = -1e9, sc = [], back = [];
+        for (let i = 0; i <= k; i++) { sc.push(new Array(m + 1).fill(NO)); back.push(new Array(m + 1).fill(null)); }
+        sc[0][0] = 0;   // sc[i][j]: the best score with breaks 1..i placed and gaps before j used up
+        for (let i = 1; i <= k; i++) for (let j = 0; j <= m; j++) {
+          if (sc[i - 1][j] === NO) continue;
+          if (sc[i - 1][j] - 0.6 > sc[i][j]) { sc[i][j] = sc[i - 1][j] - 0.6; back[i][j] = [j, -1]; }
+          for (let g = j; g < m; g++) {
+            const dist = Math.abs((gaps[g][0] + gaps[g][1]) / 2 - guess[i]);
+            if (dist >= near) continue;
+            const v = sc[i - 1][j] + gaps[g][1] - gaps[g][0] - 0.15 * dist;
+            if (v > sc[i][g + 1]) { sc[i][g + 1] = v; back[i][g + 1] = [j, g]; }
+          }
+        }
+        let j = 0;
+        for (let jj = 1; jj <= m; jj++) if (sc[k][jj] > sc[k][j]) j = jj;
+        const out = new Array(k + 1).fill(0);
+        for (let i = k; i > 0; i--) { const [pj, g] = back[i][j]; out[i] = g < 0 ? guess[i] : Math.max(gaps[g][0], gaps[g][1] - 0.08); j = pj; }
+        for (let i = 1; i <= k; i++) out[i] = Math.max(out[i], out[i - 1] + 0.2);
+        cues[key] = out;
+      }).catch(() => {});
+  }
+  const cueTimes = () => (cues[clipKey] && cues[clipKey].length === subs.length ? cues[clipKey] : guessCues(subs, audio.duration));
+  audio.addEventListener("timeupdate", () => {
+    if (!voiceDriving() || !subs.length) return;
+    clearTimeout(subTimer);
+    const c = cueTimes();
+    let i = 0;
+    while (i < c.length - 1 && audio.currentTime >= c[i + 1]) i++;
+    showSub(i);
+  });
+  // go to subtitle line i of this step, taking the voice with it; false when there is no such line
+  function toLine(i) {
+    if (i < 0 || i >= subs.length) return false;
+    const voice = voiced() && clipKey === clipOf(cur, step) && isFinite(audio.duration);
+    if (!voice && (voiced() || !subsOn)) return false;
+    showSub(i);
+    if (voice) { audio.currentTime = cueTimes()[i] + 0.01; if (audio.paused) audio.play().catch(() => {}); }
+    else readOn();
+    return true;
+  }
+  function toggleSubs() {
+    subsOn = !subsOn;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    try { localStorage.setItem("agwd-subs", subsOn ? "on" : "off"); } catch (e) { /* ignore */ }
+  }
+
+  /* autoplay */
+  let playing = false, timer = 0;
+  const voiced = () => voiceOn && touched && !voiceBad;
+  function speak() {
+    audio.pause();
+    if (!voiceOn || !touched) { clipKey = ""; return; }
+    const key = clipOf(cur, step);
+    clipKey = key; voiceBad = false;
+    audio.src = key;
+    findCues(key, SCENES[cur].steps[step]);
+    const tok = ++said, p = audio.play();
+    if (p && p.catch) p.catch(e => { if (tok === said && e.name !== "AbortError") { voiceBad = true; if (playing) arm(); } });
+    musicOn();
+    const n = step < SCENES[cur].steps.length - 1 ? [cur, step + 1] : cur < SCENES.length - 1 ? [cur + 1, 0] : null;
+    if (n) { ahead.src = clipOf(n[0], n[1]); findCues(clipOf(n[0], n[1]), SCENES[n[0]].steps[n[1]]); }
+  }
+  /* a longer breath between scenes than between steps */
+  const gap = () => (step === SCENES[cur].steps.length - 1 ? 1300 : 650);
+  const advance = () => { if (last()) { pause(); return; } nextStep(); arm(); };
+  const tick = ms => { void tickBar.offsetWidth; tickBar.style.animation = `tick ${ms}ms linear forwards`; };
+  audio.addEventListener("ended", () => {
+    if (!playing || !voiced()) return;
+    clearTimeout(timer); timer = setTimeout(advance, gap());
+  });
+  audio.addEventListener("error", () => { if (!audio.src || !clipKey) return; voiceBad = true; if (playing) arm(); });
+  const dwell = () => Math.min(11500, Math.max(4200, 2000 + SCENES[cur].steps[step].length * 46));
+  function arm() {
+    clearTimeout(timer);
+    tickBar.style.animation = "none";
+    if (!playing) return;
+    if (voiced()) {
+      const key = clipKey;
+      const go = () => { if (key === clipKey && playing && voiced()) tick(Math.max(0, audio.duration - audio.currentTime) * 1000 + gap()); };
+      if (audio.readyState >= 1 && isFinite(audio.duration)) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
+      return;
+    }
+    const ms = dwell();
+    tick(ms);
+    timer = setTimeout(advance, ms);
+  }
+  const flash = $("flash");
+  let flashT = 0;
+  function flashAct(a) {
+    flash.querySelector("b").textContent = ACTS[a];
+    flash.classList.add("show");
+    clearTimeout(flashT);
+    flashT = setTimeout(() => flash.classList.remove("show"), 2800);
+  }
+  function setPlayUI() {
+    stage.classList.toggle("playing", playing);
+    playIcon.innerHTML = playing ? PAUSE : PLAY;
+    playText.textContent = playing ? "暂停" : last() ? "重播" : "播放";
+    btnPlay.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function play() {
+    if (last()) show(0, 0, "fwd");
+    else if (cur === 0 && step === 0 && !voiceOn) nextStep();
+    else if (voiceOn && clipKey === clipOf(cur, step) && !audio.ended && audio.currentTime > 0) { if (audio.paused) audio.play().catch(() => {}); }
+    else speak();
+    playing = true; setPlayUI(); arm(); seen(); musicOn();
+  }
+  function pause() { playing = false; clearTimeout(timer); tickBar.style.animation = "none"; audio.pause(); musicOff(last() ? 3 : 1); setPlayUI(); }
+
+  /* background music: a seamless loop that starts with the voice, whether the talk
+     plays itself or is stepped by hand, and dips while the voice speaks. Stepped by
+     hand, it fades out a while after the last clip ends. */
+  const MUS = 0.2, DUCK = 0.1, IDLE = 9000;
+  let actx = null, mgain = null, msrc = null, mbuf = null, mload = null, mwant = false, midle = 0;
+  function fade(v, sec) {
+    const t = actx.currentTime;
+    mgain.gain.cancelScheduledValues(t);
+    mgain.gain.setValueAtTime(mgain.gain.value, t);
+    mgain.gain.linearRampToValueAtTime(v, t + sec);
+  }
+  async function musicOn() {
+    if (!voiceOn) return;
+    mwant = true; clearTimeout(midle);
+    if (!actx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      actx = new C(); mgain = actx.createGain(); mgain.gain.value = 0; mgain.connect(actx.destination);
+    }
+    if (actx.state === "suspended") actx.resume();
+    if (!mbuf) {
+      mload = mload || fetch("../music.m4a").then(r => r.arrayBuffer())
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
+      await mload;
+      if (!mbuf || !mwant || !voiceOn) return;
+    }
+    if (!msrc) { msrc = actx.createBufferSource(); msrc.buffer = mbuf; msrc.loop = true; msrc.connect(mgain); msrc.start(); }
+    fade(audio.paused ? MUS : DUCK, 1.6);
+  }
+  function musicOff(sec) { mwant = false; clearTimeout(midle); if (actx) fade(0, sec); }
+  const musicIdle = () => { if (!playing) { clearTimeout(midle); midle = setTimeout(() => musicOff(3), IDLE); } };
+  audio.addEventListener("play", () => { if (mwant && msrc) fade(DUCK, 0.35); });
+  audio.addEventListener("ended", () => { if (mwant && msrc) { fade(MUS, 0.9); musicIdle(); } });
+  audio.addEventListener("error", () => { if (mwant) musicIdle(); });
+  function setSndUI() {
+    sndIcon.innerHTML = voiceOn ? SND_ON : SND_OFF;
+    btnSnd.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    btnSnd.setAttribute("aria-label", voiceOn ? "声音开" : "声音关");
+    btnSnd.title = voiceOn ? "声音开：配音和音乐（M）" : "声音关（M）";
+  }
+  function toggleVoice() {
+    voiceOn = !voiceOn; voiceBad = false;
+    try { localStorage.setItem("agwd-voice", voiceOn ? "on" : "off"); } catch (e) { /* ignore */ }
+    setSndUI();
+    if (voiceOn) { speak(); if (playing) musicOn(); } else { audio.pause(); clipKey = ""; musicOff(0.4); }
+    arm();
+  }
+  const toggle = () => (playing ? pause() : play());
+  function seen() { if (++clicks >= 1) hint.classList.add("gone"); }
+
+  /* input */
+  let swiped = false;
+  stage.addEventListener("click", e => {
+    if (swiped) { swiped = false; return; }
+    const act = e.target.closest && e.target.closest("[data-act]");
+    if (act && act.dataset.act === "play") { play(); return; }
+    if (act && act.dataset.act === "replay") { show(0, 0, "fwd"); play(); return; }
+    next(); seen(); arm(); setPlayUI();
+  });
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+  });
+  let tx0 = null, ty0 = 0;
+  stage.addEventListener("touchstart", e => { const t = e.changedTouches[0]; tx0 = t.clientX; ty0 = t.clientY; }, { passive: true });
+  stage.addEventListener("touchend", e => {
+    if (tx0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+    tx0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      if (dx < 0) next(); else prev();
+      seen(); arm(); setPlayUI();
+    }
+  }, { passive: true });
+  btnNext.addEventListener("click", () => { next(); seen(); arm(); setPlayUI(); });
+  btnPrev.addEventListener("click", () => { prev(); arm(); setPlayUI(); });
+  btnPlay.addEventListener("click", toggle);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const onButton = /BUTTON|SUMMARY|A/.test(tag);
+    if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !onButton)) { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); arm(); setPlayUI(); }
+    else if (e.key === "Home") { show(0, 0, "fwd"); arm(); setPlayUI(); }
+    else if (e.key === "End") { show(SCENES.length - 1, SCENES[SCENES.length - 1].steps.length - 1, "back"); pause(); }
+    else if (e.key === "p" || e.key === "P") toggle();
+    else if (e.key === "m" || e.key === "M") toggleVoice();
+    else if (e.key === "c" || e.key === "C") toggleSubs();
+  });
+
+  /* full screen */
+  const player = document.getElementById("player"), btnFs = document.getElementById("fs");
+  const FS_ON = 'Full screen', FS_OFF = 'Exit full screen';
+  const fsIcon = on => on
+    ? '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const setFs = on => {
+    player.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-lock", on);
+    btnFs.setAttribute("aria-label", on ? FS_OFF : FS_ON);
+    btnFs.setAttribute("aria-pressed", on ? "true" : "false");
+    btnFs.querySelector("svg").innerHTML = fsIcon(on);
+  };
+  const toggleFs = () => {
+    const on = !player.classList.contains("fs");
+    if (on) {
+      setFs(true);
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    } else {
+      setFs(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    stage.focus({ preventScroll: true });
+  };
+  const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFs(false); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  btnFs.addEventListener("click", toggleFs);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")) return;
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFs(); }
+    else if (e.key === "Escape" && player.classList.contains("fs") && !document.fullscreenElement) setFs(false);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) pause(); });
+  const fromHash = () => {
+    const id = location.hash.replace(/^#/, "");
+    const i = SCENES.findIndex(sc => sc.id === id);
+    return i < 0 ? 0 : i;
+  };
+  window.addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) { show(i, 0, "fwd"); arm(); } });
+
+  btnSnd.addEventListener("click", toggleVoice);
+  setSndUI();
+  show(fromHash(), 0, "fwd");
+  setPlayUI();
+})();
+</script>
+</body>
+</html>
