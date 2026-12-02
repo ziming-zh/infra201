@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NVFP4 的全局缩放与 batch 不变性</title>
+<meta name="description" content="激活的 FP32 全局缩放如果按整个 batch 现算，同一个请求放进不同的 batch，量化出的 bit 就会不同。">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
+<link rel="stylesheet" href="../../assets/infra201.css">
+<style>
+#nq svg{display:block}
+#nq .fade{animation:fd .5s ease both}
+@keyframes fd{from{opacity:0}to{opacity:1}}
+#nq .mv{transition:transform 1.4s cubic-bezier(.4,0,.2,1)}
+#nq .dot{width:24px;height:24px;border-radius:50%;border:0.5px solid var(--border-strong);background:transparent;font-size:12px;color:var(--text-secondary);padding:0;cursor:pointer}
+#nq .dot.on{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
+#nq #pp,#nq #prev,#nq #next{width:34px;height:30px;padding:0}
+</style>
+</head>
+<body>
+<main class="ep">
+<a class="back" href="../../">← Infra 201</a>
+<h1>NVFP4 的全局缩放为什么会破坏 batch 不变性</h1>
+<p class="lede">只需要知道浮点数是“尾数 × 2 的指数”。动画从 4 bit 的格点讲起，一层层加上块缩放、FP8 缩放和全局缩放，最后用一组具体的数说明：同一个请求，只因为 batch 里的邻居不同，量化出的 bit 就不同。</p>
+
+<div class="widget">
+<h2 class="sr-only">A nine-frame animation explaining NVFP4 quantization from the 4-bit grid up through block and per-tensor scales, and showing how a per-tensor activation scale computed from the whole batch changes the bits of one request depending on its batch neighbors.</h2>
+<div id="nq" style="padding:0.25rem 0">
+<div style="font-size:15px;font-weight:500;margin-bottom:4px" id="ttl"></div>
+<div id="stage" style="min-height:250px"></div>
+<div id="say" style="font-size:14px;color:var(--text-secondary);line-height:1.65;min-height:92px;margin:6px 0 10px"></div>
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+<button id="pp" aria-label="Pause"><i class="ti ti-player-pause" aria-hidden="true"></i></button>
+<button id="prev" aria-label="Previous"><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+<button id="next" aria-label="Next"><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+<span id="dots" style="display:flex;gap:4px;margin-left:6px"></span>
+</div>
+</div>
+</div>
+
+<section class="notes">
+<h2>格式固定的是解码，不是编码</h2>
+<p>NVFP4 的存储格式是固定的：每个元素 4 bit（E2M1），每 16 个元素一个 E4M3 缩放，每个张量一个 FP32 缩放，读回来怎么算完全确定。但规范只固定了“这些 bit 代表哪个数”，没有完全固定“一个 bf16 数该变成哪些 bit”。缩放怎么选、元素怎么舍入、全局缩放从哪里来，都可以有不同的合法选择。</p>
+
+<h2>全局缩放依赖整个 batch</h2>
+<p>第二级的 FP32 缩放 g 常按整个张量的 amax 来定，例如 g = amax / (6 × 448)，让最大的块缩放正好用到 E4M3 的上限 448。对权重，张量是固定的，g 也是固定的。对激活，如果 g 在每次前向时按当前张量现算，而当前张量包含 batch 里所有请求的 token，那么一个请求的量化结果就取决于和它同在一个 batch 的其他请求。</p>
+<p>动画里的数是在页面里实时算出来的：请求 A 某个块的理想缩放是 5/6。A 单独跑时，s/g 正好是 448，E4M3 能精确存下。A 和一个含 300 的请求 B 一起跑时，g 变大，s/g 变成 7.467，被 E4M3 舍入到 7.5，A 的实际缩放从 0.8333 变成 0.8371。A 的元素 2.0875 除以这个缩放后，从 2 和 3 的中点 2.5 的一边跑到了另一边：编号从 3 变成 2，读回值从 2.5 变成 1.674。</p>
+
+<blockquote>只要激活的全局缩放跟着 batch 走，量化就不是 batch 不变的：同一个请求，邻居不同，bit 就不同。</blockquote>
+
+<h2>怎么避免</h2>
+<ul>
+<li>激活的 g 用离线校准得到的固定值。</li>
+<li>或者按行（每个 token）算 g，只看自己这一行。</li>
+<li>权重的 g 本来就是常数，不受影响。MXFP4 没有这一层全局缩放，块缩放只看本行自己的 32 个值，这一处天然没有问题。</li>
+</ul>
+<p>g = amax / (6 × 448) 是常见的取法。具体某个推理或训练框架里，激活的 g 是在线按 batch 计算，还是用校准好的常数，要看那个框架的实现。</p>
+<p><a href="../mxfp4-vs-nvfp4/">← 上一集：MXFP4 与 NVFP4，同样 4 bit，精度差在哪</a></p>
+</section>
+</main>
+<script>
+const D='<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>';
+const S=(h,b)=>`<svg width="100%" viewBox="0 0 680 ${h}" role="img"><title>frame</title><desc>animation frame</desc>${D}${b}</svg>`;
+const box=(x,y,w,h,c,t,s)=>`<g class="${c}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" stroke-width="0.5"/><text class="th" x="${x+w/2}" y="${s?y+h/2-9:y+h/2}" text-anchor="middle" dominant-baseline="central">${t}</text>${s?`<text class="ts" x="${x+w/2}" y="${y+h/2+10}" text-anchor="middle" dominant-baseline="central">${s}</text>`:''}</g>`;
+const fb=(d,i)=>`<g class="fade" style="animation-delay:${d}s">${i}</g>`;
+const tx=(x,y,t,c,a)=>`<text class="${c||'ts'}" x="${x}" y="${y}" text-anchor="${a||'middle'}" dominant-baseline="central">${t}</text>`;
+const RED='#E24B4A',TEAL='#1D9E75',PUR='#7F77DD',AMB='#EF9F27',GRY='#888780',COR='#D85A30';
+const G=[0,.5,1,1.5,2,3,4,6];
+const q2=v=>{const a=Math.min(Math.abs(v),6);let b=0;for(const g of G)if(Math.abs(g-a)<Math.abs(b-a))b=g;return Math.sign(v)*b};
+const e4m3=v=>{let e=Math.floor(Math.log2(v)),m=v/2**e;m=Math.round((m-1)*8)/8+1;if(m>=2){m=1;e++}return Math.min(m*2**e,448)};
+const A=5,sI=A/6,v=2.0875;
+const g1=A/2688,r1=sI/g1,b1=e4m3(r1),s1=b1*g1,c1=q2(v/s1),d1=c1*s1;
+const T=300,g2=T/2688,r2=sI/g2,b2=e4m3(r2),s2=b2*g2,c2=q2(v/s2),d2=c2*s2;
+let timers=[];const later=(f,ms)=>timers.push(setTimeout(f,ms));const $=id=>document.getElementById(id);
+const line=(y,lo,hi,ticks,lab)=>{const px=x=>60+(x-lo)/(hi-lo)*560;let b=`<line x1="60" y1="${y}" x2="620" y2="${y}" stroke="var(--b)"/>`;ticks.forEach(t=>b+=`<line x1="${px(t)}" y1="${y-5}" x2="${px(t)}" y2="${y+5}" stroke="var(--b)"/>`+tx(px(t),y+18,lab?lab(t):t,'ts'));return b};
+const F=[
+{t:'起点：4 bit 只能表示 8 个大小',s:'E2M1 就是一个极小的浮点数：1 位符号、2 位指数、1 位尾数。和 fp32 同样是“1.尾数 × 2^指数”，只是尾数只剩 1 位，所以每个指数段里只有 2 个值。全部正值只有 0、0.5、1、1.5、2、3、4、6 这 8 个，而且越往大越稀：4 和 6 之间什么都没有。',
+d:()=>{let b=box(170,20,60,40,'c-gray','符号')+box(236,20,120,40,'c-purple','指数 ×2')+box(362,20,60,40,'c-teal','尾数 ×1')+tx(470,40,'= 4 bit','th','start');const px=x=>60+x/6*560;b+=line(150,0,6,[]);G.forEach((g,k)=>b+=fb(.4+k*.2,`<circle cx="${px(g)}" cy="150" r="7" fill="${PUR}"/>`+tx(px(g),176,g,'th')));b+=fb(2.4,tx(px(5),120,'4 到 6 之间是空的','ts'));return S(200,b)}},
+{t:'真实数据范围大得多：先除以一个缩放 s',s:'一层的激活可能全在 0.01 附近，也可能有几百的值。直接塞进 0…6 的格子，要么全变 0，要么全被截断。所以把一组数先除以缩放 s，让这组里绝对值最大的那个（amax）正好落在 6 上：s = amax / 6。存的是“格点编号”和 s，读回时乘回 s。',
+d:()=>{const vals=[.4,1.1,1.9,2.4,3.3,4.2,5];const px=x=>60+x/8*560;let b=line(70,0,8,[0,2,4,6,8])+tx(40,70,'原值','ts','start');vals.forEach((x,k)=>b+=`<circle cx="${px(x)}" cy="70" r="6" fill="${AMB}"/>`);b+=tx(px(5),46,'amax = 5','ts');b+=line(170,0,8,[0,2,4,6,8])+tx(40,170,'÷ s','ts','start');vals.forEach((x,k)=>b+=`<circle class="mv" id="vv${k}" cx="${px(x)}" cy="170" r="6" fill="${AMB}"/>`);G.forEach(g=>b+=`<circle cx="${px(g)}" cy="170" r="3" fill="${PUR}"/>`);b+=fb(1.2,tx(px(6),146,'s = 5/6，amax 正好落在 6','ts'));return S(200,b)},
+after:()=>later(()=>{const vals=[.4,1.1,1.9,2.4,3.3,4.2,5];vals.forEach((x,k)=>{const e=$('vv'+k);if(e)e.style.transform=`translateX(${(x/(5/6)-x)/8*560}px)`})},900)},
+{t:'NVFP4：每 16 个值共用一个 s',s:'一整行用一个 s 太粗：一个大值会让整行的小值都变成 0。所以每 16 个相邻值（沿矩阵乘的 K 维）各有自己的 s。每个元素读回来 = 格点值 × 本块的 s。',
+d:()=>{let b='';for(let k=0;k<32;k++){const blk=k<16;b+=fb(k*.03,`<rect x="${40+k*18.5}" y="60" width="15" height="40" rx="2" fill="${blk?PUR:TEAL}" opacity=".75"/>`)}b+=fb(1,box(40,130,290,44,'c-purple','块 1：自己的 s₁'))+fb(1.2,box(350,130,290,44,'c-teal','块 2：自己的 s₂'))+tx(340,40,'一行的 32 个激活','ts');return S(200,b)}},
+{t:'s 本身也要省空间：存成 FP8 E4M3，也会被舍入',s:'s 存成 8 bit 的 E4M3：4 位指数、3 位尾数。3 位尾数意味着在每个 2 的幂区间里只有 8 个格点，例如 4 到 8 之间只能取 4, 4.5, 5, …, 7.5。所以 s 也被舍入到最近的格点。它最大只能到 448，最小也就 2⁻⁹ 左右，范围有限。',
+d:()=>{let b=box(150,16,60,36,'c-gray','符号')+box(216,16,160,36,'c-purple','指数 ×4')+box(382,16,120,36,'c-teal','尾数 ×3');const lo=4,hi=8,px=x=>60+(x-lo)/(hi-lo)*560;b+=line(140,4,8,[4,5,6,7,8]);for(let x=4;x<8.01;x+=.5)b+=fb(.5+(x-4)*.3,`<circle cx="${px(x)}" cy="140" r="6" fill="${PUR}"/>`);b+=fb(3,tx(340,196,'4 到 8 之间只有 8 个可选值，间隔 0.5','th'));return S(216,b)}},
+{t:'第二级：整个张量再乘一个 FP32 全局缩放 g',s:'不同张量的 s 可能是 1e-6，也可能是 1e4，E4M3 装不下。NVFP4 的做法是再加一层：整个张量一个 FP32 的 g，块里只存 s / g。读回的值 = 格点值 × E4M3(s/g) × g。常见取法是 g = 张量 amax / (6 × 448)，让最大的那个块正好用到 E4M3 的上限 448。',
+d:()=>{let b=fb(0,box(40,50,170,56,'c-amber','格点值','E2M1，4 bit'))+tx(225,78,'×','th')+fb(.5,box(240,50,190,56,'c-purple','E4M3(s / g)','每 16 个一个'))+tx(445,78,'×','th')+fb(1,box(460,50,180,56,'c-teal','g','FP32，整个张量一个'));b+=fb(1.8,tx(340,150,'g = 张量 amax ÷ (6 × 448)','th'));b+=fb(2.4,tx(340,184,'权重：张量固定，g 固定。激活：每次前向现算','ts'));return S(206,b)}},
+{t:'关键：激活的“整个张量”就是整个 batch',s:'激活张量的形状是 [batch 里所有 token, hidden]。如果 g 在线按这个张量的 amax 计算，它取决于 batch 里所有请求，而不只是你自己这一行。请求 A 的值都不大（amax = 5）；请求 B 里有一个 300。',
+d:()=>{let b='';b+=box(60,40,560,40,'c-gray','请求 A 的 token：amax = 5');b+=fb(1,box(60,90,560,40,'c-coral','请求 B 的 token：有一个 300'));b+=fb(1.6,`<rect x="50" y="32" width="580" height="106" rx="10" fill="none" stroke="var(--t)" stroke-dasharray="5 4"/>`+tx(340,160,'同一个激活张量 → 只有一个 g','th'));b+=fb(2.2,tx(340,192,`单独跑：g = 5 / 2688 ≈ ${g1.toExponential(2)}　　一起跑：g = 300 / 2688 ≈ ${g2.toFixed(3)}`,'ts'));return S(212,b)}},
+{t:'同一个块，存进 E4M3 的 s/g 变了，舍入也变了',s:`A 某个块的理想缩放是 s = 5/6 ≈ ${sI.toFixed(4)}。单独跑时 s/g = ${r1.toFixed(0)}，正好是 E4M3 的格点，实际 s = ${s1.toFixed(4)}。和 B 一起跑时 s/g = ${r2.toFixed(3)}，被舍入到 ${b2}，实际 s = ${b2} × g = ${s2.toFixed(4)}。A 的数据一点没变，它的块缩放却变了。`,
+d:()=>{const lo=7,hi=8,px=x=>60+(x-lo)/(hi-lo)*560;let b=tx(340,24,'和 B 同 batch 时，E4M3 在 7 到 8 之间的格点','ts')+line(90,7,8,[7,7.5,8]);[7,7.5,8].forEach(x=>b+=`<circle cx="${px(x)}" cy="90" r="6" fill="${PUR}"/>`);b+=`<circle id="sd" class="mv" cx="${px(r2)}" cy="90" r="8" fill="${AMB}"/>`+`<text id="sdt" class="th" x="${px(r2)}" y="60" text-anchor="middle" dominant-baseline="central">s/g = ${r2.toFixed(3)}</text>`;b+=fb(2.4,box(60,150,260,50,'c-gray','单独跑',`实际 s = ${s1.toFixed(4)}`)+box(360,150,260,50,'c-amber','一起跑',`实际 s = ${s2.toFixed(4)}`));return S(216,b)},
+after:()=>later(()=>{const e=$('sd'),t=$('sdt');if(!e)return;const d=(b2-r2)*560;e.style.transform=`translateX(${d}px)`;t.textContent=`舍入到 ${b2}`;t.style.transition='transform 1.4s';t.style.transform=`translateX(${d}px)`},1000)},
+{t:'于是同一个元素落到了中点的另一边',s:`A 的一个元素 x = ${v}。单独跑：x / s = ${(v/s1).toFixed(3)}，略大于 2 和 3 的中点 2.5，舍入到 3，读回 ${d1.toFixed(3)}。一起跑：x / s = ${(v/s2).toFixed(3)}，略小于 2.5，舍入到 2，读回 ${d2.toFixed(3)}。存下的 4 bit 不同了。即使编号相同的元素，读回值也会变，因为乘的 s 不同。`,
+d:()=>{const lo=2.45,hi=2.55,px=x=>60+(x-lo)/(hi-lo)*560;let b=line(110,2.45,2.55,[2.45,2.5,2.55],t=>t.toFixed(2));b+=`<line x1="${px(2.5)}" y1="70" x2="${px(2.5)}" y2="150" stroke="${RED}" stroke-dasharray="4 4"/>`+tx(px(2.5),60,'中点 2.5','ts');b+=tx(90,170,'← 舍入到 2','th','start')+tx(590,170,'舍入到 3 →','th','end');b+=`<circle cx="${px(v/s1)}" cy="110" r="8" fill="${GRY}"/>`+tx(px(v/s1),136,'单独','ts');b+=`<circle id="ed" class="mv" cx="${px(v/s1)}" cy="110" r="8" fill="${AMB}"/>`;b+=fb(3,tx(340,206,`单独：编号 3 → 读回 ${d1.toFixed(3)}　　一起：编号 2 → 读回 ${d2.toFixed(3)}`,'th'));return S(222,b)},
+after:()=>later(()=>{const e=$('ed');if(e)e.style.transform=`translateX(${(v/s2-v/s1)/0.1*560}px)`},900)},
+{t:'结论：只要 g 跟着 batch 走，就不是 batch 不变的',s:'同一个请求，只因为邻居不同，量化后的 bit 就不同，后面的 GEMM、logits 和 logprob 都跟着变。这破坏的是 batch 不变性。修法：激活的 g 用离线校准的固定值，或者按行（每个 token）算，而不是按整个 batch 算。权重的 g 本来就是固定的，没有这个问题。MXFP4 没有这一层全局缩放，块缩放只看本行自己的 32 个值，所以这一处天然没有问题。',
+d:()=>S(220,box(40,20,600,46,'c-red','g 按整个 batch 的 amax 在线计算 → 同一请求的 bit 随邻居变化')+fb(.8,box(40,90,190,56,'c-teal','离线校准','固定的激活 g'))+fb(1,box(245,90,190,56,'c-teal','按 token 计算','g 只看自己这一行'))+fb(1.2,box(450,90,190,56,'c-gray','MXFP4','没有全局缩放'))+fb(1.8,tx(340,180,'权重的 g 是常数：不受影响','ts')))}
+];
+let fi=0,play=true,tm=null;const dots=$('dots');
+F.forEach((_,k)=>{const b=document.createElement('button');b.className='dot';b.textContent=k+1;b.setAttribute('aria-label','Frame '+(k+1));b.onclick=()=>{go(k);stop()};dots.appendChild(b)});
+function go(k){timers.forEach(clearTimeout);timers=[];fi=(k+F.length)%F.length;const f=F[fi];$('ttl').textContent=`${fi+1}. ${f.t}`;$('stage').innerHTML='<div class="fade">'+f.d()+'</div>';$('say').textContent=f.s;[...dots.children].forEach((d,j)=>d.classList.toggle('on',j==fi));if(f.after)f.after();sched()}
+function sched(){clearTimeout(tm);if(play)tm=setTimeout(()=>go(fi+1),13000)}
+function stop(){play=false;clearTimeout(tm);document.querySelector('#pp i').className='ti ti-player-play'}
+$('pp').onclick=()=>{if(play)stop();else{play=true;document.querySelector('#pp i').className='ti ti-player-pause';sched()}};
+$('prev').onclick=()=>{go(fi-1);stop()};$('next').onclick=()=>{go(fi+1);stop()};
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)play=false;
+go(0);
+</script>
+</body>
+</html>
