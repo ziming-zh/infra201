@@ -1,0 +1,87 @@
+{
+  "title": "Hardware portability",
+  "title_zh": "硬件可移植性",
+  "lede": "What to check first when a fast CUDA kernel moves to an Intel GPU: every hardware fact it assumes, then its numbers against a reference, and only then its speed. Every frame links to the full narrated episode.",
+  "lede_zh": "把一个很快的 CUDA kernel 搬到 Intel GPU 上，先查什么：先查它默认的每一条硬件前提，再拿参考值核对数值，最后才看速度。每一帧都链接到完整的配音版。",
+  "chapters": [
+    {
+      "slug": "porting-kernels-to-intel-gpus",
+      "label": "CUDA kernels on Intel GPUs",
+      "label_zh": "CUDA kernel 搬到 Intel GPU",
+      "frames": [
+        {
+          "scene": "kernel",
+          "step": 1,
+          "title": "A fast CUDA kernel is written around one GPU's limits",
+          "title_zh": "快的 CUDA kernel 是照着一种 GPU 的限制写的",
+          "say": "This matrix multiply, which also sums each row, relies on NVIDIA facts: 32-lane warps, 96 KB of shared memory, a 16×8×16 Tensor Core tile. SYCL translates the code almost word for word, but not these facts, so each must be checked.",
+          "say_zh": "这个矩阵乘法顺便把每一行加起来，每行代码快，都靠 NVIDIA GPU 的某个事实：32 个 lane 的 warp、96 KB 的 shared memory、16×8×16 的 Tensor Core tile。代码能几乎逐词翻译成 SYCL，这些事实却翻译不过去，只能逐条核对。"
+        },
+        {
+          "scene": "subgroup",
+          "step": 2,
+          "title": "A sub-group can be 8, 16 or 32 lanes, not always 32",
+          "title_zh": "sub-group 可以是 8、16 或 32 个 lane，不一定是 32",
+          "say": "A warp becomes a sub-group, and if the compiler picks 16 lanes, the row sum's first shuffle, to lane 16, leaves lane 0's sub-group and reads an unspecified value. Require a size with reqd_sub_group_size, or call reduce_over_group.",
+          "say_zh": "warp 变成 sub-group，编译器要是挑了 16 个 lane，行求和的第一次 shuffle 要读 lane 16，就出了 lane 0 所在的 sub-group，拿到的值是未指定的。用 reqd_sub_group_size 指定大小，或者直接调 reduce_over_group。"
+        },
+        {
+          "scene": "slm",
+          "step": 1,
+          "title": "96 KB of shared memory won't launch on a 64 KB GPU",
+          "title_zh": "96 KB 的 shared memory，在 64 KB 的 GPU 上 launch 不起来",
+          "say": "Next, shared memory: three stages of 32 KB tiles take 96 KB per block. As SLM, Intel's guide allows a work-group 64 KB on the Arc A-series and 128 KB on the Max series and Arc B-series, so query local_mem_size.",
+          "say_zh": "接着是 shared memory：三级 tile、每级 32 KB，一个 block 要 96 KB。换成 SLM，Intel 的指南里 Arc A 系列每个 work-group 最多 64 KB，Max 系列和 Arc B 系列 128 KB，所以先查 local_mem_size。"
+        },
+        {
+          "scene": "async",
+          "step": 2,
+          "title": "cp.async has no drop-in replacement",
+          "title_zh": "cp.async 没有直接的替代",
+          "say": "The stages are filled by cp.async in the background; migrated, it becomes a plain copy that waits, and the overlap is gone. Fast Max series kernels prefetch into cache and load 2D blocks straight into registers, skipping SLM.",
+          "say_zh": "这几级 tile 原本由 cp.async 在后台填充；迁移工具把它换成要等数据的普通拷贝，重叠就没了。Max 系列上快的 kernel 先 prefetch 到 cache，再用 2D block load 直接读进寄存器，绕过 SLM：流水线得重新设计。"
+        },
+        {
+          "scene": "xmx",
+          "step": 2,
+          "title": "XMX tiles have other shapes and types than Tensor Core tiles",
+          "title_zh": "XMX 的 tile 形状和类型都和 Tensor Core 不同",
+          "say": "The tiling is built on mma.sync m16n8k16. Intel's XMX takes half-precision tiles of M ≤ 8, N = 16, K = 16 on the Max series and Xe2, but N = 8 and no tf32 on the Arc A-series. An unsupported shape has no fallback: query matrix_combinations.",
+          "say_zh": "这些 tile 最终喂给 mma.sync m16n8k16。Intel 的 XMX 通过 joint_matrix 编程，Max 系列和 Xe2 上半精度 tile 是 M ≤ 8、N = 16、K = 16，Arc A 系列上 N 只有 8，也不列 tf32。不支持的形状没有回退，要查 matrix_combinations。"
+        },
+        {
+          "scene": "occupancy",
+          "step": 1,
+          "title": "Occupancy counts hardware threads per Xe-core",
+          "title_zh": "occupancy 按每个 Xe-core 的硬件线程来算",
+          "say": "A Max series Xe-core has 8 engines × 8 threads; this work-group's 16 sub-groups take 16. Threads would fit 4 work-groups, but 96 KB of the core's 128 KB of SLM fits 1: 16 of 64 threads busy. 256 registers per thread instead of 128 halve the threads.",
+          "say_zh": "Max 系列的一个 Xe-core 有 8 个 engine × 8 个硬件线程，这个 work-group 的 16 个 sub-group 占 16 个。按线程能放 4 个 work-group，可 128 KB 的 SLM 只放得下 1 个 96 KB 的，64 个线程只有 16 个在忙。每个线程的寄存器从 128 个换成 256 个，线程就减半。"
+        },
+        {
+          "scene": "numerics",
+          "step": 2,
+          "title": "Before speed, check that the numbers still match",
+          "title_zh": "先看数值对不对，再看速度",
+          "say": "Once it runs, check numbers before speed: the same 32 floats summed by one 32-lane tree and by two 16-lane trees give 3.1226275 and 3.1226265. Atomics add in a new order every run, and icpx, unlike nvcc, defaults to a fast floating-point model.",
+          "say_zh": "跑起来以后，先查数值再查速度：同样 32 个 float，一棵 32 lane 的树求和得 3.1226275，两棵 16 lane 的树得 3.1226265。atomic add 每次运行的顺序都不同；icpx 默认用 fast 浮点模型，nvcc 却默认按 IEEE。"
+        },
+        {
+          "scene": "reference",
+          "step": 2,
+          "title": "Match a reference first, then retune",
+          "title_zh": "先对上参考值，再重新调优",
+          "say": "Against a double-precision reference, the two sums differ by about 3 in 10 million: not bitwise equal, but within a tolerance of 1 in a million set in advance. Only then retune: two stages need 64 KB, and 2 work-groups fit per Xe-core.",
+          "say_zh": "和双精度参考值比，两个和相差约千万分之 3：不是逐位相等，但在事先定好的百万分之 1 容差之内。之后才重新调优：减到两级只要 64 KB，一个 Xe-core 能放下 2 个 work-group。"
+        },
+        {
+          "scene": "takeaways",
+          "step": 2,
+          "title": "List the assumptions, match a reference, then retune",
+          "title_zh": "先列前提，再对参考值，最后调优",
+          "say": "Not the speed first: list every hardware fact the kernel assumes, check each against the Intel GPU's queries and match a reference within a tolerance set in advance, then retune. Where oneMKL or oneDNN covers the operation, use it.",
+          "say_zh": "别先看速度：先列出 kernel 默认的每条硬件前提，用 Intel GPU 的查询逐条核对，并在事先定好的容差内对上参考值，然后再调优。oneMKL 或 oneDNN 已经覆盖的算子，直接用库。"
+        }
+      ]
+    }
+  ]
+}

@@ -73,7 +73,7 @@ Rules learned so far:
 - No article under the talk.
 - English is the default page; Chinese is a rewritten version, not a translation.
 - Every episode is a narrated talk with voice and music; an interactive page is only a companion.
-- Every chapter (topic) has a quick version: one page, no voice, that strings its episodes together a few frames each (`sources/topics/<topic>.json` → `topics/<topic>/`).
+- Every chapter (topic) has a quick version: one page, no voice, that strings its episodes together a few frames each (`sources/topics/<topic>.json` → `topics/<topic>/`). Each episode's part ends on its answer.
 
 When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
 
