@@ -62,6 +62,15 @@ def check():
         if e["topic"] not in d["topics"]:
             bad.append(f"unknown topic in {e['slug']}: {e['topic']}")
     bad += [f"folder not in episodes.json: episodes/{p.name}" for p in (ROOT / "episodes").iterdir() if p.is_dir() and p.name not in slugs]
+    for spec in (ROOT / "sources" / "topics").glob("*.json"):
+        t = json.loads(spec.read_text(encoding="utf-8"))
+        for n in ("index.html", "zh/index.html"):
+            if not (ROOT / "topics" / spec.stem / n).is_file():
+                bad.append(f"quick version not built: topics/{spec.stem}/{n} (run scripts/topic.py build {spec.stem})")
+        covered = {c["slug"] for c in t["chapters"]}
+        for e in d["episodes"]:
+            if e["topic"] == spec.stem and e["slug"] not in covered:
+                bad.append(f"quick version of {spec.stem} has no chapter for {e['slug']}")
     for b in bad:
         print(b)
     print("ok" if not bad else f"{len(bad)} problem(s)")
@@ -91,10 +100,16 @@ def build():
                 f'<p>{html.escape(e["summary"])}</p>'
                 f'<span class="badge {e["kind"]}">{KINDS[e["kind"]]}</span>{tags}'
                 f'<p class="links">{" · ".join(links)}<span class="meta"> · {e["date"]}</span></p></div>')
+        quick = ""
+        if (ROOT / "topics" / key / "index.html").is_file():
+            quick = (f'<p class="quick"><a href="topics/{key}/">Quick version: the whole chapter in a few frames →</a>'
+                     f' · <a href="topics/{key}/zh/">速览</a></p>')
         sections.append(f'<section class="topic"><h2>{html.escape(name["en"])}'
-                        f' <span class="meta">{html.escape(name["zh"])}</span></h2>'
+                        f' <span class="meta">{html.escape(name["zh"])}</span></h2>{quick}'
                         f'<div class="cards">{"".join(cards)}</div></section>')
         md.append(f"### {name['en']} · {name['zh']}\n")
+        if quick:
+            md.append(f"Quick version: [English](topics/{key}/) · [中文](topics/{key}/zh/)\n")
         for e in group:
             zh = f" · [中文](episodes/{e['slug']}/zh/)" if (ROOT / "episodes" / e["slug"] / "zh/index.html").is_file() else ""
             md.append(f"- [{e['title']}](episodes/{e['slug']}/){zh} — {e['summary']}")
