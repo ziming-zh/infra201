@@ -5,7 +5,7 @@ description: Make, update or publish an Infra 201 episode, a short animated expl
 
 # Infra 201 episodes
 
-Infra 201 is a collection of short animated explainers. Each episode explains one problem that comes up in AI infrastructure work, for an engineer who knows the basics (what a float's exponent and mantissa are, what a GPU kernel is) but not the details of this problem. The site is https://ziming-zh.github.io/infra201/ and the source is https://github.com/ziming-zh/infra201.
+Infra 201 is a collection of short animated explainers. Each episode explains one problem that comes up in AI infrastructure work, for an engineer who knows the basics (what a float's exponent and mantissa are, what a GPU kernel is) but not the details of this problem. The site is https://aisys.me/infra201/ and the source is https://github.com/ziming-zh/infra201.
 
 ## 1. Find the repository
 
@@ -73,5 +73,5 @@ Then look at the page:
 
 - Commit only this episode's folder (plus `sources/<slug>/` for a talk), `episodes.json`, `index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
 - Push to `main` when the user asked to publish or upload (invoking this skill to add an episode counts). If they only asked for a draft, show the local page and ask before pushing.
-- The GitHub Actions workflow deploys the site. Check the run, then give the user the episode's URL: `https://ziming-zh.github.io/infra201/episodes/<slug>/`.
+- The GitHub Actions workflow deploys the site. Check the run, then give the user the episode's URL: `https://aisys.me/infra201/episodes/<slug>/`.
 - If the deploy fails because Pages is not enabled, tell the user to set Settings → Pages → Source to "GitHub Actions" once.
