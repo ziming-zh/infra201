@@ -37,12 +37,20 @@ plugin/                    the Claude Code plugin that adds and publishes episod
 
 ## Adding an episode with Claude Code
 
+In the Claude desktop app (or any Claude Code without the `claude` command), link the skill into your skills folder:
+
+```bash
+ln -s ~/Desktop/infra201/plugin/skills/infra201 ~/.claude/skills/infra201
+```
+
+With the Claude Code CLI, install it as a plugin instead:
+
 ```bash
 claude plugin marketplace add ziming-zh/infra201
 claude plugin install infra201@infra201
 ```
 
-Then ask Claude Code for a new Infra 201 episode, or type `/infra201:episode <topic>`. The plugin writes the episode, registers it in `episodes.json`, rebuilds the catalog, checks the page and pushes.
+Then, in a new session, ask for a new Infra 201 episode or type `/infra201 <topic>`. The skill writes the episode, registers it in `episodes.json`, rebuilds the catalog, checks the page and pushes.
 
 By hand:
 
