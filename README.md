@@ -12,7 +12,7 @@ Site: https://aisys.me/infra201/
 ### Quantization and number formats · 量化与数值格式
 
 - [MXFP4 vs NVFP4: same 4 bits, different precision](episodes/mxfp4-vs-nvfp4/) — Both store E2M1 elements; the difference is the scale: a power of two or FP8, shared by 32 values or by 16. Drag the block maximum and an outlier.
-- [Same request, different bits: NVFP4's tensor scale and batch invariance](episodes/nvfp4-global-scale/) · [中文](episodes/nvfp4-global-scale/zh/) — If the FP32 activation scale is computed from the whole batch, the same request quantizes to different bits next to different neighbours.
+- [Can the batch change how NVFP4 quantizes a request?](episodes/nvfp4-global-scale/) · [中文](episodes/nvfp4-global-scale/zh/) — Built up from the four bits of an FP4 value: when the activation scale is computed from the whole batch, a request's quantized bits depend on its neighbours.
 
 ### RL training systems · RL 训练系统
 
@@ -22,7 +22,7 @@ Site: https://aisys.me/infra201/
 
 ## What an episode is
 
-Each episode is a narrated, animated talk made with [animated-talk](https://github.com/ziming-zh/animated-talk-skills): an SVG scene player with voice, subtitles and music, and an article under it. The English version is `episodes/<slug>/index.html` and the Chinese version is `episodes/<slug>/zh/index.html`. Some episodes also have an `interactive.html` to play with. The episodes that are still interactive pages only are being converted.
+Each episode is a narrated, animated talk made with [animated-talk](https://github.com/ziming-zh/animated-talk-skills): an SVG scene player with voice, subtitles and music. The English version is `episodes/<slug>/index.html` and the Chinese version is `episodes/<slug>/zh/index.html`. Some episodes also have an `interactive.html` to play with. The episodes that are still interactive pages only are being converted.
 
 ## Layout
 

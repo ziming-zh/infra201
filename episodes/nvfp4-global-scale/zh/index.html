@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>同一个请求，不同的 bit · Infra 201</title>
+<title>batch 会改变 NVFP4 对一个请求的量化吗？ · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="为什么 NVFP4 量化会让同一个请求因为 batch 不同而得到不同的 bit。">
-<meta property="og:title" content="同一个请求，不同的 bit">
-<meta property="og:description" content="为什么 NVFP4 量化会让同一个请求因为 batch 不同而得到不同的 bit。一段带配音的动画讲解。">
+<meta name="description" content="同一个 batch 里的其他请求，会不会改变 NVFP4 对你这个请求的量化。">
+<meta property="og:title" content="batch 会改变 NVFP4 对一个请求的量化吗？">
+<meta property="og:description" content="同一个 batch 里的其他请求，会不会改变 NVFP4 对你这个请求的量化：从 FP4 的 4 个 bit 讲起的一段带配音的动画讲解。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -93,6 +93,9 @@ a{color:inherit}
 .stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
 .stage svg.leaving{transform:scale(1.035)}
 .stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
 /* a slow camera push on the scene in view */
 .cam{transform-origin:600px 338px}
 .stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
@@ -331,7 +334,7 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
   <span class="meta"><span class="date">2026 年 12 月</span><nav class="lang" aria-label="Language"><a href="../" lang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a></nav></span>
 </header>
 <main>
-  <section class="player" id="player" aria-label="同一个请求，不同的 bit：动画讲解">
+  <section class="player" id="player" aria-label="batch 会改变 NVFP4 对一个请求的量化吗？动画讲解">
     <nav class="rail" id="rail" aria-label="场景"></nav>
     <div class="stage" id="stage" tabindex="0" role="button" aria-label="下一句" aria-describedby="narr">
       <div class="tick" id="tick"></div>
@@ -358,12 +361,8 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
     </div>
   </section>
   <div class="after">
-    <details class="transcript" id="transcriptBox">
-      <summary>阅读文章版</summary>
-      <div class="tx" id="transcript"></div>
-      <script type="application/json" id="article">{"summary": "阅读文章版", "sections": [{"h": "4 个 bit 需要两层 scale", "p": ["NVFP4 的一个值只有 1 位符号、2 位指数、1 位尾数，所以只能是正负的 0、0.5、1、1.5、2、3、4、6。真实的激活值范围大得多，所以每组值先除以一个 scale，让最大的那个落在 6 上，再把每个值存成最近的格点。", "NVFP4 让每 16 个相邻的值共用一个 scale，一个大值只会让它自己那个 block 变粗。这个 block scale 本身也只用 8 个 bit，存成 FP8 E4M3：每个 2 的幂区间里只有 8 个选择，而且最大只到 448。为了覆盖 scale 小得多或大得多的张量，NVFP4 再给每个张量一个 FP32 scale g，每个 block 存的是自己的 scale 除以 g。"], "fig": {"scene": "global", "step": 2, "after": 1, "caption": "读回的值 = 格点值 × FP8 block scale × FP32 张量 scale。权重的张量 scale 是常数；激活的张量 scale 要在运行时现算。"}}, {"h": "对激活来说，张量就是整个 batch", "p": ["张量 scale 常见的取法是 g = 张量最大值 ÷ (6 × 448)，让最大的 block 正好用到 FP8 的上限。权重只要算一次。激活则要针对当前要量化的张量来算，而一个激活张量装着 batch 里所有的 token。", "batch 就是从这里进来的。请求 A 单独跑时最大值是 5，g 约为 0.0019。和一个含 300 的请求 B 放进同一个 batch 后，g 约为 0.11，大了 60 倍，可 A 里什么都没变。", {"insight": "只要激活的 scale 是按整个 batch 算的，一个请求量化出的 bit 就取决于它的邻居。"}], "fig": {"scene": "batch", "step": 2, "after": 1, "caption": "A 单独跑，和 A 与 B 同在一个 batch：同一个激活张量，所以两者共用一个张量 scale。"}}, {"h": "g 变了，bit 怎么跟着变", "p": ["看 A 里理想 scale 为 5/6 的一个 block。单独跑时，scale 除以 g 正好是 448，是 FP8 的值，实际 scale 就是 0.8333。和 B 一起跑时，scale 除以 g 是 7.467，被 FP8 舍入到 7.5，实际 scale 变成 0.8371。", "再看这个 block 里的值 2.0875。单独跑时除下来是 2.505，略高于格点 2 和 3 的中点，存成 3，读回 2.5。和 B 一起跑时除下来是 2.494，略低于中点，存成 2，读回 1.674。这个 block 里的其他值读回来也都略有不同，因为乘的 scale 变了。"], "fig": {"scene": "flip", "step": 2, "after": 1, "caption": "同一个值，除以两个略有不同的 scale，落在了 2 和 3 中点的两边。"}}, {"h": "要点", "p": ["数值格式规定的是 bit 怎么解码。一个值怎么编码，包括 scale 从哪里来，仍然是一种选择，两种都正确的选择也可能给出不同的结果。", {"list": ["逐 bit 比较两次运行时，把量化当成一个单独的舍入点。", "让激活的 scale 不随 batch 变化：用离线校准的常数，或者每个 token 单独算。", "权重不受影响，因为它的 scale 是常数。MXFP4 没有张量级的 scale，它的 block scale 只取决于本 block 自己的 32 个值。"]}, "g = 张量最大值 ÷ (6 × 448) 是常见的取法，不是格式的规定。某个推理或训练框架里，激活的 scale 是按实时的 batch 算，还是用校准好的常数，要看那个框架的实现，请以你用的为准。", {"link": {"href": "../interactive.html", "text": "自己动手一步步看：交互版 →"}}, {"link": {"href": "../../mxfp4-vs-nvfp4/", "text": "上一集：MXFP4 与 NVFP4 →"}}]}]}</script>
-    </details>
     <footer class="foot">
+      <a href="../interactive.html">交互版</a>
       <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
       <a href="../../../">Infra 201</a>
     </footer>
@@ -516,54 +515,76 @@ function pointer(x, y) { // mouse cursor, tip at (x, y)
 }
 /* ---------- the story ---------- */
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
-const ACTS = ["NVFP4 怎样存一个数", "batch 在哪里破坏了它", "要点"];
-const RAIL = ["格式", "Batch", "要点"];
+const ACTS = ["NVFP4 怎样存一个数", "batch 从哪里进来", "答案"];
+const RAIL = ["格式", "Batch", "答案"];
 const PARTS = [];
 const SCENES = [];
 const scene = o => SCENES.push(o);
 function chapter(n) { return ""; }
 
-/* the numbers in this talk are computed here, not typed in */
+/* Every number shown or said is computed here. */
 const FP4 = [0, 0.5, 1, 1.5, 2, 3, 4, 6];
 const FP4L = ["0", "0.5", "1", "1.5", "2", "3", "4", "6"];
 const q4 = v => { const a = Math.min(Math.abs(v), 6); let b = 0; for (const g of FP4) if (Math.abs(g - a) < Math.abs(b - a)) b = g; return Math.sign(v) * b; };
 const e4m3 = v => { let e = Math.floor(Math.log2(v)), m = v / 2 ** e; m = Math.round((m - 1) * 8) / 8 + 1; if (m >= 2) { m = 1; e++; } return Math.min(m * 2 ** e, 448); };
+const AV = [0.4, 1.1, 1.9, 2.4, 3.3, 4.2, 5];          // a row of request A's activations
 const AMAX = 5, SCALE = AMAX / 6, VAL = 2.0875;
 const G1 = AMAX / (6 * 448), R1 = SCALE / G1, S1 = e4m3(R1) * G1;
 const G2 = 300 / (6 * 448), R2 = SCALE / G2, B2 = e4m3(R2), S2 = B2 * G2;
 const A1 = VAL / S1, A2 = VAL / S2, D1 = q4(A1) * S1, D2 = q4(A2) * S2;
-function axis(x0, x1, y, lo, hi, ticks, o = {}) {
-  const px = v => x0 + (v - lo) / (hi - lo) * (x1 - x0);
-  let s = L(x0, y, x1, y, { col: "line2", sw: 2, ...o });
-  ticks.forEach(t => { s += L(px(t), y - 8, px(t), y + 8, { col: "line2", sw: 2, ...o }) + T(px(t), y + 38, String(t), { size: 18, a: "middle", col: "ink3", ...o }); });
+
+/* Pictures that carry over from one scene to the next are drawn by one function, at one place. */
+const px6 = v => 150 + v / 6 * 900;                    // the FP4 grid
+function gridLine(o = {}) {
+  let s = L(150, 380, 1050, 380, { col: "line2", sw: 2, ...o });
+  FP4.forEach((v, k) => { s += circ(px6(v), 380, 12, { col: "blue", ...o }) + T(px6(v), 428, FP4L[k], { f: "disp", size: 24, w: 700, a: "middle", ...o }); });
   return s;
 }
+const ring = (cx, cy, r, o = {}) => P(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`, { col: "orange", sw: 3, ...o });
+function landed(o = {}) {                               // A's row after dividing by the scale and snapping
+  let s = "";
+  AV.forEach(v => { s += circ(px6(v / SCALE), 330, 11, { col: "amber", ...o }) + ring(px6(q4(v / SCALE)), 380, 19, o); });
+  return s;
+}
+const BARS = [34, 52, 28, 46, 40, 170, 30, 50, 36, 44, 26, 48, 38, 32, 54, 42, 40, 30, 50, 36, 46, 28, 52, 34, 44, 38, 30, 48, 36, 42, 26, 50];
+const bars = (o = {}) => BARS.map((h, i) => B(120 + i * 30, 430 - h, 24, h, "", { k: i === 5 ? "orange" : "blue", r: 3, ...o })).join("");
+function blockScales(o = {}) {
+  return L(120, 215, 594, 215, { col: "orange", sw: 2.5, ...o }) + T(357, 188, "block 1：自己的 scale", { size: 21, a: "middle", col: "orange-ink", ...o }) +
+    L(606, 215, 1080, 215, { col: "blue", sw: 2.5, ...o }) + T(843, 188, "block 2：自己的 scale", { size: 21, a: "middle", col: "blue-ink", ...o });
+}
+function fp8Bits(y, o = {}) {
+  return B(250, y, 120, 66, "符号", { k: "tile", size: 21, ...o }) + B(382, y, 330, 66, "指数 × 4", { k: "blue", size: 21, ...o }) +
+    B(724, y, 230, 66, "尾数 × 3", { k: "green", size: 21, ...o });
+}
+const px8 = v => 150 + (v - 4) / 4 * 900;               // the FP8 scale grid between 4 and 8
+function fp8Axis(o = {}) {
+  let s = L(150, 380, 1050, 380, { col: "line2", sw: 2, ...o });
+  [4, 5, 6, 7, 8].forEach(t => { s += L(px8(t), 372, px8(t), 388, { col: "line2", sw: 2, ...o }) + T(px8(t), 418, String(t), { size: 18, a: "middle", col: "ink3", ...o }); });
+  for (let k = 0; k < 8; k++) s += circ(px8(4 + k * 0.5), 380, 11, { col: "blue", ...o });
+  return s;
+}
+const gBox = (x, y, label, g, k, o = {}) => B(x, y, 360, 90, label, { k, size: 22, sub: "g ≈ " + g, ...o });
+const scaleBox = (x, y, label, v, k, o = {}) => B(x, y, 360, 90, label, { k, size: 22, sub: v, ...o });
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
      id: "x", act: N, title: "...",
      steps: [ one narration string per step ],
-     svg() { ... }                                                           */
+     svg() { ... }
+   cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
-/* 0 · title */
+/* 0 · the question */
 scene({
-  id: "start", act: 0, title: "同一个请求，不同的 bit",
+  id: "start", act: 0, title: "batch 会改变 NVFP4 对一个请求的量化吗？",
   steps: [
-    "同一个请求，在 NVFP4 模型上跑两次：一次单独跑，一次和别人的请求放在同一个 batch 里。权重一样，输入也一样，可量化出来的 bit 却可能不同。这一集从这 4 个 bit 讲起，说明为什么。"
+    "这一集只讨论一个问题：NVFP4 模型量化你这个请求的激活时，同一个 batch 里的其他请求，会不会改变量化的结果？要回答它，先得看 NVFP4 怎样存一个数。"
   ],
   svg() {
     let s = "";
-    s += T(78, 184, ["同一个请求，", "不同的 bit"], { f: "disp", size: 58, w: 750, lh: 1.1, s: 0, d: 0.1, fx: "rise" });
-    s += T(82, 316, ["NVFP4 的张量级 scale", "怎样破坏 batch 不变性"], { size: 21, col: "ink2", lh: 1.45, s: 0, d: 0.35 });
-    s += T(82, 430, ["一个请求的 bit，", "为什么会取决于它的邻居？"], { f: "disp", size: 27, w: 700, lh: 1.3, s: 0, d: 0.55, fx: "rise" });
-    const btn = B(80, 510, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
-      `<path d="M104 527v24l20-12z" class="c-paper"/>`;
-    s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
-    s += B(700, 190, 170, 60, "A 单独跑", { k: "card", size: 22, s: 0, d: 0.3, fx: "pop" });
-    s += AR(875, 220, 945, 220, { s: 0, d: 0.5 });
-    s += B(950, 190, 150, 60, "0101", { k: "code", f: "mono", size: 26, s: 0, d: 0.6, fx: "pop" });
-    s += B(700, 310, 170, 60, "A + B", { k: "orange", size: 22, s: 0, d: 0.8, fx: "pop" });
-    s += AR(875, 340, 945, 340, { s: 0, d: 1 });
-    s += B(950, 310, 150, 60, "0100", { k: "red", f: "mono", size: 26, s: 0, d: 1.1, fx: "pop" });
+    s += T(80, 200, ["batch 会改变", "NVFP4 对一个请求的", "量化吗？"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · 量化", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 480, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 497v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
     return s;
   }
 });
@@ -572,7 +593,7 @@ scene({
 scene({
   id: "fp4", act: 0, title: "4 个 bit 只能表示 8 个大小",
   steps: [
-    "NVFP4 用 4 个 bit 存一个数：1 位符号、2 位指数、1 位尾数。它就是一个普通的浮点数，只是非常小。",
+    "NVFP4 用 4 个 bit 存一个值：1 位符号、2 位指数、1 位尾数。它就是一个普通的浮点数，只是非常小。",
     "这样一共只有 8 个大小：0、0.5、1、1.5、2、3、4 和 6。而且越往大越稀，4 和 6 之间什么都没有。"
   ],
   svg() {
@@ -581,127 +602,119 @@ scene({
     s += B(442, 110, 250, 66, "指数 × 2", { k: "blue", size: 21, s: 0, d: 0.15, fx: "pop" });
     s += B(704, 110, 160, 66, "尾数 × 1", { k: "green", size: 21, s: 0, d: 0.3, fx: "pop" });
     s += T(890, 152, "= 4 bit", { f: "disp", size: 30, w: 700, s: 0, d: 0.5 });
-    const px = v => 150 + v / 6 * 900;
     s += L(150, 380, 1050, 380, { col: "line2", sw: 2, s: 1 });
     FP4.forEach((v, k) => {
-      s += circ(px(v), 380, 12, { col: "blue", s: 1, d: 0.2 + k * 0.18, fx: "pop" });
-      s += T(px(v), 428, FP4L[k], { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 0.2 + k * 0.18 });
+      s += circ(px6(v), 380, 12, { col: "blue", s: 1, d: 0.2 + k * 0.18, fx: "pop" });
+      s += T(px6(v), 428, FP4L[k], { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 0.2 + k * 0.18 });
     });
-    s += P(`M${px(4) + 18} 340 L${px(4) + 18} 326 L${px(6) - 18} 326 L${px(6) - 18} 340`, { col: "red", sw: 2.5, s: 1, d: 1.8, fx: "draw" });
-    s += T(px(5), 300, "中间什么都没有", { size: 20, a: "middle", col: "red", s: 1, d: 2 });
+    s += P(`M${px6(4) + 18} 340 L${px6(4) + 18} 326 L${px6(6) - 18} 326 L${px6(6) - 18} 340`, { col: "red", sw: 2.5, s: 1, x: 2, d: 1.8, fx: "draw" });
+    s += T(px6(5), 300, "中间什么都没有", { size: 20, a: "middle", col: "red", s: 1, d: 2 });
     return s;
   }
 });
 
-/* 2 · divide by a scale */
+/* 2 · fit a row onto the grid */
 scene({
-  id: "scale", act: 0, title: "除以一个 scale，让最大值落在 6 上",
+  cont: true, id: "scale", act: 0, title: "除以一个 scale，让最大值落在 6 上",
   steps: [
-    "真实的激活值不会乖乖待在 0 到 6 之间。这里是同一行里的 7 个值，最大的是 5。",
-    "所以先把这一组数除以一个 scale，让最大的那个正好落在 6 上。这里的 scale 是六分之五。",
-    "每个值再舍入到最近的格点。存下来的是格点编号和 scale，读回来时再乘回 scale。"
+    "每个值都得放到这 8 个格点上。这里是请求 A 的一行激活，最大的是 5。",
+    "为了用满整个格子，这一行先除以一个 scale，让最大的那个正好落在 6 上。这里的 scale 是六分之五。",
+    "每个值再舍入到最近的格点。存下来的是这个格点和 scale，读回来时再乘回 scale。"
   ],
   svg() {
-    let s = "";
-    const vals = [0.4, 1.1, 1.9, 2.4, 3.3, 4.2, 5];
-    const px = v => 150 + v / 8 * 900;
-    s += axis(150, 1050, 190, 0, 8, [0, 2, 4, 6, 8], { s: 0 });
-    s += T(110, 190, "原值", { size: 18, a: "end", col: "ink3", s: 0 });
-    s += axis(150, 1050, 420, 0, 8, [0, 2, 4, 6, 8], { s: 1 });
-    s += T(110, 420, "÷ scale", { size: 18, a: "end", col: "ink3", s: 1 });
-    FP4.forEach(v => { s += circ(px(v), 420, 6, { col: "blue", s: 1, d: 0.3 }); });
-    vals.forEach((v, k) => {
-      s += circ(px(v), 190, 11, { col: "amber", s: 0, d: k * 0.08, fx: "pop", m: 1, mx: px(v / SCALE) - px(v), my: 230, md: 0.4 + k * 0.06 });
+    let s = gridLine();
+    s += L(150, 200, 1050, 200, { col: "line2", sw: 2, s: 0, x: 2, d: 0.3 });
+    s += T(130, 200, "请求 A", { size: 18, a: "end", col: "ink3", s: 0, x: 2, d: 0.3 });
+    AV.forEach((v, k) => {
+      s += circ(px6(v), 200, 11, { col: "amber", s: 0, d: 0.5 + k * 0.08, fx: "pop", m: 1, mx: px6(v / SCALE) - px6(v), my: 130, md: k * 0.06 });
     });
-    s += T(px(5), 145, "最大值 = 5", { size: 19, a: "middle", col: "ink2", s: 0, d: 0.6 });
-    s += T(px(6), 360, "scale = 5/6 → 落在 6 上", { size: 19, a: "middle", col: "blue-ink", s: 1, d: 1.2 });
-    vals.forEach((v, k) => { s += circ(px(q4(v / SCALE)), 476, 7, { col: "orange", s: 2, d: 0.2 + k * 0.08, fx: "pop" }); });
-    s += T(600, 525, "存下：最近的格点，以及 scale", { size: 20, a: "middle", col: "ink2", s: 2, d: 0.9 });
+    s += T(px6(5), 160, "最大值 = 5", { size: 19, a: "middle", col: "ink2", s: 0, x: 1, d: 1.1 });
+    s += T(600, 250, "÷ scale 5/6：最大值落在 6 上", { size: 21, a: "middle", col: "blue-ink", s: 1, d: 0.9 });
+    AV.forEach((v, k) => { s += ring(px6(q4(v / SCALE)), 380, 19, { s: 2, d: 0.2 + k * 0.08, fx: "draw" }); });
+    s += T(600, 500, "存下：格点，加上 scale", { size: 21, a: "middle", col: "ink2", s: 2, d: 0.9 });
     return s;
   }
 });
 
 /* 3 · one scale per block of 16 */
 scene({
-  id: "block", act: 0, title: "每 16 个值共用一个 scale",
+  cont: true, id: "block", act: 0, title: "每 16 个值共用一个 scale",
   steps: [
-    "整行共用一个 scale 太粗了：只要有一个大值，这一行的小值就全被压成 0。",
-    "所以 NVFP4 让每 16 个相邻的值共用一个 scale。大值只影响它自己所在的 block。"
+    "刚才是几个值共用一个 scale。真实的一行有成千上万个值，如果全都共用一个，只要有一个大值，这一行的小值就会全被压成 0。",
+    "所以 NVFP4 让每 16 个相邻的值共用一个 scale。这样一个大值只会让它自己所在的 block 变粗。"
   ],
   svg() {
-    let s = "";
-    const h = [34, 52, 28, 46, 40, 170, 30, 50, 36, 44, 26, 48, 38, 32, 54, 42, 40, 30, 50, 36, 46, 28, 52, 34, 44, 38, 30, 48, 36, 42, 26, 50];
-    h.forEach((hh, i) => { s += B(120 + i * 30, 430 - hh, 24, hh, "", { k: i === 5 ? "orange" : "blue", r: 3, s: 0, d: i * 0.02, fx: "grow-y" }); });
-    s += L(120, 215, 1080, 215, { col: "ink3", sw: 2, s: 0, x: 1 });
-    s += T(600, 188, "32 个值共用一个 scale", { size: 21, a: "middle", s: 0, x: 1, d: 0.5 });
-    s += T(820, 330, "小值被舍入成 0", { size: 20, a: "middle", col: "red", s: 0, x: 1, d: 1 });
-    s += L(120, 215, 594, 215, { col: "orange", sw: 2.5, s: 1, fx: "draw" });
-    s += T(357, 188, "block 1：自己的 scale", { size: 21, a: "middle", col: "orange-ink", s: 1, d: 0.3 });
-    s += L(606, 215, 1080, 215, { col: "blue", sw: 2.5, s: 1, d: 0.4, fx: "draw" });
-    s += T(843, 188, "block 2：自己的 scale", { size: 21, a: "middle", col: "blue-ink", s: 1, d: 0.6 });
-    s += T(843, 330, "小值保住了精度", { size: 20, a: "middle", col: "green-ink", s: 1, d: 1 });
+    let s = G(gridLine() + landed(), { m: 0, md: 0.5, mx: -410, my: -300, ms: 0.3 });
+    s += T(190, 128, "几个值，一个 scale", { size: 15, a: "middle", col: "ink3", s: 0, d: 1.3 });
+    s += bars({ s: 0, d: 1.2, fx: "grow-y" });
+    s += L(120, 215, 1080, 215, { col: "ink3", sw: 2, s: 0, x: 1, d: 1.6 });
+    s += T(600, 188, "整行共用一个 scale", { size: 21, a: "middle", s: 0, x: 1, d: 1.7 });
+    s += T(820, 330, "小值被舍入成 0", { size: 20, a: "middle", col: "red", s: 0, x: 1, d: 2.2 });
+    s += blockScales({ s: 1, d: 0.2 });
+    s += T(843, 330, "小值保住了精度", { size: 20, a: "middle", col: "green-ink", s: 1, d: 0.9 });
     return s;
   }
 });
 
 /* 4 · the scale is FP8 */
 scene({
-  id: "e4m3", act: 0, title: "scale 本身也被舍入成 FP8",
+  cont: true, id: "e4m3", act: 0, title: "block scale 本身也被舍入成 FP8",
   steps: [
-    "scale 本身也要存，而且只有 8 个 bit：FP8 的 E4M3 格式，4 位指数、3 位尾数。",
-    "3 位尾数意味着每个 2 的幂区间里只有 8 个选择。在 4 和 8 之间，scale 只能是 4、4.5、5，一直到 7.5。所以 scale 也会被舍入。"
+    "这些 block scale 本身也要存，而且只有 8 个 bit：FP8 的 E4M3 格式，4 位指数、3 位尾数。",
+    "3 位尾数意味着每个 2 的幂区间里只有 8 个选择。在 4 和 8 之间，scale 只能是 4、4.5、5，一直到 7.5。所以 block scale 也会被舍入。"
   ],
   svg() {
-    let s = "";
-    s += B(250, 110, 120, 66, "符号", { k: "tile", size: 21, s: 0, fx: "pop" });
-    s += B(382, 110, 330, 66, "指数 × 4", { k: "blue", size: 21, s: 0, d: 0.15, fx: "pop" });
-    s += B(724, 110, 230, 66, "尾数 × 3", { k: "green", size: 21, s: 0, d: 0.3, fx: "pop" });
-    const px = v => 150 + (v - 4) / 4 * 900;
-    s += axis(150, 1050, 380, 4, 8, [4, 5, 6, 7, 8], { s: 1 });
-    for (let k = 0; k < 8; k++) s += circ(px(4 + k * 0.5), 380, 11, { col: "blue", s: 1, d: 0.3 + k * 0.15, fx: "pop" });
-    s += T(600, 490, "4、4.5、5 … 7.5：8 个选择", { f: "disp", size: 26, w: 700, a: "middle", s: 1, d: 1.8 });
+    let s = bars({ x: 1 }) + blockScales({ x: 1 });
+    s += AR(357, 230, 520, 462, { col: "orange", s: 0, x: 1, d: 0.4 }) + AR(843, 230, 700, 462, { col: "blue", s: 0, x: 1, d: 0.5 });
+    s += G(fp8Bits(470, {}), { s: 0, d: 0.9, fx: "rise", m: 1, my: -360 });
+    s += T(1000, 503, "8 bit", { f: "disp", size: 26, w: 700, s: 0, x: 1, d: 1.2 });
+    s += fp8Axis({ s: 1, d: 0.6 });
+    s += T(600, 490, "4、4.5、5 … 7.5：8 个选择", { f: "disp", size: 26, w: 700, a: "middle", s: 1, d: 1.4 });
     return s;
   }
 });
 
 /* 5 · the per-tensor scale */
 scene({
-  id: "global", act: 0, title: "每个张量再加一个 FP32 scale",
+  cont: true, id: "global", act: 0, title: "每个张量再加一个 FP32 scale",
   steps: [
-    "FP8 最大只到 448，可有的张量需要的 scale 比这小得多，或者大得多。所以 NVFP4 再加一层：整个张量一个 FP32 的 scale，叫它 g。每个 block 存的是自己的 scale 除以 g。",
-    "读回一个值，就是格点值乘以 block 的 FP8 scale，再乘以 g。常见的取法是：g 等于张量的最大值除以 6 乘 448，这样最大的那个 block 正好用到 FP8 的上限。",
-    "对权重来说，张量不会变，g 是个常数。对激活来说，g 得针对眼前这个张量现算。"
+    "8 个 bit 还限制了范围：FP8 最大只到 448，可有的张量需要的 block scale 比 FP8 能表示的小得多，或者大得多。",
+    "所以 NVFP4 再加一层：整个张量一个 FP32 的 scale，叫它 g。每个 block 存的是自己的 scale 除以 g，读回一个值，就是格点值乘以 FP8 的 block scale，再乘以 g。常见的取法是：g 等于张量的最大值除以 6 乘 448。",
+    "对权重来说，张量不会变，g 是个常数。对激活来说，g 得针对眼前正在量化的这个张量现算。batch 就是从这里进来的。"
   ],
   svg() {
-    let s = "";
-    s += B(100, 160, 280, 110, "格点值", { k: "amber", size: 24, sub: "E2M1，4 bit", s: 0, fx: "pop" });
-    s += T(410, 222, "×", { f: "disp", size: 40, a: "middle", s: 0, d: 0.2 });
-    s += B(440, 160, 320, 110, "block scale ÷ g", { k: "blue", size: 24, sub: "FP8，每 16 个值一个", s: 0, d: 0.3, fx: "pop" });
-    s += T(790, 222, "×", { f: "disp", size: 40, a: "middle", s: 0, d: 0.5 });
-    s += B(820, 160, 280, 110, "g", { k: "green", size: 28, sub: "FP32，每个张量一个", s: 0, d: 0.6, fx: "pop" });
-    s += T(600, 350, "g = 张量最大值 ÷ (6 × 448)", { f: "mono", size: 28, a: "middle", s: 1, d: 0.3, type: true });
-    s += B(160, 420, 400, 80, "权重：g 是常数", { k: "green", size: 22, s: 2, fx: "rise" });
-    s += B(640, 420, 400, 80, "激活：g 在线现算", { k: "amber", size: 22, s: 2, d: 0.4, fx: "rise" });
+    let s = fp8Bits(110) + fp8Axis({ x: 1 });
+    s += T(1080, 345, "… 最大到 448", { size: 20, a: "end", col: "ink2", s: 0, x: 1, d: 0.5 });
+    s += T(600, 500, "有的张量需要超出 FP8 范围的 scale", { size: 21, a: "middle", col: "red", s: 0, x: 1, d: 1 });
+    s += AR(602, 180, 602, 238, { s: 1, d: 0.2 });
+    s += B(100, 240, 280, 100, "格点值", { k: "amber", size: 24, sub: "E2M1，4 bit", s: 1, d: 0.5, fx: "pop" });
+    s += T(410, 297, "×", { f: "disp", size: 40, a: "middle", s: 1, d: 0.6 });
+    s += B(440, 240, 320, 100, "block scale ÷ g", { k: "blue", size: 24, sub: "FP8，每 16 个值一个", s: 1, d: 0.3, fx: "pop" });
+    s += T(790, 297, "×", { f: "disp", size: 40, a: "middle", s: 1, d: 0.8 });
+    s += B(820, 240, 280, 100, "g", { k: "green", size: 28, sub: "FP32，每个张量一个", s: 1, d: 0.9, fx: "pop" });
+    s += T(600, 395, "g = 张量最大值 ÷ (6 × 448)", { f: "mono", size: 26, a: "middle", s: 1, d: 1.4, type: true });
+    s += B(160, 440, 400, 80, "权重：g 是常数", { k: "green", size: 22, s: 2, fx: "rise" });
+    s += B(640, 440, 400, 80, "激活：g 在线现算", { k: "amber", size: 22, s: 2, d: 0.4, fx: "rise" });
     return s;
   }
 });
 
 /* 6 · the batch is the tensor */
 scene({
-  id: "batch", act: 1, title: "对激活来说，张量就是整个 batch",
+  cont: true, id: "batch", act: 1, title: "对激活来说，张量就是整个 batch",
   steps: [
-    "一个激活张量装着 batch 里所有的 token。请求 A 的值都不大，最大是 5。",
-    "现在把它和请求 B 放进同一个 batch，B 里有一个 300。",
+    "那这个激活张量里装的是什么？是 batch 里所有的 token，而不只是你的。请求 A 的值都不大，最大是 5。",
+    "现在把 A 和请求 B 放进同一个 batch，B 里有一个 300。两个请求现在在同一个张量里。",
     "如果 g 按这个张量来算，A 就不能决定自己的 g 了。单独跑时，g 约为 0.0019；和 B 一起跑，g 约为 0.11，大了 60 倍。"
   ],
   svg() {
-    let s = "";
-    s += B(200, 120, 860, 220, "", { k: "ghost", dash: true, r: 14, s: 1, d: 0.6 });
-    s += B(230, 140, 800, 70, "请求 A · 最大值 5", { k: "card", size: 22, s: 0, fx: "pop" });
-    s += B(230, 245, 800, 70, "请求 B · 有一个 300", { k: "orange", size: 22, s: 1, fx: "rise" });
-    s += T(630, 372, "一个激活张量 → 一个 g", { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 0.9 });
-    s += B(200, 420, 360, 90, "单独跑", { k: "card", size: 22, sub: `g ≈ ${G1.toFixed(4)}`, s: 2, fx: "pop" });
-    s += B(700, 420, 360, 90, "和 B 一起", { k: "amber", size: 22, sub: `g ≈ ${G2.toFixed(3)}`, s: 2, d: 0.4, fx: "pop" });
+    let s = B(640, 440, 400, 80, "激活：g 在线现算", { k: "amber", size: 22, m: 0, md: 0.5, mx: -240, my: -410 });
+    s += B(200, 130, 860, 220, "", { k: "ghost", dash: true, r: 14, s: 1, d: 0.6 });
+    s += B(230, 150, 800, 70, "请求 A · 最大值 5", { k: "card", size: 22, s: 0, d: 1.1, fx: "pop" });
+    s += B(230, 255, 800, 70, "请求 B · 有一个 300", { k: "orange", size: 22, s: 1, fx: "rise" });
+    s += T(630, 382, "一个激活张量 → 一个 g", { f: "disp", size: 24, w: 700, a: "middle", s: 1, d: 0.9 });
+    s += gBox(200, 420, "单独跑", G1.toFixed(4), "card", { s: 2, fx: "pop" });
+    s += gBox(700, 420, "和 B 一起", G2.toFixed(3), "amber", { s: 2, d: 0.4, fx: "pop" });
     s += T(630, 466, "0", { f: "disp", size: 30, w: 800, a: "middle", col: "orange", s: 2, d: 0.8, count: 60, fmt: "{}×" });
     return s;
   }
@@ -709,68 +722,71 @@ scene({
 
 /* 7 · the block scale rounds differently */
 scene({
-  id: "snap", act: 1, title: "A 的 block scale 被舍入到另一个 FP8 值",
+  cont: true, id: "snap", act: 1, title: "A 的 block scale 被舍入到另一个 FP8 值",
   steps: [
-    "看 A 的一个 block。它理想的 scale 是六分之五。单独跑时，scale 除以 g 正好是 448，FP8 能精确存下。",
+    "把这两个 g 带进 A 的一个 block。它理想的 scale 是六分之五。单独跑时，scale 除以 g 正好是 448，FP8 能精确存下。",
     "和 B 一起跑时，同一个 scale 除以更大的 g，大约是 7.47。这不是 FP8 能表示的值，于是被舍入到 7.5。",
     "所以 A 真正用的 scale 从 0.8333 变成了 0.8371。A 自己的数据一点没变，变的只是它的邻居。"
   ],
   svg() {
-    let s = "";
-    s += B(150, 100, 420, 90, "单独跑", { k: "card", size: 22, sub: "scale ÷ g = 448：精确存下", s: 0, fx: "pop" });
-    s += B(630, 100, 420, 90, "和 B 一起", { k: "amber", size: 22, sub: `scale ÷ g = ${R2.toFixed(3)}：不是 FP8 值`, s: 1, fx: "pop" });
+    let s = gBox(200, 420, "单独跑", G1.toFixed(4), "card", { m: 0, md: 0.4, my: -390 });
+    s += gBox(700, 420, "和 B 一起", G2.toFixed(3), "amber", { m: 0, md: 0.4, my: -390 });
+    s += T(380, 190, "scale ÷ g = 448：精确存下", { size: 20, a: "middle", s: 0, d: 1.1 });
+    s += T(880, 190, `scale ÷ g = ${R2.toFixed(3)}：不是 FP8 值`, { size: 20, a: "middle", col: "orange-ink", s: 1 });
     const px = v => 150 + (v - 7) * 900;
-    s += axis(150, 1050, 320, 7, 8, [7, 7.5, 8], { s: 1 });
-    [7, 7.5, 8].forEach(v => { s += circ(px(v), 320, 11, { col: "blue", s: 1, d: 0.2 }); });
-    s += circ(px(R2), 320, 13, { col: "orange", s: 1, d: 0.5, fx: "pop", m: 1, mx: px(7.5) - px(R2), md: 1.6 });
-    s += T(px(R2), 282, R2.toFixed(3), { size: 19, a: "middle", col: "orange-ink", s: 1, x: 2, d: 0.5 });
-    s += T(px(7.5), 282, "舍入到 7.5", { size: 19, a: "middle", col: "orange-ink", s: 2 });
-    s += B(150, 430, 420, 90, "实际 scale，单独跑", { k: "card", size: 22, sub: S1.toFixed(4), s: 2, d: 0.3, fx: "rise" });
-    s += B(630, 430, 420, 90, "实际 scale，和 B 一起", { k: "amber", size: 22, sub: S2.toFixed(4), s: 2, d: 0.5, fx: "rise" });
+    s += L(150, 330, 1050, 330, { col: "line2", sw: 2, s: 1 });
+    [7, 7.5, 8].forEach(v => { s += circ(px(v), 330, 11, { col: "blue", s: 1, d: 0.2 }) + T(px(v), 368, String(v), { size: 18, a: "middle", col: "ink3", s: 1, d: 0.2 }); });
+    s += circ(px(R2), 330, 13, { col: "orange", s: 1, d: 0.5, fx: "pop", m: 1, mx: px(7.5) - px(R2), md: 1.6 });
+    s += T(px(R2), 292, R2.toFixed(3), { size: 19, a: "middle", col: "orange-ink", s: 1, x: 2, d: 0.5 });
+    s += T(px(7.5), 292, "舍入到 7.5", { size: 19, a: "middle", col: "orange-ink", s: 2 });
+    s += scaleBox(200, 440, "实际 scale，单独跑", S1.toFixed(4), "card", { s: 2, d: 0.3, fx: "rise" });
+    s += scaleBox(700, 440, "实际 scale，和 B 一起", S2.toFixed(4), "amber", { s: 2, d: 0.5, fx: "rise" });
     return s;
   }
 });
 
 /* 8 · a value crosses the midpoint */
 scene({
-  id: "flip", act: 1, title: "一个值越过了中点",
+  cont: true, id: "flip", act: 1, title: "一个值越过了中点",
   steps: [
-    "再看 A 里的一个值：2.0875。除以 scale，找它的格点。单独跑得到 2.505，略高于 2 和 3 的中点，所以存成 3。",
-    "和 B 一起跑得到 2.494，略低于中点，于是存成 2。",
-    "同一个请求、同一个值，存下的 4 个 bit 却不一样。读回来，单独时是 2.5，在 batch 里是 1.67。这个 block 里的其他值读回来也都略有不同，因为乘的 scale 变了。"
+    "现在用这两个 scale，分别量化 A 里的一个值：2.0875。单独跑时，除下来是 2.505，略高于 2 和 3 的中点，所以存成 3。",
+    "和 B 一起跑时，除下来是 2.494，略低于中点，于是存成 2。",
+    "同一个请求、同一个值，存下的 4 个 bit 却不一样。读回来，单独时是 2.5，在 batch 里是 1.67。这个 block 里的其他值读回来也都略有不同。"
   ],
   svg() {
-    let s = "";
+    let s = scaleBox(200, 440, "实际 scale，单独跑", S1.toFixed(4), "card", { m: 0, md: 0.4, my: -410 });
+    s += scaleBox(700, 440, "实际 scale，和 B 一起", S2.toFixed(4), "amber", { m: 0, md: 0.4, my: -410 });
     const px = v => 150 + (v - 2.45) / 0.1 * 900;
-    s += axis(150, 1050, 290, 2.45, 2.55, [2.45, 2.5, 2.55], { s: 0 });
-    s += L(px(2.5), 170, px(2.5), 360, { col: "red", sw: 2, dash: true, s: 0, d: 0.2 });
-    s += T(px(2.5), 150, "2 和 3 的中点", { size: 19, a: "middle", col: "red", s: 0, d: 0.3 });
-    s += T(160, 380, "← 舍入到 2", { f: "disp", size: 22, w: 700, s: 0, d: 0.4 });
-    s += T(1040, 380, "舍入到 3 →", { f: "disp", size: 22, w: 700, a: "end", s: 0, d: 0.4 });
-    s += circ(px(A1), 290, 13, { col: "ink3", s: 0, d: 0.6, fx: "pop" });
-    s += T(px(A1), 248, "单独 " + A1.toFixed(3), { size: 18, a: "middle", col: "ink2", s: 0, d: 0.7 });
+    s += L(150, 290, 1050, 290, { col: "line2", sw: 2, s: 0, d: 0.9 });
+    [2.45, 2.5, 2.55].forEach(t => { s += T(px(t), 328, t.toFixed(2), { size: 18, a: "middle", col: "ink3", s: 0, d: 0.9 }); });
+    s += L(px(2.5), 170, px(2.5), 305, { col: "red", sw: 2, dash: true, s: 0, d: 1 });
+    s += T(px(2.5), 152, "2 和 3 的中点", { size: 19, a: "middle", col: "red", s: 0, d: 1.1 });
+    s += T(160, 395, "← 舍入到 2", { f: "disp", size: 22, w: 700, s: 0, d: 1.2 });
+    s += T(1040, 395, "舍入到 3 →", { f: "disp", size: 22, w: 700, a: "end", s: 0, d: 1.2 });
+    s += circ(px(A1), 290, 13, { col: "ink3", s: 0, d: 1.4, fx: "pop" });
+    s += T(px(A1) + 18, 252, "单独 " + A1.toFixed(3), { size: 18, col: "ink2", s: 0, d: 1.5 });
     s += circ(px(A1), 290, 13, { col: "orange", s: 1, fx: "pop", m: 1, mx: px(A2) - px(A1), md: 0.6 });
-    s += T(px(A2), 366, "和 B 一起 " + A2.toFixed(3), { size: 18, a: "middle", col: "orange-ink", s: 1, d: 1.6 });
-    s += B(180, 430, 380, 90, "单独：编号 0101", { k: "card", size: 22, sub: "读回 " + D1.toFixed(3), s: 2, fx: "rise" });
-    s += B(640, 430, 380, 90, "和 B 一起：编号 0100", { k: "red", size: 22, sub: "读回 " + D2.toFixed(3), s: 2, d: 0.4, fx: "rise" });
+    s += T(px(A2) - 18, 252, "和 B 一起 " + A2.toFixed(3), { size: 18, a: "end", col: "orange-ink", s: 1, d: 1.6 });
+    s += B(200, 440, 360, 90, "单独：编号 0101", { k: "card", size: 22, sub: "读回 " + D1.toFixed(3), s: 2, fx: "rise" });
+    s += B(700, 440, 360, 90, "和 B 一起：编号 0100", { k: "red", size: 22, sub: "读回 " + D2.toFixed(3), s: 2, d: 0.4, fx: "rise" });
     return s;
   }
 });
 
-/* 9 · takeaways */
+/* 9 · the answer */
 scene({
-  id: "takeaways", act: 2, title: "要点",
+  id: "takeaways", act: 2, title: "会，只要激活的 scale 是按 batch 算的",
   steps: [
-    "第一，数值格式规定的是怎么解码，而不是怎么编码。两个都正确的量化实现，也可能给出不同的 bit。",
-    "第二，让激活的 scale 不随 batch 变化：用离线校准的常数，或者每个 token 单独算。",
-    "第三，权重不受影响，因为它的 scale 是常数。MXFP4 根本没有张量级的 scale，它的 block scale 只看本 block 自己的值。"
+    "回到开头的问题：会。只要激活的 scale 是按整个 batch 算的，一个请求量化出的 bit 就取决于它的邻居。",
+    "要避免它，就让激活的 scale 不随 batch 变化：用离线校准的常数，或者每个 token 单独算。",
+    "权重不受影响，因为它的 scale 是常数。MXFP4 根本没有张量级的 scale，它的 block scale 只看本 block 自己的值。"
   ],
   svg() {
     let s = "";
     [
-      ["格式规定的是解码，不是编码。", "两个都正确的量化实现，也可能给出不同的 bit。", "blue"],
+      ["会，只要激活的 scale 是按 batch 算的。", "这时一个请求的 bit 取决于它的邻居。", "orange"],
       ["让激活的 scale 不随 batch 变化。", "用离线校准的常数，或每个 token 单独算。", "green"],
-      ["权重和 MXFP4 没有这个问题。", "权重的 scale 是常数；MXFP4 没有张量级 scale。", "orange"]
+      ["权重和 MXFP4 没有这个问题。", "权重的 scale 是常数；MXFP4 没有张量级 scale。", "blue"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
@@ -888,7 +904,7 @@ scene({
 
   /* the article under the player: written for reading, in a straight line, with a few pictures */
   let tx = "";
-  const ART = JSON.parse($("article").textContent || "{}");
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
   if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
   (ART.sections || []).forEach(sec => {
     const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
@@ -899,7 +915,7 @@ scene({
       p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
       `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
   });
-  $("transcript").innerHTML = tx;
+  if ($("transcript")) $("transcript").innerHTML = tx;
   // a few still pictures at the turns of the story, drawn the first time the text is opened
   function still(sc, k) {
     const svg = document.createElementNS(NS, "svg");
@@ -920,7 +936,7 @@ scene({
     });
     return svg;
   }
-  $("transcriptBox").addEventListener("toggle", e => {
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
     if (!e.target.open) return;
     document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
   });
@@ -939,6 +955,7 @@ scene({
         if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
       }
       stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
       sc.el.classList.remove("leaving");
       sc.el.classList.add("active");
       if (how === "back" || reduce.matches) apply(sc, k, false);

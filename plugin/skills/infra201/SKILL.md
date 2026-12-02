@@ -8,10 +8,10 @@ description: Make, update or publish an Infra 201 episode, a short narrated anim
 Infra 201 is a collection of short narrated animations. Each episode explains one problem that comes up in AI infrastructure work, for an engineer who knows the basics (what a float's exponent and mantissa are, what a GPU kernel is) but not the details of this problem. The site is https://aisys.me/infra201/ and the source is https://github.com/ziming-zh/infra201.
 
 **Every episode is, by default:**
-- a **narrated, animated talk** made with the `animated-talk` skill: an SVG scene player with voice, subtitles and music, and an article under it;
+- a **narrated, animated talk** made with the `animated-talk` skill: an SVG scene player with voice, subtitles and music, **without an article** under it;
 - in **English first** (`episodes/<slug>/index.html`), with a **Chinese version** (`episodes/<slug>/zh/index.html`) rewritten, not translated.
 
-An interactive page (sliders, a stepper without voice) is an optional companion, saved as `episodes/<slug>/interactive.html` and linked from the article. It never replaces the talk.
+An interactive page (sliders, a stepper without voice) is an optional companion, saved as `episodes/<slug>/interactive.html` and linked from the footer. It never replaces the talk.
 
 ## 1. Find the repository
 
@@ -28,22 +28,24 @@ Before drawing, state in a few lines and show the user:
 - **The reader**: what they already know, and what they don't.
 - **The slug**: lowercase, hyphenated, naming the topic (`nvfp4-global-scale`).
 - **The topic**: one of the keys in `episodes.json`; a new topic needs an English and a Chinese name.
-- **The spine**: 6–12 sentences, one claim each, each following from the last, as `animated-talk` describes. Build up from what the reader knows: a concept the episode depends on gets its own scene before it is used.
+- **The spine**: 6–12 sentences, one claim each, each following from the last, as `animated-talk` describes. Build up from what the reader knows: a concept the episode depends on gets its own scene before it is used. The last scene answers the opening question.
 - **The music style** (step 3.6).
 
 Keep going while the user reads the spine, and fold their answer in.
 
 ## 3. Make the talk
 
-Follow the `animated-talk` skill for the story, the scenes, the narration, the article and the review. If it is not installed, tell the user to run `git clone https://github.com/ziming-zh/animated-talk-skills.git ~/.claude/skills/animated-talk` and stop. Below, `$AT` is `~/.claude/skills/animated-talk`.
+Follow the `animated-talk` skill for the story, the scenes, the narration and the review. If it is not installed, tell the user to run `git clone https://github.com/ziming-zh/animated-talk-skills.git ~/.claude/skills/animated-talk` and stop. Below, `$AT` is `~/.claude/skills/animated-talk`. Infra 201 makes these choices on top of it:
 
 1. **Page.** Copy `$AT/assets/template/index.html` to `episodes/<slug>/index.html`. Set:
    - the `<title>` (`<Talk title> · Infra 201`), the description and og meta;
    - the header link `<a href="../../">← Infra 201</a>` and the date;
-   - the footer links: `https://github.com/ziming-zh/infra201` ("Infra 201 · GitHub") and `../../` ("Infra 201").
-2. **Scenes.** Replace the story section with the episode's `ACTS`, `RAIL` and scenes. Compute every number shown or said from its inputs in the script (for example a scale from an amax), so the picture and the narration cannot disagree.
-3. **Sources** live in `sources/<slug>/`: `article/en.json`, `article/zh.json`, `zh/narration.json`, `zh/strings.json`. Insert the English article with `python3 $AT/scripts/make_article.py --page episodes/<slug>/index.html --article sources/<slug>/article/en.json`.
-4. **Chinese.** Write the three Chinese sources, then run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json --article sources/<slug>/article/zh.json`. In `strings.json`, map the header and footer links to `../../../` (the Chinese page sits one level deeper), and the date. Read every warning: a "not found" means a stage string or link stayed in English. A warning about the chapter-card template literal is expected when the talk has no chapters.
+   - the footer links: `https://github.com/ziming-zh/infra201` ("Infra 201 · GitHub"), `../../` ("Infra 201"), and `interactive.html` ("Interactive version") if there is one;
+   - **no article**: delete the `<details class="transcript">` block.
+2. **The opening asks the question and nothing else.** The first scene's title is the question the episode answers, with at most one small line under it and the Play button. No hook, no teaser of the answer, no picture of the result.
+3. **Scenes.** Replace the story section with the episode's `ACTS`, `RAIL` and scenes. Compute every number shown or said from its inputs in the script, so the picture and the narration cannot disagree.
+   - **Each scene grows out of the last one**, unless it starts a new topic: it opens on the previous scene's key element, drawn by the same function at the same place, is marked `cont: true`, and moves that element aside (`m`) before the new content enters. Its first narration sentence says what it takes from the last scene. See `$AT/references/scenes.md` §5.
+4. **Chinese.** Keep the Chinese sources in `sources/<slug>/zh/`: `narration.json` and `strings.json`. Run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json`. In `strings.json`, map the header and footer links to `../../../` (the Chinese page sits one level deeper), `interactive.html` to `../interactive.html`, and the date. Read every warning: a "not found" means a stage string or link stayed in English. Two warnings are expected: the article's summary text and the chapter-card template literal, when the talk has no chapters.
 5. **Voice**, as `animated-talk` specifies: English with Kokoro `af_bella` at 1.1, Chinese with edge-tts `zh-CN-YunjianNeural` at −4%.
    ```bash
    python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html
@@ -56,7 +58,6 @@ Follow the `animated-talk` skill for the story, the scenes, the narration, the a
    python3 $AT/scripts/levels.py episodes/<slug>/music.m4a episodes/<slug>/voice/start-0.m4a
    ```
    The music should sit about 15 dB(A) under the voice while it speaks and about 9 between clips. Record the style with `--music` when registering.
-7. **Article.** Write it for reading, not as a copy of the narration. End it with links to related episodes, and to `interactive.html` if there is one (`../interactive.html` from the Chinese article).
 
 ## 4. Content rules
 
@@ -76,7 +77,7 @@ python3 scripts/catalog.py check
 
 `add` updates `episodes.json` and rebuilds `index.html` and the list in `README.md`; running it again with the same slug updates the entry. `check` fails if a talk lacks its Chinese page, its music or its voice clips. Never edit `index.html` or the README list by hand.
 
-Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, play some clips, open the article and its figures, check the console, and check a phone-width viewport.
+Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
 
 ## 6. Publish
 
