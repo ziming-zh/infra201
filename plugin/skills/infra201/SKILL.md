@@ -76,6 +76,8 @@ Rules learned so far:
 
 When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
 
+To build several episodes at once, give each worker `sources/BRIEF-episodes.md` plus its slug, topic, music style and an outline of the answer; the workers don't touch the catalog or git, and you review, register and commit each episode as it comes back.
+
 ## 5. Content rules
 
 - **Say exactly what is true.** A number that depends on hardware, a library version or a configuration either cites its source or says it is approximate and what it depends on. A behaviour of one framework is named as that framework's choice, not as the format's rule.
@@ -94,7 +96,7 @@ python3 scripts/catalog.py check
 
 `add` updates `episodes.json` and rebuilds `index.html` and the list in `README.md`; running it again with the same slug updates the entry. `check` fails if a talk lacks its Chinese page, its music or its voice clips. Never edit `index.html` or the README list by hand.
 
-Run `python3 $AT/scripts/check_scenes.py episodes/<slug>/index.html episodes/<slug>/zh/index.html` (script errors, unparsable scenes, elements under the subtitles). Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
+Run `python3 $AT/scripts/check_scenes.py episodes/<slug>/index.html episodes/<slug>/zh/index.html` (script errors, unparsable scenes, elements under the subtitles, and the story's own check that the narration's numbers match). Render `render_cuts.py` (every continuous cut, end beside opening: nothing may jump) and `render_steps.py` (every step) and look at them. Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
 
 ## 7. Publish
 

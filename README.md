@@ -11,7 +11,7 @@ Site: https://aisys.me/infra201/
 <!-- catalog:start -->
 ### Quantization and number formats · 量化与数值格式
 
-- [MXFP4 vs NVFP4: same 4 bits, different precision](episodes/mxfp4-vs-nvfp4/) · [中文](episodes/mxfp4-vs-nvfp4/zh/) — Both store E2M1 elements; the difference is the scale: a power of two or FP8, shared by 32 values or by 16. Drag the block maximum and an outlier.
+- [Same four bits: why is NVFP4 more precise than MXFP4?](episodes/mxfp4-vs-nvfp4/) · [中文](episodes/mxfp4-vs-nvfp4/zh/) — Both store E2M1 values; NVFP4's FP8 block scale lands each block's largest value near 6, where MXFP4's power-of-two scale clips it or leaves the top of the grid unused, and its blocks of 16 keep an outlier's damage local.
 - [Can the batch change how NVFP4 quantizes a request?](episodes/nvfp4-global-scale/) · [中文](episodes/nvfp4-global-scale/zh/) — Built up from the four bits of an FP4 value: when the activation scale is computed from the whole batch, a request's quantized bits depend on its neighbours.
 
 ### RL training systems · RL 训练系统
@@ -29,6 +29,10 @@ Site: https://aisys.me/infra201/
 ### Parallelism and communication · 并行与通信
 
 - [PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?](episodes/interconnects-pcie-nvlink-rdma/) · [中文](episodes/interconnects-pcie-nvlink-rdma/zh/) — Follow one gradient all-reduce across two GPU nodes: PCIe joins the CPU to the GPUs and network cards, NVLink joins GPUs, RDMA joins nodes, and the bottleneck is the slowest link for the bytes it carries.
+
+### Hardware portability · 硬件可移植性
+
+- [Moving a CUDA kernel to an Intel GPU: what do you check first?](episodes/porting-kernels-to-intel-gpus/) · [中文](episodes/porting-kernels-to-intel-gpus/zh/) — Follow one CUDA matmul kernel to an Intel GPU: list the hardware facts it assumes (warp size, shared memory, async copy, Tensor Core tiles, occupancy, atomics), match a reference, then retune.
 
 <!-- catalog:end -->
 

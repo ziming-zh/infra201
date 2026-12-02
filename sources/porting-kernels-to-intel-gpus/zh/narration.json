@@ -1,0 +1,84 @@
+{
+ "start": {
+  "title": "把 CUDA kernel 搬到 Intel GPU 上，先查什么？",
+  "steps": [
+   "你有一个很快的 CUDA kernel，现在要让它跑在 Intel GPU 上。这一集只问一个问题：先查什么？我们带着一个 kernel 走一遍迁移，来回答它。"
+  ]
+ },
+ "kernel": {
+  "title": "快的 CUDA kernel 是照着一种 GPU 的限制写的",
+  "steps": [
+   "拿一个 CUDA kernel 来说：它做矩阵乘法，顺便把输出的每一行加起来。它把 A 和 B 的 tile 放进 shared memory，用 Tensor Core 相乘，再用 warp shuffle 和一次 atomic add 求出每一行的和。",
+   "这里每一行代码之所以快，都靠 NVIDIA GPU 的某个事实：一个 warp 有几个线程，一个 block 能用多少 shared memory，tensor 指令是什么形状。代码里没有一处检查这些事实，它们只是被默认了。"
+  ]
+ },
+ "map": {
+  "title": "代码能翻译，硬件事实翻译不过去",
+  "steps": [
+   "迁移到 SYCL，也就是 Intel oneAPI 编译器实现的编程模型，代码几乎可以逐词翻译：thread 变成 work-item，warp 变成 sub-group，block 变成 work-group，shared memory 变成 local memory，Intel 管它叫 SLM。",
+   "这些翻译很多可以交给工具：SYCLomatic 能把 CUDA 源码改写成 SYCL，Triton 写的 kernel 可以通过 Intel 的 Triton 后端运行。库调用也有对应：cuBLAS 换成 oneMKL，cuDNN 换成 oneDNN。可改写后的 kernel 仍然带着左边每一条前提，所以第一件事，是逐条查它们还成不成立。"
+  ]
+ },
+ "subgroup": {
+  "title": "sub-group 可以是 8、16 或 32 个 lane，不一定是 32",
+  "steps": [
+   "先查 warp 大小。这一行的和，是用一组蝶形 shuffle 在 32 个 lane 之间加起来的：lane 0 先读 lane 16，再读 8、4、2、1，最后得到全部 32 个 lane 的和。",
+   "到了 Intel GPU 上，warp 变成 sub-group，而它的大小不是固定的：有的 Intel GPU 支持 8、16、32，有的只支持 16 和 32；kernel 不指定，就由编译器挑。如果挑了 16，这 32 个 work-item 就分成两个 sub-group，第一次 shuffle 指向了 lane 0 所在的 sub-group 之外，SYCL 对这种情况返回的值是未指定的。",
+   "所以要先查询设备支持哪些大小，再用 reqd_sub_group_size 属性指定一个，按这个大小写归约，或者直接调用 reduce_over_group。这样每个 sub-group 各自求和，再由这一行原有的 atomic add 把两部分加起来。"
+  ]
+ },
+ "slm": {
+  "title": "shared memory 变成 SLM，有的 GPU 上限更小",
+  "steps": [
+   "接下来是 shared memory。这个 kernel 同时保留三级 A 和 B 的 tile，每级 32 KB，一个 block 一共 96 KB；较新的 NVIDIA GPU 只要 kernel 事先声明，就允许用这么多。",
+   "在 Intel GPU 上它变成 SLM，每个 work-group 的上限取决于 GPU：Intel 的优化指南里，Arc A 系列是 64 KB，Max 系列和 Arc B 系列是 128 KB。先查询 local_mem_size：在上限 64 KB 的 GPU 上，这个 kernel 根本 launch 不起来。"
+  ]
+ },
+ "async": {
+  "title": "cp.async 在 Intel GPU 上没有直接的替代",
+  "steps": [
+   "这几级 tile 是用 cp.async 填进去的：Tensor Core 算当前这一块时，它在后台把下一块拷进 shared memory。",
+   "SYCL 没有可以直接替换的对应物。迁移工具会把 cp.async 换成普通的拷贝，要等数据到了才往下走，多级流水原本要的重叠就没了。",
+   "在有 2D block load 的 Intel GPU 上，比如 Max 系列，做法不一样：快的矩阵 kernel 把下一块 prefetch 到 cache，再把数据块直接 load 进寄存器，常常完全不经过 SLM。所以这条流水线要重新设计，而不是翻译过去。"
+  ]
+ },
+ "xmx": {
+  "title": "XMX 的 tile 形状和数据类型都和 Tensor Core 不同",
+  "steps": [
+   "这些数据最终喂给 Tensor Core 指令 mma.sync m16n8k16：每个 warp 用一块 16 乘 16 的 A，乘一块 16 乘 8 的 B，整个 kernel 的分块都是按这个形状搭起来的。",
+   "Intel 的矩阵引擎叫 XMX，通过 joint_matrix 编程，形状不一样：在 Max 系列和 Xe2 上，半精度的基本 tile 最多 8 行、16 列、深 16；在 Arc A 系列上只有 8 列宽。要查询 matrix_combinations：GPU 不支持的形状，没有回退方案。",
+   "数据类型也不同：半精度、bfloat16 和 int8 在这几种 GPU 上都有，tf32 只在 Max 系列和 Xe2 上列出。"
+  ]
+ },
+ "occupancy": {
+  "title": "occupancy 按每个 Xe-core 的硬件线程来算",
+  "steps": [
+   "最后看 launch 的形状。在 Max 系列上，一个 Xe-core 有 8 个 vector engine，每个 8 个硬件线程，每个 sub-group 占一个线程。这个 work-group 有 256 个 work-item，按 16 个一组，占 16 个线程。只看线程，一个 Xe-core 能放 4 个 work-group；可它要 96 KB SLM，一个 Xe-core 只有 128 KB，所以只放得下 1 个。",
+   "寄存器也不一样。Intel GPU 给每个线程固定大小的寄存器文件，分几种模式：在 Max 系列上，要么每个线程 128 个寄存器、每个 engine 8 个线程，要么 256 个寄存器、只有 4 个线程。在 128 个寄存器下不够用的 kernel，可以换成大模式，代价是线程减半。"
+  ]
+ },
+ "numerics": {
+  "title": "先看数值对不对，再看速度",
+  "steps": [
+   "kernel 跑起来以后，先查数值，再查速度。浮点数求和的结果取决于加法的顺序。这是同样的 32 个 float，一次用一棵 32 lane 的树求和，一次用两棵 16 lane 的树：结果的最后几位不一样。",
+   "atomic add 每次运行落下的顺序都不一样，在哪种 GPU 上都是这样。而且 atomic 的支持因 GPU 而异：有的 Intel GPU 的浮点 atomic 是模拟的，有的根本没有原生双精度，所以要查设备的 aspect。",
+   "编译器的默认设置也不同。Intel 的 icpx 默认用 fast 浮点模型，允许编译器重排运算、用精度较低的数学函数；nvcc 默认按 IEEE 做除法、开方和 denormal，除非加上 use_fast_math。就算都用全精度，sin 的最后几位也可能不同：CUDA 给 sinf 的误差上限是 2 ulp，OpenCL 允许 4 ulp。"
+  ]
+ },
+ "reference": {
+  "title": "先对上参考值，再调性能",
+  "steps": [
+   "所以在调任何参数之前，先和参考值比。用双精度算出同样的输出，分别量一量 CUDA kernel 和移植版离它有多远。",
+   "事先定好怎样才算对上。逐位相等只有在两边按同样的顺序、用同样的编译选项相加时才成立，两种不同的 GPU 很少做得到。不然就规定一个容差：上面两个和相差大约千万分之 3，不是逐位相等，但远在百万分之 1 的容差之内。",
+   "然后才针对新的限制调优：sub-group 大小、tile 大小、流水线级数和寄存器模式，每改一处都重新和参考值对一遍。比如从三级减到两级，只要 64 KB SLM，Intel 表里的每种 GPU 都放得下，一个 Max 系列的 Xe-core 也能同时放 2 个 work-group。"
+  ]
+ },
+ "takeaways": {
+  "title": "先列前提，再对参考值，最后重新调优",
+  "steps": [
+   "那么，先查什么？不是速度。先把 kernel 默认的每一条硬件前提列出来：warp 大小、每个 block 的 shared memory、拷贝怎样和计算重叠、tensor 单元的形状和类型、launch 形状和寄存器，还有 atomic。",
+   "然后让它算对：逐条用 Intel GPU 的查询接口核对这些前提，再把输出和参考值比较，容差事先定好。",
+   "最后才针对新的限制，重新调 sub-group 大小、tile、流水线级数和寄存器模式。如果某个运算已经有库覆盖，oneMKL 或 oneDNN 已经替你调好了。"
+  ]
+ }
+}
