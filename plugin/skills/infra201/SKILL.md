@@ -43,7 +43,7 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
    - the footer links: `https://github.com/ziming-zh/infra201` ("Infra 201 · GitHub"), `../../` ("Infra 201"), and `interactive.html` ("Interactive version") if there is one;
    - **no article**: delete the `<details class="transcript">` block.
 2. **The opening asks the question and nothing else.** The first scene's title is the question the episode answers, with at most one small line under it and the Play button. No hook, no teaser of the answer, no picture of the result.
-3. **Scenes.** Replace the story section with the episode's `ACTS`, `RAIL` and scenes. Compute every number shown or said from its inputs in the script, so the picture and the narration cannot disagree.
+3. **Scenes.** Write the story section (`ACTS`, `RAIL`, shared drawing functions, scenes) in `sources/<slug>/story.js`, and build the page with `sources/<slug>/build.py`, copied from `sources/nvfp4-global-scale/` (it sets the title, header, footer, and removes the article). Draw an element that carries across scenes with one function at one place. Compute every number shown or said from its inputs in the script, so the picture and the narration cannot disagree.
    - **Each scene grows out of the last one**, unless it starts a new topic: it opens on the previous scene's key element, drawn by the same function at the same place, is marked `cont: true`, and moves that element aside (`m`) before the new content enters. Its first narration sentence says what it takes from the last scene. See `$AT/references/scenes.md` §5.
 4. **Chinese.** Keep the Chinese sources in `sources/<slug>/zh/`: `narration.json` and `strings.json`. Run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json`. In `strings.json`, map the header and footer links to `../../../` (the Chinese page sits one level deeper), `interactive.html` to `../interactive.html`, and the date. Read every warning: a "not found" means a stage string or link stayed in English. Two warnings are expected: the article's summary text and the chapter-card template literal, when the talk has no chapters.
 5. **Voice**, as `animated-talk` specifies: English with Kokoro `af_bella` at 1.1, Chinese with edge-tts `zh-CN-YunjianNeural` at −4%.
@@ -59,14 +59,29 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
    ```
    The music should sit about 15 dB(A) under the voice while it speaks and about 9 between clips. Record the style with `--music` when registering.
 
-## 4. Content rules
+## 4. When the author corrects something
+
+Every correction is a rule for the whole series, not a fix for one page. When the author points out a problem in one episode:
+1. Find its cause, and fix it in that episode in both languages (stage, narration, voice).
+2. Look for the same problem in every other episode, and fix those too.
+3. Write the rule into this skill, and into `animated-talk` when it is about talks in general (its principles, the reference it belongs to, or the template when it is mechanical).
+4. Tell the author which episodes and which skills you changed.
+
+Rules learned so far:
+- The opening scene asks the question and nothing else; the last scene answers it.
+- Scenes in one topic grow out of each other (carried element, `cont: true`, a linking first sentence); only a new topic cuts.
+- No article under the talk.
+- English is the default page; Chinese is a rewritten version, not a translation.
+- Every episode is a narrated talk with voice and music; an interactive page is only a companion.
+
+## 5. Content rules
 
 - **Say exactly what is true.** A number that depends on hardware, a library version or a configuration either cites its source or says it is approximate and what it depends on. A behaviour of one framework is named as that framework's choice, not as the format's rule.
 - **Chinese is written as Chinese, and keeps the English terms engineers use**: bit, batch, token, kernel, GEMM, scale, block, E2M1, prefill, decode, all-reduce. Do not coin translations for them.
 - **Nothing private.** No internal project, lab, host or person names; no paths from the user's machine; no interview framing or personal pitch; no email addresses.
 - **One episode, one problem.** Cut history, side topics and a second example.
 
-## 5. Register and check
+## 6. Register and check
 
 ```bash
 python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --music <style> \
@@ -77,9 +92,9 @@ python3 scripts/catalog.py check
 
 `add` updates `episodes.json` and rebuilds `index.html` and the list in `README.md`; running it again with the same slug updates the entry. `check` fails if a talk lacks its Chinese page, its music or its voice clips. Never edit `index.html` or the README list by hand.
 
-Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
+Run `python3 $AT/scripts/check_scenes.py episodes/<slug>/index.html episodes/<slug>/zh/index.html` (script errors, unparsable scenes, elements under the subtitles). Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
 
-## 6. Publish
+## 7. Publish
 
 - Commit only this episode's folder, `sources/<slug>/`, `episodes.json`, `index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
 - Push to `main` when the user asked to publish or upload. If they only asked for a draft, show the local page and ask before pushing.
