@@ -40,7 +40,7 @@ plugin/                    the Claude Code plugin that adds and publishes episod
 In the Claude desktop app (or any Claude Code without the `claude` command), link the skill into your skills folder:
 
 ```bash
-ln -s ~/Desktop/infra201/plugin/skills/infra201 ~/.claude/skills/infra201
+ln -sfn ~/Desktop/infra201/plugin/skills/infra201 ~/.claude/skills/infra201
 ```
 
 With the Claude Code CLI, install it as a plugin instead:
