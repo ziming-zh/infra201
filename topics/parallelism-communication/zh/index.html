@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>并行与通信 · 速览 · Infra 201</title>
-<meta name="description" content="GPU 之间的链路，推理服务怎样围绕这些链路确定并行规模，以及一个 step 变慢时怎样分辨是哪种并行出了问题，每集几帧，按顺序讲。每一节都链接到完整的配音版。">
+<meta name="description" content="GPU 之间的链路，推理服务怎样围绕这些链路确定并行规模，一个 step 变慢时怎样分辨是哪种并行出了问题，以及训练里那些根本不在 collective 上的数据搬运，每集几帧，按顺序讲。每一节都链接到完整的配音版。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -354,7 +354,7 @@ body{margin:0;background:var(--bg)}
   <div class="qv-head"><a href="../../../">← Infra 201</a>
     <span class="lang"><a href="../" lang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a></span></div>
   <h1>并行与通信</h1>
-  <p class="lede">GPU 之间的链路，推理服务怎样围绕这些链路确定并行规模，以及一个 step 变慢时怎样分辨是哪种并行出了问题，每集几帧，按顺序讲。每一节都链接到完整的配音版。</p>
+  <p class="lede">GPU 之间的链路，推理服务怎样围绕这些链路确定并行规模，一个 step 变慢时怎样分辨是哪种并行出了问题，以及训练里那些根本不在 collective 上的数据搬运，每集几帧，按顺序讲。每一节都链接到完整的配音版。</p>
   <nav class="qv-tabs" id="qv-tabs" aria-label="并行与通信"></nav>
   <div class="stage" id="qv-stage"></div>
   <div class="qv-cap"><h2 id="qv-title"></h2><a class="full" id="qv-full" href="#">看完整一集 →</a><p id="qv-say" aria-live="polite"></p></div>
@@ -515,7 +515,7 @@ function pointer(x, y) { // mouse cursor, tip at (x, y)
 }
 
 const UI = {"home": "← Infra 201", "play": "播放", "pause": "暂停", "prev": "上一帧", "next": "下一帧", "full": "看完整一集 →", "kind": "速览", "of": "/"};
-const SPEC = {"chapters": [{"label": "PCIe、NVLink、RDMA", "href": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/", "frames": [{"scene": "cluster", "step": 2, "title": "8 块 GPU 要把梯度加起来", "say": "两个节点、每节点 4 块 GPU，每块 GPU 有 2 GB 梯度。优化器更新之前要做 all-reduce，数据会经过集群里每一种链路。"}, {"scene": "pcie", "step": 2, "title": "PCIe 把 CPU 连到 GPU 和网卡", "say": "PCIe Gen5 x16 每个方向约 64 GB/s。没有别的链路时，GPU 之间的数据也走 PCIe：经过共用的 switch，或者绕上 CPU。"}, {"scene": "nvlink", "step": 2, "title": "NVLink 在节点内直连 GPU", "say": "H100 这一代的 NVLink 每块 GPU 每个方向约 450 GB/s，大约是 PCIe 的 7 倍。可它止于节点（或 NVLink 域）的边界。"}, {"scene": "gdr", "step": 2, "title": "节点之间：RDMA，加上 GPUDirect", "say": "400 Gb/s 的 RDMA 网卡约 50 GB/s，直接写进另一个节点的内存；GPUDirect RDMA 让网卡直接读写显存，不必经过主机内存中转。"}, {"scene": "ring", "step": 3, "title": "ring all-reduce 同时压在每条链路上", "say": "每块 GPU 要发出 2(n−1)/n 的数据，这里是 3.5 GB，环上每条链路同时在传。所以耗时由最慢的那条链路决定。"}, {"scene": "path", "step": 2, "title": "最慢的一跳是网络", "say": "把环放到硬件上，它要穿过网络：经过各节点网卡要 35 ms，而 NVLink 那几跳只要 7.8 ms。"}, {"scene": "measure", "step": 2, "title": "拿那条链路的峰值来比", "say": "先用 nvidia-smi topo -m 看清路径，再把 NCCL 的 bus bandwidth 和瓶颈链路比：81 GB/s 是每节点两张网卡 100 GB/s 的 81%。"}, {"scene": "takeaways", "step": 2, "title": "瓶颈是传完自己那份数据最慢的链路", "say": "每种链路连接的对象不同，传完自己那份数据最慢的那条决定节奏。推理服务确定并行规模时，围绕的也正是这些限制。"}]}, {"label": "prefill 与 decode 的并行规模", "href": "../../../episodes/pd-disaggregation-parallelism/zh/", "frames": [{"scene": "pools", "step": 3, "title": "一个模型，两组 GPU", "say": "推理服务把 prefill 和 decode 放在两组 GPU 上。示意的例子：140 GB 的 BF16 权重，每个 token 0.25 MB 的 KV cache，80 GB 的 GPU，每节点 8 块。"}, {"scene": "bound", "step": 2, "title": "prefill 受算力限制，decode 受带宽限制", "say": "prefill 每读一个字节权重做 3,000 次运算，远超 GPU 的平衡点 333；只有一条序列的 decode 只做 1 次，所以一直在等显存。"}, {"scene": "batch", "step": 2, "title": "decode 需要大 batch，显存给它封顶", "say": "batch 越大，decode 越接近平衡点；可每条序列的 KV cache 有 1 GB，而一块 80 GB 的 GPU 连权重都放不下。"}, {"scene": "fit", "step": 2, "title": "先装下：张量并行切分权重", "say": "TP2 每块 GPU 只剩 10 GB 给 KV cache，TP8 剩 62.5 GB。但 TP 每层要 all-reduce 两次，所以只在节点内的快速链路上用。"}, {"scene": "prefill", "step": 2, "title": "prefill：满足目标的最小 TP", "say": "首 token 目标 500 ms 时，TP2 处理一个 prompt 要 230 ms，GPU 时间最省，0.46 GPU·秒；吞吐靠增加数据并行的副本。"}, {"scene": "decode", "step": 3, "title": "decode：给大 batch 留出空间的 TP", "say": "cache 装满时，TP8 能放 500 条序列，每块 GPU 的 token 产出比 TP4 多 39%，也在每 token 的目标之内。所以这里 decode 用更大的 TP。"}, {"scene": "experts", "step": 3, "title": "有专家时，decode 把专家铺得很宽", "say": "256 个专家、每个 token 用 8 个时，一个 decode 实例每步只给每个专家约 16 个 token。所以 attention 用数据并行，专家用专家并行铺到很多 GPU 上。"}, {"scene": "takeaways", "step": 2, "title": "先装下，再按各自的瓶颈定规模", "say": "先装得下，再按 prefill 和 decode 各自的瓶颈与目标定规模，数据并行的份数和各组大小跟着流量走。跑起来之后，step 仍可能变慢，下一节就讲怎么查。"}]}, {"label": "是哪种并行慢了", "href": "../../../episodes/tp-vs-ep-imbalance/zh/", "frames": [{"scene": "wait", "step": 2, "title": "集合通信要等最慢的那块 GPU", "say": "一块 GPU 算得晚，其他 GPU 就在集合通信里等它。所以落后的那块等待最少：1.5 ms，而 GPU 0 等了 4.5 ms。"}, {"scene": "tp-straggler", "step": 2, "title": "工作相同，落后的就是慢 GPU", "say": "张量并行给每块 GPU 一样的工作。GPU 2 只有八成速度，要 12.5 ms 而别人是 10 ms，原因可能是降频、部件故障或主机 CPU 太忙。"}, {"scene": "ep-imbalance", "step": 2, "title": "专家并行里，时间跟着 token 走", "say": "每块 GPU 算多少，取决于 router 发来多少 token。GPU 1 收到 1,400 个，平均份额是 1,000，它的 14 ms 跟着涨了上去。"}, {"scene": "compare", "step": 2, "title": "一种落后不动，另一种会移动", "say": "四个 step 里，张量并行的落后一直在 GPU 2；专家并行的落后从 GPU 1 到 3、到 0、再到 2，总在收到 token 最多的那块。"}, {"scene": "per-token", "step": 3, "title": "看每个 token 的时间就能分开", "say": "热门专家也能让同一块 GPU 每步都落后，所以只看谁落后不够。把时间对 token 数画出来：路由问题都落在一条线上，慢 GPU 高出 25%。"}, {"scene": "fix-gpu", "step": 3, "title": "慢 GPU 要在 GPU 本身上修", "say": "查它的时钟和驱动降频的原因、温度和功耗、ECC 与 Xid 错误、链路宽度与速度，然后把它下线或换掉。"}, {"scene": "fix-routing", "step": 3, "title": "路由问题在 router 或专家放置上修", "say": "均衡 loss 或路由偏置、1.25 的 capacity factor，以及在推理服务中把热门专家复制到另一块 GPU（像 EPLB 那样），让两块 GPU 降到 1,000 和 1,050 个 token。"}, {"scene": "answer", "step": 2, "title": "跟着 token 走的是路由", "say": "token 多、每 token 时间不变，是路由问题；工作一样、时间更长，是慢 GPU。每块 GPU、每个 step 都记下计算时间、等待时间和 token 数，再用时间除以 token 数。"}]}]};
+const SPEC = {"chapters": [{"label": "PCIe、NVLink、RDMA", "href": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/", "frames": [{"scene": "cluster", "step": 2, "title": "8 块 GPU 要把梯度加起来", "say": "两个节点、每节点 4 块 GPU，每块 GPU 有 2 GB 梯度。优化器更新之前要做 all-reduce，数据会经过集群里每一种链路。"}, {"scene": "pcie", "step": 2, "title": "PCIe 把 CPU 连到 GPU 和网卡", "say": "PCIe Gen5 x16 每个方向约 64 GB/s。没有别的链路时，GPU 之间的数据也走 PCIe：经过共用的 switch，或者绕上 CPU。"}, {"scene": "nvlink", "step": 2, "title": "NVLink 在节点内直连 GPU", "say": "H100 这一代的 NVLink 每块 GPU 每个方向约 450 GB/s，大约是 PCIe 的 7 倍。可它止于节点（或 NVLink 域）的边界。"}, {"scene": "gdr", "step": 2, "title": "节点之间：RDMA，加上 GPUDirect", "say": "400 Gb/s 的 RDMA 网卡约 50 GB/s，直接写进另一个节点的内存；GPUDirect RDMA 让网卡直接读写显存，不必经过主机内存中转。"}, {"scene": "ring", "step": 3, "title": "ring all-reduce 同时压在每条链路上", "say": "每块 GPU 要发出 2(n−1)/n 的数据，这里是 3.5 GB，环上每条链路同时在传。所以耗时由最慢的那条链路决定。"}, {"scene": "path", "step": 2, "title": "最慢的一跳是网络", "say": "把环放到硬件上，它要穿过网络：经过各节点网卡要 35 ms，而 NVLink 那几跳只要 7.8 ms。"}, {"scene": "measure", "step": 2, "title": "拿那条链路的峰值来比", "say": "先用 nvidia-smi topo -m 看清路径，再把 NCCL 的 bus bandwidth 和瓶颈链路比：81 GB/s 是每节点两张网卡 100 GB/s 的 81%。"}, {"scene": "takeaways", "step": 2, "title": "瓶颈是传完自己那份数据最慢的链路", "say": "每种链路连接的对象不同，传完自己那份数据最慢的那条决定节奏。推理服务确定并行规模时，围绕的也正是这些限制。"}]}, {"label": "prefill 与 decode 的并行规模", "href": "../../../episodes/pd-disaggregation-parallelism/zh/", "frames": [{"scene": "pools", "step": 3, "title": "一个模型，两组 GPU", "say": "推理服务把 prefill 和 decode 放在两组 GPU 上。示意的例子：140 GB 的 BF16 权重，每个 token 0.25 MB 的 KV cache，80 GB 的 GPU，每节点 8 块。"}, {"scene": "bound", "step": 2, "title": "prefill 受算力限制，decode 受带宽限制", "say": "prefill 每读一个字节权重做 3,000 次运算，远超 GPU 的平衡点 333；只有一条序列的 decode 只做 1 次，所以一直在等显存。"}, {"scene": "batch", "step": 2, "title": "decode 需要大 batch，显存给它封顶", "say": "batch 越大，decode 越接近平衡点；可每条序列的 KV cache 有 1 GB，而一块 80 GB 的 GPU 连权重都放不下。"}, {"scene": "fit", "step": 2, "title": "先装下：张量并行切分权重", "say": "TP2 每块 GPU 只剩 10 GB 给 KV cache，TP8 剩 62.5 GB。但 TP 每层要 all-reduce 两次，所以只在节点内的快速链路上用。"}, {"scene": "prefill", "step": 2, "title": "prefill：满足目标的最小 TP", "say": "首 token 目标 500 ms 时，TP2 处理一个 prompt 要 230 ms，GPU 时间最省，0.46 GPU·秒；吞吐靠增加数据并行的副本。"}, {"scene": "decode", "step": 3, "title": "decode：给大 batch 留出空间的 TP", "say": "cache 装满时，TP8 能放 500 条序列，每块 GPU 的 token 产出比 TP4 多 39%，也在每 token 的目标之内。所以这里 decode 用更大的 TP。"}, {"scene": "experts", "step": 3, "title": "有专家时，decode 把专家铺得很宽", "say": "256 个专家、每个 token 用 8 个时，一个 decode 实例每步只给每个专家约 16 个 token。所以 attention 用数据并行，专家用专家并行铺到很多 GPU 上。"}, {"scene": "takeaways", "step": 2, "title": "先装下，再按各自的瓶颈定规模", "say": "先装得下，再按 prefill 和 decode 各自的瓶颈与目标定规模，数据并行的份数和各组大小跟着流量走。跑起来之后，step 仍可能变慢，下一节就讲怎么查。"}]}, {"label": "是哪种并行慢了", "href": "../../../episodes/tp-vs-ep-imbalance/zh/", "frames": [{"scene": "wait", "step": 2, "title": "集合通信要等最慢的那块 GPU", "say": "一块 GPU 算得晚，其他 GPU 就在集合通信里等它。所以落后的那块等待最少：1.5 ms，而 GPU 0 等了 4.5 ms。"}, {"scene": "tp-straggler", "step": 2, "title": "工作相同，落后的就是慢 GPU", "say": "张量并行给每块 GPU 一样的工作。GPU 2 只有八成速度，要 12.5 ms 而别人是 10 ms，原因可能是降频、部件故障或主机 CPU 太忙。"}, {"scene": "ep-imbalance", "step": 2, "title": "专家并行里，时间跟着 token 走", "say": "每块 GPU 算多少，取决于 router 发来多少 token。GPU 1 收到 1,400 个，平均份额是 1,000，它的 14 ms 跟着涨了上去。"}, {"scene": "compare", "step": 2, "title": "一种落后不动，另一种会移动", "say": "四个 step 里，张量并行的落后一直在 GPU 2；专家并行的落后从 GPU 1 到 3、到 0、再到 2，总在收到 token 最多的那块。"}, {"scene": "per-token", "step": 3, "title": "看每个 token 的时间就能分开", "say": "热门专家也能让同一块 GPU 每步都落后，所以只看谁落后不够。把时间对 token 数画出来：路由问题都落在一条线上，慢 GPU 高出 25%。"}, {"scene": "fix-gpu", "step": 3, "title": "慢 GPU 要在 GPU 本身上修", "say": "查它的时钟和驱动降频的原因、温度和功耗、ECC 与 Xid 错误、链路宽度与速度，然后把它下线或换掉。"}, {"scene": "fix-routing", "step": 3, "title": "路由问题在 router 或专家放置上修", "say": "均衡 loss 或路由偏置、1.25 的 capacity factor，以及在推理服务中把热门专家复制到另一块 GPU（像 EPLB 那样），让两块 GPU 降到 1,000 和 1,050 个 token。"}, {"scene": "answer", "step": 2, "title": "跟着 token 走的是路由", "say": "token 多、每 token 时间不变，是路由问题；工作一样、时间更长，是慢 GPU。每块 GPU、每个 step 都记下计算时间、等待时间和 token 数，再用时间除以 token 数。"}]}, {"label": "不均匀分片", "href": "../../../episodes/ragged-sharding/zh/", "frames": [{"scene": "batched", "step": 2, "title": "FSDP 把一整组权重合成一次 all-gather", "say": "几百 KB 的 collective，时间几乎全花在启动和延迟上，所以 FSDP 把一个模块的权重合在一起发。一次调用只收一块连续的输入，于是每张卡先把 3 份分片拷进一块 buffer，这里是 7 行。"}, {"scene": "permute", "step": 2, "title": "拿回来的 buffer 是按 rank 排的", "say": "all-gather 按 rank 顺序把 4 块 buffer 接起来，于是 W1 的行每隔 7 行才出现一次，中间夹着 W2 和 W3。还得再拷一次，把 28 行读回 3 个连续的权重里。"}, {"scene": "cost", "step": 1, "title": "两次拷贝每步要搬 4.5 倍的权重", "say": "把这组权重记成 P。copy-in 搬 0.5 × P，copy-out 搬 2 × P，反向还要把梯度重排成 rank 顺序再搬 2 × P——全压在关键路径上。"}, {"scene": "flat", "step": 2, "title": "切一整块扁平 buffer 不用拷，可刀落在哪都行", "say": "FSDP 第一版把权重首尾接成一块 buffer，再平均切成 4 份。没什么要拷的了——可 rank 0 这一份正好停在 W1 中间。"}, {"scene": "block", "step": 2, "title": "平均切一刀，正好切在量化 block 里", "say": "先量化再 all-gather，搬的字节只剩四分之一，可每张卡得给自己那段定 scale。block 是 4 行时，落在第 7、14、21 行的刀把 7 个 block 里的 3 个切开了。"}, {"scene": "ragged", "step": 1, "title": "份额不等，每一刀都落在 block 边界上", "say": "把刀挪到第 8、16、24 行，几张卡分到 2、2、2、1 个 block。每一份还是一段连续内存，也没有 block 被切开。这就是 RaggedShard。"}, {"scene": "answer", "step": 2, "title": "刀得落在这种摆法需要它落的地方", "say": "零拷贝和本地 scale 要的是同一样东西：一段段连续内存，切点由你定。PyTorch 那边还没定的，是一个描述内存的 placement 会把每个 operator 的 sharding 规则变成什么样。"}]}]};
 const SCENES_BY = [
 (() => {
 /* ---------- the story ---------- */
@@ -1994,6 +1994,479 @@ scene({
   ];
   claims.forEach(([ok, what]) => { if (!ok) bad.push("claim: " + what); });
   if (bad.length) { if (typeof window === "undefined") throw new Error(`narration disagrees: ${bad.join("; ")}`); else console.error(`narration disagrees`, bad); }
+})();
+
+return SCENES;
+})(),
+(() => {
+/* ---------- the story ---------- */
+/* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
+const ACTS = ["问题", "先切一组权重", "拷贝是哪来的", "另一种摆法", "RaggedShard", "答案"];
+const RAIL = ["问题", "Shard", "拷贝", "扁平", "Ragged", "答案"];
+const PARTS = [];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+/* ---- the example: four GPUs and one layer's three weights, counted in rows.
+       The numbers are small so the buffer fits on the stage. ---- */
+const R = 4;                                            // GPUs
+const WN = ["W1", "W2", "W3"], WROWS = [12, 8, 8];      // the group's weights, in rows
+const WCOL = ["blue", "green", "amber"];                // one colour per weight, kept across scenes
+const NW = WROWS.length, TOT = WROWS.reduce((a, b) => a + b, 0);     // 28 rows in the group
+const CH = WROWS.map(n => n / R);                       // rows per rank under Shard(0): 3, 2, 2
+const LOC = CH.reduce((a, b) => a + b, 0);              // 7 rows on each rank
+const CUM = WROWS.map((_, i) => WROWS.slice(0, i).reduce((a, b) => a + b, 0));   // 0, 12, 20
+const BLK = 4, NB = TOT / BLK;                          // a quantization block is 4 rows; 7 of them
+const EVEN = TOT / R;                                   // 7 rows per rank in the flat layout
+const ECUT = [1, 2, 3].map(i => i * EVEN);              // 7, 14, 21
+const SPLITB = ECUT.filter(c => c % BLK !== 0).map(c => Math.floor(c / BLK));    // blocks they split: 1, 3, 5
+const UNITS = [2, 2, 2, 1];                             // blocks per rank, ragged
+const RROWS = UNITS.map(u => u * BLK);                  // 8, 8, 8, 4
+const RCUT = [0, 1, 2].map(i => RROWS.slice(0, i + 1).reduce((a, b) => a + b, 0));   // 8, 16, 24
+const PCT = RROWS.map(n => n / TOT * 100);              // each rank's share of the elements
+/* bytes moved around one all-gather, in units of the group's weights P */
+const CIN = 2 / R, NET = (R - 1) / R, COUT = 2, BWD = 2, MEM = CIN + COUT + BWD;
+/* one split block: the largest magnitude in each of its four rows */
+const RMAX = [0.3, 0.9, 0.4, 2.4], KEEP = 3;            // rank 0 keeps the first three rows
+const BMAX = Math.max(...RMAX), AMAX = Math.max(...RMAX.slice(0, KEEP)), RATIO = BMAX / AMAX;
+const nf = v => String(+v.toFixed(2));
+const nf1 = v => String(+v.toFixed(1));
+
+/* ---- geometry ---- */
+const RH = 21, RP = 26, RW = 185;                       // a weight's row: height, pitch, width
+const SX = 507, SY = 200;                               // the lone W1 stack
+const CX = g => 350 + g * 198, CW = 185;                // a rank's column
+const COLY = 206, GAPY = 20;
+const chunkY = w => COLY + CH.slice(0, w).map(n => n * RP + GAPY).reduce((a, b) => a + b, 0);
+const CELL = 24, CP = 26, BARX = 236, BARY = 190;       // the gathered buffer, as 28 cells
+const bx = i => BARX + i * CP;
+const STRY = 468;                                       // each rank's contiguous buffer, under its column
+const sx = (g, j) => CX(g) + j * CP;
+const OUT_R = { m: 0, mx: 1300, md: 0.1 }, OUT_L = { m: 0, mx: -1300, md: 0.1 }, UP = { m: 0, my: -900, md: 0.1 };
+const GONE = { m: 0, ms: 0.01, md: 0.1 };
+const stg = (o, i, k = 0.06) => (o.s != null ? { ...o, d: (o.d || 0) + i * k } : o);
+
+/* rank-major: the buffer an all-gather returns. weight-major: the weights laid end to end. */
+const RM = [];
+for (let g = 0; g < R; g++) for (let w = 0; w < NW; w++) for (let j = 0; j < CH[w]; j++) RM.push({ w, row: CH[w] * g + j });
+const WM = [];
+for (let w = 0; w < NW; w++) for (let r = 0; r < WROWS[w]; r++) WM.push({ w, row: r });
+const wmi = c => CUM[c.w] + c.row;                      // where a cell belongs in weight-major order
+
+/* ---- shared drawing: one element, one function, one place ---- */
+const cell = (x, y, c, o = {}) => B(x, y, CELL, CELL, "", { k: WCOL[c.w], r: 4, ...o });
+const stack = (x, y, w, n, o = i => ({})) =>
+  Array.from({ length: n }, (_, i) => B(x, y + i * RP, RW, RH, "", { k: WCOL[w], r: 3, ...o(i) })).join("");
+const chips = (o = {}) => Array.from({ length: R }, (_, g) =>
+  B(CX(g), 140, CW, 44, "GPU " + g, { k: "card", size: 20, ...stg(o, g, 0.08) })).join("");
+const column = (g, o = w => ({})) => WROWS.map((_, w) => stack(CX(g), chunkY(w), w, CH[w], () => o(w))).join("");
+const allColumns = (o = (g, w) => ({})) => Array.from({ length: R }, (_, g) => column(g, w => o(g, w))).join("");
+const colLabs = (o = w => ({})) => WN.map((n, w) =>
+  T(CX(0) - 22, chunkY(w) + CH[w] * RP / 2 - 2, n, { a: "end", size: 19, w: 700, col: WCOL[w] + "-ink", ...o(w) })).join("");
+const copyIn = (o = {}) => B(60, 250, 232, 120, "copy-in", { k: "orange", size: 23, sub: ["分片拷进", "一块 buffer"], ...o });
+/* each rank's seven rows, copied into one contiguous buffer under its column */
+const strip = (g, o = j => ({})) => Array.from({ length: LOC }, (_, j) => cell(sx(g, j), STRY, RM[g * LOC + j], o(j))).join("");
+const strips = (o = (g, j) => ({})) => Array.from({ length: R }, (_, g) => strip(g, j => o(g, j))).join("");
+const stripLab = (o = {}) => Array.from({ length: R }, (_, g) =>
+  T(CX(g) + CW / 2, STRY + CELL + 26, LOC + " 行", { a: "middle", size: 18, col: "ink2", ...stg(o, g, 0.08) })).join("");
+
+/* the gathered buffer, in either order */
+const barCells = (cells, o = (i, c) => ({})) => cells.map((c, i) => cell(bx(i), BARY, c, o(i, c))).join("");
+const rankTags = (cuts, o = {}) => {
+  const ends = [...cuts, TOT];
+  return ends.map((e, g) => {
+    const s0 = g === 0 ? 0 : ends[g - 1];
+    return T(bx(s0) + (e - s0) * CP / 2 - 1, BARY + CELL + 22, "rank " + g, { a: "middle", size: 17, col: "ink2", ...stg(o, g, 0.08) });
+  }).join("");
+};
+const cutLines = (cuts, o = i => ({})) => cuts.map((k, i) =>
+  L(bx(k) - 1, BARY - 8, bx(k) - 1, BARY + CELL + 8, { col: k % BLK ? "red" : "ink", sw: 3, ...o(i) })).join("");
+const wTags = (o = w => ({})) => WROWS.map((n, w) =>
+  T(bx(CUM[w]) + n * CP / 2 - 1, BARY - 34, WN[w] + " · " + n + " 行", { a: "middle", size: 18, w: 600, col: WCOL[w] + "-ink", ...o(w) })).join("");
+const blockTicks = (o = {}) => Array.from({ length: NB + 1 }, (_, b) =>
+  L(bx(b * BLK) - 1, BARY - 80, bx(b * BLK) - 1, BARY - 66, { col: "amber", sw: 3, ...stg(o, b, 0.05) })).join("") +
+  L(bx(0) - 1, BARY - 73, bx(NB * BLK) - 1, BARY - 73, { col: "amber", sw: 2, dash: true, ...o }) +
+  T(bx(0) - 1, BARY - 92, "block = " + BLK + " 行", { size: 17, col: "amber-ink", ...o });
+const splitRings = (o = i => ({})) => SPLITB.map((b, i) =>
+  B(bx(b * BLK) - 4, BARY - 4, BLK * CP + 2, CELL + 8, "", { k: "ring-red", r: 7, ...o(i) })).join("");
+
+/* the three weights, laid out contiguously under the gathered buffer */
+const DSTY = 430, DGAP = 40;
+const dstX = w => 196 + CUM[w] * CP + w * DGAP;
+const dstBar = (o = (w, r) => ({})) => WROWS.map((n, w) =>
+  Array.from({ length: n }, (_, r) => cell(dstX(w) + r * CP, DSTY, { w, row: r }, o(w, r))).join("")).join("");
+const dstTags = (o = w => ({})) => WROWS.map((n, w) =>
+  T(dstX(w) + n * CP / 2 - 1, DSTY + CELL + 26, WN[w], { a: "middle", size: 19, w: 700, col: WCOL[w] + "-ink", ...o(w) })).join("");
+const moveArrows = (o = g => ({})) => Array.from({ length: R }, (_, g) =>
+  AR(bx(g * LOC) + CH[0] * CP / 2 - 1, BARY + CELL + 40, dstX(0) + CH[0] * g * CP + CH[0] * CP / 2 - 1, DSTY - 12,
+    { col: "orange", sw: 2.5, ...o(g) })).join("");
+const w1Rings = (o = (g, j) => ({})) => Array.from({ length: R }, (_, g) =>
+  Array.from({ length: CH[0] }, (_, j) =>
+    B(bx(g * LOC + j) - 3, BARY - 3, CELL + 6, CELL + 6, "", { k: "ring-red", r: 6, ...o(g, j) })).join("")).join("");
+const apart = (o = {}) => AR(bx(CH[0]) + 6, BARY + CELL + 66, bx(LOC) - 8, BARY + CELL + 66, { col: "ink2", sw: 2, ...o }) +
+  T(bx(CH[0] + 2) - 1, BARY + CELL + 94, "每隔 " + LOC + " 行", { a: "middle", size: 18, w: 600, col: "ink2", ...o });
+const copyOut = (o = {}) => B(876, 500, 250, 54, "copy-out", { k: "orange", size: 22, ...o });
+
+/* the traffic bars of scene cost */
+const LX = 120, BX0 = 430, SC = 250, TY = [322, 374, 426, 484];
+const tbar = (i, v, k, label, sub, o = {}) =>
+  T(LX, TY[i] + 8, label, { size: 20, w: 600, ...o }) + T(LX, TY[i] + 32, sub, { size: 16, col: "ink3", ...o }) +
+  B(BX0, TY[i] - 16, v * SC, 36, "", { k, r: 5, ...o }) +
+  T(BX0 + v * SC + 14, TY[i] + 8, nf(v) + " × P", { size: 19, w: 700, col: k === "solid-ink" ? "ink2" : "orange-ink", ...o });
+const traffic = (o = i => ({})) =>
+  T(LX, 282, "一次 all-gather 前后搬动的字节", { f: "disp", size: 26, w: 700, ...o(0) }) +
+  tbar(0, CIN, "orange", "copy-in", "分片拷进一块 buffer", o(1)) +
+  tbar(1, NET, "solid-ink", "all-gather", "走网络", o(2)) +
+  tbar(2, COUT, "orange", "copy-out", "buffer 拆回 3 个权重", o(3)) +
+  tbar(3, BWD, "orange", "反向", "权重重排成 rank 顺序", o(4)) +
+  T(LX, 536, "每组每步：" + nf(MEM) + " × P 过一遍显存", { f: "disp", size: 25, w: 700, col: "orange-ink", ...o(5) });
+
+/* the zoomed split block of scene bits */
+const ZX = 124, ZY = 276, ZW = 226, ZH = 28, ZP = 33;
+const zoomLink = (o = {}) => L(bx(SPLITB[0] * BLK) - 1, BARY + CELL + 2, ZX, ZY - 2, { col: "ink3", sw: 1.5, dash: true, ...o }) +
+  L(bx(SPLITB[0] * BLK + BLK) - 1, BARY + CELL + 2, ZX + ZW, ZY - 2, { col: "ink3", sw: 1.5, dash: true, ...o });
+const zoomBlock = (o = i => ({})) =>
+  T(ZX, ZY - 22, "一个 block · " + BLK + " 行", { size: 19, w: 600, col: "amber-ink", ...o(0) }) +
+  Array.from({ length: BLK }, (_, i) => B(ZX, ZY + i * ZP, ZW, ZH, "", { k: "amber", r: 5, ...o(i + 1) })).join("") +
+  Array.from({ length: BLK }, (_, i) => T(ZX + ZW + 16, ZY + i * ZP + 20, nf1(RMAX[i]), { f: "mono", size: 19, w: 700, col: "ink2", ...o(i + 1) })).join("") +
+  L(ZX - 18, ZY + KEEP * ZP - 3, ZX + ZW + 62, ZY + KEEP * ZP - 3, { col: "red", sw: 3, ...o(5) }) +
+  T(ZX - 26, ZY + 44, ["rank 0", KEEP + " 行"], { a: "end", size: 17, lh: 1.25, col: "ink2", ...o(5) }) +
+  T(ZX - 26, ZY + KEEP * ZP + 24, ["rank 1", "1 行"], { a: "end", size: 17, lh: 1.25, col: "ink2", ...o(5) });
+const optA = (o = {}) => B(448, 268, 300, 160, "", { k: "panel", r: 12, ...o }) +
+  T(598, 302, "把 scale 对齐", { a: "middle", size: 21, w: 700, ...o }) +
+  T(598, 334, "一次小 collective", { a: "middle", size: 19, col: "ink2", ...o }) +
+  CK(486, 366, 13, "green", o) + T(510, 374, "数值不变", { size: 18, ...o }) +
+  XX(486, 404, 13, "red", o) + T(510, 412, "每步每个 block 都要", { size: 18, ...o });
+const optB = (o = {}) => B(800, 268, 318, 160, "", { k: "panel", r: 12, ...o }) +
+  T(959, 302, "各算各的 scale", { a: "middle", size: 21, w: 700, ...o }) +
+  T(959, 340, nf1(AMAX) + "   vs   " + nf1(BMAX), { a: "middle", f: "mono", size: 26, w: 700, col: "red", ...o }) +
+  CK(838, 366, 13, "green", o) + T(862, 374, "不用通信", { size: 18, ...o }) +
+  XX(838, 404, 13, "red", o) + T(862, 412, "scale 差了 " + nf(RATIO) + "×", { size: 18, ...o });
+const bitsLine = (o = {}) => T(600, 480, "block 跟着 GPU 数量走", { f: "disp", size: 27, w: 700, a: "middle", col: "red", ...o }) +
+  T(600, 526, "它成了集群的属性，而不是模型的属性", { size: 22, col: "ink2", a: "middle", ...o });
+
+/* the placement, as code */
+const codeBox = (o = {}) => G(B(300, 366, 600, 66, "", { k: "code", r: 10 }) +
+  T(326, 394, "RaggedShard(dims=(0,),", { f: "mono", size: 19, col: "code-fg" }) +
+  T(326, 420, "local_units=(" + UNITS.join(", ") + "))", { f: "mono", size: 19, col: "code-fg" }), o);
+const raggedNote = (o = {}) => T(600, 330, "把 buffer 看成 " + NB + " 个 " + BLK + " 行的 block，再切 dim 0", { size: 21, a: "middle", col: "ink2", ...o });
+const raggedLines = (o = {}) =>
+  T(378, 480, "Shard：每个单位一样大", { size: 20, a: "middle", col: "ink3", ...o }) +
+  T(600, 480, "·", { size: 20, a: "middle", col: "ink3", ...o }) +
+  T(830, 480, "FSDP1：一个单位 = 一个元素", { size: 20, a: "middle", col: "ink3", ...o }) +
+  T(600, 528, "两者都是选定了单位的 RaggedShard", { f: "disp", size: 25, w: 700, a: "middle", ...o });
+
+/* the pictures a scene opens on */
+const shardLine = (o = {}) => T(600, 524, "Shard(0)：把 dim 0 切成相等的几份", { f: "disp", size: 26, w: 700, a: "middle", ...o });
+const batchedKept = () => chips() + allColumns() + colLabs() + copyIn();
+const permuteBar = () => barCells(RM) + rankTags(ECUT.map((_, i) => (i + 1) * LOC));
+const permuteDrop = () => w1Rings() + dstTags() + dstBar() + moveArrows() + copyOut();
+const blockHdr = () => barCells(WM) + wTags() + blockTicks();
+const blockCuts = () => cutLines(ECUT) + rankTags(ECUT) + splitRings();
+const bitsZoom = () => zoomLink() + zoomBlock() + optA() + optB() + bitsLine();
+const raggedEnd = () => blockHdr() + cutLines(RCUT) + rankTags(RCUT) + raggedNote() + raggedLines();
+
+/* ---- the scenes ----
+   each one is a scene call with id, act, title, steps (one narration string per step) and svg().
+   cont: true goes before id, on the same line: the scene opens on the last one's picture. */
+
+/* 0 · the question */
+scene({
+  id: "start", act: 0, title: "FSDP 本来就把每个权重均匀切开了，为什么还要一个不均匀的？",
+  steps: [
+    "这一集只问一个问题。FSDP 本来就把每个权重均匀切到各张 GPU 上，DTensor 里也早有一个 placement 说的就是这件事：Shard，切 dim 0。换成不均匀的切法 RaggedShard，却能把 FSDP 的两次拷贝去掉，还能让一个量化 block 不被切成两半。为什么把它切得不均匀，反而能同时管住这两件事？"
+  ],
+  svg() {
+    let s = "";
+    s += T(80, 188, ["FSDP 本来就把每个", "权重均匀切开了，", "为什么还要不均匀的？"], { f: "disp", size: 56, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 416, "Infra 201 · 并行与通信", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    const btn = B(80, 466, 236, 58, "播放故事", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      `<path d="M104 483v24l20-12z" class="c-paper"/>`;
+    s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
+    return s;
+  }
+});
+
+/* 1 · what Shard(0) says */
+scene({
+  id: "shard", act: 1, title: "Shard(0) 把一个维度切成相等的几份",
+  steps: [
+    "先说清楚 Shard 本来说的是什么。拿 transformer 一层里的一个权重 W1，这里画成 12 行，好放得下。Shard，切 dim 0，就是把这个维度切成相等的几份，一张卡一份：4 张 GPU，一张 3 行。",
+    "就这么简单。一个 tensor，一个维度，几份相等。这一层开算之前，一次 all-gather 把 12 行拿回每张卡；算完，每张卡再把别人那部分丢掉。"
+  ],
+  svg() {
+    let s = "";
+    s += T(SX + RW / 2, SY - 24, WN[0] + " · " + WROWS[0] + " 行", { a: "middle", size: 20, w: 600, col: "blue-ink", s: 0, d: 0.1, x: 1 });
+    s += stack(SX, SY, 0, WROWS[0], i => {
+      const g = Math.floor(i / CH[0]);
+      return { s: 0, d: 0.2 + i * 0.05, fx: "grow-x", m: 1, mx: CX(g) - SX, my: chunkY(0) + (i % CH[0]) * RP - (SY + i * RP), md: 0.4 + g * 0.14 };
+    });
+    s += Array.from({ length: R - 1 }, (_, k) =>
+      L(SX - 22, SY + (k + 1) * CH[0] * RP - 1.5, SX + RW + 22, SY + (k + 1) * CH[0] * RP - 1.5, { col: "ink", sw: 3, x: 1, s: 0, d: 0.9 + k * 0.12 })).join("");
+    s += T(SX + RW + 34, SY + 142, [CH[0] + " 行", "每份"], { size: 20, w: 600, lh: 1.25, x: 1, s: 0, d: 1.3 });
+    s += chips({ s: 1, d: 0.8, fx: "pop" });
+    s += shardLine({ s: 1, d: 1.2 });
+    return s;
+  }
+});
+
+/* 2 · a whole group in one collective */
+scene({
+  cont: true, id: "batched", act: 1, title: "FSDP 把一整组权重合成一次 all-gather",
+  steps: [
+    "W1 不是一个人上路。一层里有好几个权重，这里取 3 个：W1 是 12 行，W2 和 W3 各 8 行。切法都一样，所以每张卡手上是 W1 的 3 行、W2 和 W3 各 2 行。",
+    "FSDP 不会一个一个去 all-gather。几百 KB 的 collective，时间几乎全花在启动和延迟上，所以 FSDP 把一整组权重合成一次调用。",
+    "一次调用只收一块连续的输入，可这 3 份分片是 3 个各自独立的 tensor。于是 FSDP 先把它们拷进一块 buffer，每张卡 7 行。这就是 copy-in，每次 all-gather 之前都要来一遍。"
+  ],
+  svg() {
+    let s = chips();
+    s += G(shardLine(), GONE);
+    s += allColumns((g, w) => (w === 0 ? {} : { s: 0, d: 0.2 + w * 0.2 + g * 0.08, fx: "grow-x" }));
+    s += colLabs(w => ({ s: 0, d: 0.3 + w * 0.2 }));
+    s += B(60, 250, 232, 120, "一次 all-gather", { k: "solid-ink", size: 23, sub: ["整组一起", "走一次"], s: 1, d: 0.3, fx: "pop", x: 2 });
+    s += strips((g, j) => ({ s: 2, d: 0.4 + g * 0.18 + j * 0.03, fx: "pop" }));
+    s += stripLab({ s: 2, d: 1.3 });
+    s += copyIn({ s: 2, d: 0.2, fx: "pop" });
+    return s;
+  }
+});
+
+/* 3 · the permutation */
+scene({
+  cont: true, id: "permute", act: 2, title: "拿回来的 buffer 是按 rank 排的，不是按权重排的",
+  steps: [
+    "跟着这 4 块 buffer 进 collective。all-gather 是按 rank 顺序接起来的：先是 rank 0 的 7 行，再是 rank 1 的、rank 2 的、rank 3 的。",
+    "看看 W1 的行落到哪去了。每张卡贡献 3 行，这 4 组每隔 7 行才出现一次，中间夹着 W2 和 W3 的行。buffer 是按 rank 排的，可这一层要的是每个权重自己的行连在一起。",
+    "所以 collective 之后还得再拷一次：一趟扫完 28 行，写进 3 个连续的权重里。这就是 copy-out。只做一次 collective 而不是 3 次，代价就在这儿。"
+  ],
+  svg() {
+    let s = "";
+    s += G(chips() + allColumns() + colLabs() + copyIn() + stripLab(), OUT_L);
+    s += strips((g, j) => ({ m: 0, mx: bx(g * LOC + j) - sx(g, j), my: BARY - STRY, md: 0.3 + g * 0.14 }));
+    s += rankTags(ECUT.map((_, i) => (i + 1) * LOC), { s: 0, d: 1.2 });
+    s += w1Rings((g, j) => ({ s: 1, d: 0.2 + g * 0.1 + j * 0.03 }));
+    s += apart({ s: 1, d: 0.9, x: 2 });
+    s += dstTags(w => ({ s: 2, d: 0.2 + w * 0.08 }));
+    s += dstBar((w, r) => ({ s: 2, d: 0.3 + w * 0.1 + r * 0.02, fx: "pop" }));
+    s += moveArrows(g => ({ s: 2, d: 0.9 + g * 0.12 }));
+    s += copyOut({ s: 2, d: 1.6, fx: "pop" });
+    return s;
+  }
+});
+
+/* 4 · what the copies cost */
+scene({
+  cont: true, id: "cost", act: 2, title: "每次 collective 前后各拷一遍，前向后向都要",
+  steps: [
+    "算算这两次拷贝搬了多少。把这一组权重记成 P 个字节。每张卡上，copy-in 读 P 的四分之一、再写同样多；copy-out 把整个 P 读一遍、再写一遍。",
+    "反向是一面镜子。梯度出来时是完整的权重，reduce-scatter 之前还得按 rank 顺序重新摆一遍。算下来，每一组权重每一步要在显存里搬动自己大小的 4.5 倍，而且全压在关键路径上，抢的正是计算 kernel 要用的带宽。这里面没有一点是模型需要的算术。"
+  ],
+  svg() {
+    let s = permuteBar();
+    s += G(permuteDrop(), OUT_R);
+    s += traffic(i => (i <= 3 ? { s: 0, d: 0.3 + i * 0.3, fx: i === 0 ? null : "grow-x" } : { s: 1, d: (i - 4) * 0.8 + 0.3, fx: i === 4 ? "grow-x" : null }));
+    return s;
+  }
+});
+
+/* 5 · the other layout */
+scene({
+  cont: true, id: "flat", act: 3, title: "改成切一整块扁平 buffer，就不用拷了",
+  steps: [
+    "还有另一种摆法，FSDP 的第一版用的就是它。先把这一组权重首尾接成一块 buffer：W1 的 12 行，接 W2 的 8 行，再接 W3 的 8 行。",
+    "再把这块 buffer 平均切成 4 份，一份 7 行。这下 all-gather 没什么要还原的了：每张卡手上本来就是一段连续内存，4 段接起来就是这块 buffer，每个权重都只是它上面的一个 view。前面不用拷，后面也不用拷。",
+    "那 FSDP 第二版为什么不要它了？问题出在刀落在哪。rank 0 这一份正好停在 W1 中间，rank 1 从那儿接着往下。对 AdamW 来说无所谓，它对每个元素一视同仁。麻烦是从你想让 collective 少搬点字节开始的。"
+  ],
+  svg() {
+    let s = "";
+    s += G(traffic(), OUT_L);
+    s += G(rankTags(ECUT.map((_, i) => (i + 1) * LOC)), GONE);
+    s += barCells(RM, (i, c) => ({ m: 0, mx: bx(wmi(c)) - bx(i), md: 0.3 + i * 0.03 }));
+    s += wTags(w => ({ s: 0, d: 1.5 + w * 0.1 }));
+    s += cutLines(ECUT, i => ({ s: 1, d: 0.2 + i * 0.12 }));
+    s += rankTags(ECUT, { s: 1, d: 0.5 });
+    s += T(600, 330, "每份：" + EVEN + " 行，连续", { f: "disp", size: 26, w: 700, a: "middle", s: 1, d: 0.9, x: 2 });
+    s += T(600, 368, "all-gather 拿回来的就是这块 buffer，每个权重都是一个 view", { size: 20, col: "ink2", a: "middle", s: 1, d: 1.2, x: 2 });
+    s += B(bx(ECUT[0]) - 125, 330, 250, 60, "停在 W1 中间", { k: "ring-red", size: 20, s: 2, d: 0.3, fx: "pop" });
+    s += AR(bx(ECUT[0]) - 1, 326, bx(ECUT[0]) - 1, BARY + CELL + 44, { col: "red", sw: 2.5, s: 2, d: 0.6 });
+    s += T(600, 452, "AdamW 无所谓，它对每个元素一视同仁", { size: 22, col: "ink2", a: "middle", s: 2, d: 1 });
+    s += T(600, 508, "想让 collective 少搬点字节，麻烦就来了", { f: "disp", size: 25, w: 700, a: "middle", s: 2, d: 1.4 });
+    return s;
+  }
+});
+
+/* 6 · the block */
+scene({
+  cont: true, id: "block", act: 3, title: "平均切一刀，正好切在量化 block 里面",
+  steps: [
+    "权重先量化再 all-gather，搬的字节就只剩四分之一甚至八分之一。要做到这一点，又不想为此多扫一遍完整权重，就得每张卡量化自己那一段，collective 搬的是量化后的码。",
+    "block 级量化是一个 block 共用一个 scale，这个 scale 取自 block 里绝对值最大的那个数。假设一个 block 是 4 行，那这块 buffer 一共 7 个 block。",
+    "再回头看那几刀。它们落在第 7、14、21 行，而 block 的边界在 4 的倍数上。7 个 block 里有 3 个被切到了两张卡上，两边谁都算不出这个 block 的 scale。"
+  ],
+  svg() {
+    let s = barCells(WM) + wTags() + cutLines(ECUT) + rankTags(ECUT);
+    s += G(B(bx(ECUT[0]) - 125, 330, 250, 60, "停在 W1 中间", { k: "ring-red", size: 20 }) +
+      AR(bx(ECUT[0]) - 1, 326, bx(ECUT[0]) - 1, BARY + CELL + 44, { col: "red", sw: 2.5 }) +
+      T(600, 452, "AdamW 无所谓，它对每个元素一视同仁", { size: 22, col: "ink2", a: "middle" }) +
+      T(600, 508, "想让 collective 少搬点字节，麻烦就来了", { f: "disp", size: 25, w: 700, a: "middle" }), OUT_L);
+    s += B(96, 334, 296, 92, "先量化，再 gather", { k: "green", size: 22, sub: "collective 搬的是量化码", s: 0, d: 0.4, fx: "pop", x: 1 });
+    s += B(808, 334, 296, 92, "每张卡各自量化", { k: "green", size: 22, sub: "只量化自己那一段", s: 0, d: 0.6, fx: "pop", x: 1 });
+    s += blockTicks({ s: 1, d: 0.2 });
+    s += T(600, 372, "一个 block 一个 scale，取自它里面最大的绝对值", { f: "disp", size: 25, w: 700, a: "middle", s: 1, d: 0.8, x: 2 });
+    s += splitRings(i => ({ s: 2, d: 0.2 + i * 0.15, fx: "pop" }));
+    s += T(600, 372, SPLITB.length + " / " + NB + " 个 block 被切到了两张 GPU 上", { f: "disp", size: 25, w: 700, col: "red", a: "middle", s: 2, d: 0.8 });
+    s += T(600, 424, "两边谁都单独算不出这个 block 的 scale", { size: 21, col: "ink2", a: "middle", s: 2, d: 1.2 });
+    return s;
+  }
+});
+
+/* 7 · what a split block costs */
+scene({
+  cont: true, id: "bits", act: 3, title: "scale 只看本地，量化出来的码就跟着 GPU 数量变",
+  steps: [
+    "挑头一个来看，第 4 到第 7 行这个 block。rank 0 手上 3 行，rank 1 手上 1 行。出路有两条，两条都要付代价。",
+    "第一条：每一步用一次小 collective 把 scale 对齐。取最大值不管按什么顺序都一样，所以数值分毫不差。可这是多出来的一次 collective，每个被切开的 block 都得来一次，而且就卡在一步里最紧的地方。",
+    "第二条：谁手上有什么就按什么定 scale。什么都不用通信。可假设整个 block 里最大的数是 2.4，而 rank 0 那 3 行里最大的只有 0.9：同一个权重，现在是除以 0.9，而不是 2.4，差了 2.67 倍。",
+    "这两个数都来自刀落在哪，而刀落在那儿，只是因为这里有 4 张 GPU。同一个模型跑在 8 张卡上和跑在 64 张卡上，权重量化出来的码就不一样，两次训练会慢慢分叉。block 从模型的属性变成了集群的属性。"
+  ],
+  svg() {
+    let s = blockHdr() + blockCuts();
+    s += G(T(600, 372, SPLITB.length + " / " + NB + " 个 block 被切到了两张 GPU 上", { f: "disp", size: 25, w: 700, col: "red", a: "middle" }) +
+      T(600, 424, "两边谁都单独算不出这个 block 的 scale", { size: 21, col: "ink2", a: "middle" }), OUT_L);
+    s += zoomLink({ s: 0, d: 0.25 });
+    s += zoomBlock(i => ({ s: 0, d: 0.3 + i * 0.09, fx: i > 0 && i <= BLK ? "grow-x" : null }));
+    s += optA({ s: 1, d: 0.3, fx: "pop" });
+    s += optB({ s: 2, d: 0.3, fx: "pop" });
+    s += bitsLine({ s: 3, d: 0.3, fx: "rise" });
+    return s;
+  }
+});
+
+/* 8 · the placement */
+scene({
+  cont: true, id: "ragged", act: 4, title: "份额不相等，每一刀才能落在该落的地方",
+  steps: [
+    "两个问题想要的其实是同一件事。零拷贝要的是每张卡那一份本来就是一段连续内存；本地 scale 要的是每一刀都落在 block 边界上。平均切能给你第一件，第二件只能靠运气。",
+    "那就别平均了。把刀挪到第 8、16、24 行，都是 4 的倍数，几张卡分到 2、2、2、1 个 block。每一份还是一段连续内存，而且没有一个 block 被切开。",
+    "这就是 RaggedShard。dims 指定按哪个 view 来数一行：把这块 buffer 看成 7 个 4 行的 block，再切它的 dim 0。local units 给每张卡分份额，数的就是这种单位，这里是 2、2、2、1。",
+    "Shard 的平均切法和 FSDP1 的按元素切法，都是它的特例。去掉拷贝之后训练能快多少，要看原来有多少拷贝本来就藏在计算后面了。"
+  ],
+  svg() {
+    let s = blockHdr();
+    s += G(bitsZoom(), OUT_L);
+    s += G(blockCuts(), { x: 1 });
+    s += B(142, 304, 420, 84, "每份都连续", { k: "green", size: 22, sub: "collective 前后都不用拷", s: 0, d: 0.3, fx: "pop", x: 1 });
+    s += B(638, 304, 420, 84, "刀落在 block 边界上", { k: "green", size: 22, sub: "scale 可以就地算", s: 0, d: 0.5, fx: "pop", x: 1 });
+    s += cutLines(RCUT, i => ({ s: 1, d: 0.3 + i * 0.12 }));
+    s += rankTags(RCUT, { s: 1, d: 0.7 });
+    s += T(600, 326, UNITS.join("  ·  ") + " 个 block", { f: "disp", size: 30, w: 700, a: "middle", s: 1, d: 1, x: 2 });
+    s += T(600, 372, "没有 block 被切开，每份都是一段连续内存", { size: 21, col: "green-ink", a: "middle", s: 1, d: 1.3, x: 2 });
+    s += raggedNote({ s: 2, d: 0.3 });
+    s += codeBox({ s: 2, d: 0.6, fx: "rise" });
+    s += raggedLines({ s: 3, d: 0.3 });
+    return s;
+  }
+});
+
+/* 9 · what it costs DTensor */
+scene({
+  cont: true, id: "price", act: 4, title: "一个描述内存位置的 placement，每个 operator 都得为它写规则",
+  steps: [
+    "这事不白给，而且代价不在 kernel 上。Shard 切 dim 0，说的是一个 tensor 维度。每个 operator 一条规则就够了，连具体尺寸都不用知道：逐元素的 op 原样保留，沿 dim 0 求和就变成 Partial，matmul 知道该先把哪一边聚起来。",
+    "RaggedShard 说的是一段内存：几个单位，在哪张卡上。reshape 之后那个 view 的 dim 0，已经不是用户写下的那个 tensor 的 dim 0 了，上面那些规则接不上。一种办法是给每一个会碰到它的 operator 都改 dispatch；更干净的办法，是让 PyTorch 留一个不用这么改就能注册新 placement 的口子。",
+    "份额不相等还有另一头：optimizer 的计算量和状态也跟着不相等。这里有一张卡只拿了别人的一半，因为 7 个 block 除不尽 4。真实的 buffer 有成千上万个单位，这点不均衡很小，可它现在是一个要有人去定的数。"
+  ],
+  svg() {
+    let s = "";
+    s += G(raggedEnd(), OUT_L);
+    s += codeBox({ m: 0, my: -254, ms: 0.78, md: 0.1 });
+    s += B(80, 208, 498, 230, "", { k: "panel", r: 14, s: 0, d: 0.2, fx: "pop" });
+    s += T(329, 250, "Shard(0)", { a: "middle", f: "mono", size: 26, w: 700, col: "blue-ink", s: 0, d: 0.3 });
+    s += T(329, 282, "说的是一个 tensor 维度", { a: "middle", size: 20, col: "ink2", s: 0, d: 0.4 });
+    s += T(108, 330, "逐元素 op", { size: 19, s: 0, d: 0.6 }) + T(550, 330, "原样保留", { a: "end", size: 19, col: "green-ink", s: 0, d: 0.6 });
+    s += T(108, 370, "沿 dim 0 求和", { size: 19, s: 0, d: 0.8 }) + T(550, 370, "变成 Partial", { a: "end", size: 19, col: "green-ink", s: 0, d: 0.8 });
+    s += T(108, 410, "matmul", { size: 19, s: 0, d: 1 }) + T(550, 410, "把那一边聚起来", { a: "end", size: 19, col: "green-ink", s: 0, d: 1 });
+    s += B(622, 208, 498, 230, "", { k: "panel", r: 14, s: 1, d: 0.2, fx: "pop" });
+    s += T(871, 250, "RaggedShard", { a: "middle", f: "mono", size: 26, w: 700, col: "amber-ink", s: 1, d: 0.3 });
+    s += T(871, 282, "说的是一段内存", { a: "middle", size: 20, col: "ink2", s: 1, d: 0.4 });
+    s += T(871, 334, "reshape 后 view 的 dim 0", { a: "middle", size: 20, s: 1, d: 0.6 });
+    s += T(871, 366, "不是 tensor 的 dim 0", { a: "middle", size: 20, s: 1, d: 0.7 });
+    s += T(871, 414, "每个 operator 都要新写一条规则", { a: "middle", size: 21, w: 700, col: "red", s: 1, d: 0.9 });
+    s += Array.from({ length: R }, (_, g) =>
+      B(286 + g * 156, 522 - RROWS[g] * 8, 128, RROWS[g] * 8, RROWS[g] + " 行", { k: g === R - 1 ? "orange" : "card", size: 18, s: 2, d: 0.3 + g * 0.1, fx: "grow-y" })).join("");
+    s += T(930, 496, nf(PCT[R - 1]) + "% 的元素", { size: 19, w: 600, col: "orange-ink", s: 2, d: 0.8 });
+    s += T(930, 522, "落在最后一张卡上", { size: 19, col: "ink3", s: 2, d: 0.8 });
+    return s;
+  }
+});
+
+/* 10 · the answer */
+scene({
+  id: "answer", act: 5, title: "刀得落在这种摆法需要它落的地方",
+  steps: [
+    "回到开头：FSDP 本来就切得很均匀，而那个不均匀的切法，要的根本不是均衡。它要的是刀落在哪儿这件事，能由自己说了算。",
+    "FSDP all-gather 前后那两次拷贝，是把一组权重合成一次 collective 的代价：结果按 rank 排回来，每个权重的行还得再收拢一次。改成切一整块扁平 buffer，就没什么可收拢的了，可刀落在哪就全看除法的结果。",
+    "零拷贝和本地 scale 要的是同一样东西：一段段连续的内存，而且切点由你定。RaggedShard 就是这个。还没定下来的，不是它有没有用，而是一个描述内存、而不是描述 tensor 维度的 placement，会把每个 operator 的 sharding 规则变成什么样。"
+  ],
+  svg() {
+    const Y = [160, 300, 430];
+    const take = (i, icon, head, sub) =>
+      G(icon, { s: i, d: 0.2, fx: "pop" }) +
+      T(250, Y[i] + 26, head, { f: "disp", size: 27, w: 700, s: i, d: 0.35 }) +
+      T(250, Y[i] + 62, sub, { size: 20, col: "ink2", s: i, d: 0.55 });
+    let s = "";
+    const ic0 = [0, 1, 2, 3].map(g => B(120 + (g % 2) * 34, Y[0] + Math.floor(g / 2) * 34, 30, 30, "", { k: WCOL[g % NW], r: 4 })).join("");
+    s += take(0, ic0, "两次拷贝是合批的代价", "一组权重走一次 collective，拿回来是按 rank 排的。");
+    const ic1 = [0, 1, 2, 3, 4, 5].map(k => B(112 + k * 18, Y[1] + 22, 16, 30, "", { k: k < 3 ? "green" : "amber", r: 3 })).join("") +
+      L(112 + 54 - 3, Y[1] + 14, 112 + 54 - 3, Y[1] + 60, { col: "ink", sw: 3 });
+    s += take(1, ic1, "零拷贝和本地 scale 要的是同一样东西", "一段段连续的内存，切点由你定。");
+    const ic2 = B(120, Y[2] + 8, 64, 62, "?", { k: "ring-amber", r: 10, size: 30 });
+    s += take(2, ic2, "还没定的是类型系统，不是有没有用", "描述内存的 placement，每个 operator 都得为它写规则。");
+    return s;
+  }
+});
+
+/* The narration states numbers too: check each against the value computed above. */
+(function checkNarration() {
+  const step = (id, k) => SCENES.find(x => x.id === id).steps[k];
+  const num = t => new RegExp("(^|[^\\d.])" + String(t).replace(/\./g, "\\.") + "(?![\\d]|\\.\\d)");
+  const need = [
+    ["shard", 0, [String(WROWS[0]), String(R), String(CH[0])]],
+    ["batched", 0, [String(WROWS[0]), String(WROWS[1]), String(CH[0]), String(CH[1])]],
+    ["batched", 2, [String(LOC)]],
+    ["permute", 0, [String(LOC)]],
+    ["permute", 1, [String(CH[0]), String(LOC)]],
+    ["cost", 1, [nf(MEM)]],
+    ["flat", 0, [String(WROWS[0]), String(WROWS[1]), String(WROWS[2])]],
+    ["flat", 1, [String(R), String(EVEN)]],
+    ["block", 1, [String(BLK), String(NB)]],
+    ["block", 2, [...ECUT.map(String), String(BLK), String(SPLITB.length), String(NB)]],
+    ["bits", 0, [String(BLK), String(BLK + BLK - 1), String(KEEP)]],
+    ["bits", 2, [nf1(BMAX), String(KEEP), nf1(AMAX), nf(RATIO)]],
+    ["bits", 3, [String(R)]],
+    ["ragged", 1, [...RCUT.map(String), String(BLK), ...UNITS.map(String)]],
+    ["ragged", 2, [String(NB), String(BLK), ...UNITS.map(String)]],
+    ["price", 2, [String(NB), String(R)]]
+  ];
+  const bad = [];
+  need.forEach(([id, k, ts]) => ts.forEach(t => { if (!num(t).test(step(id, k))) bad.push(id + ' ' + k + ': ' + t); }));
+  const claims = [
+    [WROWS.every(n => n % R === 0), 'shard-divides'],
+    [TOT % BLK === 0 && NB === 7, 'whole-blocks'],
+    [RM.length === TOT && WM.length === TOT, 'cells-count'],
+    [new Set(RM.map(wmi)).size === TOT, 'reorder-is-a-permutation'],
+    [SPLITB.length === 3 && SPLITB[0] === 1, 'three-split-blocks'],
+    [RCUT.every(c => c % BLK === 0), 'ragged-cuts-aligned'],
+    [UNITS.reduce((a, b) => a + b, 0) === NB && RROWS.reduce((a, b) => a + b, 0) === TOT, 'units-sum'],
+    [AMAX < BMAX && RMAX.indexOf(BMAX) >= KEEP, 'split-block-max'],
+    [Math.abs(MEM - 4.5) < 1e-9, 'memory-traffic'],
+    [Math.abs(PCT[R - 1] * 2 - PCT[0]) < 1e-9, 'last-rank-holds-half'],
+    [bx(TOT - 1) + CELL < 1180 && dstX(NW - 1) + WROWS[NW - 1] * CP < 1180, 'bar-fits'],
+    [CX(R - 1) + CW < 1180 && BX0 + COUT * SC + 110 < 1180, 'columns-fit']
+  ];
+  claims.forEach(([ok, what]) => { if (!ok) bad.push('claim: ' + what); });
+  if (bad.length) { if (typeof window === "undefined") throw new Error('narration disagrees: ' + bad.join('; ')); else console.error('narration disagrees', bad); }
 })();
 
 return SCENES;
