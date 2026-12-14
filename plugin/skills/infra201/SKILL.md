@@ -75,7 +75,7 @@ Rules learned so far:
 - Every episode is a narrated talk with voice and music; an interactive page is only a companion.
 - English is voiced by edge `en-US-AndrewMultilingualNeural`; Kokoro `af_bella` sounded flat and sleepy, and every episode was re-voiced.
 - Every chapter (topic) opens with an overview: one page per question, about 30 seconds each, that states the answer on one of the episode's scenes, with several animation steps if it needs them; the reader zooms in to watch that place in the episode (`sources/topics/<topic>.json` → `topics/<topic>/`).
-- No filler about the talk itself: no "this episode asks one question", "in this chapter", "to answer it, we…", "the next episode…". The opening states the question; every sentence after it says something about the problem.
+- No filler about the talk itself: no "this episode asks one question", "in this chapter", "N questions in all", "zoom in to watch the full episode", "to answer it, we…", "the next episode…". An overview opens by reading its questions. The opening states the question; every sentence after it says something about the problem.
 - The site's colors are its own, warm paper by day and a chalkboard by night (`assets/theme.css`, inlined into every page by `scripts/theme.py` from each `build.py`); never pure black and white.
 - Music is for studying, and varies: every visit picks one of the study loops in `assets/music/` at random. To add a loop, add a style to `$AT/scripts/make_music.py`, render it to `assets/music/<style>.m4a`, check it with `levels.py`, and re-run `python3 scripts/theme.py` over every page.
 - English and Chinese are separate sites: `index.html` and `zh/index.html`, and a Chinese page links only to Chinese pages.
@@ -96,7 +96,7 @@ To build several episodes at once, give each worker `sources/BRIEF-episodes.md` 
 
 Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **one page per question**, in reading order. Each page is one scene of the episode, one with a picture that carries the answer, played step by step with the overview's own short narration, one line per step, about 30 seconds in all. The page's title is the question; zoom in jumps to that scene in the full episode (`episodes/<slug>/#<scene>`). It uses the same player as an episode: voice, subtitles, music.
 
-- Its source is `sources/topics/<topic>.json`; `sources/BRIEF-topics.md` says how to write it, and `scripts/topic.py`'s docstring gives the format. Per episode: the scene id and one spoken line per step of that scene, at most 4 steps and about 60 words (`topic.py` stops past 4 steps or 75 words, and when the lines don't match the scene's step count). `topic.py` adds the opening scene (the chapter and its questions).
+- Its source is `sources/topics/<topic>.json`; `sources/BRIEF-topics.md` says how to write it, and `scripts/topic.py`'s docstring gives the format. Per episode: the scene id and one spoken line per step of that scene, at most 4 steps and about 60 words (`topic.py` stops past 4 steps or 75 words, and when the lines don't match the scene's step count). `topic.py` adds the opening scene: the chapter's questions, read aloud one per step, and nothing else.
 - `poster` in the spec names the chapter whose page is drawn, at its last step, beside the questions on the home page: pick one with a clear picture.
 - Build, voice and score it like an episode:
   ```bash

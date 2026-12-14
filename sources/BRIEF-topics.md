@@ -1,6 +1,6 @@
 # Brief: a chapter's overview (for parallel workers)
 
-Each topic (chapter) of Infra 201 opens with an overview: **one page per question**, about 30 seconds each. A page is one real scene of the episode, a scene with a picture, played step by step, and what you write is spoken over each step (and shown as subtitles). The page's title is the episode's question (its title in `episodes.json`); the reader can zoom in to jump to that scene in the full episode. `scripts/topic.py` adds the opening scene, so don't write it.
+Each topic (chapter) of Infra 201 opens with an overview: **one page per question**, about 30 seconds each. A page is one real scene of the episode, a scene with a picture, played step by step, and what you write is spoken over each step (and shown as subtitles). The page's title is the episode's question (its title in `episodes.json`); the reader can zoom in to jump to that scene in the full episode. `scripts/topic.py` adds the opening scene, which reads the questions aloud, so don't write it.
 
 ## Read first
 

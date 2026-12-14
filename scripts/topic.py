@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a topic's overview: one narrated animation that answers every question of the topic in turn,
-with the episodes' own pictures, and lets the reader zoom in on any picture to watch that episode.
+with the episodes' own pictures, and lets the reader zoom in to watch that episode.
 
   python3 scripts/topic.py build <topic> [<topic> ...]   # sources/topics/<topic>.json -> topics/<topic>/index.html, zh/index.html, poster.png
   python3 scripts/topic.py build --all
@@ -24,7 +24,6 @@ so the pictures are exactly the episode's: when an episode's scenes change, rebu
 
 Spec (sources/topics/<topic>.json):
   {"title": "...", "title_zh": "...", "lede": "...", "lede_zh": "...",
-   ["intro": "...", "intro_zh": "...",]          # spoken on the opening scene; a default is made from the title
    ["poster": chapter,]                           # whose page is drawn on the home page (its last step); default 0
    "chapters": [{"slug": "...", "label": "...", "label_zh": "...",
                  "scene": "<scene id>",           # one scene of the episode, shown with all its steps
@@ -39,14 +38,10 @@ CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacO
 UI = {
     "en": {"kicker": "INFRA 201 · OVERVIEW", "play": "Play the overview", "q": "QUESTION {n} OF {N}",
            "zoom": "Zoom in", "zoom_title": "Zoom in: watch this part in the full episode",
-           "kind": "Overview",
-           "intro": "{t}, in {N} questions. Each is answered with pictures from its own episode; zoom in on any picture to watch that episode in full.",
-           "intro1": "{t}, in one question, answered with pictures from its episode; zoom in on any picture to watch it in full."},
+           "kind": "Overview",},
     "zh": {"kicker": "INFRA 201 · 速览", "play": "播放速览", "q": "第 {n} 个问题 · 共 {N} 个",
            "zoom": "放大", "zoom_title": "放大：在完整的一集里看这一段",
-           "kind": "速览",
-           "intro": "{t}，一共 {N} 个问题。每个问题都用它那一集里的画面来回答；在任何一个画面上放大，就能看完整的一集。",
-           "intro1": "{t}：一个问题，用那一集里的画面来回答；在任何一个画面上放大，就能看完整的一集。"},
+           "kind": "速览",},
 }
 
 CSS = """
@@ -122,12 +117,17 @@ function openCard(kicker, tlines, qs, play) {
   const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
     `<path d="M104 469v24l20-12z" class="c-paper"/>`;
   s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
-  const gap = Math.min(78, 430 / Math.max(1, qs.length));
-  let y = 120 + Math.max(0, (430 - gap * qs.length) / 2);
+  // lay the questions out by their line count; shrink the type if they don't fit in the column
+  const lines = qs.map(q => (Array.isArray(q) ? q.length : 1));
+  let size = 23;
+  const height = sz => lines.reduce((h, n) => h + n * sz * 1.25, 0) + (qs.length - 1) * sz * 0.9;
+  while (size > 16 && height(size) > 480) size -= 1;
+  let y = 100 + Math.max(0, (480 - height(size)) / 2);
   qs.forEach((q, i) => {
-    s += T(650, y + 22, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: 0, d: 0.35 + i * 0.08 });
-    s += T(694, y + 22, q, { size: 19, lh: 1.3, col: "ink2", s: 0, d: 0.35 + i * 0.08, fx: "rise" });
-    y += gap;
+    // question i comes up as it is read (step i), so the reader hears and sees each question
+    s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35 });
+    s += T(694, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise" });
+    y += lines[i] * size * 1.25 + size * 0.9;
   });
   return s;
 }
@@ -229,10 +229,17 @@ def build(topic, poster=True):
         L.append(FRAME_JS)
 
         qtitle = lambda c: (eps[c["slug"]]["title_zh"] if z else eps[c["slug"]]["title"])
-        intro = spec.get("intro_zh" if z else "intro") or (ui["intro"] if N > 1 else ui["intro1"]).format(t=title, N=N)
+        # the opening reads the chapter's questions, one step each, and says nothing about the overview itself
+        reads = [qtitle(c) for c in spec["chapters"]]
         # wrap counts two columns per Chinese character. Keep the complete question.
-        qs = [wrap(qtitle(c), 42 if z else 40, z) for c in spec["chapters"]]
-        L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js([intro])},\n'
+        def keep_punct(ls):   # a line may not start with closing punctuation: pull it up onto the line before
+            ls = [ls] if isinstance(ls, str) else list(ls)
+            for j in range(len(ls) - 1, 0, -1):
+                while ls[j] and ls[j][0] in "？?。，、：；！!）)":
+                    ls[j - 1] += ls[j][0]; ls[j] = ls[j][1:]
+            return [l for l in ls if l.strip()]
+        qs = [keep_punct(wrap(qtitle(c), 34, z)) for c in spec["chapters"]]
+        L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js(reads)},\n'
                  f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 18 if z else 17, z))}, {esc_js(qs)}, {esc_js(ui["play"])}); }}\n}});')
         for i, c in enumerate(spec["chapters"]):
             q = qtitle(c)

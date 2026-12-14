@@ -338,6 +338,17 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  const url = p.slice(0, i + 1) + "assets/music/" + T[Math.floor(Math.random() * T.length)];
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -383,17 +394,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  const url = p.slice(0, i + 1) + "assets/music/" + T[Math.floor(Math.random() * T.length)];
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -3065,20 +3065,25 @@ function openCard(kicker, tlines, qs, play) {
   const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
     `<path d="M104 469v24l20-12z" class="c-paper"/>`;
   s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
-  const gap = Math.min(78, 430 / Math.max(1, qs.length));
-  let y = 120 + Math.max(0, (430 - gap * qs.length) / 2);
+  // lay the questions out by their line count; shrink the type if they don't fit in the column
+  const lines = qs.map(q => (Array.isArray(q) ? q.length : 1));
+  let size = 23;
+  const height = sz => lines.reduce((h, n) => h + n * sz * 1.25, 0) + (qs.length - 1) * sz * 0.9;
+  while (size > 16 && height(size) > 480) size -= 1;
+  let y = 100 + Math.max(0, (480 - height(size)) / 2);
   qs.forEach((q, i) => {
-    s += T(650, y + 22, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: 0, d: 0.35 + i * 0.08 });
-    s += T(694, y + 22, q, { size: 19, lh: 1.3, col: "ink2", s: 0, d: 0.35 + i * 0.08, fx: "rise" });
-    y += gap;
+    // question i comes up as it is read (step i), so the reader hears and sees each question
+    s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35 });
+    s += T(694, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise" });
+    y += lines[i] * size * 1.25 + size * 0.9;
   });
   return s;
 }
 
 scene({
   id: "start", act: 0, title: "Parallelism and communication",
-  steps: ["Parallelism and communication, in 6 questions. Each is answered with pictures from its own episode; zoom in on any picture to watch that episode in full."],
-  svg() { return openCard("INFRA 201 · OVERVIEW", ["Parallelism and", "communication"], [["PCIe, NVLink, RDMA: what does each", "connect, and which one is the", "bottleneck?"], ["Prefill and decode on separate GPUs: how", "do you choose tensor, data and expert", "parallel sizes for each?"], ["A step is slow and one GPU is behind: is", "it tensor or expert parallelism?"], ["FSDP already shards every weight evenly.", "Why ask for an uneven one?"], ["Why can smaller shards save zero bytes", "in an all-gather?"], ["How can a GPU that owns half a sequence", "attend to all of it?"]], "Play the overview"); }
+  steps: ["PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?", "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?", "A step is slow and one GPU is behind: is it tensor or expert parallelism?", "FSDP already shards every weight evenly. Why ask for an uneven one?", "Why can smaller shards save zero bytes in an all-gather?", "How can a GPU that owns half a sequence attend to all of it?"],
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["Parallelism and", "communication"], [["PCIe, NVLink, RDMA: what does each", "connect, and which one is the", "bottleneck?"], ["Prefill and decode on separate", "GPUs: how do you choose tensor,", "data and expert parallel sizes for", "each?"], ["A step is slow and one GPU is", "behind: is it tensor or expert", "parallelism?"], ["FSDP already shards every weight", "evenly. Why ask for an uneven one?"], ["Why can smaller shards save zero", "bytes in an all-gather?"], ["How can a GPU that owns half a", "sequence attend to all of it?"]], "Play the overview"); }
 });
 scene({
   id: "q1", act: 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
