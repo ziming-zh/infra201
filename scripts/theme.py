@@ -7,13 +7,18 @@ CSS = pathlib.Path(__file__).resolve().parent.parent / "assets" / "theme.css"
 A, B = "<style id=\"infra201-theme\">", "</style><!-- /infra201 theme -->"
 TRACKS = sorted(f.name for f in (CSS.parent / "music").glob("*.m4a"))
 MUSIC_JS = """<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random */
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
 function infra201Music(own) {
   const T = %s, p = location.pathname;
   own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
   const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
   if (i < 0 || !T.length) return fetch(own);
-  const url = p.slice(0, i + 1) + "assets/music/" + T[Math.floor(Math.random() * T.length)];
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
   return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
 }
 </script>"""
