@@ -146,7 +146,7 @@ function gauge(o = {}) {
 scene({
   id: "start", act: 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
   steps: [
-    "This episode asks two questions. A GPU cluster moves data over PCIe, over NVLink and over an RDMA network. What does each of them connect, and which one limits how fast the data moves? To answer, we follow one transfer through a small cluster."
+    "A GPU cluster moves data over PCIe, over NVLink and over an RDMA network. What does each of them connect, and which one limits how fast the data moves?"
   ],
   svg() {
     let s = "";

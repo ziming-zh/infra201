@@ -86,7 +86,7 @@ const BARX = (x0, k) => x0 + k * 24, PB = 380, PH = 170;
 scene({
   id: "start", act: 0, title: "If the reward comes only at the end, must the gradient flow back through the environment?",
   steps: [
-    "This episode asks one question. An agent trained with reinforcement learning often gets its reward only when a task is finished. Does the gradient then have to flow back through the environment, through every tool the agent used, to reach its first step?"
+    "An agent trained with reinforcement learning often gets its reward only when a task is finished. Does the gradient then have to flow back through the environment, through every tool the agent used, to reach its first step?"
   ],
   svg() {
     let s = "";

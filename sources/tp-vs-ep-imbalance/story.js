@@ -225,7 +225,7 @@ const colTot = (g, n, o = {}) => T(COLX[g] + CW / 2, segY(0, n) - 12, String(n),
 scene({
   id: "start", act: 0, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
   steps: [
-    "This episode asks one question. A step of a training or inference job is slow, and the trace shows one GPU finishing late while the others wait. The model uses both tensor parallelism and expert parallelism. Which one is unbalanced, and how can you tell from measurements?"
+    "A step of a training or inference job is slow, and the trace shows one GPU finishing late while the others wait. The model uses both tensor parallelism and expert parallelism. Which one is unbalanced, and how can you tell from measurements?"
   ],
   svg() {
     let s = "";

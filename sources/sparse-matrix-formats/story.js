@@ -115,7 +115,7 @@ const slotHead = o => header(k => String(k), o);
 scene({
   id: "start", act: 0, title: "What does each sparse matrix format trade off?",
   steps: [
-    "This episode asks one question. A sparse matrix can be stored as COO, CSR, ELL, in blocks, and in many other formats. What does each one give up for what it gains? To answer it, we'll store one small matrix in each format, and measure what each one costs."
+    "A sparse matrix can be stored as COO, CSR, ELL, in blocks, and in many other formats. What does each one give up for what it gains?"
   ],
   svg() {
     let s = "";

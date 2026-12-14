@@ -62,7 +62,7 @@ const scaleBox = (x, y, label, v, k, o = {}) => B(x, y, 360, 90, label, { k, siz
 scene({
   id: "start", act: 0, title: "Can the batch change how NVFP4 quantizes a request?",
   steps: [
-    "This episode asks one question. When an NVFP4 model quantizes the activations of your request, can the other requests in the same batch change the result? To answer it, we first need to see how NVFP4 stores a single number."
+    "When an NVFP4 model quantizes the activations of your request, can the other requests in the same batch change the result?"
   ],
   svg() {
     let s = "";

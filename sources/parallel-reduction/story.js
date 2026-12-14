@@ -106,7 +106,7 @@ const SLOT_Y = 300;
 scene({
   id: "start", act: 0, title: "How do you cut the syncs and memory traffic of a parallel sum on a GPU?",
   steps: [
-    "This episode asks one question. Summing an array is the simplest parallel job on a GPU, and the naive way to do it stops at a barrier after every step and writes tens of thousands of partial sums. How do you cut those syncs, and that memory traffic? To answer it, we'll follow one sum from a naive kernel to a fast one."
+    "Summing an array is the simplest parallel job on a GPU, and the naive way to do it stops at a barrier after every step and writes tens of thousands of partial sums. How do you cut those syncs, and that memory traffic?"
   ],
   svg() {
     let s = "";

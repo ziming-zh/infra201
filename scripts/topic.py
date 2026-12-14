@@ -11,13 +11,13 @@ and make_music.py work on it as on an episode:
   python3 $AT/scripts/make_voice.py --page topics/<topic>/index.html --engine edge --voice en-US-AndrewMultilingualNeural --rate 0 --say sources/topics/say/<topic>.en.json
   python3 $AT/scripts/make_voice.py --page topics/<topic>/index.html --lang zh --say sources/topics/say/<topic>.zh.json
 (build writes those two say files: the union of the episodes' own say.json, so don't edit them; fix the episode's)
-  python3 $AT/scripts/make_music.py --style <style> --out topics/<topic>/music.m4a
+  python3 $AT/scripts/make_music.py --style study --out topics/<topic>/music.m4a
 
 Its scenes, in order:
   start               the topic and the list of its questions, with the Play button
-  practice-q<n>       a card that asks question n (the episode's title); zoom in goes to the episode's start
-  q<n>-<j>            frame j of question n: one real scene of the episode, drawn up to one step, narrated by the
-                      frame's "say"; zoom in goes to that scene in the episode (episodes/<slug>/#<scene>)
+  q<n>                question n on one page: the episode scene with a picture that carries the answer, played
+                      step by step with the overview's own short narration, one line per step, about 30 s in all;
+                      the scene's title is the question, and zoom in goes to that scene in the episode
 
 The page loads each episode's story code (English from episodes/<slug>/index.html, Chinese from its zh/ page),
 so the pictures are exactly the episode's: when an episode's scenes change, rebuild its topic and re-voice it.
@@ -25,10 +25,10 @@ so the pictures are exactly the episode's: when an episode's scenes change, rebu
 Spec (sources/topics/<topic>.json):
   {"title": "...", "title_zh": "...", "lede": "...", "lede_zh": "...",
    ["intro": "...", "intro_zh": "...",]          # spoken on the opening scene; a default is made from the title
-   ["poster": [chapter, frame],]                  # the frame shown on the home page; default: first chapter's last frame
+   ["poster": chapter,]                           # whose page is drawn on the home page (its last step); default 0
    "chapters": [{"slug": "...", "label": "...", "label_zh": "...",
-                 "frames": [{"scene": "<scene id>", "step": 1, "title": "...", "title_zh": "...",
-                             "say": "...", "say_zh": "..."}]}]}
+                 "scene": "<scene id>",           # one scene of the episode, shown with all its steps
+                 "steps": ["...", ...], "steps_zh": ["...", ...]}]}   # one line per step of that scene
 """
 import html, json, os, pathlib, re, subprocess, sys, tempfile, shutil
 
@@ -39,12 +39,12 @@ CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacO
 UI = {
     "en": {"kicker": "INFRA 201 · OVERVIEW", "play": "Play the overview", "q": "QUESTION {n} OF {N}",
            "zoom": "Zoom in", "zoom_title": "Zoom in: watch this part in the full episode",
-           "card_hint": "Zoom in for the full episode", "say_q": "Question {n}. {t}", "kind": "Overview",
+           "kind": "Overview",
            "intro": "{t}, in {N} questions. Each is answered with pictures from its own episode; zoom in on any picture to watch that episode in full.",
            "intro1": "{t}, in one question, answered with pictures from its episode; zoom in on any picture to watch it in full."},
     "zh": {"kicker": "INFRA 201 · 速览", "play": "播放速览", "q": "第 {n} 个问题 · 共 {N} 个",
            "zoom": "放大", "zoom_title": "放大：在完整的一集里看这一段",
-           "card_hint": "放大，看完整的一集", "say_q": "第 {n} 个问题：{t}", "kind": "速览",
+           "kind": "速览",
            "intro": "{t}，一共 {N} 个问题。每个问题都用它那一集里的画面来回答；在任何一个画面上放大，就能看完整的一集。",
            "intro1": "{t}：一个问题，用那一集里的画面来回答；在任何一个画面上放大，就能看完整的一集。"},
 }
@@ -114,15 +114,6 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
-}
-function qCard(n, N, lines, kicker, hint) {
-  let s = "";
-  s += T(600, 450, String(n + 1), { f: "disp", size: 400, w: 800, a: "middle", st: "fill:var(--line);fill-opacity:.5", s: 0, fx: "pop", tt: 1.6 });
-  s += T(600, 150, kicker, { f: "mono", size: 15, a: "middle", col: "blue-ink", ls: 1.6, s: 0, d: 0.15 });
-  const y = 292 - (lines.length - 1) * 27;
-  s += T(600, y, lines, { f: "disp", size: 46, w: 750, lh: 1.17, a: "middle", s: 0, d: 0.3, fx: "rise" });
-  s += T(600, y + (lines.length - 1) * 54 + 78, hint, { size: 19, a: "middle", col: "ink3", s: 0, d: 0.9 });
-  return s;
 }
 function openCard(kicker, tlines, qs, play) {
   let s = "";
@@ -199,6 +190,10 @@ def merge_say(topic, spec):
 def build(topic, poster=True):
     spec = json.loads((ROOT / "sources" / "topics" / f"{topic}.json").read_text(encoding="utf-8"))
     merge_say(topic, spec)
+    for c in spec["chapters"]:   # one page per question, about 30 s: at most 4 steps and ~70 words
+        words = sum(len(x.split()) for x in c["steps"])
+        assert len(c["steps"]) == len(c["steps_zh"]) <= 4 and words <= 75, \
+            f"{topic}/{c['slug']}: {len(c['steps'])} steps, {words} words; keep <= 4 steps, <= 75 words"
     eps = episodes()
     N = len(spec["chapters"])
     for lang in ("en", "zh"):
@@ -220,9 +215,12 @@ def build(topic, poster=True):
         for c in spec["chapters"]:
             story = section(page_of(c["slug"]), STORY_A, STORY_B)[len(STORY_A):]
             ids = set(re.findall(r'id: "([^"]+)", act:', story))
-            for f in c["frames"]:
-                if f["scene"] not in ids:
-                    sys.exit(f"{topic}: {c['slug']} has no scene {f['scene']!r}")
+            if c["scene"] not in ids:
+                sys.exit(f"{topic}: {c['slug']} has no scene {c['scene']!r}")
+            m = re.search(r'id: "%s", act: \d+, title: "(?:[^"\\]|\\.)*",\s*steps: \[(.*?)\],\n\s*svg\(\)' % re.escape(c["scene"]), story, re.S)
+            n = len(re.findall(r'"(?:[^"\\]|\\.)*"', m.group(1)))
+            if n != len(c["steps"]):
+                sys.exit(f"{topic}: {c['slug']}#{c['scene']} has {n} steps; the spec narrates {len(c['steps'])}")
             # the voice and scene scripts find scenes by `id: "x", act: N, ...`; hide the episodes' own scenes from them
             story = re.sub(r'(\bid: "[^"]+"), act:', r'\1, act :', story)
             story = re.sub(r"\bscene\(\{", "scene( {", story)
@@ -235,20 +233,13 @@ def build(topic, poster=True):
         # wrap counts two columns per Chinese character. Keep the complete question.
         qs = [wrap(qtitle(c), 42 if z else 40, z) for c in spec["chapters"]]
         L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js([intro])},\n'
-                 f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 22 if z else 26, z))}, {esc_js(qs)}, {esc_js(ui["play"])}); }}\n}});')
+                 f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 18 if z else 17, z))}, {esc_js(qs)}, {esc_js(ui["play"])}); }}\n}});')
         for i, c in enumerate(spec["chapters"]):
             q = qtitle(c)
-            ep = f"{ep_root}{c['slug']}/{sub}"
-            zoom[f"practice-q{i + 1}"] = ep
-            L.append(f'scene({{\n  id: "practice-q{i + 1}", act: {i}, title: {esc_js(q)},\n'
-                     f'  steps: {esc_js([ui["say_q"].format(n=i + 1, t=q)])},\n'
-                     f'  svg() {{ return qCard({i}, {N}, {esc_js(wrap(q, 26 if z else 40, z))}, {esc_js(ui["q"].format(n=i + 1, N=N))}, {esc_js(ui["card_hint"] + " ⤢")}); }}\n}});')
-            for j, f in enumerate(c["frames"]):
-                sid = f"q{i + 1}-{j + 1}"
-                zoom[sid] = f"{ep}#{f['scene']}"
-                L.append(f'scene({{\n  id: "{sid}", act: {i}, title: {esc_js(f["title_zh"] if z else f["title"])},\n'
-                         f'  steps: {esc_js([f["say_zh"] if z else f["say"]])},\n'
-                         f'  svg() {{ return zoomFrame({i}, {esc_js(f["scene"])}, {int(f["step"])}); }}\n}});')
+            zoom[f"q{i + 1}"] = f"{ep_root}{c['slug']}/{sub}#{c['scene']}"
+            L.append(f'scene({{\n  id: "q{i + 1}", act: {i}, title: {esc_js(q)},\n'
+                     f'  steps: {esc_js(c["steps_zh"] if z else c["steps"])},\n'
+                     f'  svg() {{ return SRC[{i}].find(s => s.id === {esc_js(c["scene"])}).svg(); }}\n}});')
         L.append(f"const ZOOM = {esc_js(zoom)};\n\n")
         story = "\n".join(L)
 
@@ -278,15 +269,17 @@ def build(topic, poster=True):
         out.write_text(s, encoding="utf-8")
         print("wrote", out.relative_to(ROOT))
         if poster:
-            ci, fi = spec.get("poster", [0, len(spec["chapters"][0]["frames"]) - 1])
-            make_poster(out, f"q{ci + 1}-{fi + 1}", out.parent / "poster.png")
-            make_poster(out, f"q{ci + 1}-{fi + 1}", out.parent / "poster-dark.png", "dark")
+            ci = spec.get("poster", 0)
+            make_poster(out, f"q{ci + 1}", out.parent / "poster.png")
+            make_poster(out, f"q{ci + 1}", out.parent / "poster-dark.png", "dark")
 
 
 def make_poster(page, sid, dest, theme="light"):
-    """draw one scene of the overview, fully on screen, to a PNG for the home page (light or dark theme)"""
+    """draw one scene of the overview at its last step, to a PNG for the home page (light or dark theme)"""
     src = page.read_text(encoding="utf-8")
     style = re.search(r"<style>(.*?)</style>", src, re.S).group(1)
+    theme_css = re.search(r'<style id="infra201-theme">(.*?)</style>', src, re.S)
+    style += theme_css.group(1) if theme_css else ""
     links = "\n".join(re.findall(r'<link[^>]+fonts[^>]+>', src))
     story = re.search(r'<script>\s*"use strict";(.*?)' + re.escape(STORY_B), src, re.S).group(1)
     doc = f"""<!doctype html><html data-theme="{theme}"><head><meta charset="utf-8">{links}<style>{style}
@@ -296,9 +289,10 @@ html,body{{margin:0;background:var(--paper);width:1200px;height:675px;overflow:h
 const sc = SCENES.find(s => s.id === {json.dumps(sid)});
 const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 1200 675"); svg.setAttribute("class", "active");
 svg.innerHTML = `<g class="cam stage">${{sc.svg()}}</g>`;
+const K = sc.steps.length - 1;
 svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {{ const d = el.dataset;
-  if (d.s != null || d.x != null) {{ el.classList.add("anim"); if ((d.s == null || +d.s <= 0) && (d.x == null || 0 < +d.x)) el.classList.add("on"); }}
-  if (d.m != null && 0 >= +d.m) el.classList.add("moved");
+  if (d.s != null || d.x != null) {{ el.classList.add("anim"); if ((d.s == null || +d.s <= K) && (d.x == null || K < +d.x)) el.classList.add("on"); }}
+  if (d.m != null && K >= +d.m) el.classList.add("moved");
   if (d.count != null) el.textContent = d.fmt.replace("{{}}", Number(d.count).toLocaleString("en-US", {{ minimumFractionDigits: +(d.dec || 0), maximumFractionDigits: +(d.dec || 0) }}));
   if (d.type != null && el._full) el.textContent = el._full;
 }});

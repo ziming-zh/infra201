@@ -52,9 +52,9 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
    python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --lang zh [--say sources/<slug>/zh/say.json]
    ```
    When a voice mispronounces a term, add `[regex, replacement]` pairs to `sources/<slug>/say.json` (English) or `sources/<slug>/zh/say.json` (Chinese), and pass that file with `--say` on every run in that language (the clip cache keys on the spoken text, so one run without it remakes those clips wrong). Spell Greek letters, symbols and code identifiers as words (`["λ", "lambda"]`, `["__syncthreads", "sync threads"]`). The service drops requests now and then: `make_voice.py` retries, keeps every clip it made, and lists the clips that still got no audio. Run it again until none are listed; a sentence that fails on every run needs rewording (then change the Chinese narration and the story's number check to match). Re-run both languages after every narration change. edge-tts uses Microsoft's read-aloud service, which is not an officially licensed API; it suits public narration only.
-6. **Music.** Pick a style that fits the episode, and vary it across episodes: `python3 $AT/scripts/make_music.py --list` lists them (calm, bright, deep, pulse, dusk). Then:
+6. **Music.** Every Infra 201 page uses the `study` style, an unhurried, warm loop for learning (the user chose it over the varied styles). Then:
    ```bash
-   python3 $AT/scripts/make_music.py --style <style> --out episodes/<slug>/music.m4a
+   python3 $AT/scripts/make_music.py --style study --out episodes/<slug>/music.m4a
    python3 $AT/scripts/levels.py episodes/<slug>/music.m4a episodes/<slug>/voice/start-0.m4a
    ```
    The music should sit about 15 dB(A) under the voice while it speaks and about 9 between clips. Record the style with `--music` when registering.
@@ -74,7 +74,9 @@ Rules learned so far:
 - English is the default page; Chinese is a rewritten version, not a translation.
 - Every episode is a narrated talk with voice and music; an interactive page is only a companion.
 - English is voiced by edge `en-US-AndrewMultilingualNeural`; Kokoro `af_bella` sounded flat and sleepy, and every episode was re-voiced.
-- Every chapter (topic) opens with an overview: one narrated animation that answers all its questions with the episodes' own pictures, and lets the reader zoom in on any picture to watch that place in the episode (`sources/topics/<topic>.json` → `topics/<topic>/`). Each episode's part ends on its answer.
+- Every chapter (topic) opens with an overview: one page per question, about 30 seconds each, that states the answer on one of the episode's scenes, with several animation steps if it needs them; the reader zooms in to watch that place in the episode (`sources/topics/<topic>.json` → `topics/<topic>/`).
+- No filler about the talk itself: no "this episode asks one question", "in this chapter", "to answer it, we…", "the next episode…". The opening states the question; every sentence after it says something about the problem.
+- The site's colors are its own, warm paper by day and a chalkboard by night (`assets/theme.css`, inlined into every page by `scripts/theme.py` from each `build.py`); never pure black and white.
 - English and Chinese are separate sites: `index.html` and `zh/index.html`, and a Chinese page links only to Chinese pages.
 - A chapter's poster on the home page shows its questions as text a reader can read at a glance; the picture only illustrates.
 
@@ -91,21 +93,21 @@ To build several episodes at once, give each worker `sources/BRIEF-episodes.md` 
 
 ## 6. The chapter's overview
 
-Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **one narrated animation that answers every question of the chapter**, in reading order, with the episodes' own pictures. The reader watches it first, then zooms in on any picture to jump to that scene in the full episode (`episodes/<slug>/#<scene>`, and the episode's start from a question card). It uses the same player as an episode: voice, subtitles, music.
+Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **one page per question**, in reading order. Each page is one scene of the episode, one with a picture that carries the answer, played step by step with the overview's own short narration, one line per step, about 30 seconds in all. The page's title is the question; zoom in jumps to that scene in the full episode (`episodes/<slug>/#<scene>`). It uses the same player as an episode: voice, subtitles, music.
 
-- Its source is `sources/topics/<topic>.json`; `sources/BRIEF-topics.md` says how to write it, and `scripts/topic.py`'s docstring gives the format. Per episode: 4–7 frames (a scene drawn up to one step), each with a title and one or two spoken sentences; the last frame of each episode is its answer. `topic.py` adds the opening scene (the chapter and its questions) and a card that asks each question.
-- `poster` in the spec names the frame drawn beside the questions on the home page: pick one with a clear picture, not a text slide.
+- Its source is `sources/topics/<topic>.json`; `sources/BRIEF-topics.md` says how to write it, and `scripts/topic.py`'s docstring gives the format. Per episode: the scene id and one spoken line per step of that scene, at most 4 steps and about 60 words (`topic.py` stops past 4 steps or 75 words, and when the lines don't match the scene's step count). `topic.py` adds the opening scene (the chapter and its questions).
+- `poster` in the spec names the chapter whose page is drawn, at its last step, beside the questions on the home page: pick one with a clear picture.
 - Build, voice and score it like an episode:
   ```bash
   python3 scripts/topic.py build <topic>          # both languages, the posters, and sources/topics/say/<topic>.{en,zh}.json
   python3 $AT/scripts/make_voice.py --page topics/<topic>/index.html --engine edge --voice en-US-AndrewMultilingualNeural --rate 0 --say sources/topics/say/<topic>.en.json
   python3 $AT/scripts/make_voice.py --page topics/<topic>/index.html --lang zh --say sources/topics/say/<topic>.zh.json
-  python3 $AT/scripts/make_music.py --style <style> --out topics/<topic>/music.m4a   # once per topic
+  python3 $AT/scripts/make_music.py --style study --out topics/<topic>/music.m4a   # once per topic
   python3 $AT/scripts/check_scenes.py topics/<topic>/index.html topics/<topic>/zh/index.html
   ```
   The say files are the union of the episodes' own `say.json`: fix a pronunciation in the episode, then rebuild the topic.
 - When you add an episode, add its chapter to the topic's spec where it reads best, rebuild, and re-voice the topic (unchanged sentences keep their clips).
-- When an episode's scenes or stage text change, rebuild its topic (`topic.py` stops if a frame names a scene that no longer exists).
+- When an episode's scenes or stage text change, rebuild its topic (`topic.py` stops if a page names a scene that no longer exists or whose step count changed).
 - `catalog.py check` fails when an overview is missing an episode, isn't built, or lacks music or a clip for any scene.
 
 ## 7. Home pages

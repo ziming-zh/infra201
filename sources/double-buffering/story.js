@@ -102,7 +102,7 @@ const perTileBoxes = (y, f = () => ({})) => PTB.map(([t, sub, k], i) => B(150 + 
 scene({
   id: "start", act: 0, title: "When does double buffering hide memory latency, and when doesn't it?",
   steps: [
-    "This episode asks one question. Double buffering is a common way to hide memory latency in a GPU kernel. When does it actually hide it, and when doesn't it? To answer, we start from a loop that loads and computes in turn."
+    "Double buffering is a common way to hide memory latency in a GPU kernel. When does it actually hide it, and when doesn't it?"
   ],
   svg() {
     let s = "";

@@ -95,7 +95,7 @@ function blockScales(o = {}) {
 scene({
   id: "start", act: 0, title: "Same four bits: why is NVFP4 more precise than MXFP4?",
   steps: [
-    "MXFP4 and NVFP4 both store each value in the same four bits, yet NVFP4 is the more precise of the two. This episode asks why. To answer it, we start from those four bits."
+    "MXFP4 and NVFP4 both store each value in the same four bits. Why is NVFP4 the more precise of the two?"
   ],
   svg() {
     let s = "";

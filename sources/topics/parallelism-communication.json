@@ -1,379 +1,105 @@
 {
- "title": "Parallelism and communication",
- "title_zh": "并行与通信",
- "lede": "Follow data between GPUs, from the links and parallel layouts to the cost of uneven shards, padded messages and exchanging attention heads.",
- "lede_zh": "从 GPU 互连和并行方式讲到分片搬运，看看通信补齐占去多少空间，以及算注意力时怎样把按位置切换成按头切。",
- "poster": [0, 3],
- "chapters": [
-  {
-   "slug": "interconnects-pcie-nvlink-rdma",
-   "label": "PCIe, NVLink, RDMA",
-   "label_zh": "PCIe、NVLink、RDMA",
-   "frames": [
+  "title": "Parallelism and communication",
+  "title_zh": "并行与通信",
+  "lede": "Follow data between GPUs, from the links and parallel layouts to the cost of uneven shards, padded messages and exchanging attention heads.",
+  "lede_zh": "从 GPU 互连和并行方式讲到分片搬运，看看通信补齐占去多少空间，以及算注意力时怎样把按位置切换成按头切。",
+  "poster": 0,
+  "chapters": [
     {
-     "scene": "cluster",
-     "step": 2,
-     "title": "Eight GPUs must sum their gradients",
-     "title_zh": "8 块 GPU 要把梯度加起来",
-     "say": "Two nodes of four GPUs each hold 2 GB of gradients. Before the optimizer step they all-reduce them, and that moves data over every kind of link in the cluster.",
-     "say_zh": "两个节点、每节点 4 块 GPU，每块 GPU 有 2 GB 梯度。优化器更新之前要做 all-reduce，数据会经过集群里每一种链路。"
+      "slug": "interconnects-pcie-nvlink-rdma",
+      "label": "PCIe, NVLink, RDMA",
+      "label_zh": "PCIe、NVLink、RDMA",
+      "scene": "path",
+      "steps": [
+        "PCIe joins CPU, GPUs and network cards; NVLink joins GPUs in a node; RDMA joins nodes. The ring crosses all three.",
+        "It moves at its slowest hop: through one network card, 70 ms, against 7.8 over NVLink.",
+        "Even with rings sharing both cards, 35 ms: the network is the bottleneck."
+      ],
+      "steps_zh": [
+        "PCIe 连接 CPU、GPU 和网卡，NVLink 连接节点内的 GPU，RDMA 连接节点。这个环三种都要经过。",
+        "它的速度由最慢的一跳决定：经过一张网卡要 70 ms，NVLink 只要 7.8 ms。",
+        "几个环分摊两张网卡，也还要 35 ms：瓶颈是网络。"
+      ]
     },
     {
-     "scene": "pcie",
-     "step": 2,
-     "title": "PCIe joins the CPU to the GPUs and network cards",
-     "title_zh": "PCIe 把 CPU 连到 GPU 和网卡",
-     "say": "PCIe Gen5 x16 carries about 64 GB/s each way. With no other link, GPU-to-GPU data goes over PCIe too, through a shared switch or up through the CPU.",
-     "say_zh": "PCIe Gen5 x16 每个方向约 64 GB/s。没有别的链路时，GPU 之间的数据也走 PCIe：经过共用的 switch，或者绕上 CPU。"
+      "slug": "pd-disaggregation-parallelism",
+      "label": "Sizing prefill and decode",
+      "label_zh": "prefill 与 decode 的并行规模",
+      "scene": "bound",
+      "steps": [
+        "Prefill and decode read the same weights, and this GPU balances at 333 FLOPs per byte.",
+        "Prefill uses each weight for 3,000 prompt tokens: compute-bound, so it takes the smallest TP that meets the first-token target.",
+        "Decode does one FLOP per byte per sequence: memory-bound, so it takes a TP that leaves room for a big batch."
+      ],
+      "steps_zh": [
+        "prefill 和 decode 读的是同样的权重，这块 GPU 的平衡点是每字节 333 次运算。",
+        "prefill 每个权重要用于 3,000 个 prompt token：受限于算力，所以用满足首 token 目标的最小 TP。",
+        "decode 每条序列每字节只做一次运算：受限于显存，所以选给大 batch 留够空间的 TP。"
+      ]
     },
     {
-     "scene": "nvlink",
-     "step": 2,
-     "title": "NVLink joins GPUs directly, inside the node",
-     "title_zh": "NVLink 在节点内直连 GPU",
-     "say": "In the H100 generation NVLink gives each GPU about 450 GB/s each way, roughly 7× PCIe. But it ends at the edge of the node or NVLink domain.",
-     "say_zh": "H100 这一代的 NVLink 每块 GPU 每个方向约 450 GB/s，大约是 PCIe 的 7 倍。可它止于节点（或 NVLink 域）的边界。"
+      "slug": "tp-vs-ep-imbalance",
+      "label": "Which parallelism is slow",
+      "label_zh": "是哪种并行慢了",
+      "scene": "compare",
+      "steps": [
+        "Record compute, wait and tokens for every GPU, over several steps.",
+        "Under tensor parallelism the late GPU is GPU 2 every time: equal work, so it is a slow GPU.",
+        "Under expert parallelism the lag moves to whichever GPU got the most tokens: routing. Time per token confirms which."
+      ],
+      "steps_zh": [
+        "记下每块 GPU 在几个 step 里的计算时间、等待时间和 token 数。",
+        "张量并行里，落后的每次都是 GPU 2：工作量一样，所以是慢 GPU。",
+        "专家并行里，落后的总是收到 token 最多的那块：是路由问题。再比一比每 token 的时间就能确认。"
+      ]
     },
     {
-     "scene": "gdr",
-     "step": 2,
-     "title": "Between nodes: RDMA, with GPUDirect",
-     "title_zh": "节点之间：RDMA，加上 GPUDirect",
-     "say": "A 400 Gb/s RDMA card moves about 50 GB/s and writes straight into the other node's memory; GPUDirect RDMA reads and writes GPU memory without copies through the host.",
-     "say_zh": "400 Gb/s 的 RDMA 网卡约 50 GB/s，直接写进另一个节点的内存；GPUDirect RDMA 让网卡直接读写显存，不必经过主机内存中转。"
+      "slug": "ragged-sharding",
+      "label": "Ragged sharding",
+      "label_zh": "不均匀分片",
+      "scene": "ragged",
+      "steps": [
+        "FSDP copies a weight group in and out around its all-gather. One flat buffer avoids that, but equal cuts split quantization blocks.",
+        "So cut unevenly, at rows 8, 16 and 24: 2, 2, 2 and 1 blocks, each contiguous.",
+        "That is RaggedShard: shard a view whose row must not be cut.",
+        "Even sharding is a special case of it."
+      ],
+      "steps_zh": [
+        "FSDP 在 all-gather 前后要把一组权重各拷一次。一整块 buffer 就不用拷，可等分会切开量化 block。",
+        "那就不等分：在第 8、16、24 行下刀，分成 2、2、2、1 个 block，每份仍是连续的。",
+        "这就是 RaggedShard：在一个行不能被切开的视图上做切分。",
+        "均匀切分只是它的特例。"
+      ]
     },
     {
-     "scene": "ring",
-     "step": 3,
-     "title": "A ring all-reduce loads every link at once",
-     "title_zh": "ring all-reduce 同时压在每条链路上",
-     "say": "Each GPU sends 2(n−1)/n of its data: 3.5 GB here, over every link of the ring at the same time. So the time is set by the slowest link.",
-     "say_zh": "每块 GPU 要发出 2(n−1)/n 的数据，这里是 3.5 GB，环上每条链路同时在传。所以耗时由最慢的那条链路决定。"
+      "slug": "padded-all-gather",
+      "label": "All-gather padding",
+      "label_zh": "通信补齐",
+      "scene": "gather",
+      "steps": [
+        "The shards shrank to 80, 112 and 225 bytes, but this all-gather sends equal slots aligned to 32: the widest sets them all at 256.",
+        "So three slots take 768 bytes, the original size, and the savings are gone. Time encoding and transfer together."
+      ],
+      "steps_zh": [
+        "三片压到了 80、112 和 225 字节，可这里的 all-gather 用等长槽位、按 32 字节对齐：最宽那片让所有槽位都变成 256。",
+        "三个槽位就是 768 字节，跟原来一样大，省下的全没了。编解码和通信要放在一起计时。"
+      ]
     },
     {
-     "scene": "path",
-     "step": 2,
-     "title": "The network is the slowest hop",
-     "title_zh": "最慢的一跳是网络",
-     "say": "Laid on the hardware, the rings cross the network: 35 ms through the nodes' network cards, against 7.8 ms for the NVLink hops.",
-     "say_zh": "把环放到硬件上，它要穿过网络：经过各节点网卡要 35 ms，而 NVLink 那几跳只要 7.8 ms。"
-    },
-    {
-     "scene": "measure",
-     "step": 2,
-     "title": "Measure against that link's peak",
-     "title_zh": "拿那条链路的峰值来比",
-     "say": "Map the path with nvidia-smi topo -m, then compare NCCL's bus bandwidth with the bottleneck link: 81 GB/s is 81% of the 100 GB/s two cards give each node.",
-     "say_zh": "先用 nvidia-smi topo -m 看清路径，再把 NCCL 的 bus bandwidth 和瓶颈链路比：81 GB/s 是每节点两张网卡 100 GB/s 的 81%。"
-    },
-    {
-     "scene": "takeaways",
-     "step": 2,
-     "title": "The bottleneck is the slowest link for its bytes",
-     "title_zh": "瓶颈是传完自己那份数据最慢的链路",
-     "say": "Each link connects a different pair, and the slowest one for the bytes it carries sets the pace. Those limits are also what a serving system sizes its parallelism around.",
-     "say_zh": "每种链路连接的对象不同，传完自己那份数据最慢的那条决定节奏。推理服务确定并行规模时，围绕的也正是这些限制。"
+      "slug": "sequence-to-heads",
+      "label": "Positions and heads",
+      "label_zh": "按位置切，按头切",
+      "scene": "exchange",
+      "steps": [
+        "Each GPU holds half the positions, but attention needs the whole sequence. So split each GPU's queries, keys and values by head group.",
+        "An all-to-all sends each GPU the rows it is missing.",
+        "Now each GPU holds all six positions for two heads, attends under the causal mask, and a reverse exchange returns the outputs."
+      ],
+      "steps_zh": [
+        "每张卡只有一半位置，可注意力要读整段序列。于是把每张卡的 query、key、value 按头分组。",
+        "用 all-to-all 把各自缺的行发给对方。",
+        "现在每张卡拿两个头的全部六个位置，带着因果 mask 算注意力，再反向交换把输出换回来。"
+      ]
     }
-   ]
-  },
-  {
-   "slug": "pd-disaggregation-parallelism",
-   "label": "Sizing prefill and decode",
-   "label_zh": "prefill 与 decode 的并行规模",
-   "frames": [
-    {
-     "scene": "pools",
-     "step": 3,
-     "title": "One model, two pools of GPUs",
-     "title_zh": "一个模型，两组 GPU",
-     "say": "A service runs prefill and decode on separate pools. The illustrative example: 140 GB of BF16 weights, 0.25 MB of KV cache per token, and 80 GB GPUs, eight to a node.",
-     "say_zh": "推理服务把 prefill 和 decode 放在两组 GPU 上。示意的例子：140 GB 的 BF16 权重，每个 token 0.25 MB 的 KV cache，80 GB 的 GPU，每节点 8 块。"
-    },
-    {
-     "scene": "bound",
-     "step": 2,
-     "title": "Prefill is compute-bound, decode memory-bound",
-     "title_zh": "prefill 受算力限制，decode 受带宽限制",
-     "say": "Prefill does 3,000 FLOPs per byte of weights read, far past the GPU's balance point of 333. Decode with one sequence does 1, so it waits on memory.",
-     "say_zh": "prefill 每读一个字节权重做 3,000 次运算，远超 GPU 的平衡点 333；只有一条序列的 decode 只做 1 次，所以一直在等显存。"
-    },
-    {
-     "scene": "batch",
-     "step": 2,
-     "title": "Decode needs a big batch, and memory caps it",
-     "title_zh": "decode 需要大 batch，显存给它封顶",
-     "say": "A larger batch moves decode toward the balance point, but each sequence's KV cache is 1 GB, and on one 80 GB GPU the weights alone don't fit.",
-     "say_zh": "batch 越大，decode 越接近平衡点；可每条序列的 KV cache 有 1 GB，而一块 80 GB 的 GPU 连权重都放不下。"
-    },
-    {
-     "scene": "fit",
-     "step": 2,
-     "title": "Fit first: tensor parallelism splits the weights",
-     "title_zh": "先装下：张量并行切分权重",
-     "say": "TP2 leaves 10 GB per GPU for KV cache, TP8 leaves 62.5 GB. But TP all-reduces twice per layer, so it stays inside a node's fast links.",
-     "say_zh": "TP2 每块 GPU 只剩 10 GB 给 KV cache，TP8 剩 62.5 GB。但 TP 每层要 all-reduce 两次，所以只在节点内的快速链路上用。"
-    },
-    {
-     "scene": "prefill",
-     "step": 2,
-     "title": "Prefill: the smallest TP that meets the target",
-     "title_zh": "prefill：满足目标的最小 TP",
-     "say": "Against a 500 ms first-token target, TP2 serves a prompt in 230 ms at the lowest GPU time, 0.46 GPU-seconds; prefill adds data-parallel copies for throughput.",
-     "say_zh": "首 token 目标 500 ms 时，TP2 处理一个 prompt 要 230 ms，GPU 时间最省，0.46 GPU·秒；吞吐靠增加数据并行的副本。"
-    },
-    {
-     "scene": "decode",
-     "step": 3,
-     "title": "Decode: a TP that leaves room for a big batch",
-     "title_zh": "decode：给大 batch 留出空间的 TP",
-     "say": "With the cache full, TP8 holds 500 sequences and makes 39% more tokens per GPU than TP4, within the per-token target. Here decode takes the larger TP.",
-     "say_zh": "cache 装满时，TP8 能放 500 条序列，每块 GPU 的 token 产出比 TP4 多 39%，也在每 token 的目标之内。所以这里 decode 用更大的 TP。"
-    },
-    {
-     "scene": "experts",
-     "step": 3,
-     "title": "With experts, decode spreads them wide",
-     "title_zh": "有专家时，decode 把专家铺得很宽",
-     "say": "With 256 experts and 8 used per token, a decode instance gives each expert only about 16 tokens per step. So attention runs data-parallel and the experts spread over many GPUs.",
-     "say_zh": "256 个专家、每个 token 用 8 个时，一个 decode 实例每步只给每个专家约 16 个 token。所以 attention 用数据并行，专家用专家并行铺到很多 GPU 上。"
-    },
-    {
-     "scene": "takeaways",
-     "step": 2,
-     "title": "Fit first, then size each pool from its bottleneck",
-     "title_zh": "先装下，再按各自的瓶颈定规模",
-     "say": "Make it fit, size prefill and decode each from its own bottleneck and target, then let data-parallel copies and pool sizes follow the traffic. Once it runs, steps can still be slow, and the next chapter asks why.",
-     "say_zh": "先装得下，再按 prefill 和 decode 各自的瓶颈与目标定规模，数据并行的份数和各组大小跟着流量走。跑起来之后，step 仍可能变慢，下一节就讲怎么查。"
-    }
-   ]
-  },
-  {
-   "slug": "tp-vs-ep-imbalance",
-   "label": "Which parallelism is slow",
-   "label_zh": "是哪种并行慢了",
-   "frames": [
-    {
-     "scene": "wait",
-     "step": 2,
-     "title": "A collective waits for the slowest GPU",
-     "title_zh": "集合通信要等最慢的那块 GPU",
-     "say": "When one GPU finishes late, the others wait inside the collective. The late GPU shows the least waiting: 1.5 ms, against 4.5 ms on GPU 0.",
-     "say_zh": "一块 GPU 算得晚，其他 GPU 就在集合通信里等它。所以落后的那块等待最少：1.5 ms，而 GPU 0 等了 4.5 ms。"
-    },
-    {
-     "scene": "tp-straggler",
-     "step": 2,
-     "title": "With equal work, a late GPU is a slow GPU",
-     "title_zh": "工作相同，落后的就是慢 GPU",
-     "say": "Tensor parallelism gives every GPU the same work. GPU 2 at 80% speed takes 12.5 ms against 10, from a lowered clock, a failing part or a busy host CPU.",
-     "say_zh": "张量并行给每块 GPU 一样的工作。GPU 2 只有八成速度，要 12.5 ms 而别人是 10 ms，原因可能是降频、部件故障或主机 CPU 太忙。"
-    },
-    {
-     "scene": "ep-imbalance",
-     "step": 2,
-     "title": "In expert parallelism, time follows the tokens",
-     "title_zh": "专家并行里，时间跟着 token 走",
-     "say": "Each GPU computes as many tokens as the router sends it. GPU 1 received 1,400 against an even share of 1,000, and its 14 ms grew with them.",
-     "say_zh": "每块 GPU 算多少，取决于 router 发来多少 token。GPU 1 收到 1,400 个，平均份额是 1,000，它的 14 ms 跟着涨了上去。"
-    },
-    {
-     "scene": "compare",
-     "step": 2,
-     "title": "One lag stays put, the other moves",
-     "title_zh": "一种落后不动，另一种会移动",
-     "say": "Over four steps, the tensor-parallel lag stays on GPU 2. The expert-parallel lag moves from GPU 1 to 3 to 0 to 2, always to the GPU with the most tokens.",
-     "say_zh": "四个 step 里，张量并行的落后一直在 GPU 2；专家并行的落后从 GPU 1 到 3、到 0、再到 2，总在收到 token 最多的那块。"
-    },
-    {
-     "scene": "per-token",
-     "step": 3,
-     "title": "Time per token separates them",
-     "title_zh": "看每个 token 的时间就能分开",
-     "say": "A popular expert can keep one GPU late every step too, so which GPU is late isn't enough. Plot time against tokens: routing stays on one line, a slow GPU sits 25% above it.",
-     "say_zh": "热门专家也能让同一块 GPU 每步都落后，所以只看谁落后不够。把时间对 token 数画出来：路由问题都落在一条线上，慢 GPU 高出 25%。"
-    },
-    {
-     "scene": "fix-gpu",
-     "step": 3,
-     "title": "A slow GPU is fixed on the GPU",
-     "title_zh": "慢 GPU 要在 GPU 本身上修",
-     "say": "Check its clocks and why the driver lowered them, its heat and power, its ECC and Xid errors, and its links; then drain or replace it.",
-     "say_zh": "查它的时钟和驱动降频的原因、温度和功耗、ECC 与 Xid 错误、链路宽度与速度，然后把它下线或换掉。"
-    },
-    {
-     "scene": "fix-routing",
-     "step": 3,
-     "title": "Routing is fixed in the router or the placement",
-     "title_zh": "路由问题在 router 或专家放置上修",
-     "say": "A balancing loss or routing bias, a capacity factor of 1.25, and in serving, copying the popular expert to another GPU (as EPLB does) bring the GPUs to 1,000 and 1,050 tokens.",
-     "say_zh": "均衡 loss 或路由偏置、1.25 的 capacity factor，以及在推理服务中把热门专家复制到另一块 GPU（像 EPLB 那样），让两块 GPU 降到 1,000 和 1,050 个 token。"
-    },
-    {
-     "scene": "answer",
-     "step": 2,
-     "title": "Time that follows the tokens is routing",
-     "title_zh": "跟着 token 走的是路由",
-     "say": "More tokens at the same time per token is routing; the same work in more time is a slow GPU. Record compute, wait and tokens for every GPU at every step, and divide time by tokens.",
-     "say_zh": "token 多、每 token 时间不变，是路由问题；工作一样、时间更长，是慢 GPU。每块 GPU、每个 step 都记下计算时间、等待时间和 token 数，再用时间除以 token 数。"
-    }
-   ]
-  },
-  {
-   "slug": "ragged-sharding",
-   "label": "Ragged sharding",
-   "label_zh": "不均匀分片",
-   "frames": [
-    {
-     "scene": "batched",
-     "step": 2,
-     "title": "FSDP gathers a whole group of weights in one call",
-     "title_zh": "FSDP 把一整组权重合成一次 all-gather",
-     "say": "A collective on a few hundred kilobytes is mostly launch and latency, so FSDP batches a module's weights. One call takes one contiguous input, so each GPU first copies its three shards into one buffer: 7 rows here.",
-     "say_zh": "几百 KB 的 collective，时间几乎全花在启动和延迟上，所以 FSDP 把一个模块的权重合在一起发。一次调用只收一块连续的输入，于是每张卡先把 3 份分片拷进一块 buffer，这里是 7 行。"
-    },
-    {
-     "scene": "permute",
-     "step": 2,
-     "title": "The gathered buffer comes back ordered by rank",
-     "title_zh": "拿回来的 buffer 是按 rank 排的",
-     "say": "An all-gather concatenates the four buffers in rank order, so W1's rows sit 7 apart with W2's and W3's in between. A second copy reads all 28 rows back into three contiguous weights.",
-     "say_zh": "all-gather 按 rank 顺序把 4 块 buffer 接起来，于是 W1 的行每隔 7 行才出现一次，中间夹着 W2 和 W3。还得再拷一次，把 28 行读回 3 个连续的权重里。"
-    },
-    {
-     "scene": "cost",
-     "step": 1,
-     "title": "The two copies move 4.5× the group's weights a step",
-     "title_zh": "两次拷贝每步要搬 4.5 倍的权重",
-     "say": "Call the group's weights P. The copy-in moves 0.5 × P, the copy-out 2 × P, and the backward pass lays the gradients back into rank order for another 2 × P — all on the critical path.",
-     "say_zh": "把这组权重记成 P。copy-in 搬 0.5 × P，copy-out 搬 2 × P，反向还要把梯度重排成 rank 顺序再搬 2 × P——全压在关键路径上。"
-    },
-    {
-     "scene": "flat",
-     "step": 2,
-     "title": "Sharding one flat buffer needs no copy, but cuts anywhere",
-     "title_zh": "切一整块扁平 buffer 不用拷，可刀落在哪都行",
-     "say": "FSDP's first version laid the weights end to end and cut that buffer into four equal pieces. Nothing to copy — but rank 0's piece ends in the middle of W1.",
-     "say_zh": "FSDP 第一版把权重首尾接成一块 buffer，再平均切成 4 份。没什么要拷的了——可 rank 0 这一份正好停在 W1 中间。"
-    },
-    {
-     "scene": "block",
-     "step": 2,
-     "title": "An equal cut lands inside a quantization block",
-     "title_zh": "平均切一刀，正好切在量化 block 里",
-     "say": "Quantize before the all-gather and it carries a quarter of the bytes, but each GPU has to scale its own piece. With blocks of 4 rows, the cuts at 7, 14 and 21 split 3 of the 7 blocks.",
-     "say_zh": "先量化再 all-gather，搬的字节只剩四分之一，可每张卡得给自己那段定 scale。block 是 4 行时，落在第 7、14、21 行的刀把 7 个 block 里的 3 个切开了。"
-    },
-    {
-     "scene": "ragged",
-     "step": 1,
-     "title": "Unequal pieces put every cut on a block boundary",
-     "title_zh": "份额不等，每一刀都落在 block 边界上",
-     "say": "Move the cuts to rows 8, 16 and 24 and give the ranks 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split. That is RaggedShard.",
-     "say_zh": "把刀挪到第 8、16、24 行，几张卡分到 2、2、2、1 个 block。每一份还是一段连续内存，也没有 block 被切开。这就是 RaggedShard。"
-    },
-    {
-     "scene": "answer",
-     "step": 2,
-     "title": "The cuts have to fall where the layout needs them",
-     "title_zh": "刀得落在这种摆法需要它落的地方",
-     "say": "Zero copy and a block-local scale want the same thing: contiguous pieces whose cut points you choose. What is still open in PyTorch is what a placement naming memory does to every operator's sharding rule.",
-     "say_zh": "零拷贝和本地 scale 要的是同一样东西：一段段连续内存，切点由你定。PyTorch 那边还没定的，是一个描述内存的 placement 会把每个 operator 的 sharding 规则变成什么样。"
-    }
-   ]
-  },
-  {
-   "slug": "padded-all-gather",
-   "label": "All-gather padding",
-   "label_zh": "通信补齐",
-   "frames": [
-    {
-     "scene": "raw",
-     "step": 2,
-     "title": "A result includes the receiver’s own shard",
-     "title_zh": "结果里包含本地分片",
-     "say": "An all-gather collects three shards of 256 bytes. Each receiver ends up with 768 bytes including its own shard.",
-     "say_zh": "每片 256 字节，all-gather 收齐三片，连同自己那片，每张卡都有 768 字节。"
-    },
-    {
-     "scene": "encode",
-     "step": 1,
-     "title": "Three smaller shards total 416 bytes",
-     "title_zh": "三片编码后共 416 字节",
-     "say": "After encoding, the lengths are 80, 112 and 224 bytes. That is just 416 in total.",
-     "say_zh": "编码后三片分别占 80、112 和 224 字节，合起来只有 416 字节。"
-    },
-    {
-     "scene": "padding",
-     "step": 1,
-     "title": "Equal slots leave 96 bytes of savings",
-     "title_zh": "补到等长只省了 96 字节",
-     "say": "Here we choose equal slots aligned to 32 bytes. Three slots of 224 save 96 bytes after padding.",
-     "say_zh": "例子里用等长槽位，按 32 字节对齐。三片都补到 224 字节，最后省了 96 字节。"
-    },
-    {
-     "scene": "one",
-     "step": 1,
-     "title": "One more byte forces the next size",
-     "title_zh": "多一个字节就得向上取整",
-     "say": "Increase the longest shard to 225 bytes. Now every slot has to be 256 bytes wide.",
-     "say_zh": "最长那片只多一个字节，到了 225。为了对齐，所有槽位都得扩大到 256 字节。"
-    },
-    {
-     "scene": "answer",
-     "step": 1,
-     "title": "Compare the whole padded result",
-     "title_zh": "把补齐的字节一起算上",
-     "say": "Three padded slots take 768 bytes, exactly the raw size. Measure encoding, transfer and decoding together to judge elapsed time.",
-     "say_zh": "三个槽位合计 768 字节，正好回到原来的大小。要判断快不快，得把编解码和通信放在一起计时。"
-    }
-   ]
-  },
-  {
-   "slug": "sequence-to-heads",
-   "label": "Positions and heads",
-   "label_zh": "按位置切，按头切",
-   "frames": [
-    {
-     "scene": "rows",
-     "step": 1,
-     "title": "Each GPU starts with half the positions",
-     "title_zh": "每张卡先拿一半位置",
-     "say": "Two GPUs split six positions down the middle. Each has all four heads for three positions.",
-     "say_zh": "六个位置分给两张卡。每张卡拿三个位置，每个位置有四个头。"
-    },
-    {
-     "scene": "need",
-     "step": 2,
-     "title": "A query needs keys on the other GPU",
-     "title_zh": "一条 query 需要另一张卡上的数据",
-     "say": "At position five, a query needs earlier keys and values from the same head. Some sit on the other GPU.",
-     "say_zh": "位置 5 的 query 要看同一个头里更早位置的 key 和 value，其中一部分还在另一张卡上。"
-    },
-    {
-     "scene": "exchange",
-     "step": 2,
-     "title": "Exchange rows for full columns",
-     "title_zh": "把半截的列换成完整的列",
-     "say": "An all-to-all trades blocks of queries, keys and values. Each GPU now holds all six positions for two heads.",
-     "say_zh": "两边用 all-to-all 交换部分数据。现在每张卡负责两个头，每个头都有完整的六个位置。"
-    },
-    {
-     "scene": "mask",
-     "step": 2,
-     "title": "The causal mask still applies",
-     "title_zh": "因果 mask 仍然有效",
-     "say": "Position six is now local too, but the causal mask still prevents position five from looking ahead.",
-     "say_zh": "位置 6 也到本地了，但它在位置 5 后面，因果 mask 还是要把它挡住。"
-    },
-    {
-     "scene": "takeaways",
-     "step": 1,
-     "title": "Return the outputs by position",
-     "title_zh": "算完再按位置换回来",
-     "say": "Switch to a split by head for attention, then reverse the exchange on the outputs. Each position gets all four heads back together.",
-     "say_zh": "算注意力时临时按头切。算完再把输出反向交换，每个位置就重新集齐了四个头。"
-    }
-   ]
-  }
- ]
+  ]
 }

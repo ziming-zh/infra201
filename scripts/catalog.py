@@ -47,6 +47,20 @@ def add(a):
     print(("updated " if old else "added ") + a.slug)
 
 
+def m4a_seconds(path):
+    """length of an .m4a from its mvhd box (no ffmpeg needed, so CI can run it)"""
+    b = path.read_bytes()
+    i = b.find(b"mvhd")
+    if i < 0:
+        return 0.0
+    ver = b[i + 4]
+    if ver == 1:
+        scale = int.from_bytes(b[i + 24:i + 28], "big"); dur = int.from_bytes(b[i + 28:i + 36], "big")
+    else:
+        scale = int.from_bytes(b[i + 16:i + 20], "big"); dur = int.from_bytes(b[i + 20:i + 24], "big")
+    return dur / scale if scale else 0.0
+
+
 def check():
     d = load()
     bad = []
@@ -78,6 +92,11 @@ def check():
                 missing = [i for i in ids if not (top / v / f"{i}-0.m4a").is_file()]
                 if missing:
                     bad.append(f"overview {spec.stem}: {len(missing)} scene(s) without a clip in {v}/ (run make_voice.py), e.g. {missing[0]}")
+                for i in ids:   # one page per question, about 30 s: the voice of its steps, plus a short pause after each
+                    clips = sorted((top / v).glob(f"{i}-*.m4a"))
+                    sec = sum(m4a_seconds(c) + 0.6 for c in clips)
+                    if i != "start" and sec > 32:
+                        bad.append(f"overview {spec.stem}/{v} page {i} runs {sec:.0f} s; keep each question near 30 s (shorten its steps)")
         covered = {c["slug"] for c in t["chapters"]}
         for e in d["episodes"]:
             if e["topic"] == spec.stem and e["slug"] not in covered:
@@ -96,7 +115,7 @@ HOME = {
            "description": "Short narrated animations that explain problems in AI infrastructure work: number formats, kernels and memory, parallelism and communication, RL training systems.",
            "h1": "Infra 201",
            "lede": "Short narrated animations that explain the problems you meet in AI infrastructure work: number formats, kernels and memory, parallelism and communication, and training systems.",
-           "how": "Each chapter opens with an overview that answers all of its questions in one animation. Zoom in on any part to watch that episode in full.",
+           "how": "Each chapter opens with an overview: one page per question, about half a minute each. Zoom in to watch the full episode.",
            "foot": "Narrated animations, English and Chinese.",
            "chapter": "Chapter {n:02d} · overview", "play": "Watch the overview", "min": "≈ {m} min",
            "count": "{n} episodes · overview ≈ {m} min", "count1": "1 episode · overview ≈ {m} min",
@@ -105,7 +124,7 @@ HOME = {
            "description": "用配音小动画讲清楚 AI infra 工作里常碰到的问题：数值格式、kernel 与访存、并行与通信、RL 训练系统。",
            "h1": "Infra 201",
            "lede": "用配音小动画讲清楚 AI infra 工作里常碰到的问题：数值格式、kernel 与访存、并行与通信，以及训练系统。",
-           "how": "每一章先用一段速览动画把这一章的问题全部讲一遍；想细看哪一部分，就放大进去看完整的一集。",
+           "how": "每一章先看速览：一个问题一页，每页半分钟左右讲清楚。想细看，就放大进去看完整的一集。",
            "foot": "配音动画，中英文两版。",
            "chapter": "第 {n} 章 · 速览", "play": "看速览", "min": "约 {m} 分钟",
            "count": "{n} 集 · 速览约 {m} 分钟", "count1": "1 集 · 速览约 {m} 分钟",
@@ -116,9 +135,9 @@ PLAY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-
 
 def minutes(spec, z):
     """rough length of the overview's narration: English ~2.6 words/s, Chinese ~4.3 characters/s, plus a pause per scene"""
-    texts = [f["say_zh" if z else "say"] for c in spec["chapters"] for f in c["frames"]]
-    n = len(texts) + 2 * len(spec["chapters"]) + 1
-    sec = sum(len(t) / 4.3 if z else len(t.split()) / 2.6 for t in texts) + 1.6 * n + 6 * len(spec["chapters"])
+    texts = [x for c in spec["chapters"] for x in c["steps_zh" if z else "steps"]]
+    n = len(texts) + 1
+    sec = sum(len(t) / 4.3 if z else len(t.split()) / 2.6 for t in texts) + 1.2 * n
     return max(1, round(sec / 60))
 
 

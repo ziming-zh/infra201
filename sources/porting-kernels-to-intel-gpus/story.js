@@ -67,7 +67,7 @@ const kx = kb => 470 + kb * 600 / 128;                         // KB of shared m
 scene({
   id: "start", act: 0, title: "Moving a CUDA kernel to an Intel GPU: what do you check first?",
   steps: [
-    "You have a fast CUDA kernel, and it now has to run on an Intel GPU. This episode asks one question: what do you check first? To answer it, we follow one kernel through the move."
+    "You have a fast CUDA kernel, and it now has to run on an Intel GPU. What do you check first?"
   ],
   svg() {
     let s = "";

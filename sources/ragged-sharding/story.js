@@ -174,7 +174,7 @@ const raggedEnd = () => blockHdr() + cutLines(RCUT) + rankTags(RCUT) + raggedNot
 scene({
   id: "start", act: 0, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
   steps: [
-    "This episode asks one question. FSDP already splits every weight evenly across the GPUs, and DTensor has a placement that says exactly that: Shard, dimension zero. An uneven placement, RaggedShard, would take two copies out of FSDP and keep a quantization block from being cut in half. Why would an uneven split be the thing that does either?"
+    "FSDP already splits every weight evenly across the GPUs, and DTensor has a placement that says exactly that: Shard, dimension zero. An uneven placement, RaggedShard, would take two copies out of FSDP and keep a quantization block from being cut in half. Why would an uneven split be the thing that does either?"
   ],
   svg() {
     let s = "";

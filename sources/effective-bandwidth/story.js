@@ -144,7 +144,7 @@ function pipe(o = {}, need = {}, now = {}, done = false) {   // done: as it ends
 scene({
   id: "start", act: 0, title: "A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?",
   steps: [
-    "This episode asks one question. A kernel moves 400 MB in 2 ms, on a GPU whose memory is rated at 500 GB/s. Is that good? To answer it, start with the arithmetic."
+    "A kernel moves 400 MB in 2 ms, on a GPU whose memory is rated at 500 GB/s. Is that good?"
   ],
   svg() {
     let s = "";

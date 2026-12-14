@@ -23,6 +23,8 @@ rep=[
 for x,y in rep:
     assert x in s,x; s=s.replace(x,y)
 s=re.sub(r'\n    <details class="transcript" id="transcriptBox">.*?</details>','',s,flags=re.S)
+import sys; sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts")); from theme import apply as theme
+s = theme(s)
 assert 'id="article"' not in s and "TALK TITLE" not in s and "OWNER" not in s
 open(os.path.join(HERE, "..", "..", "episodes", SLUG, "index.html"), "w", encoding="utf-8").write(s)
 print("built")

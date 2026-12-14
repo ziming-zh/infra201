@@ -189,7 +189,7 @@ const DIF = [DI[0] - 4, DI[1] - 4, instW(DEC_TP) + 8, 72];
 scene({
   id: "start", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
   steps: [
-    "A disaggregated LLM service runs prefill and decode on separate pools of GPUs. This episode asks one question: how do you choose the tensor, data and expert parallel sizes for each pool? To answer it, we follow one model through both pools."
+    "A disaggregated LLM service runs prefill and decode on separate pools of GPUs. How do you choose the tensor, data and expert parallel sizes for each pool?"
   ],
   svg() {
     let s = "";

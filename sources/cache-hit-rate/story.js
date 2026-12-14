@@ -141,7 +141,7 @@ const meterBar = (from, mib, k, label, o = {}) => B(MX + from * MPX, MY, mib * M
 scene({
   id: "start", act: 0, title: "Can this kernel's cache hit rate still go up?",
   steps: [
-    "This episode asks one question. A profiler reports a kernel's L2 hit rate. Can that number still go up, and how would you know? We will answer it on one kernel whose traffic we can work out by hand."
+    "A profiler reports a kernel's L2 hit rate. Can that number still go up, and how would you know?"
   ],
   svg() {
     let s = "";
