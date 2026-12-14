@@ -1,0 +1,2255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Model training · Overview · Infra 201</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Equal losses can still move a model differently: answer masks, per-GPU averages, an extra all-reduce and uneven image patches.">
+<meta property="og:title" content="Model training · Overview · Infra 201">
+<meta property="og:description" content="Equal losses can still move a model differently: answer masks, per-GPU averages, an extra all-reduce and uneven image patches.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+
+.zoomin{position:absolute;top:12px;right:12px;z-index:6;display:inline-flex;align-items:center;gap:7px;padding:7px 12px 7px 10px;border-radius:999px;
+  font:500 13px/1 var(--f-ui-mono);color:var(--ink);background:color-mix(in srgb,var(--paper) 86%,transparent);border:1px solid var(--line-2);
+  text-decoration:none;backdrop-filter:blur(6px);transition:border-color .2s,color .2s,opacity .3s}
+.zoomin:hover{color:var(--accent);border-color:var(--accent)}
+.zoomin svg{width:14px;height:14px}
+.zoomin[hidden]{display:none}
+@media (max-width:720px){.rail .act.cur .act-name{left:0;max-width:100%}}
+.stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
+.stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
+</style>
+<style id="infra201-theme">
+/* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
+   scripts/theme.py inlines this file into every episode and overview page (between the
+   "infra201 theme" markers), and the home pages link it. Edit here, then rebuild. */
+:root{
+  --bg:#F5EFE3; --paper:#FFFBF2; --panel:#FAF5EA; --fill:#EFE7D7; --grid:#E4D9C3;
+  --ink:#2C2620; --ink-2:#5A5045; --ink-3:#8A7F70; --line:#E5DAC5; --line-2:#C9B9A0;
+  --blue:#2C5E9E; --blue-soft:#E2EAF3; --blue-ink:#1F4677;
+  --orange:#BF5F26; --orange-soft:#F8E6D6; --orange-ink:#8E4116;
+  --green:#3A7D52; --green-soft:#E1EEDF; --green-ink:#295C3B;
+  --red:#B8423A; --red-soft:#F7E0DC; --red-ink:#8E2C26;
+  --amber:#B5841A; --amber-soft:#F6ECCF; --amber-ink:#76550B;
+  --on-blue:#FFFBF2; --on-amber:#2C2312;
+  --accent:#2C5E9E; --accent-soft:#E2EAF3;
+  --narr-bg:rgba(44,38,32,.84); --narr-fg:#FFF8EA;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1B2723; --paper:#22312C; --panel:#263631; --fill:#2D3E38; --grid:#33463F;
+    --ink:#EEEBDF; --ink-2:#C3C8BA; --ink-3:#8F998D; --line:#38493F; --line-2:#516459;
+    --blue:#8DB6E6; --blue-soft:#283E4B; --blue-ink:#C6DBF3;
+    --orange:#EFA36C; --orange-soft:#45362B; --orange-ink:#F8CDA9;
+    --green:#9BD39A; --green-soft:#2B4535; --green-ink:#CBEBC9;
+    --red:#EF8A80; --red-soft:#46302D; --red-ink:#F8C0B9;
+    --amber:#EFCB6E; --amber-soft:#443F2A; --amber-ink:#F7E2A6;
+    --on-blue:#1B2723; --on-amber:#1B2723;
+    --accent:#8DB6E6; --accent-soft:#283E4B;
+    --narr-bg:rgba(14,22,19,.86); --narr-fg:#EEEBDF;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1B2723; --paper:#22312C; --panel:#263631; --fill:#2D3E38; --grid:#33463F;
+  --ink:#EEEBDF; --ink-2:#C3C8BA; --ink-3:#8F998D; --line:#38493F; --line-2:#516459;
+  --blue:#8DB6E6; --blue-soft:#283E4B; --blue-ink:#C6DBF3;
+  --orange:#EFA36C; --orange-soft:#45362B; --orange-ink:#F8CDA9;
+  --green:#9BD39A; --green-soft:#2B4535; --green-ink:#CBEBC9;
+  --red:#EF8A80; --red-soft:#46302D; --red-ink:#F8C0B9;
+  --amber:#EFCB6E; --amber-soft:#443F2A; --amber-ink:#F7E2A6;
+  --on-blue:#1B2723; --on-amber:#1B2723;
+  --accent:#8DB6E6; --accent-soft:#283E4B;
+  --narr-bg:rgba(14,22,19,.86); --narr-fg:#EEEBDF;
+}
+.narr{background:var(--narr-bg);color:var(--narr-fg)}
+.stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
+</style><!-- /infra201 theme -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
+</head>
+<body>
+<header class="bar">
+  <a href="../../">← Infra 201</a>
+  <span class="meta"><span class="date">December 13, 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
+</header>
+<main>
+  <section class="player" id="player" aria-label="Model training · Overview">
+    <nav class="rail" id="rail" aria-label="Scenes"></nav>
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
+      <div class="tick" id="tick"></div>
+      <a class="zoomin" id="zoomin" href="#" title="Zoom in: watch this part in the full episode" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Zoom in</span></a>
+      <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
+      <div class="hint" id="hint">click to continue →</div>
+      <p class="narr" id="narr" aria-hidden="true"></p>
+    </div>
+    <div class="below">
+      <div class="cap">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h2 id="title"></h2>
+        <p class="sr" id="narrFull" aria-live="polite"></p>
+      </div>
+      <div class="ctrl">
+        <button id="prev" type="button" aria-label="Previous sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
+        <button id="next" type="button" aria-label="Next sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="snd" type="button" aria-label="Sound on" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button id="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="count" id="count"></span>
+      </div>
+      <p class="rotate">Turn your phone sideways for a bigger stage. Swipe or tap to step.</p>
+      <p class="keys"><kbd>→</kbd> or click: next sentence &nbsp;·&nbsp; <kbd>←</kbd> back &nbsp;·&nbsp; <kbd>P</kbd> play or pause &nbsp;·&nbsp; <kbd>M</kbd> sound on or off &nbsp;·&nbsp; <kbd>C</kbd> subtitles on or off &nbsp;·&nbsp; <kbd>F</kbd> full screen</p>
+    </div>
+  </section>
+  <div class="after">
+    <footer class="foot">
+      <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
+      <a href="../../">Infra 201</a>
+    </footer>
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+/* ---------- the story ---------- */
+/* generated by scripts/topic.py from sources/topics/model-training.json: edit the spec, not this page */
+const ACTS = ["Loss reduction", "Patch imbalance", "Gradient weighting", "Fine-tuning parity"];
+const RAIL = ["Loss reduction", "Patch imbalance", "Gradient weighting", "Fine-tuning parity"];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+const SRC = [
+/* loss-all-reduce */ (() => {
+
+const ACTS = ["Local gradients", "Logging", "Update and cost"];
+const RAIL = ACTS;
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+const mid=(x,y,t,size=24,col="ink",o={})=>T(x,y,t,{size,col,a:"middle",w:650,f:"disp",...o});
+function startFrame() {
+  const btn=B(80,434,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
+    '<path d="M104 451v24l20-12z" class="c-paper"/>';
+  return T(78,218,["Does reducing the loss", "twice change the gradient?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
+    G(btn,{s:0,d:.52,act:"play",c:"cta"});
+}
+
+// Each worker backpropagates its own scalar. The logging branch cannot reach that graph.
+const theta=2, slopes=[1,3], workers=slopes.length;
+const sum=xs=>xs.reduce((a,b)=>a+b,0), mean=xs=>sum(xs)/xs.length;
+const loss=slopes.map(a=>a*theta), grad=mean(slopes);
+const reduce=(xs,op)=>xs.map(()=>op(xs));
+const once=reduce(loss,sum), twice=reduce(once,sum), correct=reduce(loss,mean), again=reduce(correct,mean);
+const scaled=slopes.map(v=>v/workers);
+const xpos=i=>293+614*i;
+function twins(y,vs,k,o={}){
+ return vs.map((v,i)=>B(xpos(i)-117,y,234,64,String(v),{k,r:11,f:"disp",size:30,...o})).join("");
+}
+function workersRow(o={}){
+ return G(mid(xpos(0),77,"Worker A",22,"ink2")+mid(xpos(1),77,"Worker B",22,"ink2"),o);
+}
+function losses(o={}){
+ return G(twins(109,loss,"blue")+mid(600,152,"Local loss",22,"blue-ink"),o);
+}
+function deriv(vs,y,o={}){
+ return G(twins(y,vs,"green")+mid(600,y+41,"Derivative",22,"green-ink"),o);
+}
+function down(y1,y2,k,o={}) {
+ return slopes.map((_,i)=>AR(xpos(i),y1,xpos(i),y2,{col:k,sw:2.5,...o})).join("");
+}
+function average(vs,y,o={}){
+ return G(B(332,y,536,79,"("+vs.join(" + ")+") ÷ "+workers+"  =  "+mean(vs),{k:"green",f:"disp",size:30}),o);
+}
+function localFrame(){
+ return workersRow({s:0})+B(450,36,300,64,"θ  =  "+theta,{k:"tile",size:28,s:0})+
+   losses({s:1,fx:"rise"})+mid(xpos(0),225,"Lₐ = θ",26,"blue-ink",{s:1})+mid(xpos(1),225,"Lᵦ = "+slopes[1]+"θ",26,"blue-ink",{s:1})+
+   down(257,343,"green",{s:2})+deriv(slopes,368,{s:2,d:.5,fx:"rise"});
+}
+function baselineFrame(){
+ return workersRow()+losses()+G(deriv(slopes,368),{m:0,my:-141})+down(178,218,"green",{s:0,d:.48})+
+   mid(600,355,"Mean of parameter gradients",25,"green-ink",{s:0,d:.6})+
+   average(slopes,383,{s:1,fx:"pop"})+mid(600,522,"Same gradient on both workers",23,"ink2",{s:1,d:.36});
+}
+const gradBadge=(o={})=>B(404,39,392,62,"Gradient"+"    =    "+grad,{k:"green",size:24,...o});
+function op(y,x,kind,o={}) {
+ const v=kind==="SUM"?sum(x):mean(x);
+ const t=x.join(" + ");
+ return G(twins(y,[v,v],"amber")+mid(600,y+40,kind+"   "+(kind==="SUM"?t:"("+t+") ÷ "+workers),22,"amber-ink"),o);
+}
+function logFrame(){
+ return workersRow()+losses()+G(average(slopes,383),{x:0})+
+   mid(600,224,"Detached copy",22,"ink2",{s:0})+down(181,248,"amber",{s:0})+
+   op(266,loss,"SUM",{s:1,fx:"rise"})+
+   B(323,404,554,77,"Mean loss"+"     "+once[0]+" ÷ "+workers+" = "+correct[0],{k:"amber",size:27,s:1,d:.6})+
+   gradBadge({s:2,fx:"pop"});
+}
+function twiceFrame(){
+ return workersRow()+gradBadge()+G(op(266,loss,"SUM"),{m:0,my:-140})+
+   down(204,254,"amber",{s:0,d:.58})+op(268,once,"SUM",{s:1,fx:"pop"})+
+   B(320,381,560,73,"Reported mean"+"     "+twice[0]+" ÷ "+workers+" = "+twice[0]/workers,{s:1,d:.54,size:28,k:"red"})+
+   mid(600,522,"Display only  ·  no training feedback",23,"green-ink",{s:2,fx:"rise"});
+}
+function meanFrame(){
+ return workersRow()+gradBadge()+G(op(126,loss,"SUM")+op(268,once,"SUM"),{x:0})+
+   op(126,loss,"MEAN",{s:0,fx:"rise"})+down(204,254,"amber",{s:1})+op(268,correct,"MEAN",{s:1,d:.35})+
+   mid(600,445,"Same metric, another collective",29,"ink",{s:1,d:.67,fx:"rise"});
+}
+function scaleFrame(){
+ return workersRow()+G(gradBadge(),{x:0})+losses({s:0})+
+   down(180,241,"green",{s:0,d:.2})+mid(600,225,"Divide loss before backward"+"   ÷ "+workers,21,"red-ink",{s:0,d:.4})+
+   deriv(scaled,258,{s:1,fx:"rise"})+average(scaled,375,{s:1,d:.5})+
+   mid(600,525,"Gradient"+"     "+grad+"   →   "+mean(scaled),32,"red-ink",{s:2,fx:"pop"});
+}
+// An illustrative dependency diagram, with no assumed network latency.
+function costFrame(){
+ const x=238,finish=953;
+ let a=G(average(scaled,375),{x:0})+mid(600,96,"When is the result needed?",33,"ink",{s:0})+
+   mid(135,209,"Worker A",22,"ink2",{s:0})+mid(135,321,"Worker B",22,"ink2",{s:0})+
+   B(x,167,192,66,"Ready",{k:"blue",size:22,s:0,fx:"grow-x"})+
+   B(x,279,451,66,"Other work",{s:0,k:"tile",size:22,fx:"grow-x"})+
+   B(434,167,255,66,"Waiting",{s:0,x:1,k:"ghost",size:21,d:.3})+
+   B(434,167,255,66,"Overlap",{s:1,k:"green",size:21,fx:"grow-x"});
+ for(const y of [167,279])a+=B(694,y,finish-694,66,"All-reduce",{s:0,d:.55,k:"amber",size:22});
+ return a+L(finish,146,finish,368,{col:"red",sw:2,s:1})+
+   mid(1047,268,"Read",21,"red-ink",{s:1,d:.3})+
+   AR(x,389,1070,389,{s:0,col:"ink3"})+mid(650,429,"Time  ·  schematic",19,"ink2",{s:0})+
+   mid(600,519,"Compare wall time and gradients separately",26,"blue-ink",{s:2,fx:"rise"});
+}
+function answerFrame(){
+ const labels=["Operation","Logged mean","Gradient"];
+ let a=labels.map((s,i)=>mid([335,728,982][i],106,s,24,"ink2",{s:0})).join("");
+ const data=[["One mean",correct[0],grad],["Two sums, divide once",twice[0]/workers,grad],["Two means",again[0],grad],["Scale loss before backward","—",mean(scaled)]];
+ data.forEach(([s,l,v],i)=>{
+  const y=142+85*i,k=i===3?1:0;
+  a+=G(B(98,y,475,64,s,{k:"tile",size:23})+B(606,y,244,64,String(l),{k:i===1?"red":"amber",size:26})+
+    B(879,y,206,64,String(v),{k:i===3?"red":"green",size:26}),{s:k,d:i===3?0:.16*i,fx:"rise"});
+ });
+ return a+mid(600,535,"Which tensor reaches backward?",25,"blue-ink",{s:1,d:.5});
+}
+
+scene( {
+  id: "start", act : 0, title: "Does reducing the loss twice change the gradient?",
+  steps: [
+    "If we run another all-reduce on the loss, will the model update change?"
+  ],
+  svg() { return startFrame(); }
+});
+
+scene( {
+  id: "local", act : 0, title: "Start with two local losses",
+  steps: [
+    "Two workers share a scalar parameter whose value is two. Each has the same number of training examples.",
+    "For this example, the first local loss equals the parameter. The second is three times the parameter. The losses are two and six.",
+    "Their derivatives are one and three. Keep those numbers separate from the loss values."
+  ],
+  svg() { return localFrame(); }
+});
+
+scene( {
+  cont: true, id: "baseline", act : 0, title: "The optimizer receives the mean gradient",
+  steps: [
+    "Use ordinary data parallel training that averages the parameter gradients. Each worker backpropagates its own loss.",
+    "One plus three, divided by two, gives a gradient of two on both workers. This is our baseline."
+  ],
+  svg() { return baselineFrame(); }
+});
+
+scene( {
+  cont: true, id: "log", act : 1, title: "Make a separate copy for logging",
+  steps: [
+    "Keep that backward path intact. For logging, detach and copy each loss into a separate buffer.",
+    "A sum all-reduce adds two and six and returns eight to each worker. Dividing once by two gives the mean loss of four.",
+    "The logger has no path back to the parameter. The gradient is still two."
+  ],
+  svg() { return logFrame(); }
+});
+
+scene( {
+  cont: true, id: "twice", act : 1, title: "A second sum counts replicas again",
+  steps: [
+    "Go back to the two copies of eight, before division. Suppose a second logger sums them again on the same group.",
+    "Both workers now get sixteen. Dividing only once reports eight, double the correct mean.",
+    "The gradient is still two, as long as the logged value never feeds back into training decisions."
+  ],
+  svg() { return twiceFrame(); }
+});
+
+scene( {
+  cont: true, id: "mean", act : 1, title: "A repeated mean keeps the same value",
+  steps: [
+    "What if both operations compute a mean? The first returns four on each worker.",
+    "Averaging four and four gives four again. This second collective costs communication even though the number stays put."
+  ],
+  svg() { return meanFrame(); }
+});
+
+scene( {
+  cont: true, id: "scale", act : 2, title: "Follow the scalar that drives backward",
+  steps: [
+    "Now change the training path itself. Suppose we divide each original local loss by two before backward, expecting a sum of gradients.",
+    "The local derivatives fall to one half and one and a half. Our data parallel reducer still averages them.",
+    "The optimizer now gets one instead of two. The extra division changed the gradient, though an adaptive optimizer may respond differently."
+  ],
+  svg() { return scaleFrame(); }
+});
+
+scene( {
+  cont: true, id: "cost", act : 2, title: "A small scalar can still make a worker wait",
+  steps: [
+    "Return to the logging branch. Suppose one worker reaches the collective early. It cannot use the final result until the other contributes.",
+    "Independent work can overlap that wait. Reading the result on the host immediately can put the wait on the critical path.",
+    "Compare timelines with logging on and off. Check the gradients on an identical batch as a separate test."
+  ],
+  svg() { return costFrame(); }
+});
+
+scene( {
+  id: "answer", act : 2, title: "Check the path, the group and the divisor",
+  steps: [
+    "Reducing a detached logging copy again can distort a metric or delay the step. By itself it leaves the current gradient alone.",
+    "If the result drives backward or controls training, trace every sum and divisor. For a differentiable collective, check its backward rule too."
+  ],
+  svg() { return answerFrame(); }
+});
+
+if (theta!==2 || workers!==2 || loss.join()!=="2,6" || grad!==2 || once[0]!==8 || twice[0]!==16 ||
+  correct[0]!==4 || again[0]!==4 || scaled.join()!=="0.5,1.5" || mean(scaled)!==1) throw Error("reduction");
+const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
+const expected = [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []];
+if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+
+return SCENES;
+})(),
+/* patch-count-imbalance */ (() => {
+
+const ACTS = ["Patches and pairs", "Work per GPU", "The answer"];
+const RAIL = ["Patches", "Work", "Answer"];
+const PARTS = [], SCENES = [];
+const scene = item => SCENES.push(item);
+function chapter(n) { return ""; }
+
+scene( {
+  id: "start", act : 0, title: "Can equal patch counts still leave one GPU waiting?",
+  steps: [
+    "Can equal patch counts still leave one GPU waiting?"
+  ],
+  svg() {
+    const button = B(80, 440, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+      '<path d="M104 457v24l20-12z" class="c-paper"/>';
+    return T(80, 211, ["Can equal patch counts", "still leave one GPU waiting?"], { f: "disp", size: 60, w: 750, lh: 1.19, s: 0, d: 0.1, fx: "rise" }) +
+      T(83, 363, "Infra 201 · training systems", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 }) +
+      G(button, { s: 0, d: 0.6, act: "play", c: "cta" });
+  }
+});
+
+scene( {
+  id: "split", act : 0, title: "Both GPUs get the same number of patches",
+  steps: [
+    "Say we split images into patches for training. Each GPU gets 8 patches.",
+    "On GPU A, 7 patches belong to the same image. The remaining image has just 1 patch.",
+    "GPU B has 2 images with 4 patches each. Does that split change the work?"
+  ],
+  svg() {
+    return drawSplit();
+  }
+});
+
+scene( {
+  cont: true, id: "row", act : 0, title: "A query sees every key in its own image",
+  steps: [
+    "Take the larger image on GPU A. In a single attention head, each patch supplies a query and a key.",
+    "Follow the first query. It scores every key in this image, including its own. That gives 7 pairs.",
+    "Each image runs dense, bidirectional attention independently. The key across the image boundary is out of reach."
+  ],
+  svg() {
+    return drawRow();
+  }
+});
+
+scene( {
+  cont: true, id: "square", act : 0, title: "Each image contributes a square of pairs",
+  steps: [
+    "That row represents a single query. Every other query in this image gets a row just as long.",
+    "The square has 7 rows and 7 columns. That makes 49 query and key pairs.",
+    "The tiny image contributes 1 pair of its own. GPU A has 50 pairs in all."
+  ],
+  svg() {
+    return drawSquare();
+  }
+});
+
+scene( {
+  cont: true, id: "compare", act : 1, title: "Equal totals can hide different square sizes",
+  steps: [
+    "Keep those squares on the left. On GPU B, each image has 4 queries and 4 keys.",
+    "Each square holds 16 pairs. Together they give GPU B 32 pairs."
+  ],
+  svg() {
+    return drawCompare();
+  }
+});
+
+scene( {
+  cont: true, id: "gap", act : 1, title: "The larger image adds work in both directions",
+  steps: [
+    "Compare the larger square on A with a square on B. Each extra patch adds a query row.",
+    "It also adds a key column for the earlier queries. That extra work outweighs the savings on the tiny image.",
+    "Across the whole batch, GPU A has 18 more pairs to score per head."
+  ],
+  svg() {
+    return drawGap();
+  }
+});
+
+scene( {
+  cont: true, id: "sync", act : 1, title: "A GPU that finishes early can wait at a barrier",
+  steps: [
+    "These pair counts tell us how much attention work the inputs call for. Actual time also depends on padding and how the kernel runs.",
+    "Suppose A takes longer and both GPUs have to synchronize. Once B finishes, it waits for A."
+  ],
+  svg() {
+    return drawSync();
+  }
+});
+
+scene( {
+  id: "takeaways", act : 2, title: "Yes. Equal patch counts can hide unequal attention work",
+  steps: [
+    "Yes. Even with 8 patches each, the GPUs can reach the same barrier at different times.",
+    "For independent dense attention, square each image’s patch count, then add the squares on each GPU. Use that estimate to balance batches and check it against measured times."
+  ],
+  svg() {
+    return drawTakeaways();
+  }
+});
+
+/* Image sizes are the only inputs.  One matrix cell is an ordered
+   query/key pair, including the diagonal.  No pairs cross images. */
+const lengths = [[7, 1], [4, 4]];
+const sum = xs => xs.reduce((a, b) => a + b, 0);
+const patches = lengths.map(sum);
+const areas = lengths.map(row => row.map(n => n * n));
+const pairs = areas.map(sum);
+const gap = pairs[0] - pairs[1];
+const extra = lengths[0][0] - lengths[1][0];
+const cx = i => 330 + 540 * i, side = 38;
+const origin = i => cx(i) - side * patches[i] / 2;
+const tint = j => j ? "orange" : "blue";
+const label = (x, y, str, o = {}) => T(x, y, str, { a: "middle", size: 23, w: 600, ...o });
+const gpu = i => ["GPU A", "GPU B"][i];
+const dual = f => lengths.map((ns, i) => f(i)).join("");
+
+function strip(i, y, split = true) {
+  let s = "";
+  for (let k = 0; k < patches[i]; k++) {
+    const color = split ? tint(+(k >= lengths[i][0])) : "tile";
+    s += B(origin(i) + k * side + 2, y, side - 4, side - 4, String(k + 1),
+      { k: color, r: 7, f: "mono", size: 18 });
+  }
+  return s;
+}
+function splitHeader(i) {
+  return label(cx(i), 196, gpu(i), { f: "disp", size: 32, w: 750 }) +
+    label(cx(i), 389, patches[i] + " patches", { size: 28 });
+}
+function brackets(i) {
+  return lengths[i].map((n, j) => {
+    const x = origin(i) + side * (j ? lengths[i][0] : 0);
+    return P(`M${x+3} 264 v-10 h${side*n-6} v10`, { col: tint(j), sw: 2.5 }) +
+      label(x + side * n / 2, 238, String(n), { col: tint(j) + "-ink" });
+  }).join("");
+}
+function drawSplit() {
+  return dual(i => {
+    const step = i + 1;
+    return G(splitHeader(i), { s: 0, fx: "rise" }) +
+      G(strip(i, 280, false), { s: 0, x: step, fx: "grow-x", d: .25 }) +
+      G(strip(i, 280) + brackets(i), { s: step, fx: "pop" });
+  });
+}
+
+// Positions are shared by the query demonstration, both matrices and the difference.
+function axis(i) {
+  return label(cx(i), 66, gpu(i) + "   ·   " + patches[i] + " patches", { size: 25 }) + strip(i, 92);
+}
+function tile(i, r, c, j, o = {}) {
+  const x = origin(i) + side * c, y = 139 + side * r;
+  return G(`<rect class="c-${tint(j)}" x="${x+3}" y="${y+3}" width="${side-6}" height="${side-6}" rx="6" opacity="${r===c ? 1 : .69}"/>`, o);
+}
+function matrix(i, anim = () => ({})) {
+  let cells = "", offset = 0;
+  lengths[i].forEach((n, j) => {
+    for (let row = 0; row < n; row++)
+      for (let col = 0; col < n; col++)
+        cells += tile(i, row + offset, col + offset, j, anim(row, col, j));
+    offset += n;
+  });
+  return cells;
+}
+function total(i) {
+  return label(cx(i), 505, areas[i].join(" + ") + " = " + pairs[i] + " pairs",
+    { f: "disp", size: 29, w: 760 });
+}
+function drawRow() {
+  const n = lengths[0][0], end = origin(0) + n * side;
+  let s = G(strip(0, 280), { m: 0, my: -188, md: .5 }) +
+    G(splitHeader(0) + brackets(0) + splitHeader(1) + strip(1, 280) + brackets(1), { x: 0, xd: .42 });
+  s += label(cx(0), 66, gpu(0) + "   ·   " + patches[0] + " patches", { s: 0, d: 1.25, size: 25 });
+  s += label(115, 116, "Keys", { s: 0, d: 1.25, col: "ink2" });
+  s += B(62, 141, 104, 34, "Query " + 1, { k: "blue", size: 18, s: 0, d: 1.55 });
+  s += G(B(665, 78, 395, 118, "Patch", { k: "panel", size: 25, sub: "Query   +   Key", ss: 23 }),
+    { s: 0, d: 1.4, fx: "rise" });
+  for (let c = 0; c < n; c++) s += tile(0, 0, c, 0, { s: 1, fx: "pop", d: .13 * c });
+  s += label(862, 296, n + " pairs", { s: 1, d: 1, size: 43, w: 750, f: "disp", col: "blue-ink" });
+  s += P(`M${end} 82 V212`, { s: 2, fx: "draw", sw: 3, col: "orange" });
+  s += XX(end + side / 2, 158, 11, "orange", { s: 2, d: .4 });
+  s += label(862, 392, "No cross-image pairs", { s: 2, col: "orange-ink", d: .45, fx: "rise" });
+  return s;
+}
+function formula(i) {
+  const n = lengths[i][0];
+  return n + " × " + n + " = " + areas[i][0];
+}
+function drawSquare() {
+  const n = lengths[0][0];
+  return axis(0) + matrix(0, (r, c, j) => j ? { s: 2, fx: "pop" }
+    : r ? { s: 0, fx: "pop", d: .38 + .15 * r + .03 * c } : {}) +
+    label(116, 294, "Queries", { s: 0, d: .6, col: "ink2" }) +
+    label(838, 230, formula(0), { s: 1, fx: "rise", size: 43, f: "disp", col: "blue-ink" }) +
+    label(838, 329, "+ " + areas[0][1], { s: 2, fx: "rise", size: 43, f: "disp", col: "orange-ink" }) +
+    G(total(0), { s: 2, fx: "rise", d: .7 });
+}
+function compareSide(i) { return axis(i) + matrix(i) + total(i); }
+function drawCompare() {
+  return compareSide(0) + G(axis(1), { s: 0, d: .38, fx: "rise" }) +
+    matrix(1, (r, c, j) => ({ s: 0, d: .7 + Math.max(r, c) * .23 + j * .08, fx: "pop" })) +
+    G(total(1), { s: 1, fx: "rise" });
+}
+function drawGap() {
+  const n = lengths[1][0], z = lengths[0][0], x = origin(0), y = 139, w = side * n, d = side * extra;
+  const band = (u,v,b,h,step) => P(`M${u} ${v}h${b}v${h}h-${b}Z`, { sw: 4, col: "ink", fx: "draw", s: step, x: 2, d: .42 });
+  return dual(compareSide) + band(x,y+w,z*side,d,0) + band(x+w,y,w,d,1) +
+    label(590, 359, "+ " + extra + " rows", { s: 0, x: 2, d: .9 }) +
+    label(590, 229, "+ " + extra + " columns", { s: 1, x: 2, d: .9 }) +
+    label(600, 304, "+" + gap, { s: 2, size: 55, f: "disp", col: "orange-ink", fx: "pop" }) +
+    label(600, 345, "pairs per head", { s: 2, d: .2 });
+}
+function drawSync() {
+  let s = dual(i => G(total(i), { m: 0, md: .45, my: -390 }) +
+    label(cx(i), 71, gpu(i), { s: 0, d: 1.12 }));
+  s += label(600, 218, "Padding  ·  Kernel efficiency", { s: 0, d: 1.4, col: "ink2", x: 1 });
+  // Intentionally schematic, without a scale derived from the pair counts.
+  s += label(600, 216, "Possible timing", { s: 1, col: "ink2" });
+  s += dual(i => {
+    const y = 268 + i * 100, end = i ? 715 : 990;
+    return label(155, y+40, gpu(i), { s: 1 }) +
+      B(237, y, end-237, 62, "Compute", { k: "blue", s: 1, fx: "grow-x", d: .27, tt: i ? .92 : 1.55 });
+  });
+  s += B(715, 368, 275, 62, "Waiting for A", { k: "orange", s: 1, fx: "grow-x", d: 1.16 });
+  s += L(993, 250, 993, 461, { col: "ink", s: 1, sw: 3, fx: "draw", d: .28 });
+  return s + label(993, 499, "Barrier", { s: 1, d: .68 });
+}
+function drawTakeaways() {
+  return dual(i => G(compareSide(i), { s: 0, fx: "rise" })) +
+    label(600, 262, "Σ nᵢ²", { s: 1, fx: "pop", f: "disp", size: 52, col: "blue-ink" }) +
+    label(600, 314, "Estimate work", { s: 1, d: .25 }) +
+    AR(600, 337, 600, 373, { s: 1, d: .4, col: "ink2" }) +
+    label(600, 416, "Measure time", { s: 1, d: .85 });
+}
+
+(function checkNarration() {
+  const [[a, b], [c, d]] = lengths;
+  if (patches[0] !== patches[1] || c !== d || gap <= 0) throw Error('invalid example');
+  // The highlighted rows and columns, less the lost cells on the smaller image.
+  if (extra * (a+c) - (d*d - b*b) !== gap) throw Error('area mismatch');
+  const expected = {
+    split: [[patches[0]], [a,b], [lengths[1].length,c]],
+    row: [[],[a]], square: [[],[a,a,areas[0][0]],[areas[0][1],pairs[0]]],
+    compare: [[c,c],[areas[1][0],pairs[1]]], gap: [[],[],[gap]], takeaways: [[patches[0]]]
+  };
+  for (const sc of SCENES) sc.steps.forEach((line,k) => {
+    const found = (line.match(/\d+/g) || []).map(Number);
+    if (String(found) !== String((expected[sc.id] || [])[k] || [])) throw Error(sc.id+'-'+k+' narration mismatch');
+  });
+})();
+
+return SCENES;
+})(),
+/* token-weighted-gradients */ (() => {
+
+const ACTS = ["Equal shares", "Moving the boundary", "Weighting tokens"];
+const RAIL = ACTS;
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+const mid=(x,y,t,size=24,col="ink",o={})=>T(x,y,t,{size,col,a:"middle",w:650,f:"disp",...o});
+
+function startFrame() {
+  const btn=B(80,465,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
+    '<path d="M104 482v24l20-12z" class="c-paper"/>';
+  return T(78,192,["Do two local averages", "give the right gradient?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
+    T(82,411,"Infra 201 · Training systems",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
+    G(btn,{s:0,d:.52,act:"play",c:"cta"});
+}
+
+// A token's contribution stays fixed when its owner changes.
+const values = [9,5,4,3,2,1], n = values.length;
+const sum = xs => xs.reduce((a,b)=>a+b,0);
+const avg = xs => xs.length ? sum(xs)/xs.length : null;
+const reference = avg(values);
+function divideAt(k) {
+  const parts = [values.slice(0,k),values.slice(k)], counts = parts.map(p=>p.length);
+  const sums = parts.map(sum), means = parts.map(avg);
+  return {k,counts,sums,means,naive:counts.every(Boolean)?avg(means):null,
+    weights:counts.map(c=>c*counts.length),result:sum(sums)/sum(counts)};
+}
+const even = divideAt(n/2), skew = divideAt(1), vacant = divideAt(0);
+const dx=156, tx=i=>600+(i-(n-1)/2)*dx, cut=k=>tx(k)-dx/2;
+const cols=["blue","orange"];
+function chips(y, opts={}, stagger=false) {
+  return values.map((v,i)=>B(tx(i)-61,y,122,82,String(v),{k:"tile",r:14,f:"disp",size:39,w:740,...opts,...(stagger?{d:i*.1}:{})})).join("");
+}
+function boundary(k,y,o={}) {
+  return G(L(cut(k),y-18,cut(k),y+106,{col:"red",sw:3})+circ(cut(k),y-20,6,{col:"red"}),o);
+}
+function under(data,y,opts={}) {
+  return data.counts.map((count,j)=>{
+    if(!count)return "";
+    const left=cut(j?data.k:0)+14,right=cut(j?n:data.k)-14;
+    return G(P("M"+left+" "+y+"v12H"+right+"v-12",{col:cols[j],sw:3})+
+        mid((left+right)/2,y+46,j?"GPU B":"GPU A",22,cols[j]+"-ink"),opts);
+  }).join("");
+}
+function targetBadge(o={}) {
+  return B(852,27,260,58,"Batch mean"+"  =  "+reference,{k:"green",size:23,...o});
+}
+function combineLine(data,y,opts={}) {
+  const [a,b]=data.means;
+  return B(360,y,480,69,"("+a+" + "+b+") ÷ "+data.means.length+" = "+data.naive,
+       {k:data.naive===reference?"green":"red",size:32,f:"disp",...opts});
+}
+function local(data,o={}) {
+  return data.counts.map((c,i)=>{
+    const x=(cut(i?data.k:0)+cut(i?n:data.k))/2;
+    return mid(x,405,(c===1?"":data.sums[i]+" ÷ "+c+" = ")+data.means[i],31,cols[i]+"-ink",o);
+  }).join("");
+}
+function tokensFrame() {
+  return mid(600,154,"Equal weight per valid token",36,"ink",{s:0,fx:"rise"})+
+    values.map((_,i)=>B(tx(i)-61,205,122,48,"1 / "+n,{k:"blue",s:0,d:.3+i*.09,fx:"pop",size:21})).join("")+
+    chips(292,{s:1,fx:"pop"},true)+mid(600,441,"One component of the gradient",24,"ink2",{s:1,d:.65});
+}
+function targetFrame() {
+  return G(chips(292),{m:0,my:-131})+
+    mid(600,331,values.join("  +  ")+"   =   "+sum(values),38,"ink",{s:0,d:.63,fx:"rise"})+
+    mid(600,437,sum(values)+"  ÷  "+n+"  =  "+reference,50,"green-ink",{s:1,fx:"pop"})+
+    targetBadge({s:1,d:.72,fx:"rise"});
+}
+function evenFrame() {
+  return targetBadge()+chips(161)+boundary(even.k,161,{s:0,fx:"grow-y"})+
+    under(even,275,{s:0,d:.32})+local(even,{s:1,fx:"rise"})+combineLine(even,459,{s:2,fx:"pop"});
+}
+function shiftFrame() {
+  return targetBadge()+chips(161)+boundary(even.k,161,{m:0,mx:cut(skew.k)-cut(even.k)})+
+    under(even,275,{x:0})+local(even,{x:0})+combineLine(even,459,{x:0})+
+    under(skew,275,{s:0,d:.8})+local(skew,{s:1,fx:"rise"})+combineLine(skew,459,{s:2,fx:"pop"});
+}
+// The area of each segment is proportional to the weight of that token.
+function votes(den,y,part,step) {
+  let x=132, out="";
+  den.forEach((d,i)=>{
+    const w=936/d, j=i<skew.k?0:1;
+    if (part===j||part===2) out+=B(x+2,y,w-4,69,values[i]+"    ×    1/"+d,
+       {k:part===2?"green":cols[j],size:20,r:7,s:step,fx:"grow-x",d:.08*i});
+    x+=w;
+  });
+  return out;
+}
+function weightsFrame() {
+  const den=values.map((_,i)=>skew.weights[i<skew.k?0:1]);
+  return targetBadge()+chips(161)+boundary(skew.k,161)+
+    G(combineLine(skew,459),{m:0,my:-397,mx:-225})+
+    mid(600,304,"Equal weight per GPU",23,"ink2",{s:0,d:.5})+
+    votes(den,320,0,0)+votes(den,320,1,1)+
+    mid(600,444,"Equal weight per token",23,"green-ink",{s:2})+votes(values.map(()=>n),460,2,2);
+}
+function reduction(data,o={}) {
+  return G(B(234,405,732,67,"("+data.sums.join(" + ")+")   ÷   ("+data.counts.join(" + ")+")   =   "+data.result,
+      {k:"green",size:32,f:"disp"}),o);
+}
+function quantities(data,y,kind,o={}) {
+  const which=kind==="sum" ? data.sums:data.counts;
+  return G(mid(180,y+37,kind==="sum"?"Sum":"Count",23,"ink2")+
+    which.map((z,i)=>B(300+i*218,y,164,56,String(z),{k:cols[i],size:28})).join("")+
+    mid(491,y+39,"+",30)+mid(735,y+39,"=",30)+B(792,y,156,56,String(sum(which)),{k:"green",size:28}),o);
+}
+function combineFrame() {
+  return targetBadge()+G(chips(161)+boundary(skew.k,161),{m:0,my:-66})+
+    quantities(skew,227,"sum",{s:0,fx:"rise",d:.5})+quantities(skew,304,"count",{s:1,fx:"rise"})+
+    reduction(skew,{s:2,fx:"pop"})+mid(600,528,"Total sum  ÷  total count",24,"green-ink",{s:2,d:.5});
+}
+function emptyFrame() {
+  return targetBadge()+chips(95)+boundary(skew.k,95,{m:0,mx:cut(0)-cut(skew.k)})+
+    under(vacant,201,{s:0,d:.7,x:1})+
+    quantities(vacant,227,"sum",{s:1})+quantities(vacant,304,"count",{s:1,d:.25})+
+    reduction(vacant,{s:1,d:.54})+
+    mid(600,533,"Global count = 0   →   no mean",24,"red-ink",{s:2,fx:"rise"});
+}
+function answerFrame() {
+  let out=mid(600,113,"One batch, two ways to split it",38,"ink",{s:0});
+  for(const [i,t] of ["Token counts","Mean of means","Sum ÷ count"].entries())
+    out+=mid([250,600,950][i],209,t,23,"ink2",{s:i===2?1:0});
+  [even,skew].forEach((p,i)=>{
+    const y=249+i*107;
+    out+=B(121,y,258,75,p.counts.join("    |    "),{k:"tile",size:30,s:0,d:.2*i})+
+      B(471,y,258,75,String(p.naive),{k:i?"red":"green",size:32,s:0,d:.3+.2*i})+
+      B(821,y,258,75,sum(p.sums)+" ÷ "+sum(p.counts)+" = "+p.result,{k:"green",size:30,s:1,d:.2*i,fx:"pop"});
+  });
+  return out+mid(600,511,"Weight by the valid count",30,"green-ink",{s:1,d:.5,fx:"rise"});
+}
+
+scene( {
+  id: "start", act : 0, title: "Do two local averages give the right gradient?",
+  steps: [
+    "If we average the mean gradients from two GPUs, do we get the gradient of the whole batch?"
+  ],
+  svg() { return startFrame(); }
+});
+
+scene( {
+  id: "tokens", act : 0, title: "One gradient component, six tokens",
+  steps: [
+    "Suppose the loss is the mean over all valid tokens. Each token counts equally.",
+    "Follow just one component of the gradient. The six contributions are 9, 5, 4, 3, 2 and 1."
+  ],
+  svg() { return tokensFrame(); }
+});
+
+scene( {
+  cont: true, id: "target", act : 0, title: "The full batch gives 4",
+  steps: [
+    "Add the six contributions and the sum is 24.",
+    "Divide by 6 to get 4. Keep this value in view as we split the work."
+  ],
+  svg() { return targetFrame(); }
+});
+
+scene( {
+  cont: true, id: "even", act : 0, title: "Equal counts give the right answer",
+  steps: [
+    "Can we recover that 4 on two GPUs? Give each one three tokens.",
+    "The first three average 6. The last three average 2.",
+    "Average those two results and we get 4, just as we hoped."
+  ],
+  svg() { return evenFrame(); }
+});
+
+scene( {
+  cont: true, id: "shift", act : 1, title: "Move only the boundary",
+  steps: [
+    "Slide the split past two tokens. Keep every contribution fixed.",
+    "One GPU is left with just the 9. The five tokens on the other GPU average 3.",
+    "Averaging the two means now gives 6. What changed?"
+  ],
+  svg() { return shiftFrame(); }
+});
+
+scene( {
+  cont: true, id: "weights", act : 1, title: "Half the weight goes to one token",
+  steps: [
+    "That 6 gives each GPU half the vote, so the lone token gets a half all to itself.",
+    "On the right, five tokens share the other half. Each gets just one tenth.",
+    "The target was one sixth for every token, regardless of where it landed."
+  ],
+  svg() { return weightsFrame(); }
+});
+
+scene( {
+  cont: true, id: "combine", act : 2, title: "Reduce the sums and counts separately",
+  steps: [
+    "To give each token that same share, add up the contributions on each GPU. The sums are 9 and 15.",
+    "Keep their counts too. One plus five gives six valid tokens.",
+    "Now divide once. The total of 24 divided by 6 takes us back to 4."
+  ],
+  svg() { return combineFrame(); }
+});
+
+scene( {
+  cont: true, id: "empty", act : 2, title: "An empty GPU can still participate",
+  steps: [
+    "The same rule works if all six valid tokens move to the right.",
+    "The empty GPU contributes zero to the sum and zero to the count. It never has to divide by zero.",
+    "If neither GPU has valid tokens, there is no mean. Handle the empty batch separately."
+  ],
+  svg() { return emptyFrame(); }
+});
+
+scene( {
+  id: "answer", act : 2, title: "Weight each mean by its valid token count",
+  steps: [
+    "A plain average of local means can give the wrong gradient when the counts differ.",
+    "For equal weight per token, add the local sums and divide by the global count. Both splits now give 4."
+  ],
+  svg() { return answerFrame(); }
+});
+
+for (let k=0;k<=n;k++) {
+  if (divideAt(k).result!==reference) throw Error("partition");
+}
+if (n!==6 || sum(values)!==24 || reference!==4 || even.means.join()!=="6,2" || even.naive!==4 ||
+    skew.means.join()!=="9,3" || skew.naive!==6 || skew.weights.join()!=="2,10" ||
+    skew.sums.join()!=="9,15" || skew.counts.join()!=="1,5" || vacant.sums[0]!==0 || avg([])!==null) throw Error("arithmetic");
+const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
+const expected = [[], [], [9, 5, 4, 3, 2, 1], [24], [6, 4], [4], [6, 2], [4], [], [9, 3], [6], [6], [], [], [9, 15], [], [24, 6, 4], [], [], [], [], [4]];
+if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+
+return SCENES;
+})(),
+/* finetune-parity */ (() => {
+
+const ACTS = ["Choosing targets", "Loss and gradients", "The first update"];
+const RAIL = ["Targets", "Loss", "Update"];
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(){return "";}
+
+// Synthetic packed pair. The model has a single shared bias and two logits [0,w].
+// Each segment ends independently. Padding, BOS and EOS are absent in this fixture.
+const data = [
+  {name:'A', prompt:[0,0], answer:[1]},
+  {name:'B', prompt:[1,0], answer:[1]}
+];
+const initial=0, lr=.2, classes=[0,1];
+const inputs=data.map(r=>[...r.prompt,...r.answer]);
+const slots=inputs.map((r,i)=>r.map((t,j)=>({
+  token:t, pos:j, prompt:j<data[i].prompt.length,
+  label:j+1<r.length?r[j+1]:null, selected:j+1>=data[i].prompt.length && j+1<r.length
+})));
+const soft=w=>1/(1+Math.exp(-w)), avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+function evaluate(extraShift) {
+  const mask=slots.map(seg=>seg.map((token,j)=>token.label!==null && !!seg[j+extraShift]?.selected));
+  const labels=slots.flatMap((seg,i)=>seg.filter((t,j)=>mask[i][j]).map(t=>t.label));
+  const p=soft(initial), probs=[1-p,p];
+  const nll=labels.map(y=>-Math.log(probs[y]));
+  const loss=avg(nll), grad=avg(labels.map(y=>p-y));
+  const weight=initial-lr*grad;
+  return {mask,labels,p,probs,nll,loss,grad,weight,next:soft(weight)};
+}
+const ref=evaluate(0), port=evaluate(1), fixed=evaluate(0);
+const round3=x=>+x.toFixed(3);
+const signed=x=>(x>0?'+':x<0?'−':'')+Math.abs(x);
+const ct=(x,y,t,o={})=>T(x,y,t,{a:'middle',size:25,w:650,...o});
+const note=(x,y,t,o={})=>ct(x,y,t,{size:21,col:'ink2',w:550,...o});
+const pill=(x,y,w,t,k,o={})=>B(x-w/2,y-27,w,54,t,{size:23,k,r:27,...o});
+const col=(i,j)=>[232,738][i]+150*j;
+const center=i=>col(i,1);
+const lane=i=>331+538*i;
+const role=t=>t.prompt?"Prompt":"Answer";
+const nameFor=i=>i?"New loop":"Reference";
+const pathColor=i=>i?'orange':'blue';
+function tiles(fn) {return slots.map((seg,i)=>seg.map((t,j)=>fn(t,i,j,col(i,j))).join('')).join('')}
+function packed(o={}) {
+  return G(tiles((t,i,j,x)=>B(x-55,161,110,82,t.token,{size:36,k:t.prompt?'card':'green',r:12}))+
+    data.map((r,i)=>ct(center(i),119,r.name,{size:30,col:'ink2'})).join('')+
+    L(600,89,600,264,{dash:true,col:'ink3'}),o);
+}
+function target(t,i,j,x) {
+  const ok=t.label!==null;
+  return B(x-55,338,110,72,ok?t.label:'—',{k:!ok?'ghost':t.selected?'green':'panel',size:33,dash:!ok,r:12});
+}
+function targetRow(o={}) {
+  return G(tiles(target)+T(40,383,"Labels",{size:23,w:650,col:'ink2'}),o);
+}
+function selection(i,y,move) {
+  const r=i?port:ref, k=pathColor(i);
+  let s=T(40,y+8,nameFor(i),{w:650,size:22,col:k+'-ink'});
+  s+=tiles((t,a,j,x)=>{
+    if(t.label===null)return ct(x,y+9,'—',{col:"ink3"});
+    return B(x-55,y-35,110,70,"",{k:'ghost',r:12})+
+      (!r.mask[a][j]?ct(x,y+9,'·',{size:38,col:'ink3',s:move?1:0,d:move?1:.8}):'');
+  });
+  data.forEach((d,a)=>{
+    const to=r.mask[a].indexOf(true), from=ref.mask[a].indexOf(true);
+    const x=col(a,from), end=col(a,to);
+    const box=B(x-55,y-35,110,70,"",{k,r:12});
+    s+=G(box,move?{m:1,mx:end-x,md:.45}:{});
+    s+=ct(end,y+11,r.labels[a],{size:32,w:750,col:k+'-ink',s:move?1:0,d:move?1:.4,fx:'pop'});
+  });
+  return s;
+}
+function pairTag(o={}) {
+  let s='';
+  [ref,port].forEach((r,i)=>{
+    s+=pill(lane(i),501,395,nameFor(i)+"   ·   y = ["+r.labels.join(', ')+"]",pathColor(i));
+  });
+  return G(s,o);
+}
+function gauge(o={}) {
+  const w=640, x=600-w/2;
+  let s=ct(600,400,"Next token",{size:22,col:'ink2'});
+  classes.forEach((t,i)=>{
+    const width=ref.probs[i]*w, a=i?x+ref.probs[0]*w:x;
+    s+=B(a+2,425,width-4,76,t+"   →   "+ref.probs[t],{k:i?'green':'panel',size:30,r:12});
+  });
+  return G(s,o);
+}
+function lossPair(o={}) {
+  return G([ref,port].map((r,i)=>B(lane(i)-213,421,426,94,nameFor(i),{
+    k:pathColor(i),size:22,sub:"loss ≈ "+round3(r.loss),ss:28
+  })).join('') + ct(600,481,"=",{size:37}),o);
+}
+function gradPair(o={}) {
+  return G([ref,port].map((r,i)=>B(lane(i)-232,405,464,117,
+    (i?"Prompt":"Answer")+" · y = ["+r.labels.join(', ')+"]",{
+      k:pathColor(i),size:24,sub:"g = "+r.p+" − "+avg(r.labels)+" = "+signed(r.grad),ss:26
+    })).join(''),o);
+}
+const wx=w=>600+290*w/Math.abs(ref.weight);
+function axis() {
+  return L(125,401,1075,401,{sw:3,col:'line2'})+
+    [port.weight,initial,ref.weight].map(w=>L(wx(w),389,wx(w),414,{col:'ink2',sw:2.4})+
+      ct(wx(w),460,signed(w),{size:28,col:'ink2'})).join('')+
+    ct(1110,408,'w',{size:25,f:'mono',col:'ink2'});
+}
+function marker(w,i,o={},merge=false) {
+  const x=wx(w), y=346;
+  return G(pill(x,y,221,nameFor(i),pathColor(i))+
+    G(L(x,y+27,x,401,{sw:3,col:pathColor(i)})+circ(x,401,10,{col:pathColor(i)}),merge?{x:1}:{}),o);
+}
+function startBtn(){
+  return G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
+    '<path d="M104 474v24l20-12z" class="c-paper"/>',{s:0,d:.5,act:"play",c:"cta"});
+}
+
+scene( {
+  id: "start", act : 0, title: "Can the same loss hide opposite fine-tuning updates?",
+  steps: [
+    "Can the same loss hide opposite fine-tuning updates?"
+  ],
+  svg() {
+    return T(78,212,["Can the same loss hide","opposite fine-tuning updates?"],{f:'disp',size:63,w:750,lh:1.2,s:0,fx:'rise'})+
+      T(82,381,"Infra 201 · supervised fine-tuning",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
+      startBtn();
+  }
+});
+
+scene( {
+  id: "pack", act : 0, title: "Start both implementations on the same tiny batch",
+  steps: [
+    "Suppose we're moving a model to a new training loop. For supervised fine-tuning, our recipe scores only the answer to each prompt.",
+    "Use a tiny vocabulary with just two tokens. Pack examples A and B into one row. Each has a short prompt and a single answer token.",
+    "Freeze this batch for comparison. Check the token IDs, reset positions at the boundary and keep the two examples from attending to each other."
+  ],
+  svg() {
+    let s=G(pill(322,257,326,"Prompt","card")+AR(506,257,685,257,{sw:3,col:'ink2',fx:""})+
+      pill(877,257,326,"Answer","green")+ct(877,335,"Score this",{col:'green-ink'}),{s:0,x:1,fx:'rise'});
+    s+=packed({s:1,d:.27,fx:'rise'});
+    data.forEach((r,i)=>{
+      s+=G(note(col(i,0)+75,293,"Prompt")+note(col(i,2),293,"Answer",{col:'green-ink'}),{s:1,d:.6});
+    });
+    s+=G(T(40,379,"Position",{size:22,w:620,col:'ink2'})+
+      tiles((t,i,j,x)=>ct(x,379,t.pos,{size:24,f:'mono',col:'ink2'}))+
+      L(600,265,600,524,{dash:true,col:'ink3'}),{s:2,fx:'rise'});
+    for(let i=0;i<data.length;i++){
+      s+=G(pill(center(i),476,386,"Attention within "+data[i].name,"blue"),{s:2,d:.4+i*.3,fx:'rise'});
+    }
+    return s;
+  }
+});
+
+scene( {
+  cont: true, id: "shift", act : 0, title: "A prediction is scored against the next token",
+  steps: [
+    "In this packed row, each prediction targets the token to its right. Slide a copy of that next token under the position that predicts it.",
+    "At the end of A there is no next token within A. Never score B's first token as a continuation of A. Leave the last position of B empty too.",
+    "Each example now has two targets. The first is still part of the prompt. The second is the answer we want to learn."
+  ],
+  svg() {
+    let s=packed()+T(40,211,"Input",{size:23,col:'ink2',w:650})+
+      T(40,383,"Labels",{size:23,w:650,col:'ink2',s:0})+
+      L(600,265,600,523,{col:'ink3',dash:true,s:0});
+    s+=tiles((t,i,j,x)=>{
+      if(t.label===null)return G(target(t,i,j,x),{s:1,d:.45,fx:'rise'});
+      const d=j*.45;
+      return AR(col(i,j+1),251,x,327,{s:0,d,sw:3,col:t.selected?'green':'ink3',dur:.62})+
+        G(target(t,i,j,x),{s:0,d:d+.53,fx:'pop'})+
+        note(x,459,role(slots[i][j+1]),{s:2,fx:'rise',col:t.selected?'green-ink':'ink2'});
+    });
+    return s+G(L(col(1,0),251,col(0,2),327,{col:'red',sw:3,dash:true})+
+      XX(600,300,32,'red',{sw:5}),{s:1,fx:'rise'});
+  }
+});
+
+scene( {
+  cont: true, id: "mask", act : 0, title: "An extra shift selects the last prompt token",
+  steps: [
+    "A loss mask marks which targets count. Align it with those shifted targets. The reference selects the answer token, 1, in each example.",
+    "Imagine the new loop shifts that mask left once more. It selects the final prompt token, 0, in each example.",
+    "Count the selected positions. Both loops still select two. A count check alone would miss this bug."
+  ],
+  svg() {
+    return targetRow({m:0,my:-258,md:.2})+
+      G(selection(0,255,false),{s:0,d:.65,fx:'rise'})+
+      G(selection(1,382,true),{s:1,fx:'rise'})+
+      pairTag({s:2,fx:'rise'});
+  }
+});
+
+scene( {
+  cont: true, id: "forward", act : 1, title: "The model can still produce identical scores",
+  steps: [
+    "To see why this matters, keep those different targets and simplify the model to one trainable bias. Both loops start with w equal to 0.",
+    "At every position, the first token gets a raw score of zero. The second gets w. Both implementations produce the same scores.",
+    "Softmax converts these scores into probabilities. Equal scores give each token a probability of 0.5."
+  ],
+  svg() {
+    return pairTag({m:0,my:-400,md:.25})+
+      modInit()+
+      B(281,281,638,74,"["+classes[0]+", w]    →    ["+classes[0]+", "+initial+"]",{k:'panel',size:32,s:1,fx:'rise'})+
+      T(130,329,"Logits",{size:23,w:620,col:'ink2',s:1})+
+      gauge({s:2,fx:'grow-x'})+
+      T(130,471,"Softmax",{size:23,w:620,col:'ink2',s:2});
+  }
+});
+
+function modInit() {
+  return G(ct(600,216,"w = "+initial,{size:41,f:'disp',w:760})+
+    L(lane(0),155,510,200,{sw:2.5,col:'blue'})+L(lane(1),155,690,200,{sw:2.5,col:'orange'}),
+    {s:0,d:.85,fx:'rise'});
+}
+
+scene( {
+  cont: true, id: "loss", act : 1, title: "Different targets can have exactly the same loss",
+  steps: [
+    "With these equal probabilities, look up the probability of each selected target. The reference and the new loop both find 0.5.",
+    "Cross-entropy for one target is the negative natural log of its probability. That gives about 0.693 at every selected position.",
+    "Average over each loop's selected targets. The losses agree exactly. Will the first parameter update agree too?"
+  ],
+  svg() {
+    let s=gauge({m:0,my:-310,md:.22});
+    [ref,port].forEach((r,i)=>{
+      s+=G(ct(lane(i),311,"y = ["+r.labels.join(', ')+"]",{size:29,col:pathColor(i)+'-ink'})+
+        ARC([600+(i?-152:152),200,600+(i?-152:152),233,lane(i),243,lane(i),273],{sw:3,col:pathColor(i),fx:""}),{s:0,d:.95,fx:'rise'});
+    });
+    return s+ct(600,381,"−ln("+ref.p+")  ≈  "+round3(ref.loss),{s:1,size:37,f:'disp',w:740,fx:'rise'})+
+      lossPair({s:2,fx:'rise'});
+  }
+});
+
+scene( {
+  cont: true, id: "gradient", act : 1, title: "The slope depends on which token was selected",
+  steps: [
+    "Equal loss values can have different slopes. Let y be the target and p the probability of token 1. Increasing w raises that probability.",
+    "Write the loss as the log of the softmax denominator minus the target score. Differentiating with respect to w gives p minus y.",
+    "The reference targets are both 1. Their mean gradient is negative 0.5. The misplaced mask picks two zeros, giving positive 0.5."
+  ],
+  svg() {
+    return lossPair({m:0,my:-362,md:.2})+
+      ct(600,217,"p = P(y = "+classes[1]+") = exp(w) / ("+classes[1]+" + exp(w))",{s:0,d:.85,size:27,fx:'rise'})+
+      G(ct(600,290,"L = ln("+classes[1]+" + exp(w)) − y · w",{size:28})+
+        ct(600,363,"g = dL/dw = p − y",{size:36,w:745,f:'disp',col:'blue-ink'}),{s:1,fx:'rise'})+
+      gradPair({s:2,fx:'rise'});
+  }
+});
+
+scene( {
+  cont: true, id: "update", act : 2, title: "The first step moves the same weight in opposite directions",
+  steps: [
+    "Apply plain gradient descent to those gradients. Start at 0 and subtract the gradient times a learning rate of 0.2.",
+    "The reference subtracts a negative number. The weight moves right to positive 0.1, making the answer more likely.",
+    "The new loop moves left to negative 0.1. Matching forward scores, counts and losses hid an update in the wrong direction."
+  ],
+  svg() {
+    let s=gradPair({m:0,my:-342,md:.25})+
+      ct(600,260,"w′ = "+initial+" − "+lr+" × g",{s:0,d:.9,size:36,f:'disp',w:740,fx:'rise'})+
+      G(axis(),{s:0,d:1.15})+
+      circ(wx(initial),401,11,{s:0,d:1.35,col:'ink2'});
+    [ref,port].forEach((r,i)=>{
+      const x=wx(r.weight), y=401;
+      s+=AR(wx(initial)+(i?-19:19),y,x+(i?12:-12),y,{s:i+1,sw:5,col:pathColor(i),dur:.75,hs:16})+
+        marker(initial,i,{s:i+1,m:i+1,md:.3,mx:x-wx(initial)});
+    });
+    return s+ct(600,530,"Same loss   ·   |g| = "+Math.abs(port.grad),{s:2,d:1,fx:'rise',size:23,col:'ink2'});
+  }
+});
+
+scene( {
+  cont: true, id: "repair", act : 2, title: "Fix the first mismatch and rerun from the same weights",
+  steps: [
+    "Trace that split back to the first mismatch. The token IDs and shifted labels agree. The mask in the new loop starts one position too early.",
+    "Remove the extra shift. Restore the initial weights and optimizer state before repeating the step. Both loops now reach positive 0.1.",
+    "Run the next forward pass. Both now give the answer a probability of about 0.525. Before the repair, the new loop would have given about 0.475."
+  ],
+  svg() {
+    let s=axis()+marker(ref.weight,0)+marker(port.weight,1,{m:1,mx:wx(fixed.weight)-wx(port.weight),my:-73,md:.82},true)+
+      L(wx(ref.weight),300,wx(ref.weight),318,{s:1,d:1.4,sw:3,col:'orange'})+
+      circ(wx(ref.weight),401,5,{s:1,d:1.4,col:'orange'});
+    s+=G(T(60,100,"New mask",{size:23,w:650,col:'ink2'})+
+      T(70,192,"Labels",{size:23,w:650,col:'ink2'}),{s:0});
+    data.forEach((r,i)=>{
+      const first=335+i*397, gap=136;
+      slots[i].filter(t=>t.label!==null).forEach((t,j)=>{
+        const x=first+gap*j;
+        s+=G(B(x-51,61,102,62,"",{k:'ghost',r:10})+ct(x,192,t.label,{size:30}),{s:0,d:.25});
+      });
+      s+=G(B(first-51,61,102,62,"✓",{k:"orange",size:30,r:10}),{s:0,d:.6,m:1,mx:gap,md:.12});
+    });
+    return s+G(ct(305,533,"Before   ·   "+"p = "+round3(port.next),{size:25,col:'orange-ink'})+
+      ct(890,533,"Both   ·   "+"p = "+round3(fixed.next),{size:25,col:'green-ink'}),{s:2,fx:'rise'});
+  }
+});
+
+scene( {
+  id: "answer", act : 2, title: "Compare the update as well as the loss",
+  steps: [
+    "Yes. At equal starting probabilities, changing which token is scored can reverse the update while leaving the loss unchanged.",
+    "For a real port, pin the initial state and randomness. Compare token IDs, boundaries, target positions and scores before checking gradients and the updated weights.",
+    "Agree on numerical tolerances up front. Repeat with different lengths and a short training run before scaling up. A single matching step is only the first test."
+  ],
+  svg() {
+    const rows=[
+      ["loss ≈ "+round3(ref.loss),"Compare the first update","A shifted mask can reverse the gradient"],
+      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs, boundaries, labels, masks and logits"],
+      ["w′ = "+signed(fixed.weight),"Retest before scaling up","More lengths, a short run, agreed tolerances"]
+    ];
+    return rows.map(([n,title,sub],i)=>{
+      const y=122+165*i;
+      return G(B(75,y-54,301,108,n,{k:['panel','blue','green'][i],size:31})+
+        T(421,y-4,title,{size:33,w:730,f:'disp'})+T(421,y+38,sub,{size:24,col:'ink2'}),{s:i,fx:'rise'});
+    }).join("");
+  }
+});
+
+// All numbers spoken in both languages are checked against the miniature training run.
+(()=>{
+  const expected={
+    start:[[]], pack:[[],[],[]], shift:[[],[],[]], mask:[[ref.labels[0]],[port.labels[0]],[]],
+    forward:[[initial],[],[ref.p]], loss:[[ref.p],[round3(ref.loss)],[]],
+    gradient:[[classes[1]],[],[ref.labels[0],ref.grad,port.grad]],
+    update:[[initial,lr],[ref.weight],[port.weight]], repair:[[],[fixed.weight],[round3(fixed.next),round3(port.next)]],
+    answer:[[],[],[]]
+  };
+  if(ref.loss!==port.loss||ref.grad!==-port.grad||fixed.weight!==ref.weight||
+    ref.labels.length!==port.labels.length||ref.labels.length!==data.length||
+    !ref.labels.every(y=>y===1)||!port.labels.every(y=>y===0)) throw Error('fixture');
+  for(const r of [ref,port,fixed]){
+    const lossAt=w=>avg(r.labels.map(y=>Math.log1p(Math.exp(w))-w*y));
+    const h=1e-5, numericGrad=(lossAt(initial+h)-lossAt(initial-h))/(2*h);
+    if(Math.abs(numericGrad-r.grad)>1e-8)throw Error('slope check');
+  }
+  for(const sc of SCENES)sc.steps.forEach((t,i)=>{
+    const nums=(t.replace(/negative |负 ?/g,'-').match(/-?\d+(?:\.\d+)?/g)||[]).map(Number);
+    if(JSON.stringify(nums)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+nums);
+  });
+})();
+
+return SCENES;
+})()
+];
+
+function zoomFrame(c, id, k) {
+  // works on the markup itself (no DOM), so the scene checks and stills can draw it too
+  const sc = SRC[c].find(s => s.id === id);
+  const src = sc.svg(), re = /<(\/?)([a-zA-Z][\w:-]*)([^>]*?)(\/?)>/g;
+  let out = "", last = 0, skip = 0, mt;
+  const num = (a, n) => { const m = new RegExp(` data-${n}="(-?[\\d.]+)"`).exec(a); return m ? +m[1] : null; };
+  while ((mt = re.exec(src))) {
+    const [tag, close, , attrs, self] = mt;
+    if (skip) {                       // inside an element that is not on screen at step k
+      if (!self) skip += close ? -1 : 1;
+      last = re.lastIndex;
+      continue;
+    }
+    out += src.slice(last, mt.index);
+    last = re.lastIndex;
+    if (close) { out += tag; continue; }
+    const s = num(attrs, "s"), x = num(attrs, "x"), m = num(attrs, "m");
+    if ((s != null && s > k) || (x != null && x <= k)) { if (!self) skip = 1; continue; }
+    let a = attrs;
+    if (s != null) {
+      a = a.replace(/ data-s="[^"]*"/, ' data-s="0"');
+      if (s > 0) a = a.replace(/--d:([\d.]+)s/, (_, d) => `--d:${(+d + 0.6 * s).toFixed(2)}s`);
+    }
+    if (x != null) a = a.replace(/ data-x="[^"]*"/, "");
+    if (m != null) a = m <= k ? a.replace(/ data-m="[^"]*"/, ' data-m="-1"') : a.replace(/ data-m="[^"]*"/, "");
+    out += `<${mt[2]}${a}${self}>`;
+  }
+  return out + src.slice(last);
+}
+function openCard(kicker, tlines, qs, play) {
+  let s = "";
+  s += T(80, 150, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += T(78, 222, tlines, { f: "disp", size: 54, w: 760, lh: 1.08, s: 0, d: 0.12, fx: "rise" });
+  const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+    `<path d="M104 469v24l20-12z" class="c-paper"/>`;
+  s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
+  // the questions come up as they are read (question i at step i), at most PER on screen: a long chapter
+  // pages through its list, the next page replacing the last. Each page is laid out by its line count.
+  const PER = 6, pages = [];
+  for (let i = 0; i < qs.length; i += PER) pages.push(qs.slice(i, i + PER).map((q, k) => [q, i + k]));
+  pages.forEach((page, p) => {
+    const lines = page.map(([q]) => (Array.isArray(q) ? q.length : 1));
+    let size = 23;
+    const height = sz => lines.reduce((h, n) => h + n * sz * 1.25, 0) + (page.length - 1) * sz * 0.9;
+    while (size > 16 && height(size) > 480) size -= 1;
+    let y = 100 + Math.max(0, (480 - height(size)) / 2);
+    const exit = p < pages.length - 1 ? { x: (p + 1) * PER } : {};
+    page.forEach(([q, i], k) => {
+      s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35, ...exit });
+      s += T(694, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise", ...exit });
+      y += lines[k] * size * 1.25 + size * 0.9;
+    });
+  });
+  return s;
+}
+
+scene({
+  id: "start", act: 0, title: "Model training",
+  steps: ["Does reducing the loss twice change the gradient?", "Can equal patch counts still leave one GPU waiting?", "Do two local averages give the right gradient?", "Can the same loss hide opposite fine-tuning updates?"],
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["Model training"], [["Does reducing the loss twice", "change the gradient?"], ["Can equal patch counts still leave", "one GPU waiting?"], ["Do two local averages give the", "right gradient?"], ["Can the same loss hide opposite", "fine-tuning updates?"]], "Play the overview"); }
+});
+scene({
+  id: "q1", act: 0, title: "Does reducing the loss twice change the gradient?",
+  steps: ["Summing logging copies twice counts the same data again. The metric doubles here, but the gradient stays at two.", "Divide the training loss again before backward and the gradient halves. Follow the tensor that reaches the optimizer."],
+  svg() { return SRC[0].find(s => s.id === "answer").svg(); }
+});
+scene({
+  id: "q2", act: 1, title: "Can equal patch counts still leave one GPU waiting?",
+  steps: ["Both GPUs hold eight patches, but attention within an image grows with its square: GPU A's images of 7 and 1 make 50 pairs. On GPU B, each image has 4 patches.", "Each square holds 16: 32 pairs on B, so B waits for A at the next sync. Balance by the sum of squared image sizes."],
+  svg() { return SRC[1].find(s => s.id === "compare").svg(); }
+});
+scene({
+  id: "q3", act: 2, title: "Do two local averages give the right gradient?",
+  steps: ["Six tokens average 4, but with one token alone on a GPU, averaging the two means gives that token half the weight. Instead, add the sums: 9 and 15.", "Add the counts too: 1 and 5 make 6.", "Then divide once: 24 over 6 is 4, for any split."],
+  svg() { return SRC[2].find(s => s.id === "combine").svg(); }
+});
+scene({
+  id: "q4", act: 3, title: "Can the same loss hide opposite fine-tuning updates?",
+  steps: ["Identical losses can hide opposite gradients. Both loops start at zero, with a learning rate of zero point two.", "Scoring the answers gives a negative gradient, so the weight rises to positive zero point one.", "Moving the mask one token early scores the prompts. The same weight falls to negative zero point one."],
+  svg() { return SRC[3].find(s => s.id === "update").svg(); }
+});
+const ZOOM = {"q1": "../../episodes/loss-all-reduce/#answer", "q2": "../../episodes/patch-count-imbalance/#compare", "q3": "../../episodes/token-weighted-gradients/#combine", "q4": "../../episodes/finetune-parity/#update"};
+
+/* ---------- the player ---------- */
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("stage"), tickBar = $("tick"), hint = $("hint"), rail = $("rail");
+  const eyebrow = $("eyebrow"), titleEl = $("title"), narr = $("narr"), countEl = $("count");
+  const btnPrev = $("prev"), btnNext = $("next"), btnPlay = $("play"), playText = $("playText"), playIcon = $("playIcon");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const btnSnd = $("snd"), sndIcon = $("sndIcon");
+  const SND_ON = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  const SND_OFF = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.8l4.2 4.4M15.2 5.8 11 10.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+  /* narration: one clip per step, voice/<scene>-<step>.m4a */
+  const audio = new Audio(), ahead = new Audio();
+  audio.preload = ahead.preload = "auto";
+  let voiceOn = true, touched = false, clipKey = "", voiceBad = false, said = 0;
+  try { voiceOn = localStorage.getItem("agwd-voice") !== "off"; } catch (e) { /* ignore */ }
+  const clipOf = (i, k) => `voice/${SCENES[i].id}-${k}.m4a`;
+  ["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  const PLAY = '<path d="M4 2.5v11l9.5-5.5z"/>', PAUSE = '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>';
+
+  /* build every scene once */
+  SCENES.forEach(sc => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    stage.insertBefore(svg, tickBar);
+    sc.el = svg;
+    sc.items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    sc.items.forEach(el => {
+      if (el.dataset.s != null || el.dataset.x != null) el.classList.add("anim");
+      if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
+    });
+  });
+  SCENES.forEach((sc, i) => { if (SCENES[i + 1] && SCENES[i + 1].cont) sc.el.classList.add("nocam"); });
+
+  /* numbers that count and text that types */
+  const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
+  const fmt = (el, v) => { const k = +(el.dataset.dec || 0); return el.dataset.fmt.replace("{}", v.toLocaleString("en-US", { minimumFractionDigits: k, maximumFractionDigits: k })); };
+  const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
+  function finish(el) {
+    stop(el);
+    el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.count) : el._full;
+  }
+  function run(el, on, animate) {
+    stop(el);
+    if (!on) { el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.from) : ""; return; }
+    if (!animate || reduce.matches) { finish(el); return; }
+    const dur = +el.dataset.dur || 1000, t0 = performance.now() + delayOf(el);
+    const counting = el.dataset.count != null, a = +el.dataset.from, b = +el.dataset.count;
+    el.textContent = counting ? fmt(el, a) : "";
+    const step = now => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (counting) el.textContent = fmt(el, a + (b - a) * p);
+      else el.textContent = el._full.slice(0, Math.round(el._full.length * p));
+      if (p < 1) el._raf = requestAnimationFrame(step); else el._raf = 0;
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+
+  /* put scene sc at step k */
+  function apply(sc, k, animate) {
+    const svg = sc.el;
+    svg.dataset.k = k;
+    svg.classList.toggle("instant", !animate);
+    svg.classList.toggle("fwd", !!animate);
+    for (const el of sc.items) {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        const on = (d.s == null || +d.s <= k) && (d.x == null || k < +d.x);
+        const was = el.classList.contains("on");
+        const live = d.count != null || d.type != null;
+        if (on !== was) { el.classList.toggle("on", on); if (live) run(el, on, animate); }
+        else if (on && live && !animate) finish(el);
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+    }
+    if (!animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => svg.classList.remove("instant"));
+    }
+  }
+
+  /* rail of scenes, grouped by act */
+  const segs = [];
+  ACTS.forEach((name, ai) => {
+    const idx = SCENES.map((sc, i) => (sc.act === ai ? i : -1)).filter(i => i >= 0);
+    if (!idx.length) return;
+    const act = document.createElement("div");
+    act.className = "act";
+    act.style.setProperty("--n", idx.length);
+    act.style.flexGrow = idx.length + 1.6;
+    act.innerHTML = `<div class="act-name" title="${name}">${RAIL[ai] || name}</div><div class="segs"></div>`;
+    const box = act.querySelector(".segs");
+    idx.forEach(i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "seg";
+      b.setAttribute("aria-label", `Scene ${i + 1}: ${SCENES[i].title}`);
+      b.innerHTML = "<i></i>";
+      b.addEventListener("click", e => { e.stopPropagation(); show(i, 0, "fwd"); arm(); });
+      box.appendChild(b); segs[i] = b;
+    });
+    act.dataset.act = ai;
+    rail.appendChild(act);
+  });
+
+  /* the article under the player: written for reading, in a straight line, with a few pictures */
+  let tx = "";
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
+  if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
+  (ART.sections || []).forEach(sec => {
+    const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
+    const fig = fi >= 0 ? `<figure class="stage frame" data-i="${fi}" data-k="${sec.fig.step}"></figure>` +
+      (sec.fig.caption ? `<p class="figcap">${esc(sec.fig.caption)}</p>` : "") : "";
+    const at = fi >= 0 && sec.fig.after != null ? sec.fig.after : sec.p.length - 1;
+    tx += `<section><h3>${esc(sec.h)}</h3>` + sec.p.map((p, j) => (typeof p === "string" ? `<p>${esc(p)}</p>` : p.insight ? `<p class="insight">${esc(p.insight)}</p>` :
+      p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
+      `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
+  });
+  if ($("transcript")) $("transcript").innerHTML = tx;
+  // a few still pictures at the turns of the story, drawn the first time the text is opened
+  function still(sc, k) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.setAttribute("class", "active");
+    svg.dataset.k = k;
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        if ((d.s == null || +d.s <= k) && (d.x == null || k < +d.x)) el.classList.add("on");
+      }
+      if (d.m != null && k >= +d.m) el.classList.add("moved");
+      if (d.count != null) el.textContent = fmt(el, +d.count);
+    });
+    return svg;
+  }
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
+    if (!e.target.open) return;
+    document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
+  });
+
+  /* navigation */
+  let cur = -1, step = 0, clicks = 0;
+  const last = () => cur === SCENES.length - 1 && step === SCENES[cur].steps.length - 1;
+  function show(i, k, how) {
+    const sc = SCENES[i];
+    if (i !== cur) {
+      if (cur >= 0) {
+        const old = SCENES[cur], oi = cur;
+        old.el.classList.remove("active");
+        old.el.classList.add("leaving");
+        setTimeout(() => { old.el.classList.remove("leaving"); if (cur !== oi) apply(old, -1, false); }, 700);
+        if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
+      }
+      stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
+      sc.el.classList.remove("leaving");
+      sc.el.classList.add("active");
+      if (how === "back" || reduce.matches) apply(sc, k, false);
+      else {
+        apply(sc, -1, false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (cur === i) apply(sc, step, true); }));
+      }
+    } else apply(sc, k, how !== "back");
+    cur = i; step = k;
+    ui();
+    speak();
+  }
+  function nextStep() {
+    const sc = SCENES[cur];
+    if (step < sc.steps.length - 1) show(cur, step + 1, "step");
+    else if (cur < SCENES.length - 1) show(cur + 1, 0, "fwd");
+    else pause();
+  }
+  function prevStep() {
+    if (step > 0) show(cur, step - 1, "back");
+    else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
+  }
+  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
+  function next() { if (!toLine(subAt + 1)) nextStep(); }
+  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  function ui() {
+    const sc = SCENES[cur];
+    eyebrow.textContent = cur === 0 ? "Overview" : ACTS[sc.act];
+    titleEl.textContent = sc.title;
+    $("narrFull").textContent = sc.steps[step];
+    subsFor(sc.steps[step]);
+    countEl.textContent = `${cur + 1} / ${SCENES.length}`;
+    segs.forEach((b, i) => {
+      const p = i < cur ? 1 : i > cur ? 0 : (step + 1) / SCENES[i].steps.length;
+      b.firstChild.style.setProperty("--p", p);
+      if (i === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    rail.querySelectorAll(".act").forEach(a => a.classList.toggle("cur", +a.dataset.act === sc.act));
+    btnPrev.disabled = cur === 0 && step === 0;
+    btnNext.disabled = last();
+    try { history.replaceState(null, "", cur === 0 ? location.pathname + location.search : "#" + sc.id); } catch (e) { /* ignore */ }
+  }
+
+  /* subtitles: a step's narration one short line at a time, in step with its voice */
+  const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+  function splitLong(p, max, cjk, out) {
+    if (p.length <= max) { out.push(p); return; }
+    const seps = cjk ? /[，：、]/g : /(, |: |; | — )/g;
+    let best = -1, m;
+    const mid = p.length / 2;
+    while ((m = seps.exec(p))) { const at = m.index + m[0].length; if (Math.abs(at - mid) < Math.abs(best - mid)) best = at; }
+    if (best <= 0 || best >= p.length) { out.push(p); return; }
+    splitLong(p.slice(0, best).trim(), max, cjk, out);
+    splitLong(p.slice(best).trim(), max, cjk, out);
+  }
+  function lines(text) {
+    const cjk = CJK.test(text), out = [];
+    const parts = text.match(cjk ? /[^。！？；]+[。！？；]?/g : /[\s\S]+?[.!?]+["'’”)]*(?=\s|$)|[\s\S]+$/g) || [text];
+    parts.map(t => t.trim()).filter(Boolean).forEach(t => splitLong(t, cjk ? 44 : 105, cjk, out));
+    return out;
+  }
+  // how long a line takes to say or read: a Chinese character counts for more than a letter
+  const weight = t => t.length + (t.match(/[\u3000-\u9fff]/g) || []).length * 1.6;
+  let subs = [], subAt = -1, subTimer = 0, subsOn = true;
+  try { subsOn = localStorage.getItem("agwd-subs") !== "off"; } catch (e) { /* ignore */ }
+  function showSub(i) {
+    if (i === subAt || !subs[i]) return;
+    subAt = i;
+    narr.textContent = subs[i];
+    narr.classList.remove("swap"); void narr.offsetWidth; narr.classList.add("swap");
+  }
+  function subsFor(text) {
+    clearTimeout(subTimer);
+    subs = lines(text); subAt = -1;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    showSub(0);
+    readOn();
+  }
+  // with no voice to follow, each line stays up about as long as it takes to read
+  function readOn() {
+    clearTimeout(subTimer);
+    if (subAt >= subs.length - 1) return;
+    subTimer = setTimeout(() => { if (!voiceDriving()) { showSub(subAt + 1); readOn(); } }, 700 + weight(subs[subAt]) * 62);
+  }
+  const voiceDriving = () => clipKey && clipKey === clipOf(cur, step) && !audio.paused && isFinite(audio.duration);
+  /* where each subtitle line starts in its clip: first a guess from the line's share of
+     the text, then, once the clip is decoded, the pause in the voice nearest each guess */
+  const cues = {};
+  function guessCues(ls, d) {
+    const W = ls.map(weight), total = W.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return W.map(w => { const t = sum / total * d; sum += w; return t; });
+  }
+  function findCues(key, text) {
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C || key in cues) return;
+    cues[key] = null;
+    fetch(key).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => new C(1, 1, 44100).decodeAudioData(b, ok, no)))
+      .then(buf => {
+        const x = buf.getChannelData(0), F = Math.round(buf.sampleRate / 100), n = Math.floor(x.length / F), d = buf.duration;
+        const e = new Float32Array(n);
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = i * F; j < i * F + F; j++) s += x[j] * x[j];
+          e[i] = Math.sqrt(s / F); peak = Math.max(peak, e[i]);
+        }
+        const gaps = [];   // quiet stretches of at least 0.12 s, in seconds, not counting the silence at the end
+        for (let i = 0, g = -1; i <= n; i++) {
+          const q = i < n && e[i] < peak * 0.05;
+          if (q && g < 0) g = i;
+          if (!q && g >= 0) { if (i - g >= 12 && i / 100 < d - 0.15) gaps.push([g / 100, i / 100]); g = -1; }
+        }
+        // pick one pause per line break, in order: a long pause near its guess scores best, and
+        // a break with no pause near enough keeps its guess at a cost
+        const ls = lines(text), guess = guessCues(ls, d), k = ls.length - 1, m = gaps.length, near = Math.max(1.2, d * 0.12);
+        const NO = -1e9, sc = [], back = [];
+        for (let i = 0; i <= k; i++) { sc.push(new Array(m + 1).fill(NO)); back.push(new Array(m + 1).fill(null)); }
+        sc[0][0] = 0;   // sc[i][j]: the best score with breaks 1..i placed and gaps before j used up
+        for (let i = 1; i <= k; i++) for (let j = 0; j <= m; j++) {
+          if (sc[i - 1][j] === NO) continue;
+          if (sc[i - 1][j] - 0.6 > sc[i][j]) { sc[i][j] = sc[i - 1][j] - 0.6; back[i][j] = [j, -1]; }
+          for (let g = j; g < m; g++) {
+            const dist = Math.abs((gaps[g][0] + gaps[g][1]) / 2 - guess[i]);
+            if (dist >= near) continue;
+            const v = sc[i - 1][j] + gaps[g][1] - gaps[g][0] - 0.15 * dist;
+            if (v > sc[i][g + 1]) { sc[i][g + 1] = v; back[i][g + 1] = [j, g]; }
+          }
+        }
+        let j = 0;
+        for (let jj = 1; jj <= m; jj++) if (sc[k][jj] > sc[k][j]) j = jj;
+        const out = new Array(k + 1).fill(0);
+        for (let i = k; i > 0; i--) { const [pj, g] = back[i][j]; out[i] = g < 0 ? guess[i] : Math.max(gaps[g][0], gaps[g][1] - 0.08); j = pj; }
+        for (let i = 1; i <= k; i++) out[i] = Math.max(out[i], out[i - 1] + 0.2);
+        cues[key] = out;
+      }).catch(() => {});
+  }
+  const cueTimes = () => (cues[clipKey] && cues[clipKey].length === subs.length ? cues[clipKey] : guessCues(subs, audio.duration));
+  audio.addEventListener("timeupdate", () => {
+    if (!voiceDriving() || !subs.length) return;
+    clearTimeout(subTimer);
+    const c = cueTimes();
+    let i = 0;
+    while (i < c.length - 1 && audio.currentTime >= c[i + 1]) i++;
+    showSub(i);
+  });
+  // go to subtitle line i of this step, taking the voice with it; false when there is no such line
+  function toLine(i) {
+    if (i < 0 || i >= subs.length) return false;
+    const voice = voiced() && clipKey === clipOf(cur, step) && isFinite(audio.duration);
+    if (!voice && (voiced() || !subsOn)) return false;
+    showSub(i);
+    if (voice) { audio.currentTime = cueTimes()[i] + 0.01; if (audio.paused) audio.play().catch(() => {}); }
+    else readOn();
+    return true;
+  }
+  function toggleSubs() {
+    subsOn = !subsOn;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    try { localStorage.setItem("agwd-subs", subsOn ? "on" : "off"); } catch (e) { /* ignore */ }
+  }
+
+  /* autoplay */
+  let playing = false, timer = 0;
+  const voiced = () => voiceOn && touched && !voiceBad;
+  function speak() {
+    audio.pause();
+    if (!voiceOn || !touched) { clipKey = ""; return; }
+    const key = clipOf(cur, step);
+    clipKey = key; voiceBad = false;
+    audio.src = key;
+    findCues(key, SCENES[cur].steps[step]);
+    const tok = ++said, p = audio.play();
+    if (p && p.catch) p.catch(e => { if (tok === said && e.name !== "AbortError") { voiceBad = true; if (playing) arm(); } });
+    musicOn();
+    const n = step < SCENES[cur].steps.length - 1 ? [cur, step + 1] : cur < SCENES.length - 1 ? [cur + 1, 0] : null;
+    if (n) { ahead.src = clipOf(n[0], n[1]); findCues(clipOf(n[0], n[1]), SCENES[n[0]].steps[n[1]]); }
+  }
+  /* a longer breath between scenes than between steps */
+  const gap = () => (step === SCENES[cur].steps.length - 1 ? 1300 : 650);
+  const advance = () => { if (last()) { pause(); return; } nextStep(); arm(); };
+  const tick = ms => { void tickBar.offsetWidth; tickBar.style.animation = `tick ${ms}ms linear forwards`; };
+  audio.addEventListener("ended", () => {
+    if (!playing || !voiced()) return;
+    clearTimeout(timer); timer = setTimeout(advance, gap());
+  });
+  audio.addEventListener("error", () => { if (!audio.src || !clipKey) return; voiceBad = true; if (playing) arm(); });
+  const dwell = () => Math.min(11500, Math.max(4200, 2000 + SCENES[cur].steps[step].length * 46));
+  function arm() {
+    clearTimeout(timer);
+    tickBar.style.animation = "none";
+    if (!playing) return;
+    if (voiced()) {
+      const key = clipKey;
+      const go = () => { if (key === clipKey && playing && voiced()) tick(Math.max(0, audio.duration - audio.currentTime) * 1000 + gap()); };
+      if (audio.readyState >= 1 && isFinite(audio.duration)) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
+      return;
+    }
+    const ms = dwell();
+    tick(ms);
+    timer = setTimeout(advance, ms);
+  }
+  const flash = $("flash");
+  let flashT = 0;
+  function flashAct(a) {
+    flash.querySelector("b").textContent = ACTS[a];
+    flash.classList.add("show");
+    clearTimeout(flashT);
+    flashT = setTimeout(() => flash.classList.remove("show"), 2800);
+  }
+  function setPlayUI() {
+    stage.classList.toggle("playing", playing);
+    playIcon.innerHTML = playing ? PAUSE : PLAY;
+    playText.textContent = playing ? "Pause" : last() ? "Replay" : "Play";
+    btnPlay.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function play() {
+    if (last()) show(0, 0, "fwd");
+    else if (cur === 0 && step === 0 && !voiceOn) nextStep();
+    else if (voiceOn && clipKey === clipOf(cur, step) && !audio.ended && audio.currentTime > 0) { if (audio.paused) audio.play().catch(() => {}); }
+    else speak();
+    playing = true; setPlayUI(); arm(); seen(); musicOn();
+  }
+  function pause() { playing = false; clearTimeout(timer); tickBar.style.animation = "none"; audio.pause(); musicOff(last() ? 3 : 1); setPlayUI(); }
+
+  /* background music: a seamless loop that starts with the voice, whether the talk
+     plays itself or is stepped by hand, and dips while the voice speaks. Stepped by
+     hand, it fades out a while after the last clip ends. */
+  const MUS = 0.2, DUCK = 0.1, IDLE = 9000;
+  let actx = null, mgain = null, msrc = null, mbuf = null, mload = null, mwant = false, midle = 0;
+  function fade(v, sec) {
+    const t = actx.currentTime;
+    mgain.gain.cancelScheduledValues(t);
+    mgain.gain.setValueAtTime(mgain.gain.value, t);
+    mgain.gain.linearRampToValueAtTime(v, t + sec);
+  }
+  async function musicOn() {
+    if (!voiceOn) return;
+    mwant = true; clearTimeout(midle);
+    if (!actx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      actx = new C(); mgain = actx.createGain(); mgain.gain.value = 0; mgain.connect(actx.destination);
+    }
+    if (actx.state === "suspended") actx.resume();
+    if (!mbuf) {
+      mload = mload || infra201Music("music.m4a").then(r => r.arrayBuffer())
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
+      await mload;
+      if (!mbuf || !mwant || !voiceOn) return;
+    }
+    if (!msrc) { msrc = actx.createBufferSource(); msrc.buffer = mbuf; msrc.loop = true; msrc.connect(mgain); msrc.start(); }
+    fade(audio.paused ? MUS : DUCK, 1.6);
+  }
+  function musicOff(sec) { mwant = false; clearTimeout(midle); if (actx) fade(0, sec); }
+  const musicIdle = () => { if (!playing) { clearTimeout(midle); midle = setTimeout(() => musicOff(3), IDLE); } };
+  audio.addEventListener("play", () => { if (mwant && msrc) fade(DUCK, 0.35); });
+  audio.addEventListener("ended", () => { if (mwant && msrc) { fade(MUS, 0.9); musicIdle(); } });
+  audio.addEventListener("error", () => { if (mwant) musicIdle(); });
+  function setSndUI() {
+    sndIcon.innerHTML = voiceOn ? SND_ON : SND_OFF;
+    btnSnd.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    btnSnd.setAttribute("aria-label", voiceOn ? "Sound on" : "Sound off");
+    btnSnd.title = voiceOn ? "Sound on: voice and music (M)" : "Sound off (M)";
+  }
+  function toggleVoice() {
+    voiceOn = !voiceOn; voiceBad = false;
+    try { localStorage.setItem("agwd-voice", voiceOn ? "on" : "off"); } catch (e) { /* ignore */ }
+    setSndUI();
+    if (voiceOn) { speak(); if (playing) musicOn(); } else { audio.pause(); clipKey = ""; musicOff(0.4); }
+    arm();
+  }
+  const toggle = () => (playing ? pause() : play());
+  function seen() { if (++clicks >= 1) hint.classList.add("gone"); }
+
+  /* input */
+  let swiped = false;
+  stage.addEventListener("click", e => {
+    if (swiped) { swiped = false; return; }
+    const act = e.target.closest && e.target.closest("[data-act]");
+    if (act && act.dataset.act === "play") { play(); return; }
+    if (act && act.dataset.act === "replay") { show(0, 0, "fwd"); play(); return; }
+    next(); seen(); arm(); setPlayUI();
+  });
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+  });
+  let tx0 = null, ty0 = 0;
+  stage.addEventListener("touchstart", e => { const t = e.changedTouches[0]; tx0 = t.clientX; ty0 = t.clientY; }, { passive: true });
+  stage.addEventListener("touchend", e => {
+    if (tx0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+    tx0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      if (dx < 0) next(); else prev();
+      seen(); arm(); setPlayUI();
+    }
+  }, { passive: true });
+  btnNext.addEventListener("click", () => { next(); seen(); arm(); setPlayUI(); });
+  btnPrev.addEventListener("click", () => { prev(); arm(); setPlayUI(); });
+  btnPlay.addEventListener("click", toggle);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const onButton = /BUTTON|SUMMARY|A/.test(tag);
+    if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !onButton)) { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); arm(); setPlayUI(); }
+    else if (e.key === "Home") { show(0, 0, "fwd"); arm(); setPlayUI(); }
+    else if (e.key === "End") { show(SCENES.length - 1, SCENES[SCENES.length - 1].steps.length - 1, "back"); pause(); }
+    else if (e.key === "p" || e.key === "P") toggle();
+    else if (e.key === "m" || e.key === "M") toggleVoice();
+    else if (e.key === "c" || e.key === "C") toggleSubs();
+  });
+
+  /* full screen */
+  const player = document.getElementById("player"), btnFs = document.getElementById("fs");
+  const FS_ON = 'Full screen', FS_OFF = 'Exit full screen';
+  const fsIcon = on => on
+    ? '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const setFs = on => {
+    player.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-lock", on);
+    btnFs.setAttribute("aria-label", on ? FS_OFF : FS_ON);
+    btnFs.setAttribute("aria-pressed", on ? "true" : "false");
+    btnFs.querySelector("svg").innerHTML = fsIcon(on);
+  };
+  const toggleFs = () => {
+    const on = !player.classList.contains("fs");
+    if (on) {
+      setFs(true);
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    } else {
+      setFs(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    stage.focus({ preventScroll: true });
+  };
+  const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFs(false); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  btnFs.addEventListener("click", toggleFs);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")) return;
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFs(); }
+    else if (e.key === "Escape" && player.classList.contains("fs") && !document.fullscreenElement) setFs(false);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) pause(); });
+  const fromHash = () => {
+    const id = location.hash.replace(/^#/, "");
+    const i = SCENES.findIndex(sc => sc.id === id);
+    return i < 0 ? 0 : i;
+  };
+  window.addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) { show(i, 0, "fwd"); arm(); } });
+
+  btnSnd.addEventListener("click", toggleVoice);
+  setSndUI();
+  show(fromHash(), 0, "fwd");
+  setPlayUI();
+})();
+
+(function () {
+  const z = document.getElementById("zoomin"), stage = document.getElementById("stage"), title = document.getElementById("title");
+  const sync = () => {
+    const id = location.hash.replace(/^#/, "") || "start", href = ZOOM[id];
+    if (href) { z.href = href; z.hidden = false; } else z.hidden = true;
+  };
+  new MutationObserver(sync).observe(title, { childList: true, characterData: true, subtree: true });
+  ["pointerdown", "click", "touchstart"].forEach(t => z.addEventListener(t, e => e.stopPropagation()));
+  z.addEventListener("click", e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.preventDefault();
+    stage.classList.add("zooming");
+    setTimeout(() => { location.href = z.href; }, 430);
+  });
+  window.addEventListener("pageshow", () => stage.classList.remove("zooming"));
+  sync();
+})();
+</script>
+</body>
+</html>

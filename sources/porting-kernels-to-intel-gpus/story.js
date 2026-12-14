@@ -183,6 +183,32 @@ scene({
 });
 
 /* 5 · async copy */
+// Isolate local storage. Real launches have other resource limits too.
+const trial=[[STAGES,STAGE_KB],[STAGES-1,STAGE_KB],[STAGES,STAGE_KB/2]].map(([s,k])=>[s,k,s*k]);
+
+
+scene({
+  cont: true, id: "autotune", act: 1, title: "Filter the tuning candidates before timing them",
+  steps: [
+    "Use that 64 kilobyte limit to narrow the tuning search. With no extra scratch space, three stages of full tiles need 96 kilobytes. Skip that candidate.",
+    "Keeping two stages takes 64 kilobytes. Or halve both tile widths along the reduction dimension and keep three stages in 48 kilobytes. Both fit this memory test.",
+    "Check the other launch limits and compare both outputs with the reference. Time the valid candidates on this device and shape. Smaller tiles may need more iterations."
+  ],
+  svg() {
+    let s=dock(1,[4],1)+T(471,87,"Candidate memory per work-group",{size:24,w:670});
+     const xx=v=>650+v*4;
+     s+=T(xx(CAP_A),137,CAP_A+' KB',{a:'middle',size:21,w:670})+L(xx(CAP_A),147,xx(CAP_A),421,{dash:true,sw:2.5,col:'ink'});
+     trial.forEach(([stages,width,bytes],i)=>{
+       const y=172+i*91;
+       let row=T(472,y+33,stages+' × '+width+' KB',{f:'mono',size:21,w:630});
+       for(let j=0;j<stages;j++)row+=B(xx(j*width),y,4*width-4,47,'',{k:i?'blue':'orange',r:7});
+       row+=T(xx(bytes)+13,y+32,bytes+' KB',{size:19,w:660})+badge(1134,y+23,15,bytes>CAP_A?'bad':'ok');
+       s+=G(row,{s:i?1:0,d:i*.26,fx:'rise'});
+     });
+     return s+T(470,492,"Check output  →  time valid candidates",{s:2,size:23,col:'blue-ink',w:650,fx:'rise'});
+  }
+});
+
 scene({
   cont: true, id: "async", act: 1, title: "cp.async has no drop-in replacement on Intel GPUs",
   steps: [
@@ -340,6 +366,7 @@ scene({
 /* The narration states numbers too: check each against the value computed above. */
 (function checkNarration() {
   const need = [
+    ["autotune", 0, String(CAP_A)], ["autotune", 0, String(trial[0][2])], ["autotune", 1, String(trial[1][2])], ["autotune", 1, String(trial[2][2])],
     ["subgroup", 0, String(WARP)], ["subgroup", 1, String(SG)],
     ["slm", 0, String(STAGE_KB)], ["slm", 0, String(SMEM_KB)], ["slm", 1, String(CAP_A)], ["slm", 1, String(CAP_MAX)],
     ["occupancy", 0, String(XVE)], ["occupancy", 0, String(THREADS)], ["occupancy", 0, String(SGS)], ["occupancy", 0, String(WG_T)],

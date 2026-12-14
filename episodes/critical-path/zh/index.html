@@ -328,6 +328,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -373,22 +389,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -424,6 +424,7 @@ function infra201Music(own) {
   </section>
   <div class="after">
     <footer class="foot">
+      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">动手推演 →</a>
       <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
       <a href="../../../zh/">Infra 201</a>
     </footer>
@@ -766,6 +767,46 @@ scene({
   }
 });
 
+// Invented traces. Both branches start together and include concurrent slowdowns.
+const targetDevice=timing(15,9),probe=timing(targetDevice.k,targetDevice.t*2),observed=20;
+const simHeading=()=>centerText(600,76,"设备校准  ·  两条并行分支",{size:30,w:690});
+function simLine(t,i,test=false){
+ const y=136+i*160,x=270,u=36;
+ return centerText(151,y+55,test?"传输量翻倍":i?"新设备参数":"原设备参数",{size:22})+
+ B(x,y,u*t.k,47,"计算  "+ms(t.k),{k:'blue',size:21})+
+ B(x,y+53,u*t.t,47,"传输  "+ms(t.t),{k:'orange',size:21})+
+ L(x+u*t.end,y-10,x+u*t.end,y+111,{sw:3,col:'ink'})+
+ centerText(1022,y+59,ms(t.end),{size:29,w:670});
+}
+
+
+scene({
+  id: "calibrate", act: 1, title: "换到新设备，模拟器的耗时参数也要换",
+  steps: [
+    "回到两条并行分支。模拟器沿用原设备的耗时，预测新机器要 18 毫秒。假设实际测到 15 毫秒，该改哪个参数？",
+    "让两条分支在新机器上同时运行，分别计时。计算用 15 毫秒，传输只用 9 毫秒。决定结束时间的分支换了。"
+  ],
+  svg() {
+    return simHeading()+simLine(initial,0)+
+     G(B(318,310,638,75,"假设实测整步  "+ms(targetDevice.end),{k:'card',size:25}),{s:0,x:1,d:.65,fx:'rise'})+
+     G(simLine(targetDevice,1),{s:1,fx:'rise'})+
+     centerText(600,505,"关键路径  ·  从传输变成计算",{s:1,d:.53,size:28,w:650,col:'blue-ink'});
+  }
+});
+
+scene({
+  cont: true, id: "holdout", act: 1, title: "用另一组输入检验新预测",
+  steps: [
+    "对上刚才这一步，只能说明拟合了这个例子。保留校准后的单位耗时，换一组输入，让传输量翻倍，假设传输时间和字节数成正比。",
+    "这次预测是 18 毫秒。假设实测要 20 毫秒，就回到时间线找多出来的 2 毫秒，检查启动和资源争用，再判断按比例估算靠不靠谱。"
+  ],
+  svg() {
+    return simHeading()+simLine(targetDevice,1)+
+     G(simLine(probe,0,true),{s:0,fx:'rise'})+
+     G(B(177,458,846,73,"假设实测  "+ms(observed)+'     −     '+ms(probe.end)+'     =     '+ms(observed-probe.end),{k:'orange',size:25}),{s:1,d:.2,fx:'rise'});
+  }
+});
+
 scene({
   id: "answer", act: 2, title: "整步还得等那次独立的传输",
   steps: [
@@ -799,6 +840,7 @@ scene({
     slack: [[], [initial.slack]], faster: [[speedup, quick], [fast.slack, fast.end, initial.end - fast.end]],
     switch: [[shortCopy], [flipped.end, transfer - shortCopy, fast.end - flipped.end]],
     serial: [[], [kernel, transfer, serial.end], [serialFast.end, ...(zh ? [kernel - quick] : []), serial.end - serialFast.end]],
+    calibrate: [[initial.end,targetDevice.end],[targetDevice.k,targetDevice.t]], holdout: [[],[probe.end,observed,observed-probe.end]],
     answer: [[], [], []]
   };
   if (initial.end !== fast.end || flipped.end !== quick || kernel - quick !== serial.end - serialFast.end || speedup !== 2) throw Error('timeline geometry');
@@ -1217,7 +1259,7 @@ scene({
     }
     if (actx.state === "suspended") actx.resume();
     if (!mbuf) {
-      mload = mload || infra201Music("../music.m4a").then(r => r.arrayBuffer())
+      mload = mload || infra201Music("music.m4a").then(r => r.arrayBuffer())
         .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
       await mload;
       if (!mbuf || !mwant || !voiceOn) return;

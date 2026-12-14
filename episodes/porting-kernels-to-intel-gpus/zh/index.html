@@ -328,6 +328,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -373,22 +389,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -424,6 +424,7 @@ function infra201Music(own) {
   </section>
   <div class="after">
     <footer class="foot">
+      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">动手推演 →</a>
       <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
       <a href="../../../zh/">Infra 201</a>
     </footer>
@@ -760,6 +761,32 @@ scene({
 });
 
 /* 5 · async copy */
+// Isolate local storage. Real launches have other resource limits too.
+const trial=[[STAGES,STAGE_KB],[STAGES-1,STAGE_KB],[STAGES,STAGE_KB/2]].map(([s,k])=>[s,k,s*k]);
+
+
+scene({
+  cont: true, id: "autotune", act: 1, title: "自动调优先排除放不下的配置",
+  steps: [
+    "用刚才的 64 千字节上限筛选调优配置。假设没有其他临时开销，保留三级完整分块要 96 千字节，先排除它。",
+    "保留两级只要 64 千字节。还有一种办法，把两个分块在归约维度的长度都减半，保留三级也只用 48 千字节。这两种都通过了容量检查。",
+    "再查其他启动限制，用参考值核对两种配置的输出。最后在目标设备上按实际输入形状计时。分块变小，循环次数也可能变多。"
+  ],
+  svg() {
+    let s=dock(1,[4],1)+T(471,87,"每组的候选内存用量",{size:24,w:670});
+     const xx=v=>650+v*4;
+     s+=T(xx(CAP_A),137,CAP_A+' KB',{a:'middle',size:21,w:670})+L(xx(CAP_A),147,xx(CAP_A),421,{dash:true,sw:2.5,col:'ink'});
+     trial.forEach(([stages,width,bytes],i)=>{
+       const y=172+i*91;
+       let row=T(472,y+33,stages+' × '+width+' KB',{f:'mono',size:21,w:630});
+       for(let j=0;j<stages;j++)row+=B(xx(j*width),y,4*width-4,47,'',{k:i?'blue':'orange',r:7});
+       row+=T(xx(bytes)+13,y+32,bytes+' KB',{size:19,w:660})+badge(1134,y+23,15,bytes>CAP_A?'bad':'ok');
+       s+=G(row,{s:i?1:0,d:i*.26,fx:'rise'});
+     });
+     return s+T(470,492,"核对输出  →  给合格配置计时",{s:2,size:23,col:'blue-ink',w:650,fx:'rise'});
+  }
+});
+
 scene({
   cont: true, id: "async", act: 1, title: "cp.async 在 Intel GPU 上没有直接的替代",
   steps: [
@@ -917,6 +944,7 @@ scene({
 /* The narration states numbers too: check each against the value computed above. */
 (function checkNarration() {
   const need = [
+    ["autotune", 0, String(CAP_A)], ["autotune", 0, String(trial[0][2])], ["autotune", 1, String(trial[1][2])], ["autotune", 1, String(trial[2][2])],
     ["subgroup", 0, String(WARP)], ["subgroup", 1, String(SG)],
     ["slm", 0, String(STAGE_KB)], ["slm", 0, String(SMEM_KB)], ["slm", 1, String(CAP_A)], ["slm", 1, String(CAP_MAX)],
     ["occupancy", 0, String(XVE)], ["occupancy", 0, String(THREADS)], ["occupancy", 0, String(SGS)], ["occupancy", 0, String(WG_T)],
@@ -1339,7 +1367,7 @@ scene({
     }
     if (actx.state === "suspended") actx.resume();
     if (!mbuf) {
-      mload = mload || infra201Music("../music.m4a").then(r => r.arrayBuffer())
+      mload = mload || infra201Music("music.m4a").then(r => r.arrayBuffer())
         .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
       await mload;
       if (!mbuf || !mwant || !voiceOn) return;

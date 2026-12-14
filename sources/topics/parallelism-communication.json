@@ -1,10 +1,27 @@
 {
   "title": "Parallelism and communication",
   "title_zh": "并行与通信",
-  "lede": "Follow data between GPUs, from the links and parallel layouts to the cost of uneven shards, padded messages and exchanging attention heads.",
-  "lede_zh": "从 GPU 互连和并行方式讲到分片搬运，看看通信补齐占去多少空间，以及算注意力时怎样把按位置切换成按头切。",
-  "poster": 0,
+  "lede": "What each link connects and which one is the bottleneck, how work is split across GPUs, and which dependency sets the step time.",
+  "lede_zh": "每种链路连什么、谁是瓶颈，工作怎样切到多张 GPU 上，哪条依赖决定整步用时。",
+  "poster": 1,
   "chapters": [
+    {
+      "slug": "critical-path",
+      "label": "Critical path",
+      "label_zh": "关键路径",
+      "scene": "serial",
+      "steps": [
+        "Beside an independent 18 ms transfer, halving a 12 ms kernel saves nothing: the step still ends at 18. Now say the transfer needs the kernel's output.",
+        "It starts only after the kernel: 12 plus 18, 30 ms.",
+        "Halve the kernel, and all 6 ms reach the finish: 24. Trace dependencies back from the end of the step."
+      ],
+      "steps_zh": [
+        "旁边有一个独立的 18 ms 传输时，把 12 ms 的计算减半什么也省不下：整步还是 18 ms。现在假设传输要用计算的结果。",
+        "它只能等计算结束才开始：12 加 18，30 ms。",
+        "把计算减半，省下的 6 ms 全都落到结束时刻上：24 ms。从一步的结束处沿依赖往回找。"
+      ],
+      "experiment_scene": "calibrate"
+    },
     {
       "slug": "interconnects-pcie-nvlink-rdma",
       "label": "PCIe, NVLink, RDMA",
@@ -19,22 +36,6 @@
         "PCIe 连接 CPU、GPU 和网卡，NVLink 连接节点内的 GPU，RDMA 连接节点。这个环三种都要经过。",
         "它的速度由最慢的一跳决定：经过一张网卡要 70 ms，NVLink 只要 7.8 ms。",
         "几个环分摊两张网卡，也还要 35 ms：瓶颈是网络。"
-      ]
-    },
-    {
-      "slug": "pd-disaggregation-parallelism",
-      "label": "Sizing prefill and decode",
-      "label_zh": "prefill 与 decode 的并行规模",
-      "scene": "bound",
-      "steps": [
-        "Prefill and decode read the same weights, and this GPU balances at 333 FLOPs per byte.",
-        "Prefill uses each weight for 3,000 prompt tokens: compute-bound, so it takes the smallest TP that meets the first-token target.",
-        "Decode does one FLOP per byte per sequence: memory-bound, so it takes a TP that leaves room for a big batch."
-      ],
-      "steps_zh": [
-        "prefill 和 decode 读的是同样的权重，这块 GPU 的平衡点是每字节 333 次运算。",
-        "prefill 每个权重要用于 3,000 个 prompt token：受限于算力，所以用满足首 token 目标的最小 TP。",
-        "decode 每条序列每字节只做一次运算：受限于显存，所以选给大 batch 留够空间的 TP。"
       ]
     },
     {
@@ -99,6 +100,20 @@
         "每张卡只有一半位置，可注意力要读整段序列。于是把每张卡的 query、key、value 按头分组。",
         "用 all-to-all 把各自缺的行发给对方。",
         "现在每张卡拿两个头的全部六个位置，带着因果 mask 算注意力，再反向交换把输出换回来。"
+      ]
+    },
+    {
+      "slug": "sharded-initialization",
+      "label": "Sharded initialization",
+      "label_zh": "分片与初始化",
+      "scene": "repack",
+      "steps": [
+        "Take a layer with eight weights. If three workers start from the same seed and each draws from the beginning, the first draw appears three times.",
+        "Give each weight its position in the full sequence. The workers start at draws one, three and six. Joining the pieces now reproduces the original layer."
+      ],
+      "steps_zh": [
+        "把八个权重切成三片。每张卡都用同一个种子从头抽，第一次抽样就出现了三遍。",
+        "按照权重在整层中的位置取数。三张卡分别从第一、第三和第六次抽样开始，拼起来就能复现单卡的结果。"
       ]
     }
   ]

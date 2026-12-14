@@ -189,6 +189,46 @@ scene({
   }
 });
 
+// Invented traces. Both branches start together and include concurrent slowdowns.
+const targetDevice=timing(15,9),probe=timing(targetDevice.k,targetDevice.t*2),observed=20;
+const simHeading=()=>centerText(600,76,"Device calibration  ·  independent branches",{size:30,w:690});
+function simLine(t,i,test=false){
+ const y=136+i*160,x=270,u=36;
+ return centerText(151,y+55,test?"More bytes":i?"New timings":"Old timings",{size:22})+
+ B(x,y,u*t.k,47,"Compute  "+ms(t.k),{k:'blue',size:21})+
+ B(x,y+53,u*t.t,47,"Transfer  "+ms(t.t),{k:'orange',size:21})+
+ L(x+u*t.end,y-10,x+u*t.end,y+111,{sw:3,col:'ink'})+
+ centerText(1022,y+59,ms(t.end),{size:29,w:670});
+}
+
+
+scene({
+  id: "calibrate", act: 1, title: "A simulator needs new timings on a new device",
+  steps: [
+    "Return to our independent branches. A simulator using the original device timings predicts 18 milliseconds on the new machine. We measure 15. Which input was wrong?",
+    "Time both branches on the new machine while they overlap. Computation takes 15 milliseconds and transfer takes 9. The slower branch has switched."
+  ],
+  svg() {
+    return simHeading()+simLine(initial,0)+
+     G(B(318,310,638,75,"Observed step  "+ms(targetDevice.end),{k:'card',size:25}),{s:0,x:1,d:.65,fx:'rise'})+
+     G(simLine(targetDevice,1),{s:1,fx:'rise'})+
+     centerText(600,505,"Critical path  ·  transfer → compute",{s:1,d:.53,size:28,w:650,col:'blue-ink'});
+  }
+});
+
+scene({
+  cont: true, id: "holdout", act: 1, title: "A second workload tests the prediction",
+  steps: [
+    "Matching that step only fits the example we used. Keep the new timings per unit of work. Double the transfer size, and assume transfer time scales with bytes.",
+    "The model predicts 18 milliseconds. Suppose we measure 20. Investigate the missing 2 milliseconds in the trace, including startup and contention, before trusting that scaling rule."
+  ],
+  svg() {
+    return simHeading()+simLine(targetDevice,1)+
+     G(simLine(probe,0,true),{s:0,fx:'rise'})+
+     G(B(177,458,846,73,"Measured  "+ms(observed)+'     −     '+ms(probe.end)+'     =     '+ms(observed-probe.end),{k:'orange',size:25}),{s:1,d:.2,fx:'rise'});
+  }
+});
+
 scene({
   id: "answer", act: 2, title: "An independent transfer can still set the finish time",
   steps: [
@@ -222,6 +262,7 @@ scene({
     slack: [[], [initial.slack]], faster: [[speedup, quick], [fast.slack, fast.end, initial.end - fast.end]],
     switch: [[shortCopy], [flipped.end, transfer - shortCopy, fast.end - flipped.end]],
     serial: [[], [kernel, transfer, serial.end], [serialFast.end, ...(zh ? [kernel - quick] : []), serial.end - serialFast.end]],
+    calibrate: [[initial.end,targetDevice.end],[targetDevice.k,targetDevice.t]], holdout: [[],[probe.end,observed,observed-probe.end]],
     answer: [[], [], []]
   };
   if (initial.end !== fast.end || flipped.end !== quick || kernel - quick !== serial.end - serialFast.end || speedup !== 2) throw Error('timeline geometry');

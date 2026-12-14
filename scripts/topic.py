@@ -117,17 +117,22 @@ function openCard(kicker, tlines, qs, play) {
   const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
     `<path d="M104 469v24l20-12z" class="c-paper"/>`;
   s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
-  // lay the questions out by their line count; shrink the type if they don't fit in the column
-  const lines = qs.map(q => (Array.isArray(q) ? q.length : 1));
-  let size = 23;
-  const height = sz => lines.reduce((h, n) => h + n * sz * 1.25, 0) + (qs.length - 1) * sz * 0.9;
-  while (size > 16 && height(size) > 480) size -= 1;
-  let y = 100 + Math.max(0, (480 - height(size)) / 2);
-  qs.forEach((q, i) => {
-    // question i comes up as it is read (step i), so the reader hears and sees each question
-    s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35 });
-    s += T(694, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise" });
-    y += lines[i] * size * 1.25 + size * 0.9;
+  // the questions come up as they are read (question i at step i), at most PER on screen: a long chapter
+  // pages through its list, the next page replacing the last. Each page is laid out by its line count.
+  const PER = 6, pages = [];
+  for (let i = 0; i < qs.length; i += PER) pages.push(qs.slice(i, i + PER).map((q, k) => [q, i + k]));
+  pages.forEach((page, p) => {
+    const lines = page.map(([q]) => (Array.isArray(q) ? q.length : 1));
+    let size = 23;
+    const height = sz => lines.reduce((h, n) => h + n * sz * 1.25, 0) + (page.length - 1) * sz * 0.9;
+    while (size > 16 && height(size) > 480) size -= 1;
+    let y = 100 + Math.max(0, (480 - height(size)) / 2);
+    const exit = p < pages.length - 1 ? { x: (p + 1) * PER } : {};
+    page.forEach(([q, i], k) => {
+      s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35, ...exit });
+      s += T(694, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise", ...exit });
+      y += lines[k] * size * 1.25 + size * 0.9;
+    });
   });
   return s;
 }

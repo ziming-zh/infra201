@@ -1,0 +1,182 @@
+{
+  "title": "Kernels and numerics",
+  "title_zh": "算子与数值",
+  "lede": "Whether a kernel uses its bandwidth well, what four-bit formats keep, and what changes on new hardware or a compiled graph.",
+  "lede_zh": "kernel 的带宽用得好不好，4 bit 格式能保住什么，换到新硬件或图执行时又会变什么。",
+  "poster": 2,
+  "chapters": [
+    {
+      "slug": "effective-bandwidth",
+      "label": "Effective bandwidth",
+      "label_zh": "有效带宽",
+      "scene": "peak",
+      "steps": [
+        "500 GB/s is the pins' peak: bus width times data rate.",
+        "Refresh, row switches and read-write turnarounds cost cycles, so even a plain copy reaches only part of it.",
+        "A copy measures 450 here, so the kernel's 200 is 44%: not yet good, and the gap points to too few bytes in flight."
+      ],
+      "steps_zh": [
+        "500 GB/s 是引脚的峰值：总线宽度乘数据速率。",
+        "刷新、换行、读写切换都要花周期，所以连最简单的拷贝也跑不满。",
+        "这里实测拷贝是 450，kernel 的 200 只是它的 44%：还不够好，差距指向在途的字节太少。"
+      ]
+    },
+    {
+      "slug": "double-buffering",
+      "label": "Double buffering",
+      "label_zh": "双缓冲",
+      "scene": "overlap",
+      "steps": [
+        "With a second buffer, the next tile loads while this one computes.",
+        "After the first load, a tile finishes every 4 units, the larger of L and C, instead of 7.",
+        "8 tiles take 35 units, not 56. It hides only the shorter of L and C, and only when no other block on the SM already does."
+      ],
+      "steps_zh": [
+        "有了第二个 buffer，这个 tile 计算时，下一个 tile 同时在加载。",
+        "第一次加载之后，每 4 个单位完成一个 tile，也就是 L 和 C 中较大的那个，而不是 7。",
+        "8 个 tile 从 56 个单位降到 35。它只能藏住 L 和 C 中较短的那个，而且前提是 SM 上没有别的 block 已经藏住了等待。"
+      ]
+    },
+    {
+      "slug": "cache-hit-rate",
+      "label": "Cache hit rate",
+      "label_zh": "cache hit rate",
+      "scene": "gap",
+      "steps": [
+        "Every byte has to cross from DRAM once: 144 MiB here. The kernel moves 528.",
+        "Only the 384 MiB above that floor, W read again, can still become hits: the 66% hit rate can rise to at most 91%.",
+        "Had traffic been near the floor, the hit rate would have nowhere to go, and only moving fewer bytes would help."
+      ],
+      "steps_zh": [
+        "每个字节至少要从 DRAM 过一次：这里是 144 MiB，可 kernel 搬了 528 MiB。",
+        "只有高出下限的 384 MiB，也就是重复读的 W，还能变成 hit：66% 的 hit rate 最多升到 91%。",
+        "如果流量已经接近下限，hit rate 就没地方可升了，只能少搬字节。"
+      ]
+    },
+    {
+      "slug": "sparse-matrix-formats",
+      "label": "Sparse matrix formats",
+      "label_zh": "稀疏矩阵格式",
+      "scene": "compare",
+      "steps": [
+        "Side by side, CSR stores the fewest bytes, 10 per non-zero, and ELL the most, because of its padding.",
+        "But bytes are one column: COO and ELL read memory in order, and COO appends in place, while CSR shifts entries.",
+        "And the long row, three times the mean, costs something in every format: atomics, idle threads, padding or a second structure."
+      ],
+      "steps_zh": [
+        "并排看，CSR 存的字节最少，每个非零值 10 字节；ELL 因为填充存得最多。",
+        "可字节只是一方面：COO 和 ELL 按顺序读内存，COO 能原地追加，CSR 却要挪元素。",
+        "那条是平均长度 3 倍的长行，在每种格式里都有代价：原子操作、空等的线程、填充，或多一个数据结构。"
+      ]
+    },
+    {
+      "slug": "parallel-reduction",
+      "label": "Parallel reduction",
+      "label_zh": "并行求和",
+      "scene": "across",
+      "steps": [
+        "Each thread sums 64 floats in registers and each warp shuffles, leaving one sum per block: 1,024.",
+        "Combine them with one atomicAdd each, or a fixed-order pass for the same bits every run.",
+        "Barriers fall from 592,137 to 1,025, and partial writes from 65,793 to 1,025."
+      ],
+      "steps_zh": [
+        "每个线程在寄存器里加 64 个 float，每个 warp 再 shuffle，每个 block 只剩一个和：1,024 个。",
+        "合并它们：每个 block 一次 atomicAdd；要求每次 bit 一样，就用固定顺序的第二趟。",
+        "barrier 从 592,137 次降到 1,025 次，部分和写入从 65,793 次降到 1,025 次。"
+      ]
+    },
+    {
+      "slug": "mxfp4-vs-nvfp4",
+      "label": "MXFP4 vs NVFP4",
+      "label_zh": "MXFP4 与 NVFP4",
+      "scene": "e4m3",
+      "steps": [
+        "Both fit a block onto the same FP4 grid with one scale. MXFP4's scale is a power of two; NVFP4's is FP8, with three mantissa bits.",
+        "So the ideal 1.17 rounds to 1.125, and the largest value lands at 6.22, right by 6.",
+        "A power of two lands it anywhere from 3 to 8. NVFP4 also scales 16 values, not 32."
+      ],
+      "steps_zh": [
+        "两种格式都用一个 scale 把 block 放到同样的 FP4 格点上。MXFP4 的 scale 只能是 2 的幂；NVFP4 的是带 3 位尾数的 FP8。",
+        "于是理想的 1.17 舍入成 1.125，最大值落在 6.22，紧挨着 6。",
+        "2 的幂会让它落在 3 到 8 之间的任何地方。NVFP4 一个 scale 还只管 16 个值，不是 32 个。"
+      ]
+    },
+    {
+      "slug": "nvfp4-global-scale",
+      "label": "The tensor scale and the batch",
+      "label_zh": "张量级 scale 与 batch",
+      "scene": "flip",
+      "steps": [
+        "NVFP4's activation scale comes from the whole batch. Alone, request A's value 2.0875 divides to 2.505: stored as 3.",
+        "Next to a request holding 300, it divides to 2.494: stored as 2.",
+        "Same value, different bits. A calibrated or per-token scale avoids it."
+      ],
+      "steps_zh": [
+        "NVFP4 激活的 scale 按整个 batch 算。请求 A 单独跑时，2.0875 除下来是 2.505，存成 3。",
+        "旁边来了一个含 300 的请求，它除下来变成 2.494，存成 2。",
+        "同一个值，bit 不一样。用离线校准或每 token 的 scale 就能避免。"
+      ]
+    },
+    {
+      "slug": "porting-kernels-to-intel-gpus",
+      "label": "CUDA kernels on Intel GPUs",
+      "label_zh": "CUDA kernel 搬到 Intel GPU",
+      "scene": "map",
+      "steps": [
+        "CUDA code moves to SYCL almost word for word: a thread becomes a work-item, a warp a sub-group, shared memory SLM.",
+        "The hardware facts don't move with it. Check the warp size, shared memory, async copies and matrix tiles against the Intel GPU's queries, match a reference, then retune."
+      ],
+      "steps_zh": [
+        "CUDA 代码几乎能逐词搬到 SYCL：thread 变成 work-item，warp 变成 sub-group，shared memory 变成 SLM。",
+        "可硬件事实搬不过去。warp 大小、shared memory、异步拷贝、矩阵 tile，都要用 Intel GPU 的查询逐条核对，先对上参考值，再调优。"
+      ],
+      "experiment_scene": "autotune"
+    },
+    {
+      "slug": "graph-break-even",
+      "label": "Graph replay",
+      "label_zh": "图重放的成本",
+      "scene": "crossover",
+      "steps": [
+        "Reuse pays for setup. With three lengths per round, one padded graph ties eager execution at six rounds.",
+        "Separate graphs tie eager at nine rounds.",
+        "They cost thirty-six milliseconds more to prepare, but save three per round against padding. They tie at twelve.",
+        "At fifteen, separate graphs win if they fit."
+      ],
+      "steps_zh": [
+        "图要复用足够多次才能回本。每轮有三种长度，统一补齐共用一张图，六轮追平直接执行。",
+        "分开建图要九轮才赶上直接执行。",
+        "比起补齐，分开建图多花三十六毫秒准备，每轮省三毫秒，十二轮打平。",
+        "跑到十五轮，显存够用就选分开建图。"
+      ]
+    },
+    {
+      "slug": "device-readiness",
+      "label": "Testing a new device",
+      "label_zh": "新设备验收",
+      "scene": "budget",
+      "steps": [
+        "A fallback kernel lets the same training code run on a new device. It passes the numerical test. The time limit is four milliseconds.",
+        "One millisecond on the host plus four on the device makes five. Check the actual kernel and the total time."
+      ],
+      "steps_zh": [
+        "训练代码换到新设备上，靠备用算子跑通了，数值也对得上。这个例子只有四毫秒预算。",
+        "主机一毫秒，显卡四毫秒，串行合计五毫秒。要记录真正用到的实现，还得验收整条路径的时间。"
+      ]
+    },
+    {
+      "slug": "low-precision-break-even",
+      "label": "Low-precision overhead",
+      "label_zh": "低精度的成本",
+      "scene": "compare",
+      "steps": [
+        "Two devices each save four units on a multiply. Preparing scales and packing values costs two units on the first device, but six on the second.",
+        "The break-even point is four. Time the full layer with the same inputs and accuracy target before deciding where lower precision pays off."
+      ],
+      "steps_zh": [
+        "两台设备的乘法都省了四格时间。缩放和重排在第一台只花两格，第二台却要六格。",
+        "额外开销达到四格就打平。在目标设备上固定输入和精度要求，给完整的一层计时，才能判断是否值得降精度。"
+      ]
+    }
+  ]
+}

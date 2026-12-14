@@ -112,9 +112,9 @@ def check():
 
 HOME = {
     "en": {"html_lang": "en", "root": "", "page_title": "Infra 201: AI infrastructure, animated",
-           "description": "Short narrated animations that explain problems in AI infrastructure work: number formats, kernels and memory, parallelism and communication, RL training systems.",
+           "description": "Short narrated animations that explain problems in AI infrastructure work, in ten chapters from the data pipeline to serving, plus the GPU fleet, parallelism, kernels and recovery.",
            "h1": "Infra 201",
-           "lede": "Short narrated animations that explain the problems you meet in AI infrastructure work: number formats, kernels and memory, parallelism and communication, and training systems.",
+           "lede": "Short narrated animations that explain the problems you meet in AI infrastructure work. Ten chapters follow a model from its data to serving, then the shared ground under it: the GPU fleet, parallelism, kernels and recovery.",
            "how": "Each chapter opens with an overview: one page per question, about half a minute each. Zoom in to watch the full episode.",
            "foot": "Narrated animations, English and Chinese.",
            "chapter": "Chapter {n:02d} · overview", "play": "Watch the overview", "min": "≈ {m} min",
@@ -122,9 +122,9 @@ HOME = {
            "zoom": "Zoom in ↗", "interactive": "Interactive version",
            "nq": "{k} questions", "nq1": "1 question", "more": "{k} more questions", "more1": "1 more question"},
     "zh": {"html_lang": "zh-CN", "root": "../", "page_title": "Infra 201：用动画讲 AI infra",
-           "description": "用配音小动画讲清楚 AI infra 工作里常碰到的问题：数值格式、kernel 与访存、并行与通信、RL 训练系统。",
+           "description": "用配音小动画讲清楚 AI infra 工作里常碰到的问题，十章从数据管道一直到在线推理，再加上集群、并行、算子和恢复。",
            "h1": "Infra 201",
-           "lede": "用配音小动画讲清楚 AI infra 工作里常碰到的问题：数值格式、kernel 与访存、并行与通信，以及训练系统。",
+           "lede": "用配音小动画讲清楚 AI infra 工作里常碰到的问题。十章按一个模型从数据到上线的环节排列，再讲下面共用的底座：集群调度、并行与通信、算子与数值、状态与恢复。",
            "how": "每一章先看速览：一个问题一页，每页半分钟左右讲清楚。想细看，就放大进去看完整的一集。",
            "foot": "配音动画，中英文两版。",
            "chapter": "第 {n} 章 · 速览", "play": "看速览", "min": "约 {m} 分钟",
@@ -198,7 +198,9 @@ def home(lang, d, specs):
     else:
         nav = '<a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN" hreflang="zh-CN">中文</a>'
     page = (ROOT / "scripts" / "index.template.html").read_text(encoding="utf-8")
-    vals = dict(H, lang_nav=nav, chapters="\n".join(blocks))
+    sys.dont_write_bytecode = True
+    from overview import entry
+    vals = dict(H, overview=entry(z), lang_nav=nav, chapters="\n".join(blocks))
     for k in ("page_title", "description", "h1", "lede", "how", "foot"):
         vals[k] = e(vals[k])
     for k, v in vals.items():

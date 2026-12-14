@@ -27,7 +27,7 @@ Before drawing, state in a few lines and show the user:
 - **The one question** the episode answers, as a reader would ask it ("Why can NVFP4 give the same request different bits?").
 - **The reader**: what they already know, and what they don't.
 - **The slug**: lowercase, hyphenated, naming the topic (`nvfp4-global-scale`).
-- **The topic**: one of the keys in `episodes.json`; a new topic needs an English and a Chinese name.
+- **The topic (chapter)**: one of the ten work stages, the keys in `episodes.json`: `data-pipeline`, `model-training`, `post-training`, `evaluation-release`, `serving`, `operations` (the path a model takes from its data to users), then `gpu-fleet`, `parallelism-communication`, `kernels-numerics`, `state-recovery` (the shared ground under it). Pick the stage whose work the question belongs to. Never add a chapter: the stages are the only grouping, and they are the stations of the field guide (`sources/overview/work.txt`), where the episode also goes under one work area.
 - **The spine**: 6–12 sentences, one claim each, each following from the last, as `animated-talk` describes. Build up from what the reader knows: a concept the episode depends on gets its own scene before it is used. The last scene answers the opening question.
 - **The music style** (step 3.6).
 
@@ -79,7 +79,9 @@ Rules learned so far:
 - The site's colors are its own, warm paper by day and a chalkboard by night (`assets/theme.css`, inlined into every page by `scripts/theme.py` from each `build.py`); never pure black and white.
 - Music is for studying, and varies: every visit picks one of the study loops in `assets/music/` at random. To add a loop, add a style to `$AT/scripts/make_music.py`, render it to `assets/music/<style>.m4a`, check it with `levels.py`, and re-run `python3 scripts/theme.py` over every page.
 - English and Chinese are separate sites: `index.html` and `zh/index.html`, and a Chinese page links only to Chinese pages.
-- A chapter's poster on the home page shows its questions as text a reader can read at a glance; the picture only illustrates.
+- One grouping only: the ten work stages are the home page's chapters and the field guide's stations. A batch of new episodes, or episodes with an experiment (the simulated cases), is never a chapter of its own; an experiment is a feature of an episode, listed under its stage.
+- A chapter's poster on the home page has a fixed shape: title, one sentence, the button and one picture. Its questions are listed under it, folded after three when there are more than four.
+- Cases with numbers are made up for the episode and labelled "simulated case" / "模拟案例". No story that tracks one made-up document through the system ("沿着一份报告"). Name a specific product only when the point needs it.
 
 When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
 
@@ -107,7 +109,8 @@ Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **
   python3 $AT/scripts/check_scenes.py topics/<topic>/index.html topics/<topic>/zh/index.html
   ```
   The say files are the union of the episodes' own `say.json`: fix a pronunciation in the episode, then rebuild the topic.
-- When you add an episode, add its chapter to the topic's spec where it reads best, rebuild, and re-voice the topic (unchanged sentences keep their clips).
+- The field guide (`overview/`, built by `scripts/overview.py` from `sources/overview/`) narrates its map from `sources/overview/tour.txt`; after changing that file run `python3 scripts/overview_voice.py`.
+- When you add an episode, add it to `sources/overview/work.txt` under its work area, add its chapter to the stage's spec where it reads best, rebuild the topic and the guide (`python3 scripts/overview.py`), and re-voice the topic (unchanged sentences keep their clips).
 - When an episode's scenes or stage text change, rebuild its topic (`topic.py` stops if a page names a scene that no longer exists or whose step count changed).
 - `catalog.py check` fails when an overview is missing an episode, isn't built, or lacks music or a clip for any scene.
 
