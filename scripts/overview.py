@@ -61,6 +61,8 @@ def build(zh):
     assert (ROOT/'overview/music.m4a').is_file()
     title=t('What does AI infrastructure work involve?','AI Infra 都在做什么？')
     experiments=set()
+    # The catalog is append-only for new questions. Count only the cases with labs.
+    recent=[k for k in cat if (ROOT/'sources'/k/'experiment.js').exists()][-8:]
     def courses():
         # the simulated cases (talks with a hands-on experiment), grouped under the work stage they belong to
         cards=[]
@@ -69,7 +71,7 @@ def build(zh):
             spec=json.loads((ROOT/'sources/topics'/f'{key}.json').read_text())
             base=prefix+'topics/'+key+'/'+t('','zh/')
             rows=[]
-            for c in spec['chapters']:
+            for i,c in enumerate(spec['chapters'],1):
                 slug=c['slug']
                 if not (ROOT/'sources'/slug/'experiment.js').exists():continue
                 assert slug in seen and slug not in experiments
@@ -77,14 +79,15 @@ def build(zh):
                 folder=prefix+'episodes/'+slug+'/'+t('','zh/')
                 assert (ROOT/'episodes'/slug/t('','zh')/'interactive.html').exists()
                 name=html.escape(cat[slug][t('title','title_zh')])
-                rows.append(f'<li><a href="{folder}index.html">{name}</a><a class="try" href="{folder}interactive.html" aria-label="{t("Experiment","推演")} · {name}">{t("Try","推演")} ↗</a></li>')
+                mark=f' data-recent="q{i}"' if slug in recent else ''
+                rows.append(f'<li{mark}><a href="{folder}index.html">{name}</a><a class="try" href="{folder}interactive.html" aria-label="{t("Experiment","推演")} · {name}">{t("Try","推演")} ↗</a></li>')
             if not rows:continue
             title=html.escape(spec[t('title','title_zh')])
             cards.append(f'<div class="course" id="{key}"><a class="listen" href="{base}index.html"><div><span>{t("Play chapter overview","播放章节速览")} ▶</span><h3>{title}</h3></div><picture><source media="(prefers-color-scheme:dark)" srcset="{base}poster-dark.png"><img loading="lazy" src="{base}poster.png" alt="" width="1200" height="675"></picture></a><ol>{"".join(rows)}</ol></div>')
         return ''.join(cards)
     main=(SRC/'page.html').read_text()
     main=re.sub(r'\[\[([^|\n]+)\|([^\]\n]+)\]\]',lambda m:t(m[1],m[2]),main)
-    for k,v in dict(courses=courses(),labcount=str(len(experiments)),singles=str(sum(len(a['links'])==1 for a in work)),covered=str(sum(bool(a['links']) for a in work)),title=title,lang=lang,root=prefix,home=t('../','../../zh/'),switch=t('zh/','../'),here=t('EN','中文'),other=t('中文','EN'),map=draw(node,zh),size=str(len(work)),count=str(len(seen)),data=json.dumps(dict(zh=zh,nodes=node,work=work,shifts=shifts),ensure_ascii=False).replace('</','<\\/'),assets=t('','../')).items():
+    for k,v in dict(courses=courses(),recentcount=str(len(recent)),labcount=str(len(experiments)),singles=str(sum(len(a['links'])==1 for a in work)),covered=str(sum(bool(a['links']) for a in work)),title=title,lang=lang,root=prefix,home=t('../','../../zh/'),switch=t('zh/','../'),here=t('EN','中文'),other=t('中文','EN'),map=draw(node,zh),size=str(len(work)),count=str(len(seen)),data=json.dumps(dict(zh=zh,nodes=node,work=work,shifts=shifts),ensure_ascii=False).replace('</','<\\/'),assets=t('','../')).items():
         main=main.replace('{{'+k+'}}',v)
     assert '{{' not in main and '[[' not in main.split('<script')[0]
     (out/'index.html').write_text(main)

@@ -16,6 +16,7 @@ Each chapter opens with an **overview**: one page per question, about 30 seconds
 Overview: [English](topics/data-pipeline/) · [中文](topics/data-pipeline/zh/)
 
 - [Which training shards need a rebuild after a parser change?](episodes/dataset-rebuild/) · [中文](episodes/dataset-rebuild/zh/) — A parser change and a deletion touch twelve examples. Find the shards to rebuild and compare a partial rebuild with a clean run.
+- [Can two GPUs help isolate a loss spike?](episodes/loss-replay/) · [中文](episodes/loss-replay/zh/) — Replay two batches through two implementations to isolate a loss spike before blaming the data.
 - [How can a data loader resume without skipping a repeated sample?](episodes/sampler-resume/) · [中文](episodes/sampler-resume/zh/) — In the draw order P, Q, P, R, a checkpoint after Q must preserve the next occurrence of P even if a worker has already fetched it.
 - [Why can a queue of one still run out of memory?](episodes/bounded-queue-memory/) · [中文](episodes/bounded-queue-memory/zh/) — Even with an empty queue, workers can hold buffers for unfinished writes. A fixed pool caps their total size.
 
@@ -24,6 +25,7 @@ Overview: [English](topics/data-pipeline/) · [中文](topics/data-pipeline/zh/)
 Overview: [English](topics/model-training/) · [中文](topics/model-training/zh/)
 
 - [Can the same loss hide opposite fine-tuning updates?](episodes/finetune-parity/) · [中文](episodes/finetune-parity/zh/) — Shift the answer mask by one position and see identical losses move a model parameter in opposite directions.
+- [Why backpropagate through a frozen language model?](episodes/frozen-backward/) · [中文](episodes/frozen-backward/zh/) — Follow the gradient through a frozen language model to see which operations still train a visual adapter.
 - [Can equal patch counts still leave one GPU waiting?](episodes/patch-count-imbalance/) · [中文](episodes/patch-count-imbalance/zh/) — With independent dense attention, 8 patches per GPU can mean 50 query–key pairs on one GPU and 32 on the other, per head.
 - [Do two local averages give the right gradient?](episodes/token-weighted-gradients/) · [中文](episodes/token-weighted-gradients/zh/) — Move the split between two GPUs and see why six fixed gradients can give two different averages.
 - [Does reducing the loss twice change the gradient?](episodes/loss-all-reduce/) · [中文](episodes/loss-all-reduce/zh/) — Two local losses go through logging and backward: see when a second reduction changes a metric, a gradient or the step time.
@@ -32,6 +34,7 @@ Overview: [English](topics/model-training/) · [中文](topics/model-training/zh
 
 Overview: [English](topics/post-training/) · [中文](topics/post-training/zh/)
 
+- [Can rollout continue while one weight shard is missing?](episodes/rollout-handoff/) · [中文](episodes/rollout-handoff/zh/) — Delay one weight shard and decide when a sampler can switch policies without mixing versions.
 - [How can two rollouts from the same policy have different version lags?](episodes/rollout-version-lag/) · [中文](episodes/rollout-version-lag/zh/) — A tool call keeps one rollout waiting while the trainer advances, so the same sampling version yields different lags at selection.
 - [Why train an actor when we have a critic?](episodes/actor-critic/) · [中文](episodes/actor-critic/zh/) — A two-token policy shows what a value estimate leaves out and how subtracting it can steady a policy gradient.
 - [Why does minimizing cross-entropy also minimize KL divergence?](episodes/kl-cross-entropy/) · [中文](episodes/kl-cross-entropy/zh/) — Four coin flips turn maximum likelihood into cross-entropy and show why the order of the distributions matters.
@@ -51,6 +54,7 @@ Overview: [English](topics/post-training/) · [中文](topics/post-training/zh/)
 Overview: [English](topics/evaluation-release/) · [中文](topics/evaluation-release/zh/)
 
 - [Why can rolling back only the weights change the answer?](episodes/artifact-bundle/) · [中文](episodes/artifact-bundle/zh/) — A changed token ID selects the wrong weight. Roll back the whole bundle and check the versions used by new and in-flight requests.
+- [Why can 20% less time per step mean a longer wait for quality?](episodes/time-to-quality/) · [中文](episodes/time-to-quality/zh/) — Reveal the later part of two training curves and compare time to a shared quality target.
 - [Why roll back a model with a higher average score?](episodes/canary-quality/) · [中文](episodes/canary-quality/zh/) — A paired test on short and long documents exposes a regression hidden by a better average.
 
 ### Serving · 在线推理
@@ -66,12 +70,14 @@ Overview: [English](topics/serving/) · [中文](topics/serving/zh/)
 Overview: [English](topics/operations/) · [中文](topics/operations/zh/)
 
 - [Why did each reply cost more when every request succeeded?](episodes/retry-cost/) · [中文](episodes/retry-cost/zh/) — A late reply took two attempts. Recover the cost per timely response and test a rollback on the same requests.
+- [Which GPU held up the collective?](episodes/collective-wait/) · [中文](episodes/collective-wait/zh/) — Align four GPU timelines and change one delay to distinguish a late arrival from a slow exchange.
 
 ### GPU fleet · 集群调度
 
 Overview: [English](topics/gpu-fleet/) · [中文](topics/gpu-fleet/zh/)
 
 - [When should a slow node stop taking new work?](episodes/fleet-health/) · [中文](episodes/fleet-health/zh/) — Swap workloads and compare reference timings and counter changes before draining a node or returning it to service.
+- [Why is the queue still full after the extra workers leave?](episodes/queue-drain/) · [中文](episodes/queue-drain/zh/) — Remove two temporary workers, adjust admission and account for the backlog on both sides of the gate.
 - [Why can a job wait with eight GPUs idle?](episodes/gpu-placement/) · [中文](episodes/gpu-placement/zh/) — Place four workers in one rack and time the wait for quota, healthy devices, startup and the first update.
 
 ### Parallelism and communication · 并行与通信
@@ -107,6 +113,8 @@ Overview: [English](topics/kernels-numerics/) · [中文](topics/kernels-numeric
 Overview: [English](topics/state-recovery/) · [中文](topics/state-recovery/zh/)
 
 - [Why can the same checkpoint give a different first update?](episodes/resume-reduction-order/) · [中文](episodes/resume-reduction-order/zh/) — Trace the first update after a restart and see how a different reduction order can change a rounded sum.
+- [Can a complete checkpoint contain a state that never existed?](episodes/async-snapshot/) · [中文](episodes/async-snapshot/zh/) — Move a parameter update between two copies and catch a checkpoint assembled from different steps.
+- [Who owns the next batch when a replica rejoins?](episodes/replica-rejoin/) · [中文](episodes/replica-rejoin/zh/) — Remove a replica and bring it back while keeping six draws and the next update aligned.
 - [Why can faster training steps finish the job later?](episodes/retained-progress/) · [中文](episodes/retained-progress/zh/) — Over one hour, separate rollback and restart time to see how much the faster training loop can afford to lose.
 - [Can you restart from three of four checkpoint shards?](episodes/checkpoint-commit/) · [中文](episodes/checkpoint-commit/zh/) — A failed write leaves three shards. Load the last committed set on two workers and test the next update against a continuous run.
 

@@ -4,7 +4,7 @@ Data engineering + training platform|数据工程 × 训练平台
 For any sample, you should be able to name its source version, its parsing and tokenization, and the last update that used it.|任何一条样本，都要能说清它的原始版本、解析和分词方式，以及最后一次用到它的更新。
 Replay the same sample IDs after a restart. Compare the actual tokens, masks and order. Then measure GPU time lost to input stalls.|重启前后重放同一组样本，逐项核对 token、掩码和顺序。再量 GPU 有多少时间在等输入。
 Replay mismatches · Input wait|重放不一致数 · 等数据时长
-dataset|Data quality and lineage|数据质量与版本|Which shards can be reused after changing a parser and removing a document?|修复解析器并删除文档后，哪些训练分片还能复用？|Compare quality by source. Rebuild the union of affected shards and verify sample IDs, masks and permissions against a clean run.|按来源对比质量。取受影响分片的并集重新生成，再与全量结果逐项核对样本编号、掩码和使用权限。|dataset-rebuild#rebuild
+dataset|Data quality and lineage|数据质量与版本|Can a bad batch be replayed after the parser changes?|解析器改过以后，能重放出错时的那批样本吗？|Version the transformations. Rebuild affected shards, then replay the same draws, packing boundaries and targets on both paths.|给变换规则留好版本。重建受影响的分片，再用两套实现重放相同的抽样位置、拼接边界和监督目标。|dataset-rebuild#rebuild loss-replay#cross
 feeding|Storage and input pipelines|存储与数据供给|Why are some GPUs still starved when aggregate bandwidth looks fine?|总带宽够，为什么还有卡在等数据？|Trace one slow shard through storage, decoding and the worker queue. Limit live bytes and repeat a restart test.|从慢分片追到存储、解码和 worker 队列，限制同时在用的字节数，再做断点重放。|sampler-resume#prefetch bounded-queue-memory#peak
 @train|Model training|模型训练
 Which work survives a restart?|跑了一小时，留下了多少有效进度？
@@ -14,7 +14,7 @@ Replay a fixed batch against a reference update. Count valid tokens in retained 
 Retained tokens/h · Update error|每小时保留的 token · 更新误差
 model|Model integration and fine-tuning|模型接入与微调|Can two implementations agree on the loss and still update the model differently?|两套实现算出的 loss 一样，模型更新就一定一致吗？|Pin initialization, tokenizer, sample packing and loss mask. Compare forward values and the first update before scaling up.|锁定初始化、分词、拼接和 loss mask。先核对前向值和第一次更新，再上规模。|finetune-parity#update
 objective|Training semantics and optimizers|训练语义与优化器|Does changing the number of workers preserve the next optimizer update?|改变卡数后，优化器下一步还相同吗？|Compare the global denominator, clipping order, accumulated gradients and optimizer moments on the same valid examples.|用同一批有效样本核对全局分母、梯度累积、裁剪顺序和优化器动量。|token-weighted-gradients#weights loss-all-reduce#twice
-multi|Long context and multimodal models|长上下文与多模态|How much memory does a mixed batch of text, images and video really need?|图文和视频混在一起，一个 batch 到底要留多少显存？|Bucket by shape and length. Check activation peaks and the slowest device on representative batches.|按形状和长度分桶，实测激活峰值与最慢卡，单列高分辨率和长视频。|patch-count-imbalance#compare
+multi|Long context and multimodal models|长上下文与多模态|Which image shapes create extra work, and where does the gradient still flow?|哪些图像形状会增加计算量？冻结语言模型后，梯度还要传到哪里？|Compare attention work by image size. Follow input gradients back to trainable layers and measure peak memory for each stage.|按图像大小核算注意力工作量。沿输入梯度查回可训练层，再逐阶段测量显存峰值。|patch-count-imbalance#compare frozen-backward#chain
 @align|Post-training|后训练
 What makes a rollout usable?|生成了很多轨迹，有多少能训练？
 Post-training + agent platform|后训练 × Agent 平台
@@ -24,14 +24,14 @@ Usable rollouts/min · Policy lag|每分钟可用轨迹 · 版本差
 signal|Learning signals and reward design|学习信号与奖励设计|A reward went up. Did the assistant actually finish the task?|奖励变高了，助手真的把任务做成了吗？|Replay the same prompt. Check actual tool outcomes, preference pairs and which generated tokens receive credit. Compare the reward with an independent measure of success.|重放同一提示，核对工具实际结果、偏好对和获得学习信号的 token，再用独立的成功标准复核奖励。|reward-design#verify policy-gradient-no-env-backprop#replay actor-critic#advantage ppo-grpo-advantage#group dpo-reward#shortcut kl-cross-entropy#gap
 stability|Sampling bias and policy stability|采样偏差与策略稳定性|Why did the update disappear even with several good answers?|已经采到几个好回答，为什么策略更新还是接近零？|Inspect within-group reward variation, replayed context and the fraction of clipped tokens. Distinguish the rollout policy from the fixed reference policy.|按问题检查组内奖励差异、重放的上下文和被裁剪的 token 占比。分清采样策略和固定参考策略各自的用途。|rl-stability-check#context importance-vs-rejection#weight ppo-clip-cispo#gradient grpo-reference-kl#policies
 rl|Rollout budget and trainer balance|采样预算与训推配平|Should the next GPU train the policy or generate more samples?|下一张 GPU 放训练端还是采样端？|Track queue age, update time and accepted trajectories together. Check training and inference log probabilities on the same tokens.|一起看队列年龄、更新时间和可用轨迹数，用相同 token 对齐训推 log 概率。|train-test-exploration#budget rollout-version-lag#lag
-tools|Tool execution and weight delivery|工具执行与权重分发|What if a tool times out after completing the work, or a worker sees only half an update?|工具完成后回包超时，或者采样端只收到半份权重，怎么办？|Replay tool outcomes with stable request IDs. Verify reward provenance and an atomic switch to a complete weight version.|用稳定请求编号重放工具结果，检查奖励来源，并验证采样端只能切到一份完整的新权重。|tool-retry-rollout#throughput
+tools|Tool execution and weight delivery|工具执行与权重分发|Can a rollout survive a tool timeout or a partial weight update?|工具超时，或者新权重只传到一半，采样结果还能用吗？|Recover the receipt without repeating the action. Verify a complete policy per generation, pin its version and measure lag at consumption.|按动作编号找回回执。核对每条生成使用的全部权重分片及版本，在训练取用时再检查策略滞后。|tool-retry-rollout#throughput rollout-handoff#handoff
 @release|Evaluation and release|验证与发布
 Can the average hide a regression?|平均分涨了，就能全量吗？
 Evaluation + release engineering|评测平台 × 发布工程
 A new parser helps short documents but breaks tables in long ones. Compare like with like before shifting traffic.|新解析器让短文档得分变好，却可能弄坏长文档里的表格。切流之前，先分别比较各类文档。
 Replay fixed evaluation slices. Check the exact artifact, tokenizer and config. Set stop conditions before routing a small share of traffic.|固定样本分组，核对制品、分词器和配置。先约定停止条件，再让小部分请求走新版。
 Worst slice delta · Rollback time|退步最大的分组 · 回滚用时
-eval|Evaluation and regression tests|评测与回归|Who catches a long-document regression when the average improves?|平均分上升时，怎样抓住长文档退步？|Keep versioned tests, paired baselines and segment sizes. Replay examples that changed sides and measure uncertainty.|固定评测版本和成对基线，写清各组样本量。复查新旧结果不一致的样本，估计不确定性。|canary-quality#gate
+eval|Evaluation and regression tests|评测与回归|Will a faster or higher-scoring model meet the same release criteria?|跑得快了、总分高了，是否满足原来的交付条件？|Fix the validation set, the protected groups and the target. Compare time to confirmed quality and show runs that ended too early.|固定验证集、关键分组和质量门槛。比较确认达标的时间，单独标出观察期太短的实验。|canary-quality#gate time-to-quality#clock
 delivery|Artifacts, canaries and rollback|模型制品、灰度与回滚|How do you keep the tokenizer and weights in sync during a rollback?|回滚时，怎样保证分词器和权重始终配套？|Pin a manifest of model, tokenizer, runtime and config. Rehearse traffic rollback and verify the live version after it.|用清单绑定模型、分词器、运行时和配置。演练切回流量，再读回线上实际版本。|artifact-bundle#mismatch
 @serve|Serving|在线推理
 Where did the first second go?|第一个字慢，慢在哪里？
@@ -47,14 +47,14 @@ Site reliability + capacity planning|可靠性工程 × 容量规划
 A surge of retries can keep GPUs busy while users receive fewer answers. Count a user request once, across its retries.|重试可能让 GPU 很忙，用户拿到的答案却变少。把同一请求的多次重试合并再算。
 Group failures by version and input type. Divide total cost in that window by unique requests passing latency and quality checks. Add approved failures to regression tests.|按版本和输入类型切开故障。同一窗口的总费用除以满足质量和时延要求的独立请求数。经授权的失败样本再进入回归集。
 SLO attainment · Cost per good answer|服务达标率 · 单次合格回答成本
-ops|Tracing, incidents and cost|可观测性、事故与成本|Why did the bill rise when the same users all got replies?|请求全部成功，为什么每条回答反而更贵？|Join request IDs, attempts and release tags. Reconcile total charges with timely replies, then verify the rollback and replay the incident.|把请求编号、每次尝试和版本连起来。核对整笔费用和按时回答数，再验证回滚，重放故障请求。|retry-cost#unit
+ops|Tracing, incidents and cost|可观测性、事故与成本|Which request or rank made the rest of the system wait?|哪条请求、哪个进程拖慢了整条链路？|Align clocks and identifiers. Separate waiting from work, account for retries and test the suspected delay with a controlled replay.|对齐时钟和编号，分开等待与执行时间，把重试也算进成本。重放时只改一个延迟，验证归因。|retry-cost#unit collective-wait#split
 @fleet|GPU fleet|集群调度
 Why can a job wait beside idle GPUs?|还有空闲 GPU，作业为什么排不上？
 Cluster scheduling + hardware operations|集群调度 × 硬件运维
 A job may need its workers at the same time and close together. Free devices on separate racks may fail that constraint.|有些任务需要一组卡同时可用，还要满足放置约束。分散在不同机架上的空闲卡未必能拼成一组。
 Read the admission decision, then check quota, feasible placement and device health separately. Track time to begin useful work.|从准入记录开始，依次排除配额、放置条件和设备健康问题，量出提交到第一次有效计算的时间。
 Queue age · Time to first update|排队时长 · 首次更新用时
-placement|Scheduling and capacity|资源调度与容量|Can eight idle devices form the group this job needs?|八张空闲卡能组成这次任务要的一组吗？|Check quota, topology, availability windows and preemption together. Compare time to admit with time to start.|把配额、拓扑、空闲时段和抢占一起核对，分开看等准入和等启动的时间。|gpu-placement#place
+placement|Scheduling and capacity|资源调度与容量|Which idle devices can take this job, and how long will they stay?|空闲设备里哪些能接任务？这部分容量能维持多久？|Check quotas, topology and health. Separate temporary and steady capacity, then count waiting work and rejections on both sides of admission.|核对配额、拓扑和设备健康，区分临时与常驻容量。调整准入时，把入口两边的等待和拒绝量一起统计。|gpu-placement#place queue-drain#drain
 hardware|Fleet health and maintenance|设备健康与硬件运维|When should a slow node leave the pool?|一台慢机器什么时候该退出资源池？|Repeat a known workload, compare peers and counters, then verify health before re-admission. Track capacity lost to repairs.|用固定负载对照同类机器和计数器，复测通过再重新准入。单独统计维修导致的容量损失。|fleet-health#reference
 @runtime|Parallelism and communication|并行与通信
 Which dependency sets the step time?|到底是哪条依赖拖慢了整步？
@@ -79,5 +79,5 @@ Storage + training reliability|分布式存储 × 训练可靠性
 A saved weight file can serve a model while missing the optimizer state needed for a faithful restart.|有一份权重，可能就能提供推理服务。要接着训练，还得找回优化器等状态。
 In a test run, interrupt a save. Restore the last complete state, verify the next sample and compare the next update against an uninterrupted run.|测试时在保存途中中断一次。回到最后一份完整状态，核对下一条样本，再与未中断的基线比较下一次更新。
 Time to resume · Lost updates|恢复到有效计算的时间 · 丢失的更新数
-checkpoint|Checkpoint and state transfer|检查点与状态迁移|Can a partial write look complete to the reader?|只写完一半的检查点，会被误认为完整吗？|Write shards separately, validate a completion manifest, then test restoring with a different worker count and verify optimizer state.|分片写入后核对完成清单，再尝试换卡数恢复，检查优化器状态与样本位置。|checkpoint-commit#commit resume-reduction-order#order
-elastic|Recovery costs and elasticity|故障成本与弹性训练|How much progress is lost after a failure, and can the job resume with fewer workers?|中断后损失了多少进度，能否缩容继续训练？|Measure rollback and downtime separately. When membership changes, check sample assignments and update counts at the recovery point.|把回滚损失和恢复耗时分开计量。成员发生变化时，再核对恢复边界上的样本归属和更新计数。|retained-progress#retained
+checkpoint|Checkpoint and state transfer|检查点与状态迁移|Do the saved shards belong to the same update?|所有文件都齐了，分片也来自同一次更新吗？|Protect a single step during copying, check its published manifest and replay the next update across layouts with an explicit tolerance.|复制期间保留同一步的状态，检查已发布清单。换布局后重放下一次更新，并事先约定允许的误差。|checkpoint-commit#commit resume-reduction-order#order async-snapshot#mixed
+elastic|Recovery costs and elasticity|故障成本与弹性训练|Can a replica rejoin without repeating a training update?|副本补回时，怎样避免重复训练或漏掉样本？|Count retained progress. Compare membership, sample positions and the next update at each change against a continuous reference.|统计保留下来的进度。每次成员变化时，都要核对成员版本、抽样位置，再把下一次更新与连续训练对照。|retained-progress#retained replica-rejoin#overlap
