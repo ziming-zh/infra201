@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GPU kernels and memory · Quick version · Infra 201</title>
-<meta name="description" content="The kernel and memory episodes in one pass, a few frames each and in order: how to judge a kernel&#x27;s bandwidth, when double buffering hides memory latency, how far a cache hit rate can rise, what each sparse matrix format pays for, and how to cut the syncs and writes of a parallel sum. Each chapter links to its full narrated episode.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GPU kernels and memory · Overview · Infra 201</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="How to judge a kernel&#x27;s bandwidth, when double buffering hides memory latency, how far a cache hit rate can rise, what each sparse matrix format pays for, and how to cut the syncs and writes of a parallel sum.">
+<meta property="og:title" content="GPU kernels and memory · Overview · Infra 201">
+<meta property="og:description" content="How to judge a kernel&#x27;s bandwidth, when double buffering hides memory latency, how far a cache hit rate can rise, what each sparse matrix format pays for, and how to cut the syncs and writes of a parallel sum.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -325,50 +328,58 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 
-body{margin:0;background:var(--bg)}
-.qv{width:min(1100px,calc(100vw - 32px));margin:0 auto;padding:18px 0 48px}
-.qv-head{display:flex;justify-content:space-between;align-items:center;font:500 13px/1 var(--f-ui-mono);color:var(--ink-3)}
-.qv-head a{color:var(--ink-3);text-decoration:none}.qv-head a:hover{color:var(--accent)}
-.qv-head .lang a{margin-left:12px}.qv-head .lang a[aria-current]{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:3px}
-.qv h1{font:750 clamp(26px,3.4vw,40px)/1.15 var(--f-disp);margin:22px 0 8px;color:var(--ink)}
-.qv .lede{font:400 16px/1.6 var(--f-body);color:var(--ink-2);margin:0 0 18px;max-width:780px}
-.qv-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
-.qv-tabs button{font:500 13px/1 var(--f-body);padding:8px 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--ink-2);cursor:pointer}
-.qv-tabs button[aria-current]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.qv .stage{cursor:default}
-.qv .stage svg{opacity:1;visibility:visible;transform:none}
-.qv-cap{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;margin-top:12px}
-.qv-cap h2{font:650 19px/1.35 var(--f-disp);margin:0;color:var(--ink)}
-.qv-cap p{grid-column:1/-1;font:400 16px/1.65 var(--f-body);color:var(--ink-2);margin:0;min-height:3.3em}
-.qv-cap .full{font:500 13px/1.4 var(--f-body);color:var(--accent);text-decoration:none;white-space:nowrap}
-.qv-ctrl{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
-.qv-ctrl button{height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--ink);cursor:pointer;font:500 13px/1 var(--f-body);padding:0 10px}
-.qv-dots{display:flex;gap:5px;margin-left:6px}
-.qv-dots button{width:26px;min-width:26px;height:26px;border-radius:50%;padding:0;font:500 11px/1 var(--f-ui-mono);color:var(--ink-3)}
-.qv-dots button[aria-current]{background:var(--accent);border-color:var(--accent);color:var(--paper)}
-.qv-count{margin-left:auto;font:500 12px/1 var(--f-ui-mono);color:var(--ink-3)}
+.zoomin{position:absolute;top:12px;right:12px;z-index:6;display:inline-flex;align-items:center;gap:7px;padding:7px 12px 7px 10px;border-radius:999px;
+  font:500 13px/1 var(--f-ui-mono);color:var(--ink);background:color-mix(in srgb,var(--paper) 86%,transparent);border:1px solid var(--line-2);
+  text-decoration:none;backdrop-filter:blur(6px);transition:border-color .2s,color .2s,opacity .3s}
+.zoomin:hover{color:var(--accent);border-color:var(--accent)}
+.zoomin svg{width:14px;height:14px}
+.zoomin[hidden]{display:none}
+.stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
+.stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
 </head>
 <body>
-<main class="qv">
-  <div class="qv-head"><a href="../../">← Infra 201</a>
-    <span class="lang"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></span></div>
-  <h1>GPU kernels and memory</h1>
-  <p class="lede">The kernel and memory episodes in one pass, a few frames each and in order: how to judge a kernel&#x27;s bandwidth, when double buffering hides memory latency, how far a cache hit rate can rise, what each sparse matrix format pays for, and how to cut the syncs and writes of a parallel sum. Each chapter links to its full narrated episode.</p>
-  <nav class="qv-tabs" id="qv-tabs" aria-label="GPU kernels and memory"></nav>
-  <div class="stage" id="qv-stage"></div>
-  <div class="qv-cap"><h2 id="qv-title"></h2><a class="full" id="qv-full" href="#">Watch the full episode →</a><p id="qv-say" aria-live="polite"></p></div>
-  <div class="qv-ctrl">
-    <button type="button" id="qv-prev" aria-label="Previous frame">←</button>
-    <button type="button" id="qv-play"></button>
-    <button type="button" id="qv-next" aria-label="Next frame">→</button>
-    <span class="qv-dots" id="qv-dots"></span>
-    <span class="qv-count" id="qv-count"></span>
+<header class="bar">
+  <a href="../../">← Infra 201</a>
+  <span class="meta"><span class="date">December 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
+</header>
+<main>
+  <section class="player" id="player" aria-label="GPU kernels and memory · Overview">
+    <nav class="rail" id="rail" aria-label="Scenes"></nav>
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
+      <div class="tick" id="tick"></div>
+      <a class="zoomin" id="zoomin" href="#" title="Zoom in: watch this part in the full episode" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Zoom in</span></a>
+      <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
+      <div class="hint" id="hint">click to continue →</div>
+      <p class="narr" id="narr" aria-hidden="true"></p>
+    </div>
+    <div class="below">
+      <div class="cap">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h2 id="title"></h2>
+        <p class="sr" id="narrFull" aria-live="polite"></p>
+      </div>
+      <div class="ctrl">
+        <button id="prev" type="button" aria-label="Previous sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
+        <button id="next" type="button" aria-label="Next sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="snd" type="button" aria-label="Sound on" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button id="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="count" id="count"></span>
+      </div>
+      <p class="rotate">Turn your phone sideways for a bigger stage. Swipe or tap to step.</p>
+      <p class="keys"><kbd>→</kbd> or click: next sentence &nbsp;·&nbsp; <kbd>←</kbd> back &nbsp;·&nbsp; <kbd>P</kbd> play or pause &nbsp;·&nbsp; <kbd>M</kbd> sound on or off &nbsp;·&nbsp; <kbd>C</kbd> subtitles on or off &nbsp;·&nbsp; <kbd>F</kbd> full screen</p>
+    </div>
+  </section>
+  <div class="after">
+    <footer class="foot">
+      <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
+      <a href="../../">Infra 201</a>
+    </footer>
   </div>
 </main>
 <script>
 "use strict";
-
 /* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
    s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
    m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
@@ -513,12 +524,15 @@ function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large fil
 function pointer(x, y) { // mouse cursor, tip at (x, y)
   return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
 }
-
-const UI = {"home": "← Infra 201", "play": "Play", "pause": "Pause", "prev": "Previous frame", "next": "Next frame", "full": "Watch the full episode →", "kind": "Quick version", "of": "of"};
-const SPEC = {"chapters": [{"label": "Effective bandwidth", "href": "../../episodes/effective-bandwidth/", "frames": [{"scene": "peak", "step": 2, "title": "200 GB/s is 40% of the rated 500, but 44% of a measured copy", "say": "A kernel reads 400 MB in 2 ms: 200 GB/s, 40% of the rated 500 GB/s. But 500 assumes every cycle moves data, and even a copy reaches only 85–95%; say one measures 450 GB/s here, and the kernel is at 44%."}, {"scene": "roofline", "step": 2, "title": "The kernel is memory-bound, so bandwidth is the right yardstick", "say": "At 20 TFLOP/s and 500 GB/s, the roofline's ridge sits at 40 FLOPs per byte. A multiply and an add per 4-byte value is 0.5 FLOPs per byte, far to the left: memory sets the limit."}, {"scene": "bytes", "step": 3, "title": "Scattered reads move 8× the bytes; this kernel wastes none", "say": "Memory moves whole 32-byte sectors: 32 neighbouring floats use all 128 bytes fetched, while scattered reads fetch 1,024 bytes for 128 used. A profiler reports about 400 MB of DRAM traffic here, so no bytes are wasted."}, {"scene": "launch", "step": 1, "title": "At 2 ms, the fixed costs are a rounding error", "say": "Launch and tail cost about 5 µs, 0.25% of 2 ms. They would decide a small kernel: 4 MB takes 9 µs to read at 450 GB/s, and with 5 µs more the best it can reach is 288 GB/s."}, {"scene": "inflight", "step": 2, "title": "Bandwidth = bytes in flight ÷ latency", "say": "A load takes about 500 ns to come back, so streaming 450 GB/s needs 225 KB of loads in flight at every moment. Run backwards, 200 GB/s means only about 100 KB: the kernel doesn't keep enough loads in flight."}, {"scene": "per-sm", "step": 2, "title": "Wider loads put more bytes in flight per thread", "say": "Over 40 SMs that is 5.6 KB in flight per SM: about 1,400 threads with 4-byte loads, about 350 with 16-byte loads. So: wider loads, several loads issued before the first is used, and enough occupancy."}, {"scene": "takeaways", "step": 2, "title": "Not yet: 44% of what this GPU can actually stream", "say": "So 200 GB/s is not yet good: the kernel is memory-bound and uses 44% of what a copy reaches. Judge bandwidth against a measured copy, only left of the ridge, and let the gap point to bytes moved, fixed costs or, as here, bytes in flight."}]}, {"label": "Double buffering", "href": "../../episodes/double-buffering/", "frames": [{"scene": "overlap", "step": 2, "title": "Two buffers overlap the next load with this compute", "say": "Issuing the next load early is what double buffering does. A block loads each tile in L = 4 units and computes on it in C = 3; with a second buffer the next load runs under this compute, and 8 tiles take 35 units instead of 56, 1.6 times faster."}, {"scene": "async", "step": 2, "title": "The load must be issued early and waited on late", "say": "If each thread stores its load straight into shared memory, the warp stalls and load and compute still take turns. The loop must issue the next load, compute, and only then wait: with a register prefetch, cp.async on Ampere and newer, or TMA on Hopper and newer."}, {"scene": "ratio", "step": 3, "title": "Only the shorter of L and C is hidden", "say": "Each tile now costs the larger of L and C: 1.75× faster at L = 4 and C = 3, at most 2× when L = C, and only 1.17× at L = 6 and C = 1. When loads dominate and the memory bus is full, no schedule helps; only moving fewer bytes does."}, {"scene": "fill", "step": 2, "title": "With few tiles, filling and draining the pipeline dominates", "say": "The first load and the last compute have nothing to hide under, so 2 tiles gain only 1.27×, 8 tiles 1.6× and 64 tiles 1.73×, never quite 1.75. A short K, or a split-K kernel, sits at the left of this curve."}, {"scene": "warps", "step": 2, "title": "Other blocks on the SM may already hide the wait", "say": "An SM usually runs several blocks. Two single-buffered blocks share the math units, one computing while the other loads, at 3.5 units per tile; three reach 3, which is C, faster than one double-buffered block's 4."}, {"scene": "occupancy", "step": 1, "title": "A second buffer can cost the blocks that were hiding the wait", "say": "Two buffers double the shared memory per block: with 48 KiB tiles and 160 KiB per SM, three blocks fit with one buffer and only one with two. Here the second buffer makes the loop a third slower."}, {"scene": "takeaways", "step": 2, "title": "It hides the shorter of L and C, when nothing else already does", "say": "Double buffering turns L + C per tile into the larger of the two, when the next load can be issued a tile early. Check L : C, the tile count and the occupancy first; and however many stages, no schedule gets past the memory bandwidth."}]}, {"label": "Cache hit rate", "href": "../../episodes/cache-hit-rate/", "frames": [{"scene": "kernel", "step": 2, "title": "Each block reads a panel of X and one of W: 1,536 MiB from L2", "say": "Fewer DRAM bytes is what a cache hit buys. In an FP16 multiply of 512 tokens of X by an 8192 × 8192 W, 512 blocks each read a 1 MiB panel of X and a 2 MiB panel of W: 1,536 MiB requested from L2, at a 66% hit rate."}, {"scene": "compulsory", "step": 1, "title": "Every byte has to cross from DRAM once: the floor is 144 MiB", "say": "The 34% that miss, 520 MiB, go to DRAM, and DRAM bytes are what cost time. X, W and Y must each cross once, 8 + 128 + 8 = 144 MiB, so at least 136 MiB of reads miss and the hit rate can't pass 91%."}, {"scene": "gap", "step": 1, "title": "Measured traffic is 3.7 times the floor", "say": "Nsight Compute measures 520 MiB read and 8 written: 528 MiB, 3.7 times the floor. Only the 384 MiB above the floor, W read again, can still become hits."}, {"scene": "reuse", "step": 2, "title": "A W panel is needed again after it has left the L2", "say": "Launched row by row, 128 blocks at a time, each wave needs all 64 W panels, and 130 MiB pass through a 50 MiB L2 before the next wave uses them again. With a reuse distance that large, each of the 4 waves reads W from DRAM: 512 MiB instead of 128."}, {"scene": "order", "step": 2, "title": "Launch the blocks that share a panel together", "say": "Launched column by column, the 8 blocks sharing a W panel run together and X's reuse distance shrinks to 40 MiB: traffic falls to the 144 MiB floor, and the hit rate rises from 66% to 91%. In general: tile the loops, swizzle the blocks, or keep hot data with an L2 persistence window."}, {"scene": "roofline", "step": 2, "title": "More hits help only while the kernel is memory-bound", "say": "Moving 528 MiB at 3.3 TB/s takes 168 µs, the math only 69: memory-bound, so the re-reads cost real time. At the 144 MiB floor the bytes take 46 µs and the kernel turns compute-bound, up to 2.4× faster; from there, more hits buy nothing."}, {"scene": "takeaways", "step": 2, "title": "The hit rate can rise only as far as traffic is above the floor", "say": "Here that is from 66% to at most 91%. Find what makes the gap, whether reuse after eviction, partly used sectors or other work in the same L2; a kernel still memory-bound at its floor can only move fewer bytes."}]}, {"label": "Sparse matrix formats", "href": "../../episodes/sparse-matrix-formats/", "frames": [{"scene": "spmv", "step": 2, "title": "SpMV reads 8 bytes for every 2 flops", "say": "SpMV is one such kernel: each non-zero costs 2 flops but at least 8 bytes, a value and its column index, so a format's bytes per non-zero set the speed. The example: a 6 × 8 matrix with 14 non-zeros, seven of them in row 2."}, {"scene": "coo", "step": 2, "title": "COO stores one triple per non-zero", "say": "COO stores a value, a column and a row for each non-zero: 12 bytes each, 168 in all, and a new entry just goes on the end. With one thread per non-zero, row 2's seven adds collide on y[2], so they need atomics or a sort by row."}, {"scene": "csr", "step": 3, "title": "CSR replaces the row array with row offsets", "say": "CSR keeps only where each row starts, 7 offsets for 6 rows: 140 bytes, 10 per non-zero, the fewest so far. The price is in updates: adding one entry to row 0 shifts the 12 entries after it and bumps 6 offsets."}, {"scene": "warp", "step": 2, "title": "One thread per row waits for the longest row", "say": "With one thread per row, the warp runs 7 steps, as long as row 2, and only 14 of 42 lane-steps do work, because the longest row is 3 times the mean. The first step reads entries 0, 2, 3, 10, 12 and 13: not coalesced."}, {"scene": "ell", "step": 2, "title": "ELL pads every row to the longest one", "say": "ELL turns those idle lanes into storage: every row is padded to 7 slots, stored slot by slot, so each step reads neighbouring slots, coalesced. But 28 of the 42 slots are padding: 336 bytes, 24 per non-zero, more than the 192-byte dense matrix."}, {"scene": "compare", "step": 2, "title": "Every format pays for the long row somewhere", "say": "Side by side, CSR stores the fewest bytes, 10 per non-zero, and ELL the most; HYB, ELL cut at width 2 plus a COO tail for row 2, takes about 11 with coalesced reads. Row 2, three times the mean row, costs something in every format: atomics, idle threads, padding or a second structure."}, {"scene": "takeaways", "step": 2, "title": "No format wins everywhere: measure your matrix and your operation", "say": "Pick by the pattern and the operation: CSR or HYB for SpMV on uneven rows, ELL when rows are even, blocks when non-zeros cluster or for SpMM, COO while building. Before choosing, measure the bytes per non-zero and the longest row over the mean."}]}, {"label": "Parallel reduction", "href": "../../episodes/parallel-reduction/", "frames": [{"scene": "input", "step": 2, "title": "The sum is limited by memory, not by adds", "say": "Bytes, idle threads and atomics also decide the simplest kernel of all, a sum. Summing 2²⁴ floats does a quarter of an add per byte, so the adds are nearly free: the floor is reading 67 MB once, about 22 µs at 3 TB/s."}, {"scene": "tree", "step": 2, "title": "Each block sums 256 values in a tree, with a barrier after every round", "say": "The naive kernel gives each of 65,536 blocks 256 floats to add in a tree: 9 barriers per block, with only 12% of the threads busy. Its partial sums need two more launches: 3 launches, 65,793 partial writes and 592,137 barriers in all."}, {"scene": "gridstride", "step": 2, "title": "Fix 1: each thread sums 64 floats before the tree", "say": "Launch only 1,024 blocks and let each thread stride across the array with 128-bit loads: 16 coalesced loads give it 64 floats, summed in a register. The tree now runs once per 16,384 values: 9,225 barriers and 1,025 partial writes, in two launches."}, {"scene": "shuffle", "step": 1, "title": "Fix 2: a warp sums 32 registers in five shuffles", "say": "A shuffle lets a lane read another lane's register in the same warp. With offsets 16, 8, 4, 2 and 1, lane 0 holds the warp's sum after five shuffles, with no shared memory and no barrier."}, {"scene": "slots", "step": 2, "title": "Fix 3: one shared slot per warp, one barrier per block", "say": "Each of the block's 8 warps writes its sum to its own shared slot; after one __syncthreads, warp 0 shuffles the 8 sums and thread 0 writes once. That is 1,025 barriers for the whole sum, one per block."}, {"scene": "order", "step": 2, "title": "Atomic order can change the last bit", "say": "The 1,024 block sums can go into one total by atomicAdd, or through a fixed-order second pass. Float adds round, so atomics arriving in another order can change the last bit, while two passes give the same bits on every run."}, {"scene": "takeaways", "step": 2, "title": "Read once, add in registers, sync once and write once per block", "say": "Read the input once at full bandwidth, many floats per thread with 128-bit coalesced loads; add in registers and warp shuffles, with one barrier per block; and write once per block, by atomicAdd, or by a fixed-order second pass when every run must give the same bits."}]}]};
-const SCENES_BY = [
-(() => {
 /* ---------- the story ---------- */
+/* generated by scripts/topic.py from sources/topics/kernels-memory.json: edit the spec, not this page */
+const ACTS = ["Effective bandwidth", "Double buffering", "Cache hit rate", "Sparse matrix formats", "Parallel reduction"];
+const RAIL = ["Effective bandwidth", "Double buffering", "Cache hit rate", "Sparse matrix formats", "Parallel reduction"];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+const SRC = [
+/* effective-bandwidth */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["The arithmetic", "What could explain the gap", "The answer"];
 const RAIL = ["Arithmetic", "Checks", "Answer"];
@@ -655,14 +669,14 @@ function pipe(o = {}, need = {}, now = {}, done = false) {   // done: as it ends
 }
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?",
+scene( {
+  id: "start", act : 0, title: "A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?",
   steps: [
     "This episode asks one question. A kernel moves 400 MB in 2 ms, on a GPU whose memory is rated at 500 GB/s. Is that good? To answer it, start with the arithmetic."
   ],
@@ -678,8 +692,8 @@ scene({
 });
 
 /* 1 · the arithmetic */
-scene({
-  id: "rate", act: 0, title: "400 MB in 2 ms is 200 GB/s: 40% of the rated 500",
+scene( {
+  id: "rate", act : 0, title: "400 MB in 2 ms is 200 GB/s: 40% of the rated 500",
   steps: [
     "Take a concrete kernel. Say it sums the squares of 100 million FP32 values: it reads 400 MB from memory and writes back a single number.",
     "400 MB is 0.4 GB, and 2 ms is 0.002 seconds. Divided, that is 200 GB/s: 40% of the 500 on the spec sheet.",
@@ -700,8 +714,8 @@ scene({
 });
 
 /* 2 · the peak */
-scene({
-  cont: true, id: "peak", act: 0, title: "500 GB/s is a peak that no real access pattern reaches",
+scene( {
+  cont: true, id: "peak", act : 0, title: "500 GB/s is a peak that no real access pattern reaches",
   steps: [
     "So the kernel runs at 40% of 500. But where does 500 come from? It is the bus width times the data rate, here 320 pins at 12.5 Gb/s each: what the pins could carry if every cycle moved data.",
     "Real memory loses cycles to refresh, to switching rows, and to turning around between reads and writes. So even a plain copy kernel reaches only part of the peak, often 85 to 95%, depending on the device.",
@@ -724,8 +738,8 @@ scene({
 });
 
 /* 3 · the roofline */
-scene({
-  cont: true, id: "roofline", act: 1, title: "Judge by bandwidth only if the kernel is memory-bound",
+scene( {
+  cont: true, id: "roofline", act : 1, title: "Judge by bandwidth only if the kernel is memory-bound",
   steps: [
     "That comparison assumes memory is what limits the kernel. The roofline shows both limits: a kernel can't run faster than the GPU's peak FLOPs, or than its bandwidth times the kernel's arithmetic intensity, the FLOPs it does per byte.",
     "Say this GPU peaks at 20 TFLOP/s. Divided by 500 GB/s, the two lines meet at 40 FLOPs per byte: the ridge point. Left of it, memory sets the limit.",
@@ -744,8 +758,8 @@ scene({
 });
 
 /* 4 · the bytes */
-scene({
-  cont: true, id: "bytes", act: 1, title: "Check that memory moved only the bytes the kernel needs",
+scene( {
+  cont: true, id: "bytes", act : 1, title: "Check that memory moved only the bytes the kernel needs",
   steps: [
     "Both the rate and the intensity assume the kernel moved 400 MB. That is the logical count, the bytes the kernel needs. But memory moves data in whole 32-byte sectors.",
     "When a warp's 32 threads read 32 neighbouring floats, that is 128 bytes in 4 sectors: every byte moved is used.",
@@ -765,8 +779,8 @@ scene({
 });
 
 /* 5 · the time */
-scene({
-  cont: true, id: "launch", act: 1, title: "At 2 ms, the fixed costs are a rounding error",
+scene( {
+  cont: true, id: "launch", act : 1, title: "At 2 ms, the fixed costs are a rounding error",
   steps: [
     "The other half of the division is the time. Every kernel pays fixed costs: launching, and a tail when the last blocks run on a mostly idle GPU. They are on the order of microseconds; at 5 µs, that is 0.25% of 2 ms.",
     "For a small kernel they would decide the answer. Reading 4 MB at 450 GB/s takes about 9 µs; add 5 more, and the best possible rate is 288 GB/s. Our kernel is long enough that this isn't the gap."
@@ -780,8 +794,8 @@ scene({
 });
 
 /* 6 · Little's law */
-scene({
-  cont: true, id: "inflight", act: 1, title: "Bandwidth = bytes in flight ÷ latency",
+scene( {
+  cont: true, id: "inflight", act : 1, title: "Bandwidth = bytes in flight ÷ latency",
   steps: [
     "So the bytes and the time are right, and the kernel still reaches only 44%. The next suspect is latency. A load takes several hundred nanoseconds to come back from memory; say 500 ns.",
     "Little's law ties these together: bandwidth equals bytes in flight divided by latency. To stream 450 GB/s with 500 ns of latency, the GPU must keep 225 KB of loads in flight at every moment.",
@@ -797,8 +811,8 @@ scene({
 
 /* 7 · per SM */
 const smx = i => 80 + (i % 10) * 40, smy = i => 200 + Math.floor(i / 10) * 40, tw = n => n / 2048 * 560;
-scene({
-  cont: true, id: "per-sm", act: 1, title: "Wider loads put more bytes in flight per thread",
+scene( {
+  cont: true, id: "per-sm", act : 1, title: "Wider loads put more bytes in flight per thread",
   steps: [
     "Those bytes in flight come from threads waiting on loads, spread over the GPU's SMs. Say it has 40: each SM then needs about 5.6 KB in flight.",
     "With one 4-byte load per thread, that is about 1,400 threads per SM, all waiting at once. An SM holds at most 2,048 threads, fewer on many GPUs, and registers or shared memory often allow fewer still.",
@@ -823,8 +837,8 @@ scene({
 });
 
 /* 8 · the answer */
-scene({
-  id: "takeaways", act: 2, title: "Not yet: 44% of what this GPU can actually stream",
+scene( {
+  id: "takeaways", act : 2, title: "Not yet: 44% of what this GPU can actually stream",
   steps: [
     "So, is 200 GB/s good? It is 40% of the rated 500, and 44% of the 450 a copy reaches. For a memory-bound kernel, that leaves more than half of the deliverable bandwidth unused.",
     "Judge a kernel's bandwidth against a measured copy on the same GPU, and only when the kernel is memory-bound. Right of the ridge, count FLOPs instead.",
@@ -849,8 +863,8 @@ scene({
 
 return SCENES;
 })(),
-(() => {
-/* ---------- the story ---------- */
+/* double-buffering */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["The tile loop", "When it doesn't help", "The answer"];
 const RAIL = ["Loop", "Limits", "Answer"];
@@ -945,14 +959,14 @@ const roundRing = (x, y, w, h, o = {}, r = 14) => P(`M${x + r} ${y}H${x + w - r}
 const perTileBoxes = (y, f = () => ({})) => PTB.map(([t, sub, k], i) => B(150 + i * 320, y, 300, 60, t, { k, size: 19, sub, ss: 17, ...f(i) })).join("");
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "When does double buffering hide memory latency, and when doesn't it?",
+scene( {
+  id: "start", act : 0, title: "When does double buffering hide memory latency, and when doesn't it?",
   steps: [
     "This episode asks one question. Double buffering is a common way to hide memory latency in a GPU kernel. When does it actually hide it, and when doesn't it? To answer, we start from a loop that loads and computes in turn."
   ],
@@ -968,8 +982,8 @@ scene({
 });
 
 /* 1 · the serial loop */
-scene({
-  id: "serial", act: 0, title: "Load, then compute: each tile costs L + C",
+scene( {
+  id: "serial", act : 0, title: "Load, then compute: each tile costs L + C",
   steps: [
     "Take one thread block of a matrix multiply, walking along K one tile at a time. For each tile, it loads the tile from global memory into shared memory, which takes a time L, and then computes on it, which takes a time C.",
     "Say a load takes 4 units of time and a compute takes 3. Done one after the other, each tile costs 7, and while one side works, the other sits idle.",
@@ -988,8 +1002,8 @@ scene({
 });
 
 /* 2 · two buffers */
-scene({
-  cont: true, id: "overlap", act: 0, title: "Two buffers overlap the next load with this compute",
+scene( {
+  cont: true, id: "overlap", act : 0, title: "Two buffers overlap the next load with this compute",
   steps: [
     "Now give shared memory a second buffer. While the math units compute on the tile in buffer A, the next tile loads into buffer B. Then the two swap.",
     "Each load now runs under the previous tile's compute. After the first load, a tile finishes every 4 units: the larger of L and C.",
@@ -1013,8 +1027,8 @@ scene({
 });
 
 /* 3 · what the overlap needs */
-scene({
-  cont: true, id: "async", act: 0, title: "The load must be issued early and waited on late",
+scene( {
+  cont: true, id: "async", act : 0, title: "The load must be issued early and waited on late",
   steps: [
     "That overlap only happens if the load keeps running while the warps compute. In the simple loop, each thread loads a value and stores it into shared memory right away, so the warp stalls until the data arrives. The load and the compute still take turns.",
     "The double-buffered loop issues the load for the next tile first, computes on the current buffer, and only then waits. Issued early, waited on late: that is what lets the two overlap.",
@@ -1042,8 +1056,8 @@ scene({
 });
 
 /* 4 · only the shorter one is hidden */
-scene({
-  cont: true, id: "ratio", act: 1, title: "Only the shorter of L and C is hidden",
+scene( {
+  cont: true, id: "ratio", act : 1, title: "Only the shorter of L and C is hidden",
   steps: [
     "Now look at the middle term of that formula. Each tile costs the larger of L and C, so double buffering hides only the smaller of the two. With L at 4 and C at 3, a tile goes from 7 units to 4.",
     "The best case is L equal to C: the time per tile halves. That is the most two buffers can give: two times.",
@@ -1073,8 +1087,8 @@ scene({
 });
 
 /* 5 · filling and draining */
-scene({
-  cont: true, id: "fill", act: 1, title: "With few tiles, filling and draining the pipeline dominates",
+scene( {
+  cont: true, id: "fill", act : 1, title: "With few tiles, filling and draining the pipeline dominates",
   steps: [
     "Next, the two ends of the formula. The first load has no compute to hide under, and the last compute has no load. With only 2 tiles, the loop drops from 14 units to 11.",
     "The gain grows with the number of tiles: 1.27 times at 2 tiles, 1.6 at 8, 1.73 at 64. It approaches, but never reaches, L plus C over the larger of the two: 1.75.",
@@ -1112,8 +1126,8 @@ scene({
 });
 
 /* 6 · a load that depends on the result */
-scene({
-  cont: true, id: "depend", act: 1, title: "If the next address comes from this tile, the load can't start early",
+scene( {
+  cont: true, id: "depend", act : 1, title: "If the next address comes from this tile, the load can't start early",
   steps: [
     "Everything so far assumed the next load can be issued before the current compute starts. That needs the next tile's address.",
     "Say each tile holds the address of the next one, like a linked list of blocks, or a search that picks its next node from what it just read. The address is known only when the compute ends.",
@@ -1137,8 +1151,8 @@ scene({
 });
 
 /* 7 · other blocks already hide the wait */
-scene({
-  cont: true, id: "warps", act: 1, title: "Other blocks on the SM may already hide the wait",
+scene( {
+  cont: true, id: "warps", act : 1, title: "Other blocks on the SM may already hide the wait",
   steps: [
     "The serial loop was our baseline, but it assumed one block alone on the SM. An SM usually runs several. Here is a second block, started at the same time: it waits for the math units once, then falls into step.",
     "The two share the SM's math units, so while block 1 loads, block 2 computes. As long as the memory system has bandwidth to spare, the math units are now busy 6 of every 7 units: two tiles every 7, or 3.5 per tile. That already beats the 4 per tile of one double-buffered block.",
@@ -1158,8 +1172,8 @@ scene({
 });
 
 /* 8 · the cost of the second buffer */
-scene({
-  cont: true, id: "occupancy", act: 1, title: "A second buffer can cost the blocks that were hiding the wait",
+scene( {
+  cont: true, id: "occupancy", act : 1, title: "A second buffer can cost the blocks that were hiding the wait",
   steps: [
     "And double buffering isn't free: two buffers need twice the shared memory per block. Say a tile buffer is 48 KiB and the SM has 160 KiB of shared memory; the exact size depends on the GPU. With one buffer, three blocks fit. With two, only one does.",
     "So the real choice here is three single-buffered blocks at 3 per tile, or one double-buffered block at 4 per tile. The second buffer makes this loop a third slower.",
@@ -1183,8 +1197,8 @@ scene({
 });
 
 /* 9 · the answer */
-scene({
-  id: "takeaways", act: 2, title: "It hides the shorter of L and C, when nothing else already does",
+scene( {
+  id: "takeaways", act : 2, title: "It hides the shorter of L and C, when nothing else already does",
   steps: [
     "So, back to the question. Double buffering turns L plus C per tile into the larger of L and C, but only when the next load can be issued a tile early: from a known address, with an asynchronous copy or a register prefetch.",
     "Before expecting a gain, check three numbers. The ratio of L to C: the best case is two times, at L equal to C. The tile count: with few tiles, filling and draining is most of the time. And the occupancy: enough resident warps already hide the latency, and a second buffer may cost some of them.",
@@ -1208,8 +1222,8 @@ scene({
 
 return SCENES;
 })(),
-(() => {
-/* ---------- the story ---------- */
+/* cache-hit-rate */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["The hit rate and the floor", "Why data is read twice", "The answer"];
 const RAIL = ["Floor", "Causes", "Answer"];
@@ -1343,14 +1357,14 @@ function meterAxis(o = {}) {
 const meterBar = (from, mib, k, label, o = {}) => B(MX + from * MPX, MY, mib * MPX, 32, label, { k, r: 4, size: 15, ...o });
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "Can this kernel's cache hit rate still go up?",
+scene( {
+  id: "start", act : 0, title: "Can this kernel's cache hit rate still go up?",
   steps: [
     "This episode asks one question. A profiler reports a kernel's L2 hit rate. Can that number still go up, and how would you know? We will answer it on one kernel whose traffic we can work out by hand."
   ],
@@ -1366,8 +1380,8 @@ scene({
 });
 
 /* 1 · the kernel */
-scene({
-  id: "kernel", act: 0, title: "Each block reads one panel of X and one of W",
+scene( {
+  id: "kernel", act : 0, title: "Each block reads one panel of X and one of W",
   steps: [
     "Take a matrix multiply from inference: 512 tokens of activations, X, times an 8192 by 8192 weight, W, in FP16. The output, Y, is cut into 8 rows and 64 columns of tiles, one thread block per tile.",
     "Each block reads its row panel of X, 1 MiB, and its column panel of W, 2 MiB, through the L2 cache. Over all 512 blocks, that is 1,536 MiB of reads requested from L2.",
@@ -1381,8 +1395,8 @@ scene({
 });
 
 /* 2 · hits and misses */
-scene({
-  cont: true, id: "misses", act: 0, title: "Only the misses reach DRAM, and DRAM bytes are what cost time",
+scene( {
+  cont: true, id: "misses", act : 0, title: "Only the misses reach DRAM, and DRAM bytes are what cost time",
   steps: [
     "Of those 1,536 MiB, the hits are served by the L2. The misses go to DRAM: at 66 percent hits, that is 520 MiB.",
     "A memory-bound kernel spends its time moving DRAM bytes, so those bytes are the number that matters. The hit rate is a ratio of hits to requests: it also changes when the number of requests changes. It is a symptom, not the goal."
@@ -1398,8 +1412,8 @@ scene({
 });
 
 /* 3 · the floor */
-scene({
-  cont: true, id: "compulsory", act: 0, title: "Every byte has to cross from DRAM once: the floor is 144 MiB",
+scene( {
+  cont: true, id: "compulsory", act : 0, title: "Every byte has to cross from DRAM once: the floor is 144 MiB",
   steps: [
     "Some misses can't be avoided. Every byte of X and W has to come from DRAM at least once, and every byte of Y has to go back once: 8 plus 128 plus 8, 144 MiB. That is the compulsory traffic, the floor.",
     "So at least 136 MiB of the reads must miss, and the read hit rate can't go above 91 percent, however the blocks are ordered."
@@ -1417,8 +1431,8 @@ scene({
 });
 
 /* 4 · measured against the floor */
-scene({
-  cont: true, id: "gap", act: 0, title: "Measured traffic is 3.7 times the floor",
+scene( {
+  cont: true, id: "gap", act : 0, title: "Measured traffic is 3.7 times the floor",
   steps: [
     "Now measure what the kernel actually moves. Nsight Compute reports the DRAM bytes read and written: here, 520 MiB read and 8 written, 528 MiB in all.",
     "That is 3.7 times the floor. The 384 MiB above the floor is data read from DRAM more than once, and only that part can still turn into hits.",
@@ -1437,8 +1451,8 @@ scene({
 });
 
 /* 5 · reuse distance */
-scene({
-  cont: true, id: "reuse", act: 1, title: "A W panel is needed again after it has left the L2",
+scene( {
+  cont: true, id: "reuse", act : 1, title: "A W panel is needed again after it has left the L2",
   steps: [
     "So why is W read more than once? Look at the order the blocks run in. Say the GPU runs 128 blocks at a time, launched row by row. Each wave then covers 2 rows of tiles and needs all 64 panels of W.",
     "The next wave needs the same W panels again. But in between, the first wave pulled 130 MiB through an L2 of, say, 50 MiB. The amount of distinct data touched between two uses of the same data is its reuse distance. When it is larger than the cache, the data has usually been evicted by the second use.",
@@ -1463,8 +1477,8 @@ scene({
 });
 
 /* 6 · change the order */
-scene({
-  cont: true, id: "order", act: 1, title: "Launch the blocks that share a panel together",
+scene( {
+  cont: true, id: "order", act : 1, title: "Launch the blocks that share a panel together",
   steps: [
     "The fix changes the order, not the cache. Launch the blocks column by column instead: a wave now covers all 8 rows and 16 columns, so the 8 blocks that share a W panel run together and read it from DRAM once.",
     "X, 8 MiB, is needed by every wave, and its reuse distance is now one wave, 40 MiB, which fits in the L2. Traffic drops to 144 MiB, the floor, and the read hit rate rises from 66 to 91 percent, its ceiling. On real hardware, expect a few percent above the floor.",
@@ -1491,8 +1505,8 @@ scene({
 });
 
 /* 7 · sectors */
-scene({
-  cont: true, id: "sectors", act: 1, title: "A request moves whole 32-byte sectors",
+scene( {
+  cont: true, id: "sectors", act : 1, title: "A request moves whole 32-byte sectors",
   steps: [
     "A second cause: bytes fetched but never used. The caches and DRAM move data in 32-byte sectors. When the 32 threads of a warp read 32 neighbouring 2-byte values, the request touches 2 sectors, and every byte fetched is used.",
     "When each thread reads a value 16 KiB away from its neighbour's, like walking down a column of a row-major matrix, the same request touches 32 sectors and uses 2 bytes of each. Unless other requests use the rest before it is evicted, 16 times the bytes cross from DRAM.",
@@ -1526,8 +1540,8 @@ scene({
 });
 
 /* 8 · other work in the same L2 */
-scene({
-  cont: true, id: "evict", act: 1, title: "Other work in the same L2 can evict the data",
+scene( {
+  cont: true, id: "evict", act : 1, title: "Other work in the same L2 can evict the data",
   steps: [
     "A third cause: something else evicts the data. The L2 is shared by everything running on the GPU. A kernel running alongside, in another stream, pulls its own bytes through the same cache.",
     "With the column-by-column order, X survives because only 40 MiB pass between its uses. If another kernel streams 20 MiB in that time, the distance becomes 60 MiB, more than the L2 holds. X then misses on every wave, and traffic rises to 168 MiB.",
@@ -1548,8 +1562,8 @@ scene({
 });
 
 /* 9 · is memory the limit at all? */
-scene({
-  cont: true, id: "roofline", act: 1, title: "More hits help only while the kernel is memory-bound",
+scene( {
+  cont: true, id: "roofline", act : 1, title: "More hits help only while the kernel is memory-bound",
   steps: [
     "One last check, which is really the first one to make: is memory the limit at all? This multiply does 69 billion floating-point operations. Say the GPU does 1,000 teraflops in FP16 and reads 3.3 terabytes per second from DRAM, roughly a recent data-centre GPU.",
     "With 528 MiB of traffic, moving the bytes takes at least 168 microseconds, and the math only 69. The kernel is memory-bound, so the re-reads cost real time.",
@@ -1572,8 +1586,8 @@ scene({
 });
 
 /* 10 · the answer */
-scene({
-  id: "takeaways", act: 2, title: "Only as far as the traffic is above the floor",
+scene( {
+  id: "takeaways", act : 2, title: "Only as far as the traffic is above the floor",
   steps: [
     "So, back to the question. Compute the floor: every input byte read once, every output byte written once. Measure the DRAM bytes. The hit rate can go up only as far as the measured traffic is above the floor: here, from 66 to at most 91 percent.",
     "If there is a gap, find what makes it: data reused only after it has left the cache, sectors fetched but only partly used, or other work evicting it from the same L2. Each has its fix: reorder or tile, change the access pattern, or protect the data.",
@@ -1597,8 +1611,8 @@ scene({
 
 return SCENES;
 })(),
-(() => {
-/* ---------- the story ---------- */
+/* sparse-matrix-formats */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["Why store only the non-zeros", "Formats built around rows", "Blocks, operations, trade-offs", "The answer"];
 const RAIL = ["Setup", "Row formats", "Trade-offs", "Answer"];
@@ -1706,14 +1720,14 @@ const stepHead = o => header(k => String(k + 1), o);
 const slotHead = o => header(k => String(k), o);
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "What does each sparse matrix format trade off?",
+scene( {
+  id: "start", act : 0, title: "What does each sparse matrix format trade off?",
   steps: [
     "This episode asks one question. A sparse matrix can be stored as COO, CSR, ELL, in blocks, and in many other formats. What does each one give up for what it gains? To answer it, we'll store one small matrix in each format, and measure what each one costs."
   ],
@@ -1729,8 +1743,8 @@ scene({
 });
 
 /* 1 · the matrix, stored densely */
-scene({
-  id: "zeros", act: 0, title: "Most of a sparse matrix is zeros",
+scene( {
+  id: "zeros", act : 0, title: "Most of a sparse matrix is zeros",
   steps: [
     "Take a small matrix: six rows, eight columns, and fourteen non-zero values. Most rows hold one or two of them, but row 2 holds seven.",
     "Stored densely, as a plain six-by-eight array, it takes forty-eight numbers, and thirty-four of them are zeros. In FP32 that's 192 bytes.",
@@ -1751,8 +1765,8 @@ scene({
 });
 
 /* 2 · SpMV, and why bytes per non-zero matter */
-scene({
-  cont: true, id: "spmv", act: 0, title: "SpMV reads eight bytes for every two flops",
+scene( {
+  cont: true, id: "spmv", act : 0, title: "SpMV reads eight bytes for every two flops",
   steps: [
     "The format has to serve an operation, and the most common one is SpMV: y equals the matrix times a vector x. Each non-zero, in row i and column j, multiplies x of j and adds the product into y of i.",
     "That's two flops per non-zero: one multiply and one add. To do them, the GPU reads at least eight bytes: a four-byte value and its four-byte column index. A quarter of a flop per byte.",
@@ -1780,8 +1794,8 @@ scene({
 });
 
 /* 3 · COO */
-scene({
-  cont: true, id: "coo", act: 1, title: "COO stores one triple per non-zero",
+scene( {
+  cont: true, id: "coo", act : 1, title: "COO stores one triple per non-zero",
   steps: [
     "Start with the simplest format for these fourteen non-zeros: COO, short for coordinate. For each non-zero it stores the value, its column and its row, in three arrays.",
     "That's three four-byte numbers per non-zero: twelve bytes each, 168 in all. In exchange it is easy to build: a new entry just goes on the end.",
@@ -1812,8 +1826,8 @@ scene({
 });
 
 /* 4 · CSR */
-scene({
-  cont: true, id: "csr", act: 1, title: "CSR replaces the row array with row offsets",
+scene( {
+  cont: true, id: "csr", act : 1, title: "CSR replaces the row array with row offsets",
   steps: [
     "Look at COO's row array: once the entries are sorted by row, it just repeats each row number. Zero, zero, one, then row 2 seven times.",
     "CSR, compressed sparse row, keeps only where each row starts: seven offsets for six rows. There is one more offset than rows, so the last one marks the end.",
@@ -1840,8 +1854,8 @@ scene({
 });
 
 /* 5 · one thread per row */
-scene({
-  cont: true, id: "warp", act: 1, title: "One thread per row waits for the longest row",
+scene( {
+  cont: true, id: "warp", act : 1, title: "One thread per row waits for the longest row",
   steps: [
     "The natural CSR kernel gives each row a thread. Say a warp of six threads, one per row; a real warp has thirty-two.",
     "Each thread loops over its own row. The warp moves in lockstep, so it takes seven steps, as long as row 2. Of the forty-two lane-steps, only fourteen do work: one third, because the longest row is three times the mean.",
@@ -1866,8 +1880,8 @@ scene({
 });
 
 /* 6 · ELL */
-scene({
-  cont: true, id: "ell", act: 1, title: "ELL pads every row to the longest one",
+scene( {
+  cont: true, id: "ell", act : 1, title: "ELL pads every row to the longest one",
   steps: [
     "ELL turns that idle picture into storage. It pads every row to the length of the longest, seven, so every thread runs the same seven steps.",
     "It stores the slots column by column: the first slot of every row, then the second, and so on. At each step the six threads read six neighbouring slots, so every load is coalesced.",
@@ -1896,8 +1910,8 @@ scene({
 });
 
 /* 7 · HYB */
-scene({
-  cont: true, id: "hyb", act: 1, title: "HYB keeps ELL narrow and sends the overflow to COO",
+scene( {
+  cont: true, id: "hyb", act : 1, title: "HYB keeps ELL narrow and sends the overflow to COO",
   steps: [
     "All that padding comes from one long row. HYB, the hybrid format, picks a width that most rows fit in, here two, and keeps ELL only that wide.",
     "Row 2's five extra entries move to a small COO list, one thread per entry, and the padding past the cut is gone.",
@@ -1931,8 +1945,8 @@ scene({
 });
 
 /* 8 · blocks, and 2:4 */
-scene({
-  cont: true, id: "bsr", act: 2, title: "Blocks trade stored zeros for dense tiles",
+scene( {
+  cont: true, id: "bsr", act : 2, title: "Blocks trade stored zeros for dense tiles",
   steps: [
     "Back to the whole matrix. Block formats such as BSR cut it into small dense tiles, here two by two, and keep every tile that holds a non-zero.",
     "Eight tiles qualify. Each is stored whole, four values, with one column index per tile and one offset per row of tiles. That's thirty-two values for fourteen non-zeros, eighteen of them stored zeros: 176 bytes.",
@@ -1987,8 +2001,8 @@ scene({
 });
 
 /* 9 · the operation */
-scene({
-  cont: true, id: "ops", act: 2, title: "The operation decides which costs matter",
+scene( {
+  cont: true, id: "ops", act : 2, title: "The operation decides which costs matter",
   steps: [
     "Which format wins also depends on the operation. In SpMV, each stored byte is used once, so the fewest bytes per non-zero wins: CSR or HYB, or ELL when the rows are even.",
     "In SpMM, the matrix times a dense matrix with k columns, each non-zero is used k times. Its index is paid for once over k times the work, and dense tiles can feed tensor cores, so block formats pay off.",
@@ -2021,8 +2035,8 @@ const ROWS = [
   ["BSR", per(BSR.bytes), String(BSR.zeros), "yes", "fill or add a tile"]
 ];
 const BEST = Math.min(...ROWS.map(r => +r[1])), WORST = Math.max(...ROWS.map(r => +r[1]));
-scene({
-  cont: true, id: "compare", act: 2, title: "Every format pays for the long row somewhere",
+scene( {
+  cont: true, id: "compare", act : 2, title: "Every format pays for the long row somewhere",
   steps: [
     "Put the formats side by side for this matrix. CSR stores the fewest bytes, ten per non-zero. ELL stores the most, because of its padding, and BSR's tiles carry eighteen zeros.",
     "But bytes are only one column. COO and ELL read memory in order, and CSR's one-thread-per-row kernel doesn't. COO appends in place, while CSR shifts everything after a new entry.",
@@ -2055,8 +2069,8 @@ scene({
 });
 
 /* 11 · the answer */
-scene({
-  id: "takeaways", act: 3, title: "No format wins everywhere: measure your matrix and your operation",
+scene( {
+  id: "takeaways", act : 3, title: "No format wins everywhere: measure your matrix and your operation",
   steps: [
     "So, back to the question. A sparse format trades bytes per non-zero against padding, load balance, how regularly memory is read, and how cheap it is to change. No format wins on all of them.",
     "So pick by the sparsity pattern and the operation: CSR or HYB for SpMV on uneven rows, ELL when rows are even, blocks when non-zeros cluster or the operation is SpMM, and COO while the matrix is still being built.",
@@ -2080,8 +2094,8 @@ scene({
 
 return SCENES;
 })(),
-(() => {
-/* ---------- the story ---------- */
+/* parallel-reduction */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["The naive sum and its cost", "Three fixes inside a block", "Across blocks", "The answer"];
 const RAIL = ["Naive", "Block", "Grid", "Answer"];
@@ -2180,14 +2194,14 @@ const WBX = 60, WBP = 98, WBW = 86, WBY = 160, WBH = 64;  // the block's eight w
 const SLOT_Y = 300;
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "How do you cut the syncs and memory traffic of a parallel sum on a GPU?",
+scene( {
+  id: "start", act : 0, title: "How do you cut the syncs and memory traffic of a parallel sum on a GPU?",
   steps: [
     "This episode asks one question. Summing an array is the simplest parallel job on a GPU, and the naive way to do it stops at a barrier after every step and writes tens of thousands of partial sums. How do you cut those syncs, and that memory traffic? To answer it, we'll follow one sum from a naive kernel to a fast one."
   ],
@@ -2203,8 +2217,8 @@ scene({
 });
 
 /* 1 · the input, and the floor */
-scene({
-  id: "input", act: 0, title: "The sum is limited by memory, not by adds",
+scene( {
+  id: "input", act : 0, title: "The sum is limited by memory, not by adds",
   steps: [
     "The running example: sum N floats, with N two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
     "Each float is read once and used in one add: a quarter of an add per byte. Current GPUs can do on the order of ten or more FP32 operations per byte they read, so the adds are nearly free, and the sum waits on memory.",
@@ -2224,8 +2238,8 @@ scene({
 });
 
 /* 2 · the naive block */
-scene({
-  cont: true, id: "tree", act: 0, title: "Each block sums 256 values in a tree, with a barrier after every round",
+scene( {
+  cont: true, id: "tree", act : 0, title: "Each block sums 256 values in a tree, with a barrier after every round",
   steps: [
     "The naive kernel splits the array into blocks of 256 threads: 65,536 blocks. Each thread loads one float into the block's shared memory, and the block waits at a barrier, __syncthreads, so every value is in place.",
     "Then it adds in a tree. In each round, half of the remaining threads each add two values, and the block waits at a barrier before the next round. 256 values take eight rounds.",
@@ -2248,8 +2262,8 @@ scene({
 });
 
 /* 3 · which threads stay active */
-scene({
-  cont: true, id: "lanes", act: 0, title: "Which threads stay active decides how the warps run",
+scene( {
+  cont: true, id: "lanes", act : 0, title: "Which threads stay active decides how the warps run",
   steps: [
     "Look closer at round one, where 128 threads add. With interleaved addressing, the active threads are every second thread, then every fourth. All eight warps keep running with half their lanes idle: the branch diverges inside every warp.",
     "Packing the active threads together, while the data stays interleaved, makes them hit the same shared-memory banks instead. Sequential addressing fixes both: thread t adds values t and t plus 128. Four warps are full, four have nothing to do, and neighbouring threads read neighbouring words."
@@ -2277,8 +2291,8 @@ scene({
 });
 
 /* 4 · the other passes */
-scene({
-  cont: true, id: "passes", act: 0, title: "65,536 partial sums need two more launches",
+scene( {
+  cont: true, id: "passes", act : 0, title: "65,536 partial sums need two more launches",
   steps: [
     "Back to the whole array. Every one of the 65,536 blocks writes one partial sum to global memory.",
     "Those partials need summing too, so a second launch runs 256 blocks, and a third launch runs one. Each launch costs on the order of microseconds before any work starts, which is not small next to a 22 microsecond floor.",
@@ -2301,8 +2315,8 @@ scene({
 });
 
 /* 5 · fix 1: more work per thread */
-scene({
-  cont: true, id: "gridstride", act: 1, title: "Fix 1: each thread sums 64 floats before the tree",
+scene( {
+  cont: true, id: "gridstride", act : 1, title: "Fix 1: each thread sums 64 floats before the tree",
   steps: [
     "Fix one: give each thread more work. Launch only enough blocks to fill the GPU, here 1,024, and let each thread walk the array with a stride of the whole grid.",
     "With 128-bit loads, each thread reads four floats per instruction, and a warp reads 512 bytes in a row, so every load is coalesced. Sixteen loads give each thread 64 floats, summed in a register. The input is still read exactly once.",
@@ -2328,8 +2342,8 @@ scene({
 });
 
 /* 6 · fix 2: shuffles */
-scene({
-  cont: true, id: "shuffle", act: 1, title: "Fix 2: a warp sums 32 registers in five shuffles",
+scene( {
+  cont: true, id: "shuffle", act : 1, title: "Fix 2: a warp sums 32 registers in five shuffles",
   steps: [
     "Fix two: do the top of the tree in registers. Each thread now holds one sum. A shuffle lets a lane read a register of another lane in the same warp: with an offset of 16, lane i adds the value held by lane i plus 16.",
     "Then offsets 8, 4, 2 and 1. After five shuffles, lane 0 holds the sum of the whole warp. There was no shared memory and no block-wide barrier: the lanes of a warp exchange registers directly."
@@ -2344,8 +2358,8 @@ scene({
 });
 
 /* 7 · fix 3: one slot per warp */
-scene({
-  cont: true, id: "slots", act: 1, title: "Fix 3: one shared slot per warp, one barrier per block",
+scene( {
+  cont: true, id: "slots", act : 1, title: "Fix 3: one shared slot per warp, one barrier per block",
   steps: [
     "Fix three: combine the warps. Each of the block's eight warps ends with one sum in lane 0, and writes it to its own slot in shared memory: eight slots, not 256 values.",
     "One __syncthreads makes sure all eight slots are written. Then warp 0 reads them and shuffles once more, and thread 0 writes the block's sum to global memory, once.",
@@ -2372,8 +2386,8 @@ scene({
 });
 
 /* 8 · across blocks */
-scene({
-  cont: true, id: "across", act: 2, title: "Across blocks: one atomic, or one partial and a second pass",
+scene( {
+  cont: true, id: "across", act : 2, title: "Across blocks: one atomic, or one partial and a second pass",
   steps: [
     "That leaves 1,024 block sums. One way to combine them: each block does one atomicAdd into a single total. That's one launch, after the total is set to zero.",
     "The other way: each block writes its partial, and a second, one-block launch sums the 1,024 partials in a fixed order. A single kernel can do the same, if the last block to finish sums them.",
@@ -2401,8 +2415,8 @@ scene({
 });
 
 /* 9 · the order of atomics */
-scene({
-  cont: true, id: "order", act: 2, title: "Atomic order can change the last bit",
+scene( {
+  cont: true, id: "order", act : 2, title: "Atomic order can change the last bit",
   steps: [
     "The two ways don't always give the same bits. Float addition rounds after every add, so the order of the adds can change the result. Say four blocks finish with these sums.",
     "With atomicAdd, the order is whichever block finishes first. One run adds them in the order 0, 1, 2, 3; another run adds them 3, 2, 1, 0. The totals differ in the last bit.",
@@ -2424,8 +2438,8 @@ scene({
 });
 
 /* 10 · the answer */
-scene({
-  id: "takeaways", act: 3, title: "Read once, add in registers, sync once and write once per block",
+scene( {
+  id: "takeaways", act : 3, title: "Read once, add in registers, sync once and write once per block",
   steps: [
     "So, back to the question. The sum is memory-bound, so first read the input once, at full bandwidth: many floats per thread, 128-bit coalesced loads, and about a thousand blocks.",
     "Then keep the adds in registers: each thread's own sum, then shuffles inside each warp. That leaves one barrier per block, to combine the warps through one shared slot each.",
@@ -2451,77 +2465,814 @@ return SCENES;
 })()
 ];
 
+function zoomFrame(c, id, k) {
+  // works on the markup itself (no DOM), so the scene checks and stills can draw it too
+  const sc = SRC[c].find(s => s.id === id);
+  const src = sc.svg(), re = /<(\/?)([a-zA-Z][\w:-]*)([^>]*?)(\/?)>/g;
+  let out = "", last = 0, skip = 0, mt;
+  const num = (a, n) => { const m = new RegExp(` data-${n}="(-?[\\d.]+)"`).exec(a); return m ? +m[1] : null; };
+  while ((mt = re.exec(src))) {
+    const [tag, close, , attrs, self] = mt;
+    if (skip) {                       // inside an element that is not on screen at step k
+      if (!self) skip += close ? -1 : 1;
+      last = re.lastIndex;
+      continue;
+    }
+    out += src.slice(last, mt.index);
+    last = re.lastIndex;
+    if (close) { out += tag; continue; }
+    const s = num(attrs, "s"), x = num(attrs, "x"), m = num(attrs, "m");
+    if ((s != null && s > k) || (x != null && x <= k)) { if (!self) skip = 1; continue; }
+    let a = attrs;
+    if (s != null) {
+      a = a.replace(/ data-s="[^"]*"/, ' data-s="0"');
+      if (s > 0) a = a.replace(/--d:([\d.]+)s/, (_, d) => `--d:${(+d + 0.6 * s).toFixed(2)}s`);
+    }
+    if (x != null) a = a.replace(/ data-x="[^"]*"/, "");
+    if (m != null) a = m <= k ? a.replace(/ data-m="[^"]*"/, ' data-m="-1"') : a.replace(/ data-m="[^"]*"/, "");
+    out += `<${mt[2]}${a}${self}>`;
+  }
+  return out + src.slice(last);
+}
+function qCard(n, N, lines, kicker, hint) {
+  let s = "";
+  s += T(600, 450, String(n + 1), { f: "disp", size: 400, w: 800, a: "middle", st: "fill:var(--line);fill-opacity:.5", s: 0, fx: "pop", tt: 1.6 });
+  s += T(600, 150, kicker, { f: "mono", size: 15, a: "middle", col: "blue-ink", ls: 1.6, s: 0, d: 0.15 });
+  const y = 292 - (lines.length - 1) * 27;
+  s += T(600, y, lines, { f: "disp", size: 46, w: 750, lh: 1.17, a: "middle", s: 0, d: 0.3, fx: "rise" });
+  s += T(600, y + (lines.length - 1) * 54 + 78, hint, { size: 19, a: "middle", col: "ink3", s: 0, d: 0.9 });
+  return s;
+}
+function openCard(kicker, tlines, qs, play) {
+  let s = "";
+  s += T(80, 150, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += T(78, 222, tlines, { f: "disp", size: 54, w: 760, lh: 1.08, s: 0, d: 0.12, fx: "rise" });
+  const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+    `<path d="M104 469v24l20-12z" class="c-paper"/>`;
+  s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
+  const gap = Math.min(78, 430 / Math.max(1, qs.length));
+  let y = 120 + Math.max(0, (430 - gap * qs.length) / 2);
+  qs.forEach((q, i) => {
+    s += T(650, y + 22, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: 0, d: 0.35 + i * 0.08 });
+    s += T(694, y + 22, q, { size: 19, lh: 1.3, col: "ink2", s: 0, d: 0.35 + i * 0.08, fx: "rise" });
+    y += gap;
+  });
+  return s;
+}
+
+scene({
+  id: "start", act: 0, title: "GPU kernels and memory",
+  steps: ["GPU kernels and memory, in 5 questions. Each is answered with pictures from its own episode; zoom in on any picture to watch that episode in full."],
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["GPU kernels and memory"], [["A kernel moves 400 MB in 2 ms on a 500", "GB/s GPU. Is that good?"], ["When does double buffering hide memory", "latency, and when doesn't it?"], ["Can this kernel's cache hit rate still", "go up?"], ["What does each sparse matrix format", "trade off?"], ["How do you cut the syncs and memory", "traffic of a parallel sum on a GPU?"]], "Play the overview"); }
+});
+scene({
+  id: "practice-q1", act: 0, title: "A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?",
+  steps: ["Question 1. A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?"],
+  svg() { return qCard(0, 5, ["A kernel moves 400 MB in 2 ms on a 500", "GB/s GPU. Is that good?"], "QUESTION 1 OF 5", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q1-1", act: 0, title: "200 GB/s is 40% of the rated 500, but 44% of a measured copy",
+  steps: ["A kernel reads 400 MB in 2 ms: 200 GB/s, 40% of the rated 500 GB/s. But 500 assumes every cycle moves data, and even a copy reaches only 85–95%; say one measures 450 GB/s here, and the kernel is at 44%."],
+  svg() { return zoomFrame(0, "peak", 2); }
+});
+scene({
+  id: "q1-2", act: 0, title: "The kernel is memory-bound, so bandwidth is the right yardstick",
+  steps: ["At 20 TFLOP/s and 500 GB/s, the roofline's ridge sits at 40 FLOPs per byte. A multiply and an add per 4-byte value is 0.5 FLOPs per byte, far to the left: memory sets the limit."],
+  svg() { return zoomFrame(0, "roofline", 2); }
+});
+scene({
+  id: "q1-3", act: 0, title: "Scattered reads move 8× the bytes; this kernel wastes none",
+  steps: ["Memory moves whole 32-byte sectors: 32 neighbouring floats use all 128 bytes fetched, while scattered reads fetch 1,024 bytes for 128 used. A profiler reports about 400 MB of DRAM traffic here, so no bytes are wasted."],
+  svg() { return zoomFrame(0, "bytes", 3); }
+});
+scene({
+  id: "q1-4", act: 0, title: "At 2 ms, the fixed costs are a rounding error",
+  steps: ["Launch and tail cost about 5 µs, 0.25% of 2 ms. They would decide a small kernel: 4 MB takes 9 µs to read at 450 GB/s, and with 5 µs more the best it can reach is 288 GB/s."],
+  svg() { return zoomFrame(0, "launch", 1); }
+});
+scene({
+  id: "q1-5", act: 0, title: "Bandwidth = bytes in flight ÷ latency",
+  steps: ["A load takes about 500 ns to come back, so streaming 450 GB/s needs 225 KB of loads in flight at every moment. Run backwards, 200 GB/s means only about 100 KB: the kernel doesn't keep enough loads in flight."],
+  svg() { return zoomFrame(0, "inflight", 2); }
+});
+scene({
+  id: "q1-6", act: 0, title: "Wider loads put more bytes in flight per thread",
+  steps: ["Over 40 SMs that is 5.6 KB in flight per SM: about 1,400 threads with 4-byte loads, about 350 with 16-byte loads. So: wider loads, several loads issued before the first is used, and enough occupancy."],
+  svg() { return zoomFrame(0, "per-sm", 2); }
+});
+scene({
+  id: "q1-7", act: 0, title: "Not yet: 44% of what this GPU can actually stream",
+  steps: ["So 200 GB/s is not yet good: the kernel is memory-bound and uses 44% of what a copy reaches. Judge bandwidth against a measured copy, only left of the ridge, and let the gap point to bytes moved, fixed costs or, as here, bytes in flight."],
+  svg() { return zoomFrame(0, "takeaways", 2); }
+});
+scene({
+  id: "practice-q2", act: 1, title: "When does double buffering hide memory latency, and when doesn't it?",
+  steps: ["Question 2. When does double buffering hide memory latency, and when doesn't it?"],
+  svg() { return qCard(1, 5, ["When does double buffering hide memory", "latency, and when doesn't it?"], "QUESTION 2 OF 5", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q2-1", act: 1, title: "Two buffers overlap the next load with this compute",
+  steps: ["Issuing the next load early is what double buffering does. A block loads each tile in L = 4 units and computes on it in C = 3; with a second buffer the next load runs under this compute, and 8 tiles take 35 units instead of 56, 1.6 times faster."],
+  svg() { return zoomFrame(1, "overlap", 2); }
+});
+scene({
+  id: "q2-2", act: 1, title: "The load must be issued early and waited on late",
+  steps: ["If each thread stores its load straight into shared memory, the warp stalls and load and compute still take turns. The loop must issue the next load, compute, and only then wait: with a register prefetch, cp.async on Ampere and newer, or TMA on Hopper and newer."],
+  svg() { return zoomFrame(1, "async", 2); }
+});
+scene({
+  id: "q2-3", act: 1, title: "Only the shorter of L and C is hidden",
+  steps: ["Each tile now costs the larger of L and C: 1.75× faster at L = 4 and C = 3, at most 2× when L = C, and only 1.17× at L = 6 and C = 1. When loads dominate and the memory bus is full, no schedule helps; only moving fewer bytes does."],
+  svg() { return zoomFrame(1, "ratio", 3); }
+});
+scene({
+  id: "q2-4", act: 1, title: "With few tiles, filling and draining the pipeline dominates",
+  steps: ["The first load and the last compute have nothing to hide under, so 2 tiles gain only 1.27×, 8 tiles 1.6× and 64 tiles 1.73×, never quite 1.75. A short K, or a split-K kernel, sits at the left of this curve."],
+  svg() { return zoomFrame(1, "fill", 2); }
+});
+scene({
+  id: "q2-5", act: 1, title: "Other blocks on the SM may already hide the wait",
+  steps: ["An SM usually runs several blocks. Two single-buffered blocks share the math units, one computing while the other loads, at 3.5 units per tile; three reach 3, which is C, faster than one double-buffered block's 4."],
+  svg() { return zoomFrame(1, "warps", 2); }
+});
+scene({
+  id: "q2-6", act: 1, title: "A second buffer can cost the blocks that were hiding the wait",
+  steps: ["Two buffers double the shared memory per block: with 48 KiB tiles and 160 KiB per SM, three blocks fit with one buffer and only one with two. Here the second buffer makes the loop a third slower."],
+  svg() { return zoomFrame(1, "occupancy", 1); }
+});
+scene({
+  id: "q2-7", act: 1, title: "It hides the shorter of L and C, when nothing else already does",
+  steps: ["Double buffering turns L + C per tile into the larger of the two, when the next load can be issued a tile early. Check L : C, the tile count and the occupancy first; and however many stages, no schedule gets past the memory bandwidth."],
+  svg() { return zoomFrame(1, "takeaways", 2); }
+});
+scene({
+  id: "practice-q3", act: 2, title: "Can this kernel's cache hit rate still go up?",
+  steps: ["Question 3. Can this kernel's cache hit rate still go up?"],
+  svg() { return qCard(2, 5, ["Can this kernel's cache hit rate still", "go up?"], "QUESTION 3 OF 5", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q3-1", act: 2, title: "Each block reads a panel of X and one of W: 1,536 MiB from L2",
+  steps: ["Fewer DRAM bytes is what a cache hit buys. In an FP16 multiply of 512 tokens of X by an 8192 × 8192 W, 512 blocks each read a 1 MiB panel of X and a 2 MiB panel of W: 1,536 MiB requested from L2, at a 66% hit rate."],
+  svg() { return zoomFrame(2, "kernel", 2); }
+});
+scene({
+  id: "q3-2", act: 2, title: "Every byte has to cross from DRAM once: the floor is 144 MiB",
+  steps: ["The 34% that miss, 520 MiB, go to DRAM, and DRAM bytes are what cost time. X, W and Y must each cross once, 8 + 128 + 8 = 144 MiB, so at least 136 MiB of reads miss and the hit rate can't pass 91%."],
+  svg() { return zoomFrame(2, "compulsory", 1); }
+});
+scene({
+  id: "q3-3", act: 2, title: "Measured traffic is 3.7 times the floor",
+  steps: ["Nsight Compute measures 520 MiB read and 8 written: 528 MiB, 3.7 times the floor. Only the 384 MiB above the floor, W read again, can still become hits."],
+  svg() { return zoomFrame(2, "gap", 1); }
+});
+scene({
+  id: "q3-4", act: 2, title: "A W panel is needed again after it has left the L2",
+  steps: ["Launched row by row, 128 blocks at a time, each wave needs all 64 W panels, and 130 MiB pass through a 50 MiB L2 before the next wave uses them again. With a reuse distance that large, each of the 4 waves reads W from DRAM: 512 MiB instead of 128."],
+  svg() { return zoomFrame(2, "reuse", 2); }
+});
+scene({
+  id: "q3-5", act: 2, title: "Launch the blocks that share a panel together",
+  steps: ["Launched column by column, the 8 blocks sharing a W panel run together and X's reuse distance shrinks to 40 MiB: traffic falls to the 144 MiB floor, and the hit rate rises from 66% to 91%. In general: tile the loops, swizzle the blocks, or keep hot data with an L2 persistence window."],
+  svg() { return zoomFrame(2, "order", 2); }
+});
+scene({
+  id: "q3-6", act: 2, title: "More hits help only while the kernel is memory-bound",
+  steps: ["Moving 528 MiB at 3.3 TB/s takes 168 µs, the math only 69: memory-bound, so the re-reads cost real time. At the 144 MiB floor the bytes take 46 µs and the kernel turns compute-bound, up to 2.4× faster; from there, more hits buy nothing."],
+  svg() { return zoomFrame(2, "roofline", 2); }
+});
+scene({
+  id: "q3-7", act: 2, title: "The hit rate can rise only as far as traffic is above the floor",
+  steps: ["Here that is from 66% to at most 91%. Find what makes the gap, whether reuse after eviction, partly used sectors or other work in the same L2; a kernel still memory-bound at its floor can only move fewer bytes."],
+  svg() { return zoomFrame(2, "takeaways", 2); }
+});
+scene({
+  id: "practice-q4", act: 3, title: "What does each sparse matrix format trade off?",
+  steps: ["Question 4. What does each sparse matrix format trade off?"],
+  svg() { return qCard(3, 5, ["What does each sparse matrix format", "trade off?"], "QUESTION 4 OF 5", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q4-1", act: 3, title: "SpMV reads 8 bytes for every 2 flops",
+  steps: ["SpMV is one such kernel: each non-zero costs 2 flops but at least 8 bytes, a value and its column index, so a format's bytes per non-zero set the speed. The example: a 6 × 8 matrix with 14 non-zeros, seven of them in row 2."],
+  svg() { return zoomFrame(3, "spmv", 2); }
+});
+scene({
+  id: "q4-2", act: 3, title: "COO stores one triple per non-zero",
+  steps: ["COO stores a value, a column and a row for each non-zero: 12 bytes each, 168 in all, and a new entry just goes on the end. With one thread per non-zero, row 2's seven adds collide on y[2], so they need atomics or a sort by row."],
+  svg() { return zoomFrame(3, "coo", 2); }
+});
+scene({
+  id: "q4-3", act: 3, title: "CSR replaces the row array with row offsets",
+  steps: ["CSR keeps only where each row starts, 7 offsets for 6 rows: 140 bytes, 10 per non-zero, the fewest so far. The price is in updates: adding one entry to row 0 shifts the 12 entries after it and bumps 6 offsets."],
+  svg() { return zoomFrame(3, "csr", 3); }
+});
+scene({
+  id: "q4-4", act: 3, title: "One thread per row waits for the longest row",
+  steps: ["With one thread per row, the warp runs 7 steps, as long as row 2, and only 14 of 42 lane-steps do work, because the longest row is 3 times the mean. The first step reads entries 0, 2, 3, 10, 12 and 13: not coalesced."],
+  svg() { return zoomFrame(3, "warp", 2); }
+});
+scene({
+  id: "q4-5", act: 3, title: "ELL pads every row to the longest one",
+  steps: ["ELL turns those idle lanes into storage: every row is padded to 7 slots, stored slot by slot, so each step reads neighbouring slots, coalesced. But 28 of the 42 slots are padding: 336 bytes, 24 per non-zero, more than the 192-byte dense matrix."],
+  svg() { return zoomFrame(3, "ell", 2); }
+});
+scene({
+  id: "q4-6", act: 3, title: "Every format pays for the long row somewhere",
+  steps: ["Side by side, CSR stores the fewest bytes, 10 per non-zero, and ELL the most; HYB, ELL cut at width 2 plus a COO tail for row 2, takes about 11 with coalesced reads. Row 2, three times the mean row, costs something in every format: atomics, idle threads, padding or a second structure."],
+  svg() { return zoomFrame(3, "compare", 2); }
+});
+scene({
+  id: "q4-7", act: 3, title: "No format wins everywhere: measure your matrix and your operation",
+  steps: ["Pick by the pattern and the operation: CSR or HYB for SpMV on uneven rows, ELL when rows are even, blocks when non-zeros cluster or for SpMM, COO while building. Before choosing, measure the bytes per non-zero and the longest row over the mean."],
+  svg() { return zoomFrame(3, "takeaways", 2); }
+});
+scene({
+  id: "practice-q5", act: 4, title: "How do you cut the syncs and memory traffic of a parallel sum on a GPU?",
+  steps: ["Question 5. How do you cut the syncs and memory traffic of a parallel sum on a GPU?"],
+  svg() { return qCard(4, 5, ["How do you cut the syncs and memory", "traffic of a parallel sum on a GPU?"], "QUESTION 5 OF 5", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q5-1", act: 4, title: "The sum is limited by memory, not by adds",
+  steps: ["Bytes, idle threads and atomics also decide the simplest kernel of all, a sum. Summing 2²⁴ floats does a quarter of an add per byte, so the adds are nearly free: the floor is reading 67 MB once, about 22 µs at 3 TB/s."],
+  svg() { return zoomFrame(4, "input", 2); }
+});
+scene({
+  id: "q5-2", act: 4, title: "Each block sums 256 values in a tree, with a barrier after every round",
+  steps: ["The naive kernel gives each of 65,536 blocks 256 floats to add in a tree: 9 barriers per block, with only 12% of the threads busy. Its partial sums need two more launches: 3 launches, 65,793 partial writes and 592,137 barriers in all."],
+  svg() { return zoomFrame(4, "tree", 2); }
+});
+scene({
+  id: "q5-3", act: 4, title: "Fix 1: each thread sums 64 floats before the tree",
+  steps: ["Launch only 1,024 blocks and let each thread stride across the array with 128-bit loads: 16 coalesced loads give it 64 floats, summed in a register. The tree now runs once per 16,384 values: 9,225 barriers and 1,025 partial writes, in two launches."],
+  svg() { return zoomFrame(4, "gridstride", 2); }
+});
+scene({
+  id: "q5-4", act: 4, title: "Fix 2: a warp sums 32 registers in five shuffles",
+  steps: ["A shuffle lets a lane read another lane's register in the same warp. With offsets 16, 8, 4, 2 and 1, lane 0 holds the warp's sum after five shuffles, with no shared memory and no barrier."],
+  svg() { return zoomFrame(4, "shuffle", 1); }
+});
+scene({
+  id: "q5-5", act: 4, title: "Fix 3: one shared slot per warp, one barrier per block",
+  steps: ["Each of the block's 8 warps writes its sum to its own shared slot; after one __syncthreads, warp 0 shuffles the 8 sums and thread 0 writes once. That is 1,025 barriers for the whole sum, one per block."],
+  svg() { return zoomFrame(4, "slots", 2); }
+});
+scene({
+  id: "q5-6", act: 4, title: "Atomic order can change the last bit",
+  steps: ["The 1,024 block sums can go into one total by atomicAdd, or through a fixed-order second pass. Float adds round, so atomics arriving in another order can change the last bit, while two passes give the same bits on every run."],
+  svg() { return zoomFrame(4, "order", 2); }
+});
+scene({
+  id: "q5-7", act: 4, title: "Read once, add in registers, sync once and write once per block",
+  steps: ["Read the input once at full bandwidth, many floats per thread with 128-bit coalesced loads; add in registers and warp shuffles, with one barrier per block; and write once per block, by atomicAdd, or by a fixed-order second pass when every run must give the same bits."],
+  svg() { return zoomFrame(4, "takeaways", 2); }
+});
+const ZOOM = {"practice-q1": "../../episodes/effective-bandwidth/", "q1-1": "../../episodes/effective-bandwidth/#peak", "q1-2": "../../episodes/effective-bandwidth/#roofline", "q1-3": "../../episodes/effective-bandwidth/#bytes", "q1-4": "../../episodes/effective-bandwidth/#launch", "q1-5": "../../episodes/effective-bandwidth/#inflight", "q1-6": "../../episodes/effective-bandwidth/#per-sm", "q1-7": "../../episodes/effective-bandwidth/#takeaways", "practice-q2": "../../episodes/double-buffering/", "q2-1": "../../episodes/double-buffering/#overlap", "q2-2": "../../episodes/double-buffering/#async", "q2-3": "../../episodes/double-buffering/#ratio", "q2-4": "../../episodes/double-buffering/#fill", "q2-5": "../../episodes/double-buffering/#warps", "q2-6": "../../episodes/double-buffering/#occupancy", "q2-7": "../../episodes/double-buffering/#takeaways", "practice-q3": "../../episodes/cache-hit-rate/", "q3-1": "../../episodes/cache-hit-rate/#kernel", "q3-2": "../../episodes/cache-hit-rate/#compulsory", "q3-3": "../../episodes/cache-hit-rate/#gap", "q3-4": "../../episodes/cache-hit-rate/#reuse", "q3-5": "../../episodes/cache-hit-rate/#order", "q3-6": "../../episodes/cache-hit-rate/#roofline", "q3-7": "../../episodes/cache-hit-rate/#takeaways", "practice-q4": "../../episodes/sparse-matrix-formats/", "q4-1": "../../episodes/sparse-matrix-formats/#spmv", "q4-2": "../../episodes/sparse-matrix-formats/#coo", "q4-3": "../../episodes/sparse-matrix-formats/#csr", "q4-4": "../../episodes/sparse-matrix-formats/#warp", "q4-5": "../../episodes/sparse-matrix-formats/#ell", "q4-6": "../../episodes/sparse-matrix-formats/#compare", "q4-7": "../../episodes/sparse-matrix-formats/#takeaways", "practice-q5": "../../episodes/parallel-reduction/", "q5-1": "../../episodes/parallel-reduction/#input", "q5-2": "../../episodes/parallel-reduction/#tree", "q5-3": "../../episodes/parallel-reduction/#gridstride", "q5-4": "../../episodes/parallel-reduction/#shuffle", "q5-5": "../../episodes/parallel-reduction/#slots", "q5-6": "../../episodes/parallel-reduction/#order", "q5-7": "../../episodes/parallel-reduction/#takeaways"};
+
+/* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);
-  const stage = $("qv-stage"), tabs = $("qv-tabs"), dots = $("qv-dots");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let ci = 0, fi = 0, playing = !reduce, timer = 0;
-  const flat = [];
-  SPEC.chapters.forEach((c, i) => c.frames.forEach((f, j) => flat.push([i, j])));
-  function draw(sc, from, to) {
+  const stage = $("stage"), tickBar = $("tick"), hint = $("hint"), rail = $("rail");
+  const eyebrow = $("eyebrow"), titleEl = $("title"), narr = $("narr"), countEl = $("count");
+  const btnPrev = $("prev"), btnNext = $("next"), btnPlay = $("play"), playText = $("playText"), playIcon = $("playIcon");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const btnSnd = $("snd"), sndIcon = $("sndIcon");
+  const SND_ON = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  const SND_OFF = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.8l4.2 4.4M15.2 5.8 11 10.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+  /* narration: one clip per step, voice/<scene>-<step>.m4a */
+  const audio = new Audio(), ahead = new Audio();
+  audio.preload = ahead.preload = "auto";
+  let voiceOn = true, touched = false, clipKey = "", voiceBad = false, said = 0;
+  try { voiceOn = localStorage.getItem("agwd-voice") !== "off"; } catch (e) { /* ignore */ }
+  const clipOf = (i, k) => `voice/${SCENES[i].id}-${k}.m4a`;
+  ["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  const PLAY = '<path d="M4 2.5v11l9.5-5.5z"/>', PAUSE = '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>';
+
+  /* build every scene once */
+  SCENES.forEach(sc => {
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 1200 675");
-    svg.setAttribute("class", "active");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    stage.insertBefore(svg, tickBar);
+    sc.el = svg;
+    sc.items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    sc.items.forEach(el => {
+      if (el.dataset.s != null || el.dataset.x != null) el.classList.add("anim");
+      if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
+    });
+  });
+  SCENES.forEach((sc, i) => { if (SCENES[i + 1] && SCENES[i + 1].cont) sc.el.classList.add("nocam"); });
+
+  /* numbers that count and text that types */
+  const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
+  const fmt = (el, v) => { const k = +(el.dataset.dec || 0); return el.dataset.fmt.replace("{}", v.toLocaleString("en-US", { minimumFractionDigits: k, maximumFractionDigits: k })); };
+  const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
+  function finish(el) {
+    stop(el);
+    el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.count) : el._full;
+  }
+  function run(el, on, animate) {
+    stop(el);
+    if (!on) { el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.from) : ""; return; }
+    if (!animate || reduce.matches) { finish(el); return; }
+    const dur = +el.dataset.dur || 1000, t0 = performance.now() + delayOf(el);
+    const counting = el.dataset.count != null, a = +el.dataset.from, b = +el.dataset.count;
+    el.textContent = counting ? fmt(el, a) : "";
+    const step = now => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (counting) el.textContent = fmt(el, a + (b - a) * p);
+      else el.textContent = el._full.slice(0, Math.round(el._full.length * p));
+      if (p < 1) el._raf = requestAnimationFrame(step); else el._raf = 0;
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+
+  /* put scene sc at step k */
+  function apply(sc, k, animate) {
+    const svg = sc.el;
+    svg.dataset.k = k;
+    svg.classList.toggle("instant", !animate);
+    svg.classList.toggle("fwd", !!animate);
+    for (const el of sc.items) {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        const on = (d.s == null || +d.s <= k) && (d.x == null || k < +d.x);
+        const was = el.classList.contains("on");
+        const live = d.count != null || d.type != null;
+        if (on !== was) { el.classList.toggle("on", on); if (live) run(el, on, animate); }
+        else if (on && live && !animate) finish(el);
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+    }
+    if (!animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => svg.classList.remove("instant"));
+    }
+  }
+
+  /* rail of scenes, grouped by act */
+  const segs = [];
+  ACTS.forEach((name, ai) => {
+    const idx = SCENES.map((sc, i) => (sc.act === ai ? i : -1)).filter(i => i >= 0);
+    if (!idx.length) return;
+    const act = document.createElement("div");
+    act.className = "act";
+    act.style.setProperty("--n", idx.length);
+    act.style.flexGrow = idx.length + 1.6;
+    act.innerHTML = `<div class="act-name" title="${name}">${RAIL[ai] || name}</div><div class="segs"></div>`;
+    const box = act.querySelector(".segs");
+    idx.forEach(i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "seg";
+      b.setAttribute("aria-label", `Scene ${i + 1}: ${SCENES[i].title}`);
+      b.innerHTML = "<i></i>";
+      b.addEventListener("click", e => { e.stopPropagation(); show(i, 0, "fwd"); arm(); });
+      box.appendChild(b); segs[i] = b;
+    });
+    act.dataset.act = ai;
+    rail.appendChild(act);
+  });
+
+  /* the article under the player: written for reading, in a straight line, with a few pictures */
+  let tx = "";
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
+  if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
+  (ART.sections || []).forEach(sec => {
+    const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
+    const fig = fi >= 0 ? `<figure class="stage frame" data-i="${fi}" data-k="${sec.fig.step}"></figure>` +
+      (sec.fig.caption ? `<p class="figcap">${esc(sec.fig.caption)}</p>` : "") : "";
+    const at = fi >= 0 && sec.fig.after != null ? sec.fig.after : sec.p.length - 1;
+    tx += `<section><h3>${esc(sec.h)}</h3>` + sec.p.map((p, j) => (typeof p === "string" ? `<p>${esc(p)}</p>` : p.insight ? `<p class="insight">${esc(p.insight)}</p>` :
+      p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
+      `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
+  });
+  if ($("transcript")) $("transcript").innerHTML = tx;
+  // a few still pictures at the turns of the story, drawn the first time the text is opened
+  function still(sc, k) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", sc.title);
-    svg.innerHTML = `<g>${sc.svg()}</g>`;
-    const items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
-    const set = k => items.forEach(el => {
+    svg.setAttribute("class", "active");
+    svg.dataset.k = k;
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {
       const d = el.dataset;
       if (d.s != null || d.x != null) {
         el.classList.add("anim");
-        el.classList.toggle("on", (d.s == null || +d.s <= k) && (d.x == null || k < +d.x));
+        if ((d.s == null || +d.s <= k) && (d.x == null || k < +d.x)) el.classList.add("on");
       }
-      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
-      if (d.count != null) el.textContent = d.fmt.replace("{}", Number(d.count).toLocaleString("en-US", { minimumFractionDigits: +(d.dec || 0), maximumFractionDigits: +(d.dec || 0) }));
+      if (d.m != null && k >= +d.m) el.classList.add("moved");
+      if (d.count != null) el.textContent = fmt(el, +d.count);
     });
-    set(from);
-    stage.replaceChildren(svg);
-    if (reduce) set(to); else requestAnimationFrame(() => requestAnimationFrame(() => set(to)));
+    return svg;
   }
-  function show(i, j) {
-    ci = i; fi = j;
-    const c = SPEC.chapters[i], f = c.frames[j];
-    const sc = SCENES_BY[i].find(s => s.id === f.scene);
-    const prev = j > 0 ? c.frames[j - 1] : null;
-    const from = prev && prev.scene === f.scene && prev.step < f.step ? prev.step : -1;
-    draw(sc, from, f.step);
-    $("qv-title").textContent = f.title;
-    $("qv-say").textContent = f.say;
-    $("qv-full").href = c.href;
-    [...tabs.children].forEach((b, k) => k === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"));
-    dots.replaceChildren(...c.frames.map((_, k) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.textContent = k + 1; b.setAttribute("aria-label", `${UI.next} ${k + 1}`);
-      if (k === j) b.setAttribute("aria-current", "true");
-      b.onclick = () => { stop(); show(i, k); };
-      return b;
-    }));
-    const n = flat.findIndex(([a, b]) => a === i && b === j);
-    $("qv-count").textContent = `${n + 1} ${UI.of} ${flat.length}`;
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
+    if (!e.target.open) return;
+    document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
+  });
+
+  /* navigation */
+  let cur = -1, step = 0, clicks = 0;
+  const last = () => cur === SCENES.length - 1 && step === SCENES[cur].steps.length - 1;
+  function show(i, k, how) {
+    const sc = SCENES[i];
+    if (i !== cur) {
+      if (cur >= 0) {
+        const old = SCENES[cur], oi = cur;
+        old.el.classList.remove("active");
+        old.el.classList.add("leaving");
+        setTimeout(() => { old.el.classList.remove("leaving"); if (cur !== oi) apply(old, -1, false); }, 700);
+        if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
+      }
+      stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
+      sc.el.classList.remove("leaving");
+      sc.el.classList.add("active");
+      if (how === "back" || reduce.matches) apply(sc, k, false);
+      else {
+        apply(sc, -1, false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (cur === i) apply(sc, step, true); }));
+      }
+    } else apply(sc, k, how !== "back");
+    cur = i; step = k;
+    ui();
+    speak();
+  }
+  function nextStep() {
+    const sc = SCENES[cur];
+    if (step < sc.steps.length - 1) show(cur, step + 1, "step");
+    else if (cur < SCENES.length - 1) show(cur + 1, 0, "fwd");
+    else pause();
+  }
+  function prevStep() {
+    if (step > 0) show(cur, step - 1, "back");
+    else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
+  }
+  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
+  function next() { if (!toLine(subAt + 1)) nextStep(); }
+  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  function ui() {
+    const sc = SCENES[cur];
+    eyebrow.textContent = cur === 0 ? "Overview" : ACTS[sc.act];
+    titleEl.textContent = sc.title;
+    $("narrFull").textContent = sc.steps[step];
+    subsFor(sc.steps[step]);
+    countEl.textContent = `${cur + 1} / ${SCENES.length}`;
+    segs.forEach((b, i) => {
+      const p = i < cur ? 1 : i > cur ? 0 : (step + 1) / SCENES[i].steps.length;
+      b.firstChild.style.setProperty("--p", p);
+      if (i === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    rail.querySelectorAll(".act").forEach(a => a.classList.toggle("cur", +a.dataset.act === sc.act));
+    btnPrev.disabled = cur === 0 && step === 0;
+    btnNext.disabled = last();
+    try { history.replaceState(null, "", cur === 0 ? location.pathname + location.search : "#" + sc.id); } catch (e) { /* ignore */ }
+  }
+
+  /* subtitles: a step's narration one short line at a time, in step with its voice */
+  const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+  function splitLong(p, max, cjk, out) {
+    if (p.length <= max) { out.push(p); return; }
+    const seps = cjk ? /[，：、]/g : /(, |: |; | — )/g;
+    let best = -1, m;
+    const mid = p.length / 2;
+    while ((m = seps.exec(p))) { const at = m.index + m[0].length; if (Math.abs(at - mid) < Math.abs(best - mid)) best = at; }
+    if (best <= 0 || best >= p.length) { out.push(p); return; }
+    splitLong(p.slice(0, best).trim(), max, cjk, out);
+    splitLong(p.slice(best).trim(), max, cjk, out);
+  }
+  function lines(text) {
+    const cjk = CJK.test(text), out = [];
+    const parts = text.match(cjk ? /[^。！？；]+[。！？；]?/g : /[\s\S]+?[.!?]+["'’”)]*(?=\s|$)|[\s\S]+$/g) || [text];
+    parts.map(t => t.trim()).filter(Boolean).forEach(t => splitLong(t, cjk ? 44 : 105, cjk, out));
+    return out;
+  }
+  // how long a line takes to say or read: a Chinese character counts for more than a letter
+  const weight = t => t.length + (t.match(/[\u3000-\u9fff]/g) || []).length * 1.6;
+  let subs = [], subAt = -1, subTimer = 0, subsOn = true;
+  try { subsOn = localStorage.getItem("agwd-subs") !== "off"; } catch (e) { /* ignore */ }
+  function showSub(i) {
+    if (i === subAt || !subs[i]) return;
+    subAt = i;
+    narr.textContent = subs[i];
+    narr.classList.remove("swap"); void narr.offsetWidth; narr.classList.add("swap");
+  }
+  function subsFor(text) {
+    clearTimeout(subTimer);
+    subs = lines(text); subAt = -1;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    showSub(0);
+    readOn();
+  }
+  // with no voice to follow, each line stays up about as long as it takes to read
+  function readOn() {
+    clearTimeout(subTimer);
+    if (subAt >= subs.length - 1) return;
+    subTimer = setTimeout(() => { if (!voiceDriving()) { showSub(subAt + 1); readOn(); } }, 700 + weight(subs[subAt]) * 62);
+  }
+  const voiceDriving = () => clipKey && clipKey === clipOf(cur, step) && !audio.paused && isFinite(audio.duration);
+  /* where each subtitle line starts in its clip: first a guess from the line's share of
+     the text, then, once the clip is decoded, the pause in the voice nearest each guess */
+  const cues = {};
+  function guessCues(ls, d) {
+    const W = ls.map(weight), total = W.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return W.map(w => { const t = sum / total * d; sum += w; return t; });
+  }
+  function findCues(key, text) {
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C || key in cues) return;
+    cues[key] = null;
+    fetch(key).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => new C(1, 1, 44100).decodeAudioData(b, ok, no)))
+      .then(buf => {
+        const x = buf.getChannelData(0), F = Math.round(buf.sampleRate / 100), n = Math.floor(x.length / F), d = buf.duration;
+        const e = new Float32Array(n);
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = i * F; j < i * F + F; j++) s += x[j] * x[j];
+          e[i] = Math.sqrt(s / F); peak = Math.max(peak, e[i]);
+        }
+        const gaps = [];   // quiet stretches of at least 0.12 s, in seconds, not counting the silence at the end
+        for (let i = 0, g = -1; i <= n; i++) {
+          const q = i < n && e[i] < peak * 0.05;
+          if (q && g < 0) g = i;
+          if (!q && g >= 0) { if (i - g >= 12 && i / 100 < d - 0.15) gaps.push([g / 100, i / 100]); g = -1; }
+        }
+        // pick one pause per line break, in order: a long pause near its guess scores best, and
+        // a break with no pause near enough keeps its guess at a cost
+        const ls = lines(text), guess = guessCues(ls, d), k = ls.length - 1, m = gaps.length, near = Math.max(1.2, d * 0.12);
+        const NO = -1e9, sc = [], back = [];
+        for (let i = 0; i <= k; i++) { sc.push(new Array(m + 1).fill(NO)); back.push(new Array(m + 1).fill(null)); }
+        sc[0][0] = 0;   // sc[i][j]: the best score with breaks 1..i placed and gaps before j used up
+        for (let i = 1; i <= k; i++) for (let j = 0; j <= m; j++) {
+          if (sc[i - 1][j] === NO) continue;
+          if (sc[i - 1][j] - 0.6 > sc[i][j]) { sc[i][j] = sc[i - 1][j] - 0.6; back[i][j] = [j, -1]; }
+          for (let g = j; g < m; g++) {
+            const dist = Math.abs((gaps[g][0] + gaps[g][1]) / 2 - guess[i]);
+            if (dist >= near) continue;
+            const v = sc[i - 1][j] + gaps[g][1] - gaps[g][0] - 0.15 * dist;
+            if (v > sc[i][g + 1]) { sc[i][g + 1] = v; back[i][g + 1] = [j, g]; }
+          }
+        }
+        let j = 0;
+        for (let jj = 1; jj <= m; jj++) if (sc[k][jj] > sc[k][j]) j = jj;
+        const out = new Array(k + 1).fill(0);
+        for (let i = k; i > 0; i--) { const [pj, g] = back[i][j]; out[i] = g < 0 ? guess[i] : Math.max(gaps[g][0], gaps[g][1] - 0.08); j = pj; }
+        for (let i = 1; i <= k; i++) out[i] = Math.max(out[i], out[i - 1] + 0.2);
+        cues[key] = out;
+      }).catch(() => {});
+  }
+  const cueTimes = () => (cues[clipKey] && cues[clipKey].length === subs.length ? cues[clipKey] : guessCues(subs, audio.duration));
+  audio.addEventListener("timeupdate", () => {
+    if (!voiceDriving() || !subs.length) return;
+    clearTimeout(subTimer);
+    const c = cueTimes();
+    let i = 0;
+    while (i < c.length - 1 && audio.currentTime >= c[i + 1]) i++;
+    showSub(i);
+  });
+  // go to subtitle line i of this step, taking the voice with it; false when there is no such line
+  function toLine(i) {
+    if (i < 0 || i >= subs.length) return false;
+    const voice = voiced() && clipKey === clipOf(cur, step) && isFinite(audio.duration);
+    if (!voice && (voiced() || !subsOn)) return false;
+    showSub(i);
+    if (voice) { audio.currentTime = cueTimes()[i] + 0.01; if (audio.paused) audio.play().catch(() => {}); }
+    else readOn();
+    return true;
+  }
+  function toggleSubs() {
+    subsOn = !subsOn;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    try { localStorage.setItem("agwd-subs", subsOn ? "on" : "off"); } catch (e) { /* ignore */ }
+  }
+
+  /* autoplay */
+  let playing = false, timer = 0;
+  const voiced = () => voiceOn && touched && !voiceBad;
+  function speak() {
+    audio.pause();
+    if (!voiceOn || !touched) { clipKey = ""; return; }
+    const key = clipOf(cur, step);
+    clipKey = key; voiceBad = false;
+    audio.src = key;
+    findCues(key, SCENES[cur].steps[step]);
+    const tok = ++said, p = audio.play();
+    if (p && p.catch) p.catch(e => { if (tok === said && e.name !== "AbortError") { voiceBad = true; if (playing) arm(); } });
+    musicOn();
+    const n = step < SCENES[cur].steps.length - 1 ? [cur, step + 1] : cur < SCENES.length - 1 ? [cur + 1, 0] : null;
+    if (n) { ahead.src = clipOf(n[0], n[1]); findCues(clipOf(n[0], n[1]), SCENES[n[0]].steps[n[1]]); }
+  }
+  /* a longer breath between scenes than between steps */
+  const gap = () => (step === SCENES[cur].steps.length - 1 ? 1300 : 650);
+  const advance = () => { if (last()) { pause(); return; } nextStep(); arm(); };
+  const tick = ms => { void tickBar.offsetWidth; tickBar.style.animation = `tick ${ms}ms linear forwards`; };
+  audio.addEventListener("ended", () => {
+    if (!playing || !voiced()) return;
+    clearTimeout(timer); timer = setTimeout(advance, gap());
+  });
+  audio.addEventListener("error", () => { if (!audio.src || !clipKey) return; voiceBad = true; if (playing) arm(); });
+  const dwell = () => Math.min(11500, Math.max(4200, 2000 + SCENES[cur].steps[step].length * 46));
+  function arm() {
+    clearTimeout(timer);
+    tickBar.style.animation = "none";
+    if (!playing) return;
+    if (voiced()) {
+      const key = clipKey;
+      const go = () => { if (key === clipKey && playing && voiced()) tick(Math.max(0, audio.duration - audio.currentTime) * 1000 + gap()); };
+      if (audio.readyState >= 1 && isFinite(audio.duration)) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
+      return;
+    }
+    const ms = dwell();
+    tick(ms);
+    timer = setTimeout(advance, ms);
+  }
+  const flash = $("flash");
+  let flashT = 0;
+  function flashAct(a) {
+    flash.querySelector("b").textContent = ACTS[a];
+    flash.classList.add("show");
+    clearTimeout(flashT);
+    flashT = setTimeout(() => flash.classList.remove("show"), 2800);
+  }
+  function setPlayUI() {
+    stage.classList.toggle("playing", playing);
+    playIcon.innerHTML = playing ? PAUSE : PLAY;
+    playText.textContent = playing ? "Pause" : last() ? "Replay" : "Play";
+    btnPlay.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function play() {
+    if (last()) show(0, 0, "fwd");
+    else if (cur === 0 && step === 0 && !voiceOn) nextStep();
+    else if (voiceOn && clipKey === clipOf(cur, step) && !audio.ended && audio.currentTime > 0) { if (audio.paused) audio.play().catch(() => {}); }
+    else speak();
+    playing = true; setPlayUI(); arm(); seen(); musicOn();
+  }
+  function pause() { playing = false; clearTimeout(timer); tickBar.style.animation = "none"; audio.pause(); musicOff(last() ? 3 : 1); setPlayUI(); }
+
+  /* background music: a seamless loop that starts with the voice, whether the talk
+     plays itself or is stepped by hand, and dips while the voice speaks. Stepped by
+     hand, it fades out a while after the last clip ends. */
+  const MUS = 0.2, DUCK = 0.1, IDLE = 9000;
+  let actx = null, mgain = null, msrc = null, mbuf = null, mload = null, mwant = false, midle = 0;
+  function fade(v, sec) {
+    const t = actx.currentTime;
+    mgain.gain.cancelScheduledValues(t);
+    mgain.gain.setValueAtTime(mgain.gain.value, t);
+    mgain.gain.linearRampToValueAtTime(v, t + sec);
+  }
+  async function musicOn() {
+    if (!voiceOn) return;
+    mwant = true; clearTimeout(midle);
+    if (!actx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      actx = new C(); mgain = actx.createGain(); mgain.gain.value = 0; mgain.connect(actx.destination);
+    }
+    if (actx.state === "suspended") actx.resume();
+    if (!mbuf) {
+      mload = mload || fetch("music.m4a").then(r => r.arrayBuffer())
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
+      await mload;
+      if (!mbuf || !mwant || !voiceOn) return;
+    }
+    if (!msrc) { msrc = actx.createBufferSource(); msrc.buffer = mbuf; msrc.loop = true; msrc.connect(mgain); msrc.start(); }
+    fade(audio.paused ? MUS : DUCK, 1.6);
+  }
+  function musicOff(sec) { mwant = false; clearTimeout(midle); if (actx) fade(0, sec); }
+  const musicIdle = () => { if (!playing) { clearTimeout(midle); midle = setTimeout(() => musicOff(3), IDLE); } };
+  audio.addEventListener("play", () => { if (mwant && msrc) fade(DUCK, 0.35); });
+  audio.addEventListener("ended", () => { if (mwant && msrc) { fade(MUS, 0.9); musicIdle(); } });
+  audio.addEventListener("error", () => { if (mwant) musicIdle(); });
+  function setSndUI() {
+    sndIcon.innerHTML = voiceOn ? SND_ON : SND_OFF;
+    btnSnd.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    btnSnd.setAttribute("aria-label", voiceOn ? "Sound on" : "Sound off");
+    btnSnd.title = voiceOn ? "Sound on: voice and music (M)" : "Sound off (M)";
+  }
+  function toggleVoice() {
+    voiceOn = !voiceOn; voiceBad = false;
+    try { localStorage.setItem("agwd-voice", voiceOn ? "on" : "off"); } catch (e) { /* ignore */ }
+    setSndUI();
+    if (voiceOn) { speak(); if (playing) musicOn(); } else { audio.pause(); clipKey = ""; musicOff(0.4); }
     arm();
   }
-  function step(d) { const n = flat.findIndex(([a, b]) => a === ci && b === fi); const [i, j] = flat[(n + d + flat.length) % flat.length]; show(i, j); }
-  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(22000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
-  function stop() { playing = false; clearTimeout(timer); $("qv-play").textContent = UI.play; }
-  $("qv-play").textContent = playing ? UI.pause : UI.play;
-  $("qv-play").onclick = () => { if (playing) stop(); else { playing = true; $("qv-play").textContent = UI.pause; step(1); } };
-  $("qv-prev").onclick = () => { stop(); step(-1); };
-  $("qv-next").onclick = () => { stop(); step(1); };
+  const toggle = () => (playing ? pause() : play());
+  function seen() { if (++clicks >= 1) hint.classList.add("gone"); }
+
+  /* input */
+  let swiped = false;
+  stage.addEventListener("click", e => {
+    if (swiped) { swiped = false; return; }
+    const act = e.target.closest && e.target.closest("[data-act]");
+    if (act && act.dataset.act === "play") { play(); return; }
+    if (act && act.dataset.act === "replay") { show(0, 0, "fwd"); play(); return; }
+    next(); seen(); arm(); setPlayUI();
+  });
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+  });
+  let tx0 = null, ty0 = 0;
+  stage.addEventListener("touchstart", e => { const t = e.changedTouches[0]; tx0 = t.clientX; ty0 = t.clientY; }, { passive: true });
+  stage.addEventListener("touchend", e => {
+    if (tx0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+    tx0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      if (dx < 0) next(); else prev();
+      seen(); arm(); setPlayUI();
+    }
+  }, { passive: true });
+  btnNext.addEventListener("click", () => { next(); seen(); arm(); setPlayUI(); });
+  btnPrev.addEventListener("click", () => { prev(); arm(); setPlayUI(); });
+  btnPlay.addEventListener("click", toggle);
   document.addEventListener("keydown", e => {
-    if (e.key === "ArrowRight") { stop(); step(1); }
-    else if (e.key === "ArrowLeft") { stop(); step(-1); }
-    else if (e.key === "p" || e.key === "P") $("qv-play").click();
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const onButton = /BUTTON|SUMMARY|A/.test(tag);
+    if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !onButton)) { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); arm(); setPlayUI(); }
+    else if (e.key === "Home") { show(0, 0, "fwd"); arm(); setPlayUI(); }
+    else if (e.key === "End") { show(SCENES.length - 1, SCENES[SCENES.length - 1].steps.length - 1, "back"); pause(); }
+    else if (e.key === "p" || e.key === "P") toggle();
+    else if (e.key === "m" || e.key === "M") toggleVoice();
+    else if (e.key === "c" || e.key === "C") toggleSubs();
   });
-  SPEC.chapters.forEach((c, i) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = c.label;
-    b.onclick = () => { stop(); show(i, 0); };
-    tabs.appendChild(b);
+
+  /* full screen */
+  const player = document.getElementById("player"), btnFs = document.getElementById("fs");
+  const FS_ON = 'Full screen', FS_OFF = 'Exit full screen';
+  const fsIcon = on => on
+    ? '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const setFs = on => {
+    player.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-lock", on);
+    btnFs.setAttribute("aria-label", on ? FS_OFF : FS_ON);
+    btnFs.setAttribute("aria-pressed", on ? "true" : "false");
+    btnFs.querySelector("svg").innerHTML = fsIcon(on);
+  };
+  const toggleFs = () => {
+    const on = !player.classList.contains("fs");
+    if (on) {
+      setFs(true);
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    } else {
+      setFs(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    stage.focus({ preventScroll: true });
+  };
+  const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFs(false); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  btnFs.addEventListener("click", toggleFs);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")) return;
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFs(); }
+    else if (e.key === "Escape" && player.classList.contains("fs") && !document.fullscreenElement) setFs(false);
   });
-  show(0, 0);
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) pause(); });
+  const fromHash = () => {
+    const id = location.hash.replace(/^#/, "");
+    const i = SCENES.findIndex(sc => sc.id === id);
+    return i < 0 ? 0 : i;
+  };
+  window.addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) { show(i, 0, "fwd"); arm(); } });
+
+  btnSnd.addEventListener("click", toggleVoice);
+  setSndUI();
+  show(fromHash(), 0, "fwd");
+  setPlayUI();
 })();
 
+(function () {
+  const z = document.getElementById("zoomin"), stage = document.getElementById("stage"), title = document.getElementById("title");
+  const sync = () => {
+    const id = location.hash.replace(/^#/, "") || "start", href = ZOOM[id];
+    if (href) { z.href = href; z.hidden = false; } else z.hidden = true;
+  };
+  new MutationObserver(sync).observe(title, { childList: true, characterData: true, subtree: true });
+  ["pointerdown", "click", "touchstart"].forEach(t => z.addEventListener(t, e => e.stopPropagation()));
+  z.addEventListener("click", e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.preventDefault();
+    stage.classList.add("zooming");
+    setTimeout(() => { location.href = z.href; }, 430);
+  });
+  window.addEventListener("pageshow", () => stage.classList.remove("zooming"));
+  sync();
+})();
 </script>
 </body>
 </html>

@@ -45,7 +45,7 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
 2. **The opening asks the question and nothing else.** The first scene's title is the question the episode answers, with at most one small line under it and the Play button. No hook, no teaser of the answer, no picture of the result.
 3. **Scenes.** Write the story section (`ACTS`, `RAIL`, shared drawing functions, scenes) in `sources/<slug>/story.js`, and build the page with `sources/<slug>/build.py`, copied from `sources/nvfp4-global-scale/` (it sets the title, header, footer, and removes the article). Draw an element that carries across scenes with one function at one place. Compute every number shown or said from its inputs in the script, so the picture and the narration cannot disagree.
    - **Each scene grows out of the last one**, unless it starts a new topic: it opens on the previous scene's key element, drawn by the same function at the same place, is marked `cont: true`, and moves that element aside (`m`) before the new content enters. Its first narration sentence says what it takes from the last scene. See `$AT/references/scenes.md` §5.
-4. **Chinese.** Keep the Chinese sources in `sources/<slug>/zh/`: `narration.json` and `strings.json`. Run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json`. In `strings.json`, map the header and footer links to `../../../` (the Chinese page sits one level deeper), `interactive.html` to `../interactive.html`, and the date. Read every warning: a "not found" means a stage string or link stayed in English. Two warnings are expected: the article's summary text and the chapter-card template literal, when the talk has no chapters.
+4. **Chinese.** Keep the Chinese sources in `sources/<slug>/zh/`: `narration.json` and `strings.json`. Run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json`. In `strings.json`, map the header and footer links to `../../../zh/` (the Chinese home, one level deeper), `interactive.html` to `../interactive.html`, and the date. Read every warning: a "not found" means a stage string or link stayed in English. Two warnings are expected: the article's summary text and the chapter-card template literal, when the talk has no chapters.
 5. **Voice**, as `animated-talk` specifies: English with edge-tts `en-US-AndrewMultilingualNeural` at rate 0, Chinese with edge-tts `zh-CN-YunjianNeural` at −4% (both are `make_voice.py`'s defaults).
    ```bash
    python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --engine edge --voice en-US-AndrewMultilingualNeural --rate 0 [--say sources/<slug>/say.json]
@@ -74,7 +74,9 @@ Rules learned so far:
 - English is the default page; Chinese is a rewritten version, not a translation.
 - Every episode is a narrated talk with voice and music; an interactive page is only a companion.
 - English is voiced by edge `en-US-AndrewMultilingualNeural`; Kokoro `af_bella` sounded flat and sleepy, and every episode was re-voiced.
-- Every chapter (topic) has a quick version: one page, no voice, that strings its episodes together a few frames each (`sources/topics/<topic>.json` → `topics/<topic>/`). Each episode's part ends on its answer.
+- Every chapter (topic) opens with an overview: one narrated animation that answers all its questions with the episodes' own pictures, and lets the reader zoom in on any picture to watch that place in the episode (`sources/topics/<topic>.json` → `topics/<topic>/`). Each episode's part ends on its answer.
+- English and Chinese are separate sites: `index.html` and `zh/index.html`, and a Chinese page links only to Chinese pages.
+- A chapter's poster on the home page shows its questions as text a reader can read at a glance; the picture only illustrates.
 
 When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
 
@@ -87,14 +89,30 @@ To build several episodes at once, give each worker `sources/BRIEF-episodes.md` 
 - **A neutral explainer voice.** Explain to the reader, not as someone answering: no first-person answers ("I would check…"), no numbered questions, no personal pitch. No names of people, hosts or internal projects, no local paths, no email addresses.
 - **One episode, one problem.** Cut history, side topics and a second example.
 
-## 6. The chapter's quick version
+## 6. The chapter's overview
 
-Each topic has a quick version at `topics/<topic>/` (and `zh/`): its episodes in order, 4–7 frames each, where a frame is one of the episode's scenes at one step with a one- or two-sentence caption. `sources/BRIEF-topics.md` says how to write the spec (`sources/topics/<topic>.json`); `sources/topics/quantization.json` is the example.
-- When you add an episode, add its chapter to the topic's spec, placed where it reads best in the line.
-- When an episode's scenes or stage text change, rebuild its topic: `python3 scripts/topic.py build <topic>` (it stops if a frame names a scene that no longer exists).
-- `catalog.py check` fails when a topic's quick version is missing an episode or isn't built.
+Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **one narrated animation that answers every question of the chapter**, in reading order, with the episodes' own pictures. The reader watches it first, then zooms in on any picture to jump to that scene in the full episode (`episodes/<slug>/#<scene>`, and the episode's start from a question card). It uses the same player as an episode: voice, subtitles, music.
 
-## 7. Register and check
+- Its source is `sources/topics/<topic>.json`; `sources/BRIEF-topics.md` says how to write it, and `scripts/topic.py`'s docstring gives the format. Per episode: 4–7 frames (a scene drawn up to one step), each with a title and one or two spoken sentences; the last frame of each episode is its answer. `topic.py` adds the opening scene (the chapter and its questions) and a card that asks each question.
+- `poster` in the spec names the frame drawn beside the questions on the home page: pick one with a clear picture, not a text slide.
+- Build, voice and score it like an episode:
+  ```bash
+  python3 scripts/topic.py build <topic>          # both languages, the posters, and sources/topics/say/<topic>.{en,zh}.json
+  python3 $AT/scripts/make_voice.py --page topics/<topic>/index.html --engine edge --voice en-US-AndrewMultilingualNeural --rate 0 --say sources/topics/say/<topic>.en.json
+  python3 $AT/scripts/make_voice.py --page topics/<topic>/index.html --lang zh --say sources/topics/say/<topic>.zh.json
+  python3 $AT/scripts/make_music.py --style <style> --out topics/<topic>/music.m4a   # once per topic
+  python3 $AT/scripts/check_scenes.py topics/<topic>/index.html topics/<topic>/zh/index.html
+  ```
+  The say files are the union of the episodes' own `say.json`: fix a pronunciation in the episode, then rebuild the topic.
+- When you add an episode, add its chapter to the topic's spec where it reads best, rebuild, and re-voice the topic (unchanged sentences keep their clips).
+- When an episode's scenes or stage text change, rebuild its topic (`topic.py` stops if a frame names a scene that no longer exists).
+- `catalog.py check` fails when an overview is missing an episode, isn't built, or lacks music or a clip for any scene.
+
+## 7. Home pages
+
+`catalog.py build` writes two home pages, `index.html` (English only) and `zh/index.html` (Chinese only), from `scripts/index.template.html` and `assets/home.css`. English and Chinese never share a page: every link on a Chinese page goes to Chinese pages (episodes' `zh/`, overviews' `zh/`, `../../../zh/` from an episode), and the only crossing is the EN / 中文 switch. Each chapter is a poster that plays its overview: the chapter's questions in large type beside one picture, so the questions read at a glance; under it, one row per episode (short label, one-sentence summary) that zooms into that episode.
+
+## 8. Register and check
 
 ```bash
 python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --music <style> \
@@ -103,12 +121,12 @@ python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --music
 python3 scripts/catalog.py check
 ```
 
-`add` updates `episodes.json` and rebuilds `index.html` and the list in `README.md`; running it again with the same slug updates the entry. `check` fails if a talk lacks its Chinese page, its music or its voice clips. Never edit `index.html` or the README list by hand.
+`add` updates `episodes.json` and rebuilds both home pages and the list in `README.md`; running it again with the same slug updates the entry. `check` fails if a talk lacks its Chinese page, its music or its voice clips. Never edit the home pages or the README list by hand.
 
 Run `python3 $AT/scripts/check_scenes.py episodes/<slug>/index.html episodes/<slug>/zh/index.html` (script errors, unparsable scenes, elements under the subtitles, and the story's own check that the narration's numbers match). Render `render_cuts.py` (every continuous cut, end beside opening: nothing may jump) and `render_steps.py` (every step) and look at them. Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
 
-## 8. Publish
+## 9. Publish
 
-- Commit only this episode's folder, `sources/<slug>/`, the topic's quick version (`sources/topics/<topic>.json`, `topics/<topic>/`), `episodes.json`, `index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
+- Commit only this episode's folder, `sources/<slug>/`, the topic's overview (`sources/topics/<topic>.json`, `sources/topics/say/<topic>.*.json`, `topics/<topic>/`), `episodes.json`, `index.html`, `zh/index.html` and `README.md`. Message: `Add episode: <title>` or `Update episode: <title>`.
 - Push to `main` when the user asked to publish or upload. If they only asked for a draft, show the local page and ask before pushing.
 - The GitHub Actions workflow deploys the site. Check the run, then `curl` the English page, the `zh/` page and one clip, and give the user the episode's URL: `https://aisys.me/infra201/episodes/<slug>/`.

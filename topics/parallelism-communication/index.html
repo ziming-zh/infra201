@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Parallelism and communication · Quick version · Infra 201</title>
-<meta name="description" content="The links between GPUs, how a serving system sizes its parallelism around them, how to tell which kind of parallelism is slowing a step, and where a training step pays for data movement that is not the collective at all, a few frames per episode and in order. Each chapter links to its full narrated episode.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Parallelism and communication · Overview · Infra 201</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="The links between GPUs, how a serving system sizes its parallelism around them, how to tell which kind of parallelism slows a step, and where training pays for data movement outside the collective.">
+<meta property="og:title" content="Parallelism and communication · Overview · Infra 201">
+<meta property="og:description" content="The links between GPUs, how a serving system sizes its parallelism around them, how to tell which kind of parallelism slows a step, and where training pays for data movement outside the collective.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -325,50 +328,58 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 
-body{margin:0;background:var(--bg)}
-.qv{width:min(1100px,calc(100vw - 32px));margin:0 auto;padding:18px 0 48px}
-.qv-head{display:flex;justify-content:space-between;align-items:center;font:500 13px/1 var(--f-ui-mono);color:var(--ink-3)}
-.qv-head a{color:var(--ink-3);text-decoration:none}.qv-head a:hover{color:var(--accent)}
-.qv-head .lang a{margin-left:12px}.qv-head .lang a[aria-current]{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:3px}
-.qv h1{font:750 clamp(26px,3.4vw,40px)/1.15 var(--f-disp);margin:22px 0 8px;color:var(--ink)}
-.qv .lede{font:400 16px/1.6 var(--f-body);color:var(--ink-2);margin:0 0 18px;max-width:780px}
-.qv-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
-.qv-tabs button{font:500 13px/1 var(--f-body);padding:8px 12px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--ink-2);cursor:pointer}
-.qv-tabs button[aria-current]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.qv .stage{cursor:default}
-.qv .stage svg{opacity:1;visibility:visible;transform:none}
-.qv-cap{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;margin-top:12px}
-.qv-cap h2{font:650 19px/1.35 var(--f-disp);margin:0;color:var(--ink)}
-.qv-cap p{grid-column:1/-1;font:400 16px/1.65 var(--f-body);color:var(--ink-2);margin:0;min-height:3.3em}
-.qv-cap .full{font:500 13px/1.4 var(--f-body);color:var(--accent);text-decoration:none;white-space:nowrap}
-.qv-ctrl{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
-.qv-ctrl button{height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--ink);cursor:pointer;font:500 13px/1 var(--f-body);padding:0 10px}
-.qv-dots{display:flex;gap:5px;margin-left:6px}
-.qv-dots button{width:26px;min-width:26px;height:26px;border-radius:50%;padding:0;font:500 11px/1 var(--f-ui-mono);color:var(--ink-3)}
-.qv-dots button[aria-current]{background:var(--accent);border-color:var(--accent);color:var(--paper)}
-.qv-count{margin-left:auto;font:500 12px/1 var(--f-ui-mono);color:var(--ink-3)}
+.zoomin{position:absolute;top:12px;right:12px;z-index:6;display:inline-flex;align-items:center;gap:7px;padding:7px 12px 7px 10px;border-radius:999px;
+  font:500 13px/1 var(--f-ui-mono);color:var(--ink);background:color-mix(in srgb,var(--paper) 86%,transparent);border:1px solid var(--line-2);
+  text-decoration:none;backdrop-filter:blur(6px);transition:border-color .2s,color .2s,opacity .3s}
+.zoomin:hover{color:var(--accent);border-color:var(--accent)}
+.zoomin svg{width:14px;height:14px}
+.zoomin[hidden]{display:none}
+.stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
+.stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
 </head>
 <body>
-<main class="qv">
-  <div class="qv-head"><a href="../../">← Infra 201</a>
-    <span class="lang"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></span></div>
-  <h1>Parallelism and communication</h1>
-  <p class="lede">The links between GPUs, how a serving system sizes its parallelism around them, how to tell which kind of parallelism is slowing a step, and where a training step pays for data movement that is not the collective at all, a few frames per episode and in order. Each chapter links to its full narrated episode.</p>
-  <nav class="qv-tabs" id="qv-tabs" aria-label="Parallelism and communication"></nav>
-  <div class="stage" id="qv-stage"></div>
-  <div class="qv-cap"><h2 id="qv-title"></h2><a class="full" id="qv-full" href="#">Watch the full episode →</a><p id="qv-say" aria-live="polite"></p></div>
-  <div class="qv-ctrl">
-    <button type="button" id="qv-prev" aria-label="Previous frame">←</button>
-    <button type="button" id="qv-play"></button>
-    <button type="button" id="qv-next" aria-label="Next frame">→</button>
-    <span class="qv-dots" id="qv-dots"></span>
-    <span class="qv-count" id="qv-count"></span>
+<header class="bar">
+  <a href="../../">← Infra 201</a>
+  <span class="meta"><span class="date">December 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
+</header>
+<main>
+  <section class="player" id="player" aria-label="Parallelism and communication · Overview">
+    <nav class="rail" id="rail" aria-label="Scenes"></nav>
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
+      <div class="tick" id="tick"></div>
+      <a class="zoomin" id="zoomin" href="#" title="Zoom in: watch this part in the full episode" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Zoom in</span></a>
+      <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
+      <div class="hint" id="hint">click to continue →</div>
+      <p class="narr" id="narr" aria-hidden="true"></p>
+    </div>
+    <div class="below">
+      <div class="cap">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h2 id="title"></h2>
+        <p class="sr" id="narrFull" aria-live="polite"></p>
+      </div>
+      <div class="ctrl">
+        <button id="prev" type="button" aria-label="Previous sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
+        <button id="next" type="button" aria-label="Next sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="snd" type="button" aria-label="Sound on" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button id="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="count" id="count"></span>
+      </div>
+      <p class="rotate">Turn your phone sideways for a bigger stage. Swipe or tap to step.</p>
+      <p class="keys"><kbd>→</kbd> or click: next sentence &nbsp;·&nbsp; <kbd>←</kbd> back &nbsp;·&nbsp; <kbd>P</kbd> play or pause &nbsp;·&nbsp; <kbd>M</kbd> sound on or off &nbsp;·&nbsp; <kbd>C</kbd> subtitles on or off &nbsp;·&nbsp; <kbd>F</kbd> full screen</p>
+    </div>
+  </section>
+  <div class="after">
+    <footer class="foot">
+      <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
+      <a href="../../">Infra 201</a>
+    </footer>
   </div>
 </main>
 <script>
 "use strict";
-
 /* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
    s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
    m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
@@ -513,12 +524,15 @@ function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large fil
 function pointer(x, y) { // mouse cursor, tip at (x, y)
   return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
 }
-
-const UI = {"home": "← Infra 201", "play": "Play", "pause": "Pause", "prev": "Previous frame", "next": "Next frame", "full": "Watch the full episode →", "kind": "Quick version", "of": "of"};
-const SPEC = {"chapters": [{"label": "PCIe, NVLink, RDMA", "href": "../../episodes/interconnects-pcie-nvlink-rdma/", "frames": [{"scene": "cluster", "step": 2, "title": "Eight GPUs must sum their gradients", "say": "Two nodes of four GPUs each hold 2 GB of gradients. Before the optimizer step they all-reduce them, and that moves data over every kind of link in the cluster."}, {"scene": "pcie", "step": 2, "title": "PCIe joins the CPU to the GPUs and network cards", "say": "PCIe Gen5 x16 carries about 64 GB/s each way. With no other link, GPU-to-GPU data goes over PCIe too, through a shared switch or up through the CPU."}, {"scene": "nvlink", "step": 2, "title": "NVLink joins GPUs directly, inside the node", "say": "In the H100 generation NVLink gives each GPU about 450 GB/s each way, roughly 7× PCIe. But it ends at the edge of the node or NVLink domain."}, {"scene": "gdr", "step": 2, "title": "Between nodes: RDMA, with GPUDirect", "say": "A 400 Gb/s RDMA card moves about 50 GB/s and writes straight into the other node's memory; GPUDirect RDMA reads and writes GPU memory without copies through the host."}, {"scene": "ring", "step": 3, "title": "A ring all-reduce loads every link at once", "say": "Each GPU sends 2(n−1)/n of its data: 3.5 GB here, over every link of the ring at the same time. So the time is set by the slowest link."}, {"scene": "path", "step": 2, "title": "The network is the slowest hop", "say": "Laid on the hardware, the rings cross the network: 35 ms through the nodes' network cards, against 7.8 ms for the NVLink hops."}, {"scene": "measure", "step": 2, "title": "Measure against that link's peak", "say": "Map the path with nvidia-smi topo -m, then compare NCCL's bus bandwidth with the bottleneck link: 81 GB/s is 81% of the 100 GB/s two cards give each node."}, {"scene": "takeaways", "step": 2, "title": "The bottleneck is the slowest link for its bytes", "say": "Each link connects a different pair, and the slowest one for the bytes it carries sets the pace. Those limits are also what a serving system sizes its parallelism around."}]}, {"label": "Sizing prefill and decode", "href": "../../episodes/pd-disaggregation-parallelism/", "frames": [{"scene": "pools", "step": 3, "title": "One model, two pools of GPUs", "say": "A service runs prefill and decode on separate pools. The illustrative example: 140 GB of BF16 weights, 0.25 MB of KV cache per token, and 80 GB GPUs, eight to a node."}, {"scene": "bound", "step": 2, "title": "Prefill is compute-bound, decode memory-bound", "say": "Prefill does 3,000 FLOPs per byte of weights read, far past the GPU's balance point of 333. Decode with one sequence does 1, so it waits on memory."}, {"scene": "batch", "step": 2, "title": "Decode needs a big batch, and memory caps it", "say": "A larger batch moves decode toward the balance point, but each sequence's KV cache is 1 GB, and on one 80 GB GPU the weights alone don't fit."}, {"scene": "fit", "step": 2, "title": "Fit first: tensor parallelism splits the weights", "say": "TP2 leaves 10 GB per GPU for KV cache, TP8 leaves 62.5 GB. But TP all-reduces twice per layer, so it stays inside a node's fast links."}, {"scene": "prefill", "step": 2, "title": "Prefill: the smallest TP that meets the target", "say": "Against a 500 ms first-token target, TP2 serves a prompt in 230 ms at the lowest GPU time, 0.46 GPU-seconds; prefill adds data-parallel copies for throughput."}, {"scene": "decode", "step": 3, "title": "Decode: a TP that leaves room for a big batch", "say": "With the cache full, TP8 holds 500 sequences and makes 39% more tokens per GPU than TP4, within the per-token target. Here decode takes the larger TP."}, {"scene": "experts", "step": 3, "title": "With experts, decode spreads them wide", "say": "With 256 experts and 8 used per token, a decode instance gives each expert only about 16 tokens per step. So attention runs data-parallel and the experts spread over many GPUs."}, {"scene": "takeaways", "step": 2, "title": "Fit first, then size each pool from its bottleneck", "say": "Make it fit, size prefill and decode each from its own bottleneck and target, then let data-parallel copies and pool sizes follow the traffic. Once it runs, steps can still be slow, and the next chapter asks why."}]}, {"label": "Which parallelism is slow", "href": "../../episodes/tp-vs-ep-imbalance/", "frames": [{"scene": "wait", "step": 2, "title": "A collective waits for the slowest GPU", "say": "When one GPU finishes late, the others wait inside the collective. The late GPU shows the least waiting: 1.5 ms, against 4.5 ms on GPU 0."}, {"scene": "tp-straggler", "step": 2, "title": "With equal work, a late GPU is a slow GPU", "say": "Tensor parallelism gives every GPU the same work. GPU 2 at 80% speed takes 12.5 ms against 10, from a lowered clock, a failing part or a busy host CPU."}, {"scene": "ep-imbalance", "step": 2, "title": "In expert parallelism, time follows the tokens", "say": "Each GPU computes as many tokens as the router sends it. GPU 1 received 1,400 against an even share of 1,000, and its 14 ms grew with them."}, {"scene": "compare", "step": 2, "title": "One lag stays put, the other moves", "say": "Over four steps, the tensor-parallel lag stays on GPU 2. The expert-parallel lag moves from GPU 1 to 3 to 0 to 2, always to the GPU with the most tokens."}, {"scene": "per-token", "step": 3, "title": "Time per token separates them", "say": "A popular expert can keep one GPU late every step too, so which GPU is late isn't enough. Plot time against tokens: routing stays on one line, a slow GPU sits 25% above it."}, {"scene": "fix-gpu", "step": 3, "title": "A slow GPU is fixed on the GPU", "say": "Check its clocks and why the driver lowered them, its heat and power, its ECC and Xid errors, and its links; then drain or replace it."}, {"scene": "fix-routing", "step": 3, "title": "Routing is fixed in the router or the placement", "say": "A balancing loss or routing bias, a capacity factor of 1.25, and in serving, copying the popular expert to another GPU (as EPLB does) bring the GPUs to 1,000 and 1,050 tokens."}, {"scene": "answer", "step": 2, "title": "Time that follows the tokens is routing", "say": "More tokens at the same time per token is routing; the same work in more time is a slow GPU. Record compute, wait and tokens for every GPU at every step, and divide time by tokens."}]}, {"label": "Ragged sharding", "href": "../../episodes/ragged-sharding/", "frames": [{"scene": "batched", "step": 2, "title": "FSDP gathers a whole group of weights in one call", "say": "A collective on a few hundred kilobytes is mostly launch and latency, so FSDP batches a module's weights. One call takes one contiguous input, so each GPU first copies its three shards into one buffer: 7 rows here."}, {"scene": "permute", "step": 2, "title": "The gathered buffer comes back ordered by rank", "say": "An all-gather concatenates the four buffers in rank order, so W1's rows sit 7 apart with W2's and W3's in between. A second copy reads all 28 rows back into three contiguous weights."}, {"scene": "cost", "step": 1, "title": "The two copies move 4.5× the group's weights a step", "say": "Call the group's weights P. The copy-in moves 0.5 × P, the copy-out 2 × P, and the backward pass lays the gradients back into rank order for another 2 × P — all on the critical path."}, {"scene": "flat", "step": 2, "title": "Sharding one flat buffer needs no copy, but cuts anywhere", "say": "FSDP's first version laid the weights end to end and cut that buffer into four equal pieces. Nothing to copy — but rank 0's piece ends in the middle of W1."}, {"scene": "block", "step": 2, "title": "An equal cut lands inside a quantization block", "say": "Quantize before the all-gather and it carries a quarter of the bytes, but each GPU has to scale its own piece. With blocks of 4 rows, the cuts at 7, 14 and 21 split 3 of the 7 blocks."}, {"scene": "ragged", "step": 1, "title": "Unequal pieces put every cut on a block boundary", "say": "Move the cuts to rows 8, 16 and 24 and give the ranks 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split. That is RaggedShard."}, {"scene": "answer", "step": 2, "title": "The cuts have to fall where the layout needs them", "say": "Zero copy and a block-local scale want the same thing: contiguous pieces whose cut points you choose. What is still open in PyTorch is what a placement naming memory does to every operator's sharding rule."}]}]};
-const SCENES_BY = [
-(() => {
 /* ---------- the story ---------- */
+/* generated by scripts/topic.py from sources/topics/parallelism-communication.json: edit the spec, not this page */
+const ACTS = ["PCIe, NVLink, RDMA", "Sizing prefill and decode", "Which parallelism is slow", "Ragged sharding"];
+const RAIL = ["PCIe, NVLink, RDMA", "Sizing prefill and decode", "Which parallelism is slow", "Ragged sharding"];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+const SRC = [
+/* interconnects-pcie-nvlink-rdma */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["Three links in one cluster", "What an all-reduce costs", "Finding it on a real system", "The answer"];
 const RAIL = ["Links", "Cost", "Measure", "Answer"];
@@ -657,14 +671,14 @@ function gauge(o = {}) {
 }
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+scene( {
+  id: "start", act : 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
   steps: [
     "This episode asks two questions. A GPU cluster moves data over PCIe, over NVLink and over an RDMA network. What does each of them connect, and which one limits how fast the data moves? To answer, we follow one transfer through a small cluster."
   ],
@@ -680,8 +694,8 @@ scene({
 });
 
 /* 1 · the running example */
-scene({
-  id: "cluster", act: 0, title: "Eight GPUs in two nodes must sum their gradients",
+scene( {
+  id: "cluster", act : 0, title: "Eight GPUs in two nodes must sum their gradients",
   steps: [
     "Here is the cluster: two nodes, A and B, with four GPUs each. The eight GPUs train one model together, each on its own share of the batch.",
     "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16: that is 2 GB of gradients on every GPU.",
@@ -701,8 +715,8 @@ scene({
 });
 
 /* 2 · PCIe */
-scene({
-  cont: true, id: "pcie", act: 0, title: "PCIe connects the CPU to the GPUs and network cards",
+scene( {
+  cont: true, id: "pcie", act : 0, title: "PCIe connects the CPU to the GPUs and network cards",
   steps: [
     "Start with what connects the parts of one node: PCIe. The CPU sits at the top, next to its memory, and through PCIe switches it reaches the four GPUs and two network cards.",
     "A PCIe Gen5 link sixteen lanes wide carries about 64 GB/s in each direction. It is the general-purpose bus: the CPU loads data and launches work over it.",
@@ -719,8 +733,8 @@ scene({
 });
 
 /* 3 · NVLink */
-scene({
-  cont: true, id: "nvlink", act: 0, title: "NVLink joins the GPUs directly, at about 7× the bandwidth of PCIe",
+scene( {
+  cont: true, id: "nvlink", act : 0, title: "NVLink joins the GPUs directly, at about 7× the bandwidth of PCIe",
   steps: [
     "GPUs exchange far more data than that, so they get links of their own. NVLink connects each GPU to an NVSwitch, which joins every GPU in the node to every other. GPU 1 now reaches GPU 2 without going near the CPU.",
     "On the H100 generation, each GPU has eighteen NVLink links of 25 GB/s each way: 450 GB/s in each direction, about 7 times a PCIe Gen5 link.",
@@ -738,8 +752,8 @@ scene({
 });
 
 /* 4 · RDMA */
-scene({
-  cont: true, id: "rdma", act: 0, title: "RDMA lets a network card write straight into another node's memory",
+scene( {
+  cont: true, id: "rdma", act : 0, title: "RDMA lets a network card write straight into another node's memory",
   steps: [
     "To leave the node, data goes through a network card. Each card here runs at 400 Gb/s, which is 50 GB/s in each direction, and the cards of both nodes plug into one network switch.",
     "These cards use RDMA. In ordinary networking, the receiving CPU copies each message out of kernel buffers. With RDMA, the card writes the data straight into memory the application registered, and the remote CPU does no work for it.",
@@ -756,8 +770,8 @@ scene({
 });
 
 /* 5 · GPUDirect RDMA */
-scene({
-  cont: true, id: "gdr", act: 0, title: "GPUDirect RDMA skips the copies through host memory",
+scene( {
+  cont: true, id: "gdr", act : 0, title: "GPUDirect RDMA skips the copies through host memory",
   steps: [
     "But the gradients live in GPU memory, not host memory. Without help, each transfer is first copied from the GPU into host memory, sent from there, and copied again into the GPU on the other side.",
     "GPUDirect RDMA removes both copies. The network card reads GPU memory directly over PCIe, through the switch they share, and the card on the far side writes straight into the GPU.",
@@ -777,8 +791,8 @@ scene({
 /* 6 · the ring all-reduce */
 const RX = i => 56 + i * 136, RY = 250;
 const sumAt = (i, j) => ((i - (j - 2)) % NG + NG) % NG;    // hops from where chunk j is finished to GPU i
-scene({
-  cont: true, id: "ring", act: 1, title: "A ring all-reduce sends 2(n−1)/n of the data over every link",
+scene( {
+  cont: true, id: "ring", act : 1, title: "A ring all-reduce sends 2(n−1)/n of the data over every link",
   steps: [
     "Now the all-reduce itself. The common algorithm is a ring: the eight GPUs pass data around a loop, and each one cuts its 2 GB into eight chunks of 250 MB.",
     "At each step, every GPU sends one chunk to the next, which adds in its own copy. After seven steps, each GPU holds one chunk that is fully summed.",
@@ -811,8 +825,8 @@ scene({
 });
 
 /* 7 · the time over each link */
-scene({
-  cont: true, id: "times", act: 1, title: "Over NVLink it takes 7.8 ms; through one network card, 70",
+scene( {
+  cont: true, id: "times", act : 1, title: "Over NVLink it takes 7.8 ms; through one network card, 70",
   steps: [
     "Put each link's bandwidth into that. If every hop of the ring ran over NVLink, the all-reduce would take 7.8 ms.",
     "Over PCIe Gen5, it would take about 55 ms, and through a single 400 Gb/s card, 70. These are peak rates; real transfers reach only part of them."
@@ -833,8 +847,8 @@ scene({
 });
 
 /* 8 · the ring on the cluster */
-scene({
-  cont: true, id: "path", act: 1, title: "The ring runs at the pace of its slowest hop: the network",
+scene( {
+  cont: true, id: "path", act : 1, title: "The ring runs at the pace of its slowest hop: the network",
   steps: [
     "Our ring isn't made of one kind of link. Laid on the cluster, six of its hops run over NVLink, and two cross the network, going over PCIe to a network card and back.",
     "A ring moves at the pace of its slowest hop. With one card carrying each crossing, that is 70 ms, while the NVLink hops alone would finish in 7.8.",
@@ -854,8 +868,8 @@ scene({
 });
 
 /* 9 · measure */
-scene({
-  cont: true, id: "measure", act: 2, title: "Map the path, then measure against that link's peak",
+scene( {
+  cont: true, id: "measure", act : 2, title: "Map the path, then measure against that link's peak",
   steps: [
     "That was arithmetic with peak rates. On a real cluster, first map the path. nvidia-smi topo -m shows how each GPU and card connect: NV for NVLink, PIX or PXB through PCIe switches, PHB or NODE through a CPU, and SYS across CPU sockets.",
     "Then measure. NCCL's tests report a bus bandwidth: the size over the time, scaled by the ring's factor, 1.75 here. That makes it directly comparable with the peak of the bottleneck link.",
@@ -873,8 +887,8 @@ scene({
 });
 
 /* 10 · when it is far below peak */
-scene({
-  cont: true, id: "gap", act: 2, title: "Far below peak? Check the message size, the path, and the overlap",
+scene( {
+  cont: true, id: "gap", act : 2, title: "Far below peak? Check the message size, the path, and the overlap",
   steps: [
     "When the number is far below peak, check the message size first. Every ring step also pays a fixed latency of a few microseconds; say 5 µs. For a 1 MB all-reduce, fourteen steps cost 70 µs against 17.5 µs for the bytes, so the link reaches only 20% of its peak.",
     "Then check the path. With NCCL_DEBUG set to INFO, NCCL's log shows GDRDMA on connections that use GPUDirect RDMA. And topo -m shows SYS when a GPU and its card sit on different CPU sockets, so the traffic crosses the link between them.",
@@ -915,8 +929,8 @@ scene({
 });
 
 /* 11 · the answer */
-scene({
-  id: "takeaways", act: 3, title: "Each connects a different pair; the bottleneck is the slowest link for its bytes",
+scene( {
+  id: "takeaways", act : 3, title: "Each connects a different pair; the bottleneck is the slowest link for its bytes",
   steps: [
     "So, back to the questions. PCIe connects the CPU to the GPUs and network cards. NVLink connects GPUs to each other. And the RDMA network connects nodes, with GPUDirect letting a card reach GPU memory directly.",
     "The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it. In this cluster, that is the network: 35 ms, against 7.8 on NVLink.",
@@ -941,8 +955,8 @@ scene({
 
 return SCENES;
 })(),
-(() => {
-/* ---------- the story ---------- */
+/* pd-disaggregation-parallelism */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["Two phases, two bottlenecks", "Fit first", "The prefill pool", "The decode pool", "Sizing the pools", "The answer"];
 const RAIL = ["Phases", "Fit", "Prefill", "Decode", "Size", "Answer"];
@@ -1124,14 +1138,14 @@ function decGlyph(x, y, o = {}) {
 const DIF = [DI[0] - 4, DI[1] - 4, instW(DEC_TP) + 8, 72];
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
+scene( {
+  id: "start", act : 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
   steps: [
     "A disaggregated LLM service runs prefill and decode on separate pools of GPUs. This episode asks one question: how do you choose the tensor, data and expert parallel sizes for each pool? To answer it, we follow one model through both pools."
   ],
@@ -1147,8 +1161,8 @@ scene({
 });
 
 /* 1 · the running example */
-scene({
-  id: "pools", act: 0, title: "One model, served by two pools of GPUs",
+scene( {
+  id: "pools", act : 0, title: "One model, served by two pools of GPUs",
   steps: [
     "Take one model, served by two pools of GPUs. The prefill pool reads the whole prompt in one pass, builds its KV cache, the keys and values of every prompt token, and produces the first output token. The decode pool takes that cache over and writes the rest of the answer, one token at a time.",
     "Each pool has its own latency target. Prefill sets the time to first token. Decode sets the time per output token after that. Because the pools are separate, each one can be split across GPUs in its own way.",
@@ -1173,8 +1187,8 @@ scene({
 });
 
 /* 2 · compute-bound and memory-bound */
-scene({
-  cont: true, id: "bound", act: 0, title: "Prefill is limited by compute, decode by memory bandwidth",
+scene( {
+  cont: true, id: "bound", act : 0, title: "Prefill is limited by compute, decode by memory bandwidth",
   steps: [
     "The two pools read the same weights, but do very different amounts of work with them. A BF16 weight is 2 bytes and does 2 FLOPs per token, so each byte read does one FLOP for every token that uses it. The GPU can do 333 FLOPs in the time it reads one byte.",
     "Prefill uses each weight for all 3,000 prompt tokens: 3,000 FLOPs per byte, far past that balance point. So compute sets its time: 0.42 GPU-seconds per prompt, at full speed.",
@@ -1196,8 +1210,8 @@ scene({
 });
 
 /* 3 · decode needs a batch, and the KV cache caps it */
-scene({
-  cont: true, id: "batch", act: 0, title: "Decode needs a large batch, and the KV cache caps it",
+scene( {
+  cont: true, id: "batch", act : 0, title: "Decode needs a large batch, and the KV cache caps it",
   steps: [
     "So decode runs many sequences in one batch. One read of the weights then serves them all: each sequence added is one more token per step, without reading the weights again. Up to about 333 sequences, the compute keeps up.",
     "But each sequence brings its own KV cache. It stays in memory, and every step reads it again. At its full length of 4,000 tokens, that is 1 GB per sequence.",
@@ -1216,8 +1230,8 @@ scene({
 });
 
 /* 4 · fit first: tensor parallelism */
-scene({
-  cont: true, id: "fit", act: 1, title: "Fit first: tensor parallelism splits the weights and the KV cache",
+scene( {
+  cont: true, id: "fit", act : 1, title: "Fit first: tensor parallelism splits the weights and the KV cache",
   steps: [
     "So for both pools, the first step is to make the model fit. Tensor parallelism splits every weight matrix across a group of GPUs. At TP4, each GPU holds a quarter of every matrix, and a quarter of every sequence's KV cache: its share of the attention heads.",
     "Here is the memory per GPU, leaving aside the few GB that activations and the runtime need. At TP2, each GPU holds 70 GB of weights and has 10 GB left. At TP4, 35 GB of weights leave 45 GB, and at TP8, 17.5 GB leave 62.5.",
@@ -1247,8 +1261,8 @@ scene({
 });
 
 /* 5 · prefill: the smallest TP that meets the target */
-scene({
-  cont: true, id: "prefill", act: 2, title: "Prefill: the smallest TP that meets the first-token target",
+scene( {
+  cont: true, id: "prefill", act : 2, title: "Prefill: the smallest TP that meets the first-token target",
   steps: [
     "Now the prefill pool. Every size from TP2 up fits, since a prompt's KV cache is small, so the choice is about speed. More GPUs split the compute: a 3,000-token prompt takes 210 ms at TP2, 105 at TP4 and 53 at TP8, at full speed.",
     "But TP splits the compute, not the all-reduce: each GPU still exchanges at least the whole activation, twice per layer. Unless that is overlapped with compute, it adds 20, 29 and 34 ms. So each step up in TP buys less time and costs more GPU time per prompt: 0.46, 0.54, then 0.70 GPU-seconds.",
@@ -1267,8 +1281,8 @@ scene({
 });
 
 /* 6 · long prompts */
-scene({
-  cont: true, id: "longprompt", act: 2, title: "Long prompts push prefill TP up, then context parallelism",
+scene( {
+  cont: true, id: "longprompt", act : 2, title: "Long prompts push prefill TP up, then context parallelism",
   steps: [
     "Long prompts change that. A 30,000-token prompt needs at least ten times the compute: 2.1 seconds at TP2, and 0.53 even at TP8, over the 500 ms target before any all-reduce. And attention's cost grows with the square of the length.",
     "So the longest prompts you must serve set the prefill TP, up to the eight GPUs of a node. Past that, context parallelism splits the prompt's tokens across GPUs, even across nodes. Each GPU works on its own chunk of tokens, and for attention only keys and values pass around a ring: little traffic next to the compute of a long prompt."
@@ -1304,8 +1318,8 @@ scene({
 });
 
 /* 7 · decode: room for the batch */
-scene({
-  cont: true, id: "decode", act: 3, title: "Decode: a TP that leaves room for a large batch",
+scene( {
+  cont: true, id: "decode", act : 3, title: "Decode: a TP that leaves room for a large batch",
   steps: [
     "Now the decode pool, where memory decides. Back to the memory per GPU: what is left after the weights holds the batch's KV cache, 1 GB per sequence.",
     "TP2 leaves room for only 20 sequences per instance, 10 per GPU. TP4 holds 180 sequences, 45 per GPU, and TP8 holds 500, 62.5 per GPU.",
@@ -1331,8 +1345,8 @@ scene({
 });
 
 /* 8 · experts: pool many GPUs' batches */
-scene({
-  cont: true, id: "experts", act: 3, title: "With experts, decode spreads them across many GPUs",
+scene( {
+  cont: true, id: "experts", act : 3, title: "With experts, decode spreads them across many GPUs",
   steps: [
     "Now take that decode instance of 500 sequences to a mixture-of-experts model. Say each feed-forward layer were 256 experts, with 8 used per token. Then each expert sees one token in 32: only about 16 tokens per step.",
     "An expert's weights are used well only near the balance point of 333 tokens per read. That takes about 10,700 tokens in every step: at TP8's 62.5 sequences per GPU, about 170 GPUs' worth. So attention runs data-parallel, each GPU with its own sequences and KV cache, and the experts are spread across all of them: expert parallelism.",
@@ -1373,8 +1387,8 @@ scene({
 });
 
 /* 9 · how many of each */
-scene({
-  cont: true, id: "ratio", act: 4, title: "The pool sizes follow the lengths and the request rate",
+scene( {
+  cont: true, id: "ratio", act : 4, title: "The pool sizes follow the lengths and the request rate",
   steps: [
     "Back to our dense model, and one last question: how many instances of each? A TP2 prefill instance takes 230 ms per prompt: about 4.4 prompts per second. A TP8 decode instance holds 500 sequences for 1,000 steps of 32 ms: about 15 requests per second.",
     "Say 50 requests arrive per second. At full load that is 23 GPUs of prefill and 26 of decode, plus headroom, since prompts that wait in a queue add to the time to first token. Longer prompts shift GPUs toward prefill, longer answers toward decode.",
@@ -1408,8 +1422,8 @@ scene({
 });
 
 /* 10 · the answer */
-scene({
-  id: "takeaways", act: 5, title: "Choose each pool from its own bottleneck and its own target",
+scene( {
+  id: "takeaways", act : 5, title: "Choose each pool from its own bottleneck and its own target",
   steps: [
     "So, back to the question. Decide each pool separately, from its own bottleneck and its own latency target. First make it fit: weights plus KV cache set the smallest tensor- or expert-parallel size, and tensor parallelism stays inside a node.",
     "Then prefill, limited by compute, takes the smallest TP that meets the time to first token, more for long prompts, and context parallelism past a node. Decode, limited by memory, takes a TP that leaves room for a large batch, and for experts, a wide expert-parallel group with data-parallel attention.",
@@ -1470,8 +1484,8 @@ scene({
 
 return SCENES;
 })(),
-(() => {
-/* ---------- the story ---------- */
+/* tp-vs-ep-imbalance */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["Waiting at a collective", "Tensor parallelism", "Expert parallelism", "Telling them apart", "Fixing each one", "The answer"];
 const RAIL = ["Waiting", "Tensor", "Expert", "Tell apart", "Fix", "Answer"];
@@ -1689,14 +1703,14 @@ const seg = (g, base, n, label, sub, k, o = {}) => B(COLX[g], segY(base, n), CW,
 const colTot = (g, n, o = {}) => T(COLX[g] + CW / 2, segY(0, n) - 12, String(n), { a: "middle", size: 22, w: 700, ...o });
 
 /* Every scene keeps exactly this shape: the voice and Chinese build scripts find scenes by it.
-     id: "x", act: N, title: "...",
+     id: "x", act : N, title: "...",
      steps: [ one narration string per step ],
      svg() { ... }
    cont: true goes before id, on the same line: the scene opens on the last one's picture.            */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+scene( {
+  id: "start", act : 0, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
   steps: [
     "This episode asks one question. A step of a training or inference job is slow, and the trace shows one GPU finishing late while the others wait. The model uses both tensor parallelism and expert parallelism. Which one is unbalanced, and how can you tell from measurements?"
   ],
@@ -1712,8 +1726,8 @@ scene({
 });
 
 /* 1 · a collective waits for the last GPU */
-scene({
-  id: "wait", act: 0, title: "A collective waits for the slowest GPU",
+scene( {
+  id: "wait", act : 0, title: "A collective waits for the slowest GPU",
   steps: [
     "Start with what every parallel step has in common. Each GPU computes its share, then all of them meet in a collective, such as an all-reduce or an all-to-all. Here four GPUs finish computing after 9.5, 11, 12.5 and 10 milliseconds.",
     "A collective can't finish until every GPU has joined it. So the GPUs that finish early sit inside it, waiting for GPU 2.",
@@ -1733,8 +1747,8 @@ scene({
 });
 
 /* 2 · tensor parallelism: equal work by construction */
-scene({
-  cont: true, id: "tp", act: 1, title: "Tensor parallelism gives every GPU the same work",
+scene( {
+  cont: true, id: "tp", act : 1, title: "Tensor parallelism gives every GPU the same work",
   steps: [
     "Which GPU is late, and why, depends on how the work was split. Tensor parallelism splits each weight matrix of a layer into slices, one per GPU: here, four quarters.",
     "Every GPU gets the same tokens and multiplies them by its own slice. The shapes are the same on every GPU, so the work is equal by construction.",
@@ -1749,8 +1763,8 @@ scene({
 });
 
 /* 3 · a tensor-parallel straggler */
-scene({
-  cont: true, id: "tp-straggler", act: 1, title: "With equal work, a late GPU is a slow GPU",
+scene( {
+  cont: true, id: "tp-straggler", act : 1, title: "With equal work, a late GPU is a slow GPU",
   steps: [
     "Put four tensor-parallel GPUs on that timeline. This step has 4000 tokens, and a healthy GPU needs 10 milliseconds for its share. Say GPU 2 runs at 80 percent of the others' speed: it needs 12.5.",
     "The other three wait 2.5 milliseconds in the all-reduce. The work is the same on every GPU, so the data can't be the cause. The cause is GPU 2 itself.",
@@ -1771,8 +1785,8 @@ scene({
 });
 
 /* 4 · expert parallelism: tokens go to their experts */
-scene({
-  cont: true, id: "ep", act: 2, title: "Expert parallelism sends each token to its expert's GPU",
+scene( {
+  cont: true, id: "ep", act : 2, title: "Expert parallelism sends each token to its expert's GPU",
   steps: [
     "Now the same four GPUs run a mixture-of-experts layer with expert parallelism. Each GPU holds two of the eight experts, and starts with its own 1000 tokens.",
     "A router picks an expert for each token, shown here by the color of the GPU that holds it. In this example each token goes to one expert; many models send each token to several, and then each copy counts.",
@@ -1794,8 +1808,8 @@ scene({
 });
 
 /* 5 · expert-parallel imbalance: time follows tokens */
-scene({
-  cont: true, id: "ep-imbalance", act: 2, title: "In expert parallelism, compute time follows the token count",
+scene( {
+  cont: true, id: "ep-imbalance", act : 2, title: "In expert parallelism, compute time follows the token count",
   steps: [
     "Put these four on the same timeline. All four run at the same speed, 10 milliseconds per 1000 tokens, so their compute times are 9, 14, 10 and 7 milliseconds.",
     "After the experts run, a second all-to-all sends the results back, and it can't finish until GPU 1 is done. So the other three wait in it, GPU 3 for 7 milliseconds.",
@@ -1815,8 +1829,8 @@ scene({
 });
 
 /* 6 · four steps of each group */
-scene({
-  cont: true, id: "compare", act: 3, title: "Over several steps, one lag stays on a GPU and the other moves with the tokens",
+scene( {
+  cont: true, id: "compare", act : 3, title: "Over several steps, one lag stays on a GPU and the other moves with the tokens",
   steps: [
     "One step can't tell these two cases apart, so record several. For each GPU and each step, record three numbers: compute time, time waiting in the collective, and tokens received. Here are four steps of each group.",
     "Mark the late GPU in each step. In the tensor-parallel group it is GPU 2 every time, though every step has a different batch.",
@@ -1839,8 +1853,8 @@ scene({
 });
 
 /* 7 · time per token */
-scene({
-  cont: true, id: "per-token", act: 3, title: "Time per token separates routing from a slow GPU",
+scene( {
+  cont: true, id: "per-token", act : 3, title: "Time per token separates routing from a slow GPU",
   steps: [
     "But which GPU is late is not proof. Some experts stay popular over many steps, which is why expert load balancers can plan from past counts. Say expert 5, on GPU 2, is popular in every batch: now GPU 2 is late in every step of both groups.",
     "So compare each GPU's compute time with the tokens it processed, one point per GPU per step.",
@@ -1862,8 +1876,8 @@ scene({
 });
 
 /* 8 · fixing a slow GPU */
-scene({
-  cont: true, id: "fix-gpu", act: 4, title: "A slow GPU is fixed on the GPU, not in the router",
+scene( {
+  cont: true, id: "fix-gpu", act : 4, title: "A slow GPU is fixed on the GPU, not in the router",
   steps: [
     "That is the hardware case, and moving tokens won't fix it: GPU 2 already has the same work as the others. The fix is to find out why that one GPU is slow.",
     "Check its clocks, and the reasons the driver reports for lowering them, such as a thermal slowdown or a power cap. Check its temperature and power draw.",
@@ -1882,8 +1896,8 @@ scene({
 });
 
 /* 9 · fixing routing imbalance */
-scene({
-  cont: true, id: "fix-routing", act: 4, title: "Routing imbalance is fixed in the router or the placement",
+scene( {
+  cont: true, id: "fix-routing", act : 4, title: "Routing imbalance is fixed in the router or the placement",
   steps: [
     "In the routing case the GPUs are fine, so the fix is to change where the tokens go. Here is one step's count for each of the eight experts, stacked by GPU. Expert 5 got 800 tokens, so GPU 2 has 1400, against an even share of 1000.",
     "During training, the usual fix is an auxiliary load-balancing loss that teaches the router to spread tokens out. The Switch Transformer's version is smallest when every expert gets an equal share of the tokens and of the router's probability. DeepSeek-V3 relies mainly on a routing bias for each expert instead, nudged up or down, and keeps only a very small auxiliary loss.",
@@ -1933,8 +1947,8 @@ scene({
 });
 
 /* 10 · the answer */
-scene({
-  id: "answer", act: 5, title: "Time that follows the tokens is routing; a GPU slow at equal work is hardware",
+scene( {
+  id: "answer", act : 5, title: "Time that follows the tokens is routing; a GPU slow at equal work is hardware",
   steps: [
     "So, back to the question. If the late GPU is the one with the most tokens, and every GPU spends the same time per token, expert parallelism is unbalanced: fix the routing or the placement.",
     "If the late GPU is slower at the same work, it is a slow GPU. Tensor parallelism shows this most plainly, because its work is equal by construction; a slow GPU in an expert-parallel group also sits above the line.",
@@ -1998,8 +2012,8 @@ scene({
 
 return SCENES;
 })(),
-(() => {
-/* ---------- the story ---------- */
+/* ragged-sharding */ (() => {
+
 /* Acts group scenes on the rail. RAIL holds the short names shown above the stage. */
 const ACTS = ["The question", "Sharding a group of weights", "Where the copies come from", "The other layout", "RaggedShard", "The answer"];
 const RAIL = ["Question", "Shard", "Copies", "Flat", "Ragged", "Answer"];
@@ -2109,25 +2123,25 @@ const apart = (o = {}) => AR(bx(CH[0]) + 6, BARY + CELL + 66, bx(LOC) - 8, BARY 
 const copyOut = (o = {}) => B(876, 500, 250, 54, "copy-out", { k: "orange", size: 22, ...o });
 
 /* the traffic bars of scene cost */
-const LX = 120, BX0 = 430, SC = 250, TY = [322, 374, 426, 484];
+const LX = 120, BX0 = 430, SC = 250, TY = [300, 352, 404, 462];
 const tbar = (i, v, k, label, sub, o = {}) =>
   T(LX, TY[i] + 8, label, { size: 20, w: 600, ...o }) + T(LX, TY[i] + 32, sub, { size: 16, col: "ink3", ...o }) +
   B(BX0, TY[i] - 16, v * SC, 36, "", { k, r: 5, ...o }) +
   T(BX0 + v * SC + 14, TY[i] + 8, nf(v) + " × P", { size: 19, w: 700, col: k === "solid-ink" ? "ink2" : "orange-ink", ...o });
 const traffic = (o = i => ({})) =>
-  T(LX, 282, "bytes moved around one all-gather", { f: "disp", size: 26, w: 700, ...o(0) }) +
+  T(LX, 268, "bytes moved around one all-gather", { f: "disp", size: 26, w: 700, ...o(0) }) +
   tbar(0, CIN, "orange", "copy-in", "shards into one buffer", o(1)) +
   tbar(1, NET, "solid-ink", "all-gather", "over the network", o(2)) +
   tbar(2, COUT, "orange", "copy-out", "buffer into three weights", o(3)) +
   tbar(3, BWD, "orange", "backward", "weights back into rank order", o(4)) +
-  T(LX, 536, "every group, every step: " + nf(MEM) + " × P through memory", { f: "disp", size: 25, w: 700, col: "orange-ink", ...o(5) });
+  T(LX, 528, "every group, every step: " + nf(MEM) + " × P through memory", { f: "disp", size: 25, w: 700, col: "orange-ink", ...o(5) });
 
 /* the zoomed split block of scene bits */
 const ZX = 124, ZY = 276, ZW = 226, ZH = 28, ZP = 33;
 const zoomLink = (o = {}) => L(bx(SPLITB[0] * BLK) - 1, BARY + CELL + 2, ZX, ZY - 2, { col: "ink3", sw: 1.5, dash: true, ...o }) +
   L(bx(SPLITB[0] * BLK + BLK) - 1, BARY + CELL + 2, ZX + ZW, ZY - 2, { col: "ink3", sw: 1.5, dash: true, ...o });
 const zoomBlock = (o = i => ({})) =>
-  T(ZX, ZY - 22, "one block · " + BLK + " rows", { size: 19, w: 600, col: "amber-ink", ...o(0) }) +
+  T(ZX, ZY - 10, "one block · " + BLK + " rows", { size: 19, w: 600, col: "amber-ink", ...o(0) }) +
   Array.from({ length: BLK }, (_, i) => B(ZX, ZY + i * ZP, ZW, ZH, "", { k: "amber", r: 5, ...o(i + 1) })).join("") +
   Array.from({ length: BLK }, (_, i) => T(ZX + ZW + 16, ZY + i * ZP + 20, nf1(RMAX[i]), { f: "mono", size: 19, w: 700, col: "ink2", ...o(i + 1) })).join("") +
   L(ZX - 18, ZY + KEEP * ZP - 3, ZX + ZW + 62, ZY + KEEP * ZP - 3, { col: "red", sw: 3, ...o(5) }) +
@@ -2172,8 +2186,8 @@ const raggedEnd = () => blockHdr() + cutLines(RCUT) + rankTags(RCUT) + raggedNot
    cont: true goes before id, on the same line: the scene opens on the last one's picture. */
 
 /* 0 · the question */
-scene({
-  id: "start", act: 0, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
+scene( {
+  id: "start", act : 0, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
   steps: [
     "This episode asks one question. FSDP already splits every weight evenly across the GPUs, and DTensor has a placement that says exactly that: Shard, dimension zero. An uneven placement, RaggedShard, would take two copies out of FSDP and keep a quantization block from being cut in half. Why would an uneven split be the thing that does either?"
   ],
@@ -2189,8 +2203,8 @@ scene({
 });
 
 /* 1 · what Shard(0) says */
-scene({
-  id: "shard", act: 1, title: "Shard(0) cuts one dimension into equal pieces",
+scene( {
+  id: "shard", act : 1, title: "Shard(0) cuts one dimension into equal pieces",
   steps: [
     "Start with what Shard already says. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. Shard, dimension 0, cuts that dimension into equal pieces, one per rank: with 4 GPUs, 3 rows each.",
     "That is all of it. One tensor, one dimension, equal pieces. Before the layer runs, an all-gather brings the 12 rows back to every GPU; after it, each GPU drops the rest again."
@@ -2212,8 +2226,8 @@ scene({
 });
 
 /* 2 · a whole group in one collective */
-scene({
-  cont: true, id: "batched", act: 1, title: "FSDP gathers a whole group of weights in one call",
+scene( {
+  cont: true, id: "batched", act : 1, title: "FSDP gathers a whole group of weights in one call",
   steps: [
     "W1 does not travel alone. A layer has several weights; take 3, W1 with 12 rows and W2 and W3 with 8 each. Each is sharded the same way, so every GPU holds 3 rows of W1 and 2 rows each of W2 and W3.",
     "FSDP does not all-gather them one at a time. A collective on a few hundred kilobytes spends most of its time on launch and latency, so FSDP gathers a whole group of weights in one call.",
@@ -2233,8 +2247,8 @@ scene({
 });
 
 /* 3 · the permutation */
-scene({
-  cont: true, id: "permute", act: 2, title: "The gathered buffer is ordered by rank, not by weight",
+scene( {
+  cont: true, id: "permute", act : 2, title: "The gathered buffer is ordered by rank, not by weight",
   steps: [
     "Follow those four buffers into the collective. An all-gather concatenates them in rank order: rank 0's 7 rows, then rank 1's, then rank 2's, then rank 3's.",
     "Look at where W1's rows landed. Each GPU contributed 3 of them, and the 4 groups sit 7 rows apart, with W2's and W3's rows in between. The buffer is ordered by rank; the layer needs each weight's rows together.",
@@ -2256,8 +2270,8 @@ scene({
 });
 
 /* 4 · what the copies cost */
-scene({
-  cont: true, id: "cost", act: 2, title: "Two copies around every collective, forward and backward",
+scene( {
+  cont: true, id: "cost", act : 2, title: "Two copies around every collective, forward and backward",
   steps: [
     "Count what the two copies move. Call the group's weights P bytes. On each GPU the copy-in reads and writes a quarter of P, and the copy-out reads all of P and writes all of P.",
     "The backward pass mirrors it. The gradients come out as whole weights and have to be laid back out in rank order before the reduce-scatter. So each group moves about 4.5 times its own weights through memory every step, on top of the collectives, on the critical path, in the same bandwidth the compute kernels want. None of it is arithmetic the model needs."
@@ -2271,8 +2285,8 @@ scene({
 });
 
 /* 5 · the other layout */
-scene({
-  cont: true, id: "flat", act: 3, title: "Shard one flat buffer instead, and nothing needs copying",
+scene( {
+  cont: true, id: "flat", act : 3, title: "Shard one flat buffer instead, and nothing needs copying",
   steps: [
     "There is another layout, and FSDP's first version used it. Put the group's weights end to end in one buffer first: W1's 12 rows, then W2's 8, then W3's 8.",
     "Now cut that buffer into 4 equal pieces, 7 rows each. The all-gather has nothing left to undo. Each GPU's piece is already a contiguous span, the 4 pieces concatenated are the buffer itself, and every weight is a view into it. No copy before, no copy after.",
@@ -2297,10 +2311,10 @@ scene({
 });
 
 /* 6 · the block */
-scene({
-  cont: true, id: "block", act: 3, title: "An equal cut lands inside a quantization block",
+scene( {
+  cont: true, id: "block", act : 3, title: "An equal cut lands inside a quantization block",
   steps: [
-    "Quantize the weights before the all-gather and it carries a quarter or an eighth of the bytes. To do that without an extra pass over the whole weight, each GPU quantizes its own piece and the collective moves the codes.",
+    "Here is how it carries fewer bytes: quantize the weights before the all-gather, and it moves half of them, or a quarter. To do that without an extra pass over the whole weight, each GPU quantizes its own piece and the collective moves the codes.",
     "Block-wise quantization gives each block of values one scale, taken from the largest magnitude in that block. Say a block is 4 rows: this buffer holds 7 of them.",
     "Now look at the cuts again. They are at rows 7, 14 and 21, and the block boundaries are at multiples of 4. 3 of the 7 blocks are split across two GPUs, and neither side can work out the block's scale from what it holds."
   ],
@@ -2322,8 +2336,8 @@ scene({
 });
 
 /* 7 · what a split block costs */
-scene({
-  cont: true, id: "bits", act: 3, title: "A local scale makes the codes depend on the GPU count",
+scene( {
+  cont: true, id: "bits", act : 3, title: "A local scale makes the codes depend on the GPU count",
   steps: [
     "Take the first of those three, the block at rows 4 to 7. Rank 0 holds 3 of its rows, rank 1 holds the fourth. There are two ways out of this, and both cost something.",
     "One: agree on the scale with a small collective every step. A maximum is exact whichever order you take it in, so the numbers do not change. But it is one more collective, for every split block, in the tightest part of the step.",
@@ -2344,8 +2358,8 @@ scene({
 });
 
 /* 8 · the placement */
-scene({
-  cont: true, id: "ragged", act: 4, title: "Unequal pieces put every cut where you need it",
+scene( {
+  cont: true, id: "ragged", act : 4, title: "Unequal pieces put every cut where you need it",
   steps: [
     "Both problems want the same thing. Zero copy wants each GPU's piece to be one contiguous span of the buffer. A local scale wants every cut to land on a block boundary. Equal pieces give you the first and, except by luck, not the second.",
     "So drop the equal. Move the cuts to rows 8, 16 and 24, all multiples of 4, and the ranks get 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split.",
@@ -2370,8 +2384,8 @@ scene({
 });
 
 /* 9 · what it costs DTensor */
-scene({
-  cont: true, id: "price", act: 4, title: "A placement that names memory needs a rule in every operator",
+scene( {
+  cont: true, id: "price", act : 4, title: "A placement that names memory needs a rule in every operator",
   steps: [
     "This is not free, and the cost is not in the kernels. Shard, dimension zero, names a tensor dimension. One rule per operator covers it without knowing any sizes: an element-wise op keeps it, a sum over dimension zero turns it into Partial, a matmul knows which operand to gather first.",
     "RaggedShard names a span of memory: this many units, on this rank. Dimension zero of a reshaped view is not dimension zero of the tensor the user wrote, so those rules do not carry over. One way through is to change the dispatch for every operator that sees one. The cleaner way is for PyTorch to let a new placement register its own rules without doing that.",
@@ -2402,8 +2416,8 @@ scene({
 });
 
 /* 10 · the answer */
-scene({
-  id: "answer", act: 5, title: "The cuts have to fall where the layout needs them",
+scene( {
+  id: "answer", act : 5, title: "The cuts have to fall where the layout needs them",
   steps: [
     "So: FSDP already shards every weight evenly, and the uneven one is not about balance. It is about where the cuts are allowed to fall.",
     "The copies around FSDP's all-gather are the price of batching a group into one collective. The result comes back ordered by rank, and each weight's rows then have to be collected. Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it.",
@@ -2473,77 +2487,789 @@ return SCENES;
 })()
 ];
 
+function zoomFrame(c, id, k) {
+  // works on the markup itself (no DOM), so the scene checks and stills can draw it too
+  const sc = SRC[c].find(s => s.id === id);
+  const src = sc.svg(), re = /<(\/?)([a-zA-Z][\w:-]*)([^>]*?)(\/?)>/g;
+  let out = "", last = 0, skip = 0, mt;
+  const num = (a, n) => { const m = new RegExp(` data-${n}="(-?[\\d.]+)"`).exec(a); return m ? +m[1] : null; };
+  while ((mt = re.exec(src))) {
+    const [tag, close, , attrs, self] = mt;
+    if (skip) {                       // inside an element that is not on screen at step k
+      if (!self) skip += close ? -1 : 1;
+      last = re.lastIndex;
+      continue;
+    }
+    out += src.slice(last, mt.index);
+    last = re.lastIndex;
+    if (close) { out += tag; continue; }
+    const s = num(attrs, "s"), x = num(attrs, "x"), m = num(attrs, "m");
+    if ((s != null && s > k) || (x != null && x <= k)) { if (!self) skip = 1; continue; }
+    let a = attrs;
+    if (s != null) {
+      a = a.replace(/ data-s="[^"]*"/, ' data-s="0"');
+      if (s > 0) a = a.replace(/--d:([\d.]+)s/, (_, d) => `--d:${(+d + 0.6 * s).toFixed(2)}s`);
+    }
+    if (x != null) a = a.replace(/ data-x="[^"]*"/, "");
+    if (m != null) a = m <= k ? a.replace(/ data-m="[^"]*"/, ' data-m="-1"') : a.replace(/ data-m="[^"]*"/, "");
+    out += `<${mt[2]}${a}${self}>`;
+  }
+  return out + src.slice(last);
+}
+function qCard(n, N, lines, kicker, hint) {
+  let s = "";
+  s += T(600, 450, String(n + 1), { f: "disp", size: 400, w: 800, a: "middle", st: "fill:var(--line);fill-opacity:.5", s: 0, fx: "pop", tt: 1.6 });
+  s += T(600, 150, kicker, { f: "mono", size: 15, a: "middle", col: "blue-ink", ls: 1.6, s: 0, d: 0.15 });
+  const y = 292 - (lines.length - 1) * 27;
+  s += T(600, y, lines, { f: "disp", size: 46, w: 750, lh: 1.17, a: "middle", s: 0, d: 0.3, fx: "rise" });
+  s += T(600, y + (lines.length - 1) * 54 + 78, hint, { size: 19, a: "middle", col: "ink3", s: 0, d: 0.9 });
+  return s;
+}
+function openCard(kicker, tlines, qs, play) {
+  let s = "";
+  s += T(80, 150, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += T(78, 222, tlines, { f: "disp", size: 54, w: 760, lh: 1.08, s: 0, d: 0.12, fx: "rise" });
+  const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+    `<path d="M104 469v24l20-12z" class="c-paper"/>`;
+  s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
+  const gap = Math.min(78, 430 / Math.max(1, qs.length));
+  let y = 120 + Math.max(0, (430 - gap * qs.length) / 2);
+  qs.forEach((q, i) => {
+    s += T(650, y + 22, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: 0, d: 0.35 + i * 0.08 });
+    s += T(694, y + 22, q, { size: 19, lh: 1.3, col: "ink2", s: 0, d: 0.35 + i * 0.08, fx: "rise" });
+    y += gap;
+  });
+  return s;
+}
+
+scene({
+  id: "start", act: 0, title: "Parallelism and communication",
+  steps: ["Parallelism and communication, in 4 questions. Each is answered with pictures from its own episode; zoom in on any picture to watch that episode in full."],
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["Parallelism and", "communication"], [["PCIe, NVLink, RDMA: what does each", "connect, and which one is the", "bottleneck?"], ["Prefill and decode on separate GPUs: how", "do you choose tensor, data and expert", "parallel sizes for each?"], ["A step is slow and one GPU is behind: is", "it tensor or expert parallelism?"], ["FSDP already shards every weight evenly.", "Why ask for an uneven one?"]], "Play the overview"); }
+});
+scene({
+  id: "practice-q1", act: 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+  steps: ["Question 1. PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?"],
+  svg() { return qCard(0, 4, ["PCIe, NVLink, RDMA: what does each", "connect, and which one is the", "bottleneck?"], "QUESTION 1 OF 4", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q1-1", act: 0, title: "Eight GPUs must sum their gradients",
+  steps: ["Two nodes of four GPUs each hold 2 GB of gradients. Before the optimizer step they all-reduce them, and that moves data over every kind of link in the cluster."],
+  svg() { return zoomFrame(0, "cluster", 2); }
+});
+scene({
+  id: "q1-2", act: 0, title: "PCIe joins the CPU to the GPUs and network cards",
+  steps: ["PCIe Gen5 x16 carries about 64 GB/s each way. With no other link, GPU-to-GPU data goes over PCIe too, through a shared switch or up through the CPU."],
+  svg() { return zoomFrame(0, "pcie", 2); }
+});
+scene({
+  id: "q1-3", act: 0, title: "NVLink joins GPUs directly, inside the node",
+  steps: ["In the H100 generation NVLink gives each GPU about 450 GB/s each way, roughly 7× PCIe. But it ends at the edge of the node or NVLink domain."],
+  svg() { return zoomFrame(0, "nvlink", 2); }
+});
+scene({
+  id: "q1-4", act: 0, title: "Between nodes: RDMA, with GPUDirect",
+  steps: ["A 400 Gb/s RDMA card moves about 50 GB/s and writes straight into the other node's memory; GPUDirect RDMA reads and writes GPU memory without copies through the host."],
+  svg() { return zoomFrame(0, "gdr", 2); }
+});
+scene({
+  id: "q1-5", act: 0, title: "A ring all-reduce loads every link at once",
+  steps: ["Each GPU sends 2(n−1)/n of its data: 3.5 GB here, over every link of the ring at the same time. So the time is set by the slowest link."],
+  svg() { return zoomFrame(0, "ring", 3); }
+});
+scene({
+  id: "q1-6", act: 0, title: "The network is the slowest hop",
+  steps: ["Laid on the hardware, the rings cross the network: 35 ms through the nodes' network cards, against 7.8 ms for the NVLink hops."],
+  svg() { return zoomFrame(0, "path", 2); }
+});
+scene({
+  id: "q1-7", act: 0, title: "Measure against that link's peak",
+  steps: ["Map the path with nvidia-smi topo -m, then compare NCCL's bus bandwidth with the bottleneck link: 81 GB/s is 81% of the 100 GB/s two cards give each node."],
+  svg() { return zoomFrame(0, "measure", 2); }
+});
+scene({
+  id: "q1-8", act: 0, title: "The bottleneck is the slowest link for its bytes",
+  steps: ["Each link connects a different pair, and the slowest one for the bytes it carries sets the pace. Those limits are also what a serving system sizes its parallelism around."],
+  svg() { return zoomFrame(0, "takeaways", 2); }
+});
+scene({
+  id: "practice-q2", act: 1, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
+  steps: ["Question 2. Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?"],
+  svg() { return qCard(1, 4, ["Prefill and decode on separate GPUs: how", "do you choose tensor, data and expert", "parallel sizes for each?"], "QUESTION 2 OF 4", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q2-1", act: 1, title: "One model, two pools of GPUs",
+  steps: ["A service runs prefill and decode on separate pools. The illustrative example: 140 GB of BF16 weights, 0.25 MB of KV cache per token, and 80 GB GPUs, eight to a node."],
+  svg() { return zoomFrame(1, "pools", 3); }
+});
+scene({
+  id: "q2-2", act: 1, title: "Prefill is compute-bound, decode memory-bound",
+  steps: ["Prefill does 3,000 FLOPs per byte of weights read, far past the GPU's balance point of 333. Decode with one sequence does 1, so it waits on memory."],
+  svg() { return zoomFrame(1, "bound", 2); }
+});
+scene({
+  id: "q2-3", act: 1, title: "Decode needs a big batch, and memory caps it",
+  steps: ["A larger batch moves decode toward the balance point, but each sequence's KV cache is 1 GB, and on one 80 GB GPU the weights alone don't fit."],
+  svg() { return zoomFrame(1, "batch", 2); }
+});
+scene({
+  id: "q2-4", act: 1, title: "Fit first: tensor parallelism splits the weights",
+  steps: ["TP2 leaves 10 GB per GPU for KV cache, TP8 leaves 62.5 GB. But TP all-reduces twice per layer, so it stays inside a node's fast links."],
+  svg() { return zoomFrame(1, "fit", 2); }
+});
+scene({
+  id: "q2-5", act: 1, title: "Prefill: the smallest TP that meets the target",
+  steps: ["Against a 500 ms first-token target, TP2 serves a prompt in 230 ms at the lowest GPU time, 0.46 GPU-seconds; prefill adds data-parallel copies for throughput."],
+  svg() { return zoomFrame(1, "prefill", 2); }
+});
+scene({
+  id: "q2-6", act: 1, title: "Decode: a TP that leaves room for a big batch",
+  steps: ["With the cache full, TP8 holds 500 sequences and makes 39% more tokens per GPU than TP4, within the per-token target. Here decode takes the larger TP."],
+  svg() { return zoomFrame(1, "decode", 3); }
+});
+scene({
+  id: "q2-7", act: 1, title: "With experts, decode spreads them wide",
+  steps: ["With 256 experts and 8 used per token, a decode instance gives each expert only about 16 tokens per step. So attention runs data-parallel and the experts spread over many GPUs."],
+  svg() { return zoomFrame(1, "experts", 3); }
+});
+scene({
+  id: "q2-8", act: 1, title: "Fit first, then size each pool from its bottleneck",
+  steps: ["Make it fit, size prefill and decode each from its own bottleneck and target, then let data-parallel copies and pool sizes follow the traffic. Once it runs, steps can still be slow, and the next chapter asks why."],
+  svg() { return zoomFrame(1, "takeaways", 2); }
+});
+scene({
+  id: "practice-q3", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  steps: ["Question 3. A step is slow and one GPU is behind: is it tensor or expert parallelism?"],
+  svg() { return qCard(2, 4, ["A step is slow and one GPU is behind: is", "it tensor or expert parallelism?"], "QUESTION 3 OF 4", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q3-1", act: 2, title: "A collective waits for the slowest GPU",
+  steps: ["When one GPU finishes late, the others wait inside the collective. The late GPU shows the least waiting: 1.5 ms, against 4.5 ms on GPU 0."],
+  svg() { return zoomFrame(2, "wait", 2); }
+});
+scene({
+  id: "q3-2", act: 2, title: "With equal work, a late GPU is a slow GPU",
+  steps: ["Tensor parallelism gives every GPU the same work. GPU 2 at 80% speed takes 12.5 ms against 10, from a lowered clock, a failing part or a busy host CPU."],
+  svg() { return zoomFrame(2, "tp-straggler", 2); }
+});
+scene({
+  id: "q3-3", act: 2, title: "In expert parallelism, time follows the tokens",
+  steps: ["Each GPU computes as many tokens as the router sends it. GPU 1 received 1,400 against an even share of 1,000, and its 14 ms grew with them."],
+  svg() { return zoomFrame(2, "ep-imbalance", 2); }
+});
+scene({
+  id: "q3-4", act: 2, title: "One lag stays put, the other moves",
+  steps: ["Over four steps, the tensor-parallel lag stays on GPU 2. The expert-parallel lag moves from GPU 1 to 3 to 0 to 2, always to the GPU with the most tokens."],
+  svg() { return zoomFrame(2, "compare", 2); }
+});
+scene({
+  id: "q3-5", act: 2, title: "Time per token separates them",
+  steps: ["A popular expert can keep one GPU late every step too, so which GPU is late isn't enough. Plot time against tokens: routing stays on one line, a slow GPU sits 25% above it."],
+  svg() { return zoomFrame(2, "per-token", 3); }
+});
+scene({
+  id: "q3-6", act: 2, title: "A slow GPU is fixed on the GPU",
+  steps: ["Check its clocks and why the driver lowered them, its heat and power, its ECC and Xid errors, and its links; then drain or replace it."],
+  svg() { return zoomFrame(2, "fix-gpu", 3); }
+});
+scene({
+  id: "q3-7", act: 2, title: "Routing is fixed in the router or the placement",
+  steps: ["A balancing loss or routing bias, a capacity factor of 1.25, and in serving, copying the popular expert to another GPU (as EPLB does) bring the GPUs to 1,000 and 1,050 tokens."],
+  svg() { return zoomFrame(2, "fix-routing", 3); }
+});
+scene({
+  id: "q3-8", act: 2, title: "Time that follows the tokens is routing",
+  steps: ["More tokens at the same time per token is routing; the same work in more time is a slow GPU. Record compute, wait and tokens for every GPU at every step, and divide time by tokens."],
+  svg() { return zoomFrame(2, "answer", 2); }
+});
+scene({
+  id: "practice-q4", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
+  steps: ["Question 4. FSDP already shards every weight evenly. Why ask for an uneven one?"],
+  svg() { return qCard(3, 4, ["FSDP already shards every weight evenly.", "Why ask for an uneven one?"], "QUESTION 4 OF 4", "Zoom in for the full episode ⤢"); }
+});
+scene({
+  id: "q4-1", act: 3, title: "FSDP gathers a whole group of weights in one call",
+  steps: ["A collective on a few hundred kilobytes is mostly launch and latency, so FSDP batches a module's weights. One call takes one contiguous input, so each GPU first copies its three shards into one buffer: 7 rows here."],
+  svg() { return zoomFrame(3, "batched", 2); }
+});
+scene({
+  id: "q4-2", act: 3, title: "The gathered buffer comes back ordered by rank",
+  steps: ["An all-gather concatenates the four buffers in rank order, so W1's rows sit 7 apart with W2's and W3's in between. A second copy reads all 28 rows back into three contiguous weights."],
+  svg() { return zoomFrame(3, "permute", 2); }
+});
+scene({
+  id: "q4-3", act: 3, title: "The two copies move 4.5× the group's weights a step",
+  steps: ["Call the group's weights P. The copy-in moves 0.5 × P, the copy-out 2 × P, and the backward pass lays the gradients back into rank order for another 2 × P — all on the critical path."],
+  svg() { return zoomFrame(3, "cost", 1); }
+});
+scene({
+  id: "q4-4", act: 3, title: "Sharding one flat buffer needs no copy, but cuts anywhere",
+  steps: ["FSDP's first version laid the weights end to end and cut that buffer into four equal pieces. Nothing to copy — but rank 0's piece ends in the middle of W1."],
+  svg() { return zoomFrame(3, "flat", 2); }
+});
+scene({
+  id: "q4-5", act: 3, title: "An equal cut lands inside a quantization block",
+  steps: ["Quantize before the all-gather and it carries a quarter of the bytes, but each GPU has to scale its own piece. With blocks of 4 rows, the cuts at 7, 14 and 21 split 3 of the 7 blocks."],
+  svg() { return zoomFrame(3, "block", 2); }
+});
+scene({
+  id: "q4-6", act: 3, title: "Unequal pieces put every cut on a block boundary",
+  steps: ["Move the cuts to rows 8, 16 and 24 and give the ranks 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split. That is RaggedShard."],
+  svg() { return zoomFrame(3, "ragged", 1); }
+});
+scene({
+  id: "q4-7", act: 3, title: "The cuts have to fall where the layout needs them",
+  steps: ["Zero copy and a block-local scale want the same thing: contiguous pieces whose cut points you choose. What is still open in PyTorch is what a placement naming memory does to every operator's sharding rule."],
+  svg() { return zoomFrame(3, "answer", 2); }
+});
+const ZOOM = {"practice-q1": "../../episodes/interconnects-pcie-nvlink-rdma/", "q1-1": "../../episodes/interconnects-pcie-nvlink-rdma/#cluster", "q1-2": "../../episodes/interconnects-pcie-nvlink-rdma/#pcie", "q1-3": "../../episodes/interconnects-pcie-nvlink-rdma/#nvlink", "q1-4": "../../episodes/interconnects-pcie-nvlink-rdma/#gdr", "q1-5": "../../episodes/interconnects-pcie-nvlink-rdma/#ring", "q1-6": "../../episodes/interconnects-pcie-nvlink-rdma/#path", "q1-7": "../../episodes/interconnects-pcie-nvlink-rdma/#measure", "q1-8": "../../episodes/interconnects-pcie-nvlink-rdma/#takeaways", "practice-q2": "../../episodes/pd-disaggregation-parallelism/", "q2-1": "../../episodes/pd-disaggregation-parallelism/#pools", "q2-2": "../../episodes/pd-disaggregation-parallelism/#bound", "q2-3": "../../episodes/pd-disaggregation-parallelism/#batch", "q2-4": "../../episodes/pd-disaggregation-parallelism/#fit", "q2-5": "../../episodes/pd-disaggregation-parallelism/#prefill", "q2-6": "../../episodes/pd-disaggregation-parallelism/#decode", "q2-7": "../../episodes/pd-disaggregation-parallelism/#experts", "q2-8": "../../episodes/pd-disaggregation-parallelism/#takeaways", "practice-q3": "../../episodes/tp-vs-ep-imbalance/", "q3-1": "../../episodes/tp-vs-ep-imbalance/#wait", "q3-2": "../../episodes/tp-vs-ep-imbalance/#tp-straggler", "q3-3": "../../episodes/tp-vs-ep-imbalance/#ep-imbalance", "q3-4": "../../episodes/tp-vs-ep-imbalance/#compare", "q3-5": "../../episodes/tp-vs-ep-imbalance/#per-token", "q3-6": "../../episodes/tp-vs-ep-imbalance/#fix-gpu", "q3-7": "../../episodes/tp-vs-ep-imbalance/#fix-routing", "q3-8": "../../episodes/tp-vs-ep-imbalance/#answer", "practice-q4": "../../episodes/ragged-sharding/", "q4-1": "../../episodes/ragged-sharding/#batched", "q4-2": "../../episodes/ragged-sharding/#permute", "q4-3": "../../episodes/ragged-sharding/#cost", "q4-4": "../../episodes/ragged-sharding/#flat", "q4-5": "../../episodes/ragged-sharding/#block", "q4-6": "../../episodes/ragged-sharding/#ragged", "q4-7": "../../episodes/ragged-sharding/#answer"};
+
+/* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);
-  const stage = $("qv-stage"), tabs = $("qv-tabs"), dots = $("qv-dots");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let ci = 0, fi = 0, playing = !reduce, timer = 0;
-  const flat = [];
-  SPEC.chapters.forEach((c, i) => c.frames.forEach((f, j) => flat.push([i, j])));
-  function draw(sc, from, to) {
+  const stage = $("stage"), tickBar = $("tick"), hint = $("hint"), rail = $("rail");
+  const eyebrow = $("eyebrow"), titleEl = $("title"), narr = $("narr"), countEl = $("count");
+  const btnPrev = $("prev"), btnNext = $("next"), btnPlay = $("play"), playText = $("playText"), playIcon = $("playIcon");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const btnSnd = $("snd"), sndIcon = $("sndIcon");
+  const SND_ON = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  const SND_OFF = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.8l4.2 4.4M15.2 5.8 11 10.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+  /* narration: one clip per step, voice/<scene>-<step>.m4a */
+  const audio = new Audio(), ahead = new Audio();
+  audio.preload = ahead.preload = "auto";
+  let voiceOn = true, touched = false, clipKey = "", voiceBad = false, said = 0;
+  try { voiceOn = localStorage.getItem("agwd-voice") !== "off"; } catch (e) { /* ignore */ }
+  const clipOf = (i, k) => `voice/${SCENES[i].id}-${k}.m4a`;
+  ["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  const PLAY = '<path d="M4 2.5v11l9.5-5.5z"/>', PAUSE = '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>';
+
+  /* build every scene once */
+  SCENES.forEach(sc => {
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 1200 675");
-    svg.setAttribute("class", "active");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    stage.insertBefore(svg, tickBar);
+    sc.el = svg;
+    sc.items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    sc.items.forEach(el => {
+      if (el.dataset.s != null || el.dataset.x != null) el.classList.add("anim");
+      if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
+    });
+  });
+  SCENES.forEach((sc, i) => { if (SCENES[i + 1] && SCENES[i + 1].cont) sc.el.classList.add("nocam"); });
+
+  /* numbers that count and text that types */
+  const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
+  const fmt = (el, v) => { const k = +(el.dataset.dec || 0); return el.dataset.fmt.replace("{}", v.toLocaleString("en-US", { minimumFractionDigits: k, maximumFractionDigits: k })); };
+  const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
+  function finish(el) {
+    stop(el);
+    el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.count) : el._full;
+  }
+  function run(el, on, animate) {
+    stop(el);
+    if (!on) { el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.from) : ""; return; }
+    if (!animate || reduce.matches) { finish(el); return; }
+    const dur = +el.dataset.dur || 1000, t0 = performance.now() + delayOf(el);
+    const counting = el.dataset.count != null, a = +el.dataset.from, b = +el.dataset.count;
+    el.textContent = counting ? fmt(el, a) : "";
+    const step = now => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (counting) el.textContent = fmt(el, a + (b - a) * p);
+      else el.textContent = el._full.slice(0, Math.round(el._full.length * p));
+      if (p < 1) el._raf = requestAnimationFrame(step); else el._raf = 0;
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+
+  /* put scene sc at step k */
+  function apply(sc, k, animate) {
+    const svg = sc.el;
+    svg.dataset.k = k;
+    svg.classList.toggle("instant", !animate);
+    svg.classList.toggle("fwd", !!animate);
+    for (const el of sc.items) {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        const on = (d.s == null || +d.s <= k) && (d.x == null || k < +d.x);
+        const was = el.classList.contains("on");
+        const live = d.count != null || d.type != null;
+        if (on !== was) { el.classList.toggle("on", on); if (live) run(el, on, animate); }
+        else if (on && live && !animate) finish(el);
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+    }
+    if (!animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => svg.classList.remove("instant"));
+    }
+  }
+
+  /* rail of scenes, grouped by act */
+  const segs = [];
+  ACTS.forEach((name, ai) => {
+    const idx = SCENES.map((sc, i) => (sc.act === ai ? i : -1)).filter(i => i >= 0);
+    if (!idx.length) return;
+    const act = document.createElement("div");
+    act.className = "act";
+    act.style.setProperty("--n", idx.length);
+    act.style.flexGrow = idx.length + 1.6;
+    act.innerHTML = `<div class="act-name" title="${name}">${RAIL[ai] || name}</div><div class="segs"></div>`;
+    const box = act.querySelector(".segs");
+    idx.forEach(i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "seg";
+      b.setAttribute("aria-label", `Scene ${i + 1}: ${SCENES[i].title}`);
+      b.innerHTML = "<i></i>";
+      b.addEventListener("click", e => { e.stopPropagation(); show(i, 0, "fwd"); arm(); });
+      box.appendChild(b); segs[i] = b;
+    });
+    act.dataset.act = ai;
+    rail.appendChild(act);
+  });
+
+  /* the article under the player: written for reading, in a straight line, with a few pictures */
+  let tx = "";
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
+  if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
+  (ART.sections || []).forEach(sec => {
+    const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
+    const fig = fi >= 0 ? `<figure class="stage frame" data-i="${fi}" data-k="${sec.fig.step}"></figure>` +
+      (sec.fig.caption ? `<p class="figcap">${esc(sec.fig.caption)}</p>` : "") : "";
+    const at = fi >= 0 && sec.fig.after != null ? sec.fig.after : sec.p.length - 1;
+    tx += `<section><h3>${esc(sec.h)}</h3>` + sec.p.map((p, j) => (typeof p === "string" ? `<p>${esc(p)}</p>` : p.insight ? `<p class="insight">${esc(p.insight)}</p>` :
+      p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
+      `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
+  });
+  if ($("transcript")) $("transcript").innerHTML = tx;
+  // a few still pictures at the turns of the story, drawn the first time the text is opened
+  function still(sc, k) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", sc.title);
-    svg.innerHTML = `<g>${sc.svg()}</g>`;
-    const items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
-    const set = k => items.forEach(el => {
+    svg.setAttribute("class", "active");
+    svg.dataset.k = k;
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {
       const d = el.dataset;
       if (d.s != null || d.x != null) {
         el.classList.add("anim");
-        el.classList.toggle("on", (d.s == null || +d.s <= k) && (d.x == null || k < +d.x));
+        if ((d.s == null || +d.s <= k) && (d.x == null || k < +d.x)) el.classList.add("on");
       }
-      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
-      if (d.count != null) el.textContent = d.fmt.replace("{}", Number(d.count).toLocaleString("en-US", { minimumFractionDigits: +(d.dec || 0), maximumFractionDigits: +(d.dec || 0) }));
+      if (d.m != null && k >= +d.m) el.classList.add("moved");
+      if (d.count != null) el.textContent = fmt(el, +d.count);
     });
-    set(from);
-    stage.replaceChildren(svg);
-    if (reduce) set(to); else requestAnimationFrame(() => requestAnimationFrame(() => set(to)));
+    return svg;
   }
-  function show(i, j) {
-    ci = i; fi = j;
-    const c = SPEC.chapters[i], f = c.frames[j];
-    const sc = SCENES_BY[i].find(s => s.id === f.scene);
-    const prev = j > 0 ? c.frames[j - 1] : null;
-    const from = prev && prev.scene === f.scene && prev.step < f.step ? prev.step : -1;
-    draw(sc, from, f.step);
-    $("qv-title").textContent = f.title;
-    $("qv-say").textContent = f.say;
-    $("qv-full").href = c.href;
-    [...tabs.children].forEach((b, k) => k === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"));
-    dots.replaceChildren(...c.frames.map((_, k) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.textContent = k + 1; b.setAttribute("aria-label", `${UI.next} ${k + 1}`);
-      if (k === j) b.setAttribute("aria-current", "true");
-      b.onclick = () => { stop(); show(i, k); };
-      return b;
-    }));
-    const n = flat.findIndex(([a, b]) => a === i && b === j);
-    $("qv-count").textContent = `${n + 1} ${UI.of} ${flat.length}`;
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
+    if (!e.target.open) return;
+    document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
+  });
+
+  /* navigation */
+  let cur = -1, step = 0, clicks = 0;
+  const last = () => cur === SCENES.length - 1 && step === SCENES[cur].steps.length - 1;
+  function show(i, k, how) {
+    const sc = SCENES[i];
+    if (i !== cur) {
+      if (cur >= 0) {
+        const old = SCENES[cur], oi = cur;
+        old.el.classList.remove("active");
+        old.el.classList.add("leaving");
+        setTimeout(() => { old.el.classList.remove("leaving"); if (cur !== oi) apply(old, -1, false); }, 700);
+        if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
+      }
+      stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
+      sc.el.classList.remove("leaving");
+      sc.el.classList.add("active");
+      if (how === "back" || reduce.matches) apply(sc, k, false);
+      else {
+        apply(sc, -1, false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (cur === i) apply(sc, step, true); }));
+      }
+    } else apply(sc, k, how !== "back");
+    cur = i; step = k;
+    ui();
+    speak();
+  }
+  function nextStep() {
+    const sc = SCENES[cur];
+    if (step < sc.steps.length - 1) show(cur, step + 1, "step");
+    else if (cur < SCENES.length - 1) show(cur + 1, 0, "fwd");
+    else pause();
+  }
+  function prevStep() {
+    if (step > 0) show(cur, step - 1, "back");
+    else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
+  }
+  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
+  function next() { if (!toLine(subAt + 1)) nextStep(); }
+  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  function ui() {
+    const sc = SCENES[cur];
+    eyebrow.textContent = cur === 0 ? "Overview" : ACTS[sc.act];
+    titleEl.textContent = sc.title;
+    $("narrFull").textContent = sc.steps[step];
+    subsFor(sc.steps[step]);
+    countEl.textContent = `${cur + 1} / ${SCENES.length}`;
+    segs.forEach((b, i) => {
+      const p = i < cur ? 1 : i > cur ? 0 : (step + 1) / SCENES[i].steps.length;
+      b.firstChild.style.setProperty("--p", p);
+      if (i === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    rail.querySelectorAll(".act").forEach(a => a.classList.toggle("cur", +a.dataset.act === sc.act));
+    btnPrev.disabled = cur === 0 && step === 0;
+    btnNext.disabled = last();
+    try { history.replaceState(null, "", cur === 0 ? location.pathname + location.search : "#" + sc.id); } catch (e) { /* ignore */ }
+  }
+
+  /* subtitles: a step's narration one short line at a time, in step with its voice */
+  const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+  function splitLong(p, max, cjk, out) {
+    if (p.length <= max) { out.push(p); return; }
+    const seps = cjk ? /[，：、]/g : /(, |: |; | — )/g;
+    let best = -1, m;
+    const mid = p.length / 2;
+    while ((m = seps.exec(p))) { const at = m.index + m[0].length; if (Math.abs(at - mid) < Math.abs(best - mid)) best = at; }
+    if (best <= 0 || best >= p.length) { out.push(p); return; }
+    splitLong(p.slice(0, best).trim(), max, cjk, out);
+    splitLong(p.slice(best).trim(), max, cjk, out);
+  }
+  function lines(text) {
+    const cjk = CJK.test(text), out = [];
+    const parts = text.match(cjk ? /[^。！？；]+[。！？；]?/g : /[\s\S]+?[.!?]+["'’”)]*(?=\s|$)|[\s\S]+$/g) || [text];
+    parts.map(t => t.trim()).filter(Boolean).forEach(t => splitLong(t, cjk ? 44 : 105, cjk, out));
+    return out;
+  }
+  // how long a line takes to say or read: a Chinese character counts for more than a letter
+  const weight = t => t.length + (t.match(/[\u3000-\u9fff]/g) || []).length * 1.6;
+  let subs = [], subAt = -1, subTimer = 0, subsOn = true;
+  try { subsOn = localStorage.getItem("agwd-subs") !== "off"; } catch (e) { /* ignore */ }
+  function showSub(i) {
+    if (i === subAt || !subs[i]) return;
+    subAt = i;
+    narr.textContent = subs[i];
+    narr.classList.remove("swap"); void narr.offsetWidth; narr.classList.add("swap");
+  }
+  function subsFor(text) {
+    clearTimeout(subTimer);
+    subs = lines(text); subAt = -1;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    showSub(0);
+    readOn();
+  }
+  // with no voice to follow, each line stays up about as long as it takes to read
+  function readOn() {
+    clearTimeout(subTimer);
+    if (subAt >= subs.length - 1) return;
+    subTimer = setTimeout(() => { if (!voiceDriving()) { showSub(subAt + 1); readOn(); } }, 700 + weight(subs[subAt]) * 62);
+  }
+  const voiceDriving = () => clipKey && clipKey === clipOf(cur, step) && !audio.paused && isFinite(audio.duration);
+  /* where each subtitle line starts in its clip: first a guess from the line's share of
+     the text, then, once the clip is decoded, the pause in the voice nearest each guess */
+  const cues = {};
+  function guessCues(ls, d) {
+    const W = ls.map(weight), total = W.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return W.map(w => { const t = sum / total * d; sum += w; return t; });
+  }
+  function findCues(key, text) {
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C || key in cues) return;
+    cues[key] = null;
+    fetch(key).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => new C(1, 1, 44100).decodeAudioData(b, ok, no)))
+      .then(buf => {
+        const x = buf.getChannelData(0), F = Math.round(buf.sampleRate / 100), n = Math.floor(x.length / F), d = buf.duration;
+        const e = new Float32Array(n);
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = i * F; j < i * F + F; j++) s += x[j] * x[j];
+          e[i] = Math.sqrt(s / F); peak = Math.max(peak, e[i]);
+        }
+        const gaps = [];   // quiet stretches of at least 0.12 s, in seconds, not counting the silence at the end
+        for (let i = 0, g = -1; i <= n; i++) {
+          const q = i < n && e[i] < peak * 0.05;
+          if (q && g < 0) g = i;
+          if (!q && g >= 0) { if (i - g >= 12 && i / 100 < d - 0.15) gaps.push([g / 100, i / 100]); g = -1; }
+        }
+        // pick one pause per line break, in order: a long pause near its guess scores best, and
+        // a break with no pause near enough keeps its guess at a cost
+        const ls = lines(text), guess = guessCues(ls, d), k = ls.length - 1, m = gaps.length, near = Math.max(1.2, d * 0.12);
+        const NO = -1e9, sc = [], back = [];
+        for (let i = 0; i <= k; i++) { sc.push(new Array(m + 1).fill(NO)); back.push(new Array(m + 1).fill(null)); }
+        sc[0][0] = 0;   // sc[i][j]: the best score with breaks 1..i placed and gaps before j used up
+        for (let i = 1; i <= k; i++) for (let j = 0; j <= m; j++) {
+          if (sc[i - 1][j] === NO) continue;
+          if (sc[i - 1][j] - 0.6 > sc[i][j]) { sc[i][j] = sc[i - 1][j] - 0.6; back[i][j] = [j, -1]; }
+          for (let g = j; g < m; g++) {
+            const dist = Math.abs((gaps[g][0] + gaps[g][1]) / 2 - guess[i]);
+            if (dist >= near) continue;
+            const v = sc[i - 1][j] + gaps[g][1] - gaps[g][0] - 0.15 * dist;
+            if (v > sc[i][g + 1]) { sc[i][g + 1] = v; back[i][g + 1] = [j, g]; }
+          }
+        }
+        let j = 0;
+        for (let jj = 1; jj <= m; jj++) if (sc[k][jj] > sc[k][j]) j = jj;
+        const out = new Array(k + 1).fill(0);
+        for (let i = k; i > 0; i--) { const [pj, g] = back[i][j]; out[i] = g < 0 ? guess[i] : Math.max(gaps[g][0], gaps[g][1] - 0.08); j = pj; }
+        for (let i = 1; i <= k; i++) out[i] = Math.max(out[i], out[i - 1] + 0.2);
+        cues[key] = out;
+      }).catch(() => {});
+  }
+  const cueTimes = () => (cues[clipKey] && cues[clipKey].length === subs.length ? cues[clipKey] : guessCues(subs, audio.duration));
+  audio.addEventListener("timeupdate", () => {
+    if (!voiceDriving() || !subs.length) return;
+    clearTimeout(subTimer);
+    const c = cueTimes();
+    let i = 0;
+    while (i < c.length - 1 && audio.currentTime >= c[i + 1]) i++;
+    showSub(i);
+  });
+  // go to subtitle line i of this step, taking the voice with it; false when there is no such line
+  function toLine(i) {
+    if (i < 0 || i >= subs.length) return false;
+    const voice = voiced() && clipKey === clipOf(cur, step) && isFinite(audio.duration);
+    if (!voice && (voiced() || !subsOn)) return false;
+    showSub(i);
+    if (voice) { audio.currentTime = cueTimes()[i] + 0.01; if (audio.paused) audio.play().catch(() => {}); }
+    else readOn();
+    return true;
+  }
+  function toggleSubs() {
+    subsOn = !subsOn;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    try { localStorage.setItem("agwd-subs", subsOn ? "on" : "off"); } catch (e) { /* ignore */ }
+  }
+
+  /* autoplay */
+  let playing = false, timer = 0;
+  const voiced = () => voiceOn && touched && !voiceBad;
+  function speak() {
+    audio.pause();
+    if (!voiceOn || !touched) { clipKey = ""; return; }
+    const key = clipOf(cur, step);
+    clipKey = key; voiceBad = false;
+    audio.src = key;
+    findCues(key, SCENES[cur].steps[step]);
+    const tok = ++said, p = audio.play();
+    if (p && p.catch) p.catch(e => { if (tok === said && e.name !== "AbortError") { voiceBad = true; if (playing) arm(); } });
+    musicOn();
+    const n = step < SCENES[cur].steps.length - 1 ? [cur, step + 1] : cur < SCENES.length - 1 ? [cur + 1, 0] : null;
+    if (n) { ahead.src = clipOf(n[0], n[1]); findCues(clipOf(n[0], n[1]), SCENES[n[0]].steps[n[1]]); }
+  }
+  /* a longer breath between scenes than between steps */
+  const gap = () => (step === SCENES[cur].steps.length - 1 ? 1300 : 650);
+  const advance = () => { if (last()) { pause(); return; } nextStep(); arm(); };
+  const tick = ms => { void tickBar.offsetWidth; tickBar.style.animation = `tick ${ms}ms linear forwards`; };
+  audio.addEventListener("ended", () => {
+    if (!playing || !voiced()) return;
+    clearTimeout(timer); timer = setTimeout(advance, gap());
+  });
+  audio.addEventListener("error", () => { if (!audio.src || !clipKey) return; voiceBad = true; if (playing) arm(); });
+  const dwell = () => Math.min(11500, Math.max(4200, 2000 + SCENES[cur].steps[step].length * 46));
+  function arm() {
+    clearTimeout(timer);
+    tickBar.style.animation = "none";
+    if (!playing) return;
+    if (voiced()) {
+      const key = clipKey;
+      const go = () => { if (key === clipKey && playing && voiced()) tick(Math.max(0, audio.duration - audio.currentTime) * 1000 + gap()); };
+      if (audio.readyState >= 1 && isFinite(audio.duration)) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
+      return;
+    }
+    const ms = dwell();
+    tick(ms);
+    timer = setTimeout(advance, ms);
+  }
+  const flash = $("flash");
+  let flashT = 0;
+  function flashAct(a) {
+    flash.querySelector("b").textContent = ACTS[a];
+    flash.classList.add("show");
+    clearTimeout(flashT);
+    flashT = setTimeout(() => flash.classList.remove("show"), 2800);
+  }
+  function setPlayUI() {
+    stage.classList.toggle("playing", playing);
+    playIcon.innerHTML = playing ? PAUSE : PLAY;
+    playText.textContent = playing ? "Pause" : last() ? "Replay" : "Play";
+    btnPlay.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function play() {
+    if (last()) show(0, 0, "fwd");
+    else if (cur === 0 && step === 0 && !voiceOn) nextStep();
+    else if (voiceOn && clipKey === clipOf(cur, step) && !audio.ended && audio.currentTime > 0) { if (audio.paused) audio.play().catch(() => {}); }
+    else speak();
+    playing = true; setPlayUI(); arm(); seen(); musicOn();
+  }
+  function pause() { playing = false; clearTimeout(timer); tickBar.style.animation = "none"; audio.pause(); musicOff(last() ? 3 : 1); setPlayUI(); }
+
+  /* background music: a seamless loop that starts with the voice, whether the talk
+     plays itself or is stepped by hand, and dips while the voice speaks. Stepped by
+     hand, it fades out a while after the last clip ends. */
+  const MUS = 0.2, DUCK = 0.1, IDLE = 9000;
+  let actx = null, mgain = null, msrc = null, mbuf = null, mload = null, mwant = false, midle = 0;
+  function fade(v, sec) {
+    const t = actx.currentTime;
+    mgain.gain.cancelScheduledValues(t);
+    mgain.gain.setValueAtTime(mgain.gain.value, t);
+    mgain.gain.linearRampToValueAtTime(v, t + sec);
+  }
+  async function musicOn() {
+    if (!voiceOn) return;
+    mwant = true; clearTimeout(midle);
+    if (!actx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      actx = new C(); mgain = actx.createGain(); mgain.gain.value = 0; mgain.connect(actx.destination);
+    }
+    if (actx.state === "suspended") actx.resume();
+    if (!mbuf) {
+      mload = mload || fetch("music.m4a").then(r => r.arrayBuffer())
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
+      await mload;
+      if (!mbuf || !mwant || !voiceOn) return;
+    }
+    if (!msrc) { msrc = actx.createBufferSource(); msrc.buffer = mbuf; msrc.loop = true; msrc.connect(mgain); msrc.start(); }
+    fade(audio.paused ? MUS : DUCK, 1.6);
+  }
+  function musicOff(sec) { mwant = false; clearTimeout(midle); if (actx) fade(0, sec); }
+  const musicIdle = () => { if (!playing) { clearTimeout(midle); midle = setTimeout(() => musicOff(3), IDLE); } };
+  audio.addEventListener("play", () => { if (mwant && msrc) fade(DUCK, 0.35); });
+  audio.addEventListener("ended", () => { if (mwant && msrc) { fade(MUS, 0.9); musicIdle(); } });
+  audio.addEventListener("error", () => { if (mwant) musicIdle(); });
+  function setSndUI() {
+    sndIcon.innerHTML = voiceOn ? SND_ON : SND_OFF;
+    btnSnd.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    btnSnd.setAttribute("aria-label", voiceOn ? "Sound on" : "Sound off");
+    btnSnd.title = voiceOn ? "Sound on: voice and music (M)" : "Sound off (M)";
+  }
+  function toggleVoice() {
+    voiceOn = !voiceOn; voiceBad = false;
+    try { localStorage.setItem("agwd-voice", voiceOn ? "on" : "off"); } catch (e) { /* ignore */ }
+    setSndUI();
+    if (voiceOn) { speak(); if (playing) musicOn(); } else { audio.pause(); clipKey = ""; musicOff(0.4); }
     arm();
   }
-  function step(d) { const n = flat.findIndex(([a, b]) => a === ci && b === fi); const [i, j] = flat[(n + d + flat.length) % flat.length]; show(i, j); }
-  function arm() { clearTimeout(timer); if (playing) timer = setTimeout(() => step(1), Math.min(22000, Math.max(6500, 2500 + 62 * $("qv-say").textContent.length))); }
-  function stop() { playing = false; clearTimeout(timer); $("qv-play").textContent = UI.play; }
-  $("qv-play").textContent = playing ? UI.pause : UI.play;
-  $("qv-play").onclick = () => { if (playing) stop(); else { playing = true; $("qv-play").textContent = UI.pause; step(1); } };
-  $("qv-prev").onclick = () => { stop(); step(-1); };
-  $("qv-next").onclick = () => { stop(); step(1); };
+  const toggle = () => (playing ? pause() : play());
+  function seen() { if (++clicks >= 1) hint.classList.add("gone"); }
+
+  /* input */
+  let swiped = false;
+  stage.addEventListener("click", e => {
+    if (swiped) { swiped = false; return; }
+    const act = e.target.closest && e.target.closest("[data-act]");
+    if (act && act.dataset.act === "play") { play(); return; }
+    if (act && act.dataset.act === "replay") { show(0, 0, "fwd"); play(); return; }
+    next(); seen(); arm(); setPlayUI();
+  });
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+  });
+  let tx0 = null, ty0 = 0;
+  stage.addEventListener("touchstart", e => { const t = e.changedTouches[0]; tx0 = t.clientX; ty0 = t.clientY; }, { passive: true });
+  stage.addEventListener("touchend", e => {
+    if (tx0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+    tx0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      if (dx < 0) next(); else prev();
+      seen(); arm(); setPlayUI();
+    }
+  }, { passive: true });
+  btnNext.addEventListener("click", () => { next(); seen(); arm(); setPlayUI(); });
+  btnPrev.addEventListener("click", () => { prev(); arm(); setPlayUI(); });
+  btnPlay.addEventListener("click", toggle);
   document.addEventListener("keydown", e => {
-    if (e.key === "ArrowRight") { stop(); step(1); }
-    else if (e.key === "ArrowLeft") { stop(); step(-1); }
-    else if (e.key === "p" || e.key === "P") $("qv-play").click();
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const onButton = /BUTTON|SUMMARY|A/.test(tag);
+    if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !onButton)) { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); arm(); setPlayUI(); }
+    else if (e.key === "Home") { show(0, 0, "fwd"); arm(); setPlayUI(); }
+    else if (e.key === "End") { show(SCENES.length - 1, SCENES[SCENES.length - 1].steps.length - 1, "back"); pause(); }
+    else if (e.key === "p" || e.key === "P") toggle();
+    else if (e.key === "m" || e.key === "M") toggleVoice();
+    else if (e.key === "c" || e.key === "C") toggleSubs();
   });
-  SPEC.chapters.forEach((c, i) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = c.label;
-    b.onclick = () => { stop(); show(i, 0); };
-    tabs.appendChild(b);
+
+  /* full screen */
+  const player = document.getElementById("player"), btnFs = document.getElementById("fs");
+  const FS_ON = 'Full screen', FS_OFF = 'Exit full screen';
+  const fsIcon = on => on
+    ? '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const setFs = on => {
+    player.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-lock", on);
+    btnFs.setAttribute("aria-label", on ? FS_OFF : FS_ON);
+    btnFs.setAttribute("aria-pressed", on ? "true" : "false");
+    btnFs.querySelector("svg").innerHTML = fsIcon(on);
+  };
+  const toggleFs = () => {
+    const on = !player.classList.contains("fs");
+    if (on) {
+      setFs(true);
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    } else {
+      setFs(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    stage.focus({ preventScroll: true });
+  };
+  const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFs(false); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  btnFs.addEventListener("click", toggleFs);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")) return;
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFs(); }
+    else if (e.key === "Escape" && player.classList.contains("fs") && !document.fullscreenElement) setFs(false);
   });
-  show(0, 0);
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) pause(); });
+  const fromHash = () => {
+    const id = location.hash.replace(/^#/, "");
+    const i = SCENES.findIndex(sc => sc.id === id);
+    return i < 0 ? 0 : i;
+  };
+  window.addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) { show(i, 0, "fwd"); arm(); } });
+
+  btnSnd.addEventListener("click", toggleVoice);
+  setSndUI();
+  show(fromHash(), 0, "fwd");
+  setPlayUI();
 })();
 
+(function () {
+  const z = document.getElementById("zoomin"), stage = document.getElementById("stage"), title = document.getElementById("title");
+  const sync = () => {
+    const id = location.hash.replace(/^#/, "") || "start", href = ZOOM[id];
+    if (href) { z.href = href; z.hidden = false; } else z.hidden = true;
+  };
+  new MutationObserver(sync).observe(title, { childList: true, characterData: true, subtree: true });
+  ["pointerdown", "click", "touchstart"].forEach(t => z.addEventListener(t, e => e.stopPropagation()));
+  z.addEventListener("click", e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.preventDefault();
+    stage.classList.add("zooming");
+    setTimeout(() => { location.href = z.href; }, 430);
+  });
+  window.addEventListener("pageshow", () => stage.classList.remove("zooming"));
+  sync();
+})();
 </script>
 </body>
 </html>

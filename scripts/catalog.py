@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Infra 201 catalog: add or update an episode, rebuild index.html and the README list, check the folders.
+"""Infra 201 catalog: add or update an episode, rebuild the home pages (index.html in English, zh/index.html in Chinese)
+and the README list, check the folders.
 
   python3 scripts/catalog.py add --slug nvfp4-global-scale --title "..." --title-zh "..." \
       --summary "..." --summary-zh "..." --topic quantization --kind talk [--music deep] \
@@ -9,7 +10,7 @@
 
 English is the default language: index.html of an episode is English, zh/index.html is Chinese.
 """
-import argparse, datetime, html, json, pathlib, sys
+import argparse, datetime, html, json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "episodes.json"
@@ -64,58 +65,137 @@ def check():
     bad += [f"folder not in episodes.json: episodes/{p.name}" for p in (ROOT / "episodes").iterdir() if p.is_dir() and p.name not in slugs]
     for spec in (ROOT / "sources" / "topics").glob("*.json"):
         t = json.loads(spec.read_text(encoding="utf-8"))
-        for n in ("index.html", "zh/index.html"):
-            if not (ROOT / "topics" / spec.stem / n).is_file():
-                bad.append(f"quick version not built: topics/{spec.stem}/{n} (run scripts/topic.py build {spec.stem})")
+        top = ROOT / "topics" / spec.stem
+        for n in ("index.html", "zh/index.html", "poster.png", "zh/poster.png"):
+            if not (top / n).is_file():
+                bad.append(f"overview not built: topics/{spec.stem}/{n} (run scripts/topic.py build {spec.stem})")
+        if not (top / "music.m4a").is_file():
+            bad.append(f"overview has no music: topics/{spec.stem}/music.m4a")
+        for v in ("voice", "zh/voice"):
+            page = top / ("zh/index.html" if v.startswith("zh") else "index.html")
+            if page.is_file():
+                ids = re.findall(r'id: "([^"]+)", act: \d+, title:', page.read_text(encoding="utf-8"))
+                missing = [i for i in ids if not (top / v / f"{i}-0.m4a").is_file()]
+                if missing:
+                    bad.append(f"overview {spec.stem}: {len(missing)} scene(s) without a clip in {v}/ (run make_voice.py), e.g. {missing[0]}")
         covered = {c["slug"] for c in t["chapters"]}
         for e in d["episodes"]:
             if e["topic"] == spec.stem and e["slug"] not in covered:
-                bad.append(f"quick version of {spec.stem} has no chapter for {e['slug']}")
+                bad.append(f"overview of {spec.stem} has no chapter for {e['slug']}")
+    for n in ("index.html", "zh/index.html"):
+        if not (ROOT / n).is_file():
+            bad.append(f"home page not built: {n} (run scripts/catalog.py build)")
     for b in bad:
         print(b)
     print("ok" if not bad else f"{len(bad)} problem(s)")
     return len(bad)
 
 
+HOME = {
+    "en": {"html_lang": "en", "root": "", "page_title": "Infra 201: AI infrastructure, animated",
+           "description": "Short narrated animations that explain problems in AI infrastructure work: number formats, kernels and memory, parallelism and communication, RL training systems.",
+           "h1": "Infra 201",
+           "lede": "Short narrated animations that explain the problems you meet in AI infrastructure work: number formats, kernels and memory, parallelism and communication, and training systems.",
+           "how": "Each chapter opens with an overview that answers all of its questions in one animation. Zoom in on any part to watch that episode in full.",
+           "foot": "Narrated animations, English and Chinese.",
+           "chapter": "Chapter {n:02d} · overview", "play": "Watch the overview", "min": "≈ {m} min",
+           "count": "{n} episodes · overview ≈ {m} min", "count1": "1 episode · overview ≈ {m} min",
+           "zoom": "Zoom in ↗", "interactive": "Interactive version"},
+    "zh": {"html_lang": "zh-CN", "root": "../", "page_title": "Infra 201：用动画讲 AI infra",
+           "description": "用配音小动画讲清楚 AI infra 工作里常碰到的问题：数值格式、kernel 与访存、并行与通信、RL 训练系统。",
+           "h1": "Infra 201",
+           "lede": "用配音小动画讲清楚 AI infra 工作里常碰到的问题：数值格式、kernel 与访存、并行与通信，以及训练系统。",
+           "how": "每一章先用一段速览动画把这一章的问题全部讲一遍；想细看哪一部分，就放大进去看完整的一集。",
+           "foot": "配音动画，中英文两版。",
+           "chapter": "第 {n} 章 · 速览", "play": "看速览", "min": "约 {m} 分钟",
+           "count": "{n} 集 · 速览约 {m} 分钟", "count1": "1 集 · 速览约 {m} 分钟",
+           "zoom": "放大看 ↗", "interactive": "交互版"},
+}
+PLAY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>'
+
+
+def minutes(spec, z):
+    """rough length of the overview's narration: English ~2.6 words/s, Chinese ~4.3 characters/s, plus a pause per scene"""
+    texts = [f["say_zh" if z else "say"] for c in spec["chapters"] for f in c["frames"]]
+    n = len(texts) + 2 * len(spec["chapters"]) + 1
+    sec = sum(len(t) / 4.3 if z else len(t.split()) / 2.6 for t in texts) + 1.6 * n + 6 * len(spec["chapters"])
+    return max(1, round(sec / 60))
+
+
+def home(lang, d, specs):
+    z = lang == "zh"
+    H = HOME[lang]
+    e = html.escape
+    up = "../" if z else ""
+    eps = {x["slug"]: x for x in d["episodes"]}
+    blocks, n = [], 0
+    for key, name in d["topics"].items():
+        group = [x for x in d["episodes"] if x["topic"] == key]
+        if not group:
+            continue
+        n += 1
+        spec = specs.get(key)
+        order = [c["slug"] for c in spec["chapters"]] if spec else []
+        group.sort(key=lambda x: (order.index(x["slug"]) if x["slug"] in order else 99, x["date"]))
+        labels = {c["slug"]: c["label_zh" if z else "label"] for c in spec["chapters"]} if spec else {}
+        tname = name["zh" if z else "en"]
+        ov = f'{up}topics/{key}/{"zh/" if z else ""}'
+        m = minutes(spec, z) if spec else 0
+        qs = "".join(f'<li><span class="n">{i + 1:02d}</span><span class="q">{e(x["title_zh" if z else "title"])}</span></li>' for i, x in enumerate(group))
+        pic = f'{up}topics/{key}/{"zh/" if z else ""}poster.png'
+        has_pic = (ROOT / "topics" / key / ("zh" if z else "") / "poster.png").is_file()
+        poster = (f'<a class="poster{" one" if len(group) == 1 else ""}" href="{ov}" aria-label="{e(H["play"])}: {e(tname)}">'
+                  f'<div class="text"><p class="kicker">{e(H["chapter"].format(n=n))}</p><h2>{e(tname)}</h2><ol>{qs}</ol>'
+                  f'<span class="play">{PLAY_ICON}{e(H["play"])}<span class="len"> · {e(H["min"].format(m=m))}</span></span></div>'
+                  + (f'<div class="pic"><picture><source srcset="{pic[:-4]}-dark.png" media="(prefers-color-scheme: dark)">'
+                     f'<img src="{pic}" alt="" loading="lazy" width="1200" height="675"></picture></div>' if has_pic else "")
+                  + '</a>')
+        rows = []
+        for i, x in enumerate(group):
+            base = f'{up}episodes/{x["slug"]}/{"zh/" if z else ""}'
+            label = labels.get(x["slug"]) or x["title_zh" if z else "title"]
+            extra = ""
+            if (ROOT / "episodes" / x["slug"] / "interactive.html").is_file():
+                extra = f'<a class="extra" href="{up}episodes/{x["slug"]}/interactive.html">{e(H["interactive"])} →</a>'
+            rows.append(f'<li><a href="{base}"><span class="n">{i + 1:02d}</span><span><span class="q">{e(label)}</span>'
+                        f'<span class="sum">{e(x["summary_zh" if z else "summary"])}</span></span><span class="go">{e(H["zoom"])}</span></a>{extra}</li>')
+        about = e(spec["lede_zh" if z else "lede"]) if spec else ""
+        blocks.append(f'  <section class="chapter" id="{key}">\n    {poster}\n    <div class="under"><p class="about">{about}</p>'
+                      f'<ol class="qs">{"".join(rows)}</ol></div>\n  </section>')
+    if z:
+        nav = '<a href="../" lang="en" hreflang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a>'
+    else:
+        nav = '<a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN" hreflang="zh-CN">中文</a>'
+    page = (ROOT / "scripts" / "index.template.html").read_text(encoding="utf-8")
+    vals = dict(H, lang_nav=nav, chapters="\n".join(blocks))
+    for k in ("page_title", "description", "h1", "lede", "how", "foot"):
+        vals[k] = e(vals[k])
+    for k, v in vals.items():
+        page = page.replace("{{" + k + "}}", str(v))
+    assert "{{" not in page, page[page.index("{{"):][:40]
+    out = ROOT / ("zh/index.html" if z else "index.html")
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(page, encoding="utf-8")
+
+
 def build():
     d = load()
+    specs = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "sources" / "topics").glob("*.json")}
+    home("en", d, specs)
+    home("zh", d, specs)
     eps = sorted(d["episodes"], key=lambda e: e["date"], reverse=True)
-    sections, md = [], []
+    md = []
     for key, name in d["topics"].items():
         group = [e for e in eps if e["topic"] == key]
         if not group:
             continue
-        cards = []
-        for e in group:
-            base = f'episodes/{e["slug"]}/'
-            links = [f'<a href="{base}">English</a>']
-            if (ROOT / base / "zh/index.html").is_file():
-                links.append(f'<a href="{base}zh/">中文</a>')
-            if (ROOT / base / "interactive.html").is_file():
-                links.append(f'<a href="{base}interactive.html">interactive</a>')
-            tags = "".join(f'<span class="badge">{html.escape(t)}</span>' for t in e["tags"])
-            zh = f'<p class="zh">{html.escape(e["title_zh"])}</p>' if e.get("title_zh") else ""
-            cards.append(
-                f'<div class="card"><h3><a href="{base}">{html.escape(e["title"])}</a></h3>{zh}'
-                f'<p>{html.escape(e["summary"])}</p>'
-                f'<span class="badge {e["kind"]}">{KINDS[e["kind"]]}</span>{tags}'
-                f'<p class="links">{" · ".join(links)}<span class="meta"> · {e["date"]}</span></p></div>')
-        quick = ""
-        if (ROOT / "topics" / key / "index.html").is_file():
-            quick = (f'<p class="quick"><a href="topics/{key}/">Quick version: the whole chapter in a few frames →</a>'
-                     f' · <a href="topics/{key}/zh/">速览</a></p>')
-        sections.append(f'<section class="topic"><h2>{html.escape(name["en"])}'
-                        f' <span class="meta">{html.escape(name["zh"])}</span></h2>{quick}'
-                        f'<div class="cards">{"".join(cards)}</div></section>')
         md.append(f"### {name['en']} · {name['zh']}\n")
-        if quick:
-            md.append(f"Quick version: [English](topics/{key}/) · [中文](topics/{key}/zh/)\n")
+        if (ROOT / "topics" / key / "index.html").is_file():
+            md.append(f"Overview: [English](topics/{key}/) · [中文](topics/{key}/zh/)\n")
         for e in group:
             zh = f" · [中文](episodes/{e['slug']}/zh/)" if (ROOT / "episodes" / e["slug"] / "zh/index.html").is_file() else ""
             md.append(f"- [{e['title']}](episodes/{e['slug']}/){zh} — {e['summary']}")
         md.append("")
-    page = (ROOT / "scripts" / "index.template.html").read_text(encoding="utf-8")
-    (ROOT / "index.html").write_text(page.replace("<!--CATALOG-->", "\n".join(sections)), encoding="utf-8")
     readme = ROOT / "README.md"
     text = readme.read_text(encoding="utf-8")
     start, end = "<!-- catalog:start -->", "<!-- catalog:end -->"
