@@ -1,8 +1,8 @@
 {
   "title": "Serving",
   "title_zh": "在线推理",
-  "lede": "Size prefill and decode, trace an incorrect answer and follow an agent from its first tool call to a verified action.",
-  "lede_zh": "估算推理容量，追查回答错误，再看 Agent 怎样选择工具、核对记忆和执行权限。",
+  "lede": "Size prefill and decode, budget and reuse the KV cache, quantize without losing answers, trace an incorrect answer and follow an agent from its first tool call to a verified action.",
+  "lede_zh": "估算推理容量，算清 KV cache 的显存与复用，量化后守住回答质量，追查回答错误，再看 Agent 怎样选择工具、核对记忆和执行权限。",
   "poster": 1,
   "chapters": [
     {
@@ -35,6 +35,134 @@
         "同样的预算，只有 9 条请求同时达标。先看首个 token，20 条请求里有 11 条能在 500 毫秒内返回。",
         "再看后续生成，平均每个 token 不超过 50 毫秒的有 16 条。",
         "按请求编号对齐，只有 9 条两行都打了勾。整笔账单要除以这 9 条。"
+      ]
+    },
+    {
+      "slug": "batch-token-budget",
+      "scene": "budget",
+      "label": "Batching and scheduling",
+      "label_zh": "组批与调度",
+      "steps": [
+        "Batching shares a forward pass. The scheduler sets a budget of four tokens per round. A needs one for decode, leaving three for B.",
+        "Chunked prefill splits the six prompt tokens of B into two groups of three. A keeps generating during both rounds.",
+        "With continuous batching, B joins while A runs, then A leaves as soon as it finishes. B uses the next two rounds alone."
+      ],
+      "steps_zh": [
+        "组批让请求共用一次前向。调度器给每轮四个 token 的预算。A 解码用一个，B 还能用三个。",
+        "分块预填充把 B 的六个输入 token 切成两组三个。两轮里，A 都能继续生成。",
+        "连续组批允许 B 中途加入。A 一结束就退出，B 单独跑接下来的两轮。"
+      ]
+    },
+    {
+      "slug": "kv-cache-size",
+      "scene": "capacity",
+      "label": "KV cache size",
+      "label_zh": "KV 容量",
+      "steps": [
+        "In this example 32 layers each store 8 key and value heads of width 128. In BF16 that costs 128 KiB per token.",
+        "At 8,192 tokens, the cache holds 1 GiB of keys and values.",
+        "Account for sharding, replication and padding when sizing each device."
+      ],
+      "steps_zh": [
+        "每层存 8 组键和值，每个向量 128 维。用 BF16 存，32 层合计每个 token 占 128 KiB。",
+        "存到 8192 个 token，一条请求的键和值就占 1 GiB。",
+        "分到各张卡上，还得看分片、副本和块内空位。"
+      ]
+    },
+    {
+      "slug": "paged-kv-allocation",
+      "label": "Paged KV allocation",
+      "label_zh": "KV 分页分配",
+      "scene": "map",
+      "steps": [
+        "Request A needs 7 slots. Two separate blocks have 4 slots each. A contiguous allocation fails.",
+        "Take blocks 2 and 5 from the free list. The block table records their order for A.",
+        "PagedAttention follows that table to read the keys and values. A can start with one slot left in its last block."
+      ],
+      "steps_zh": [
+        "请求 A 要存 7 个 token。两个空块各有 4 个位置，隔得太远，凑不出一段连续的空间。",
+        "从空闲链表取出 2 号和 5 号块，按顺序填进 A 的块表。",
+        "PagedAttention 查表就能找到散落的键和值。A 可以开始执行了，尾块还剩一个位置。"
+      ]
+    },
+    {
+      "slug": "prefix-cache-attention",
+      "label": "Attention after a prefix hit",
+      "label_zh": "前缀命中后的注意力计算",
+      "scene": "hit",
+      "steps": [
+        "An 8-token prompt has 36 visible query and key pairs per head in full causal attention. A cache hit on the first 6 tokens skips 21 pairs.",
+        "Query 7 still compares against the 6 cached keys and its own key.",
+        "Query 8 sees all 8 positions. Together those queries still need 15 pairs."
+      ],
+      "steps_zh": [
+        "按完整的因果注意力算，8 个 token 在每个头里有 36 对可见的查询和键。前 6 个 token 命中缓存，能省掉 21 对。",
+        "第 7 个查询还要跟缓存里的 6 个键和自己的键算分。",
+        "第 8 个查询能看到全部 8 个位置。最后两行加起来，仍要算 15 对。"
+      ]
+    },
+    {
+      "slug": "linear-attention-state",
+      "scene": "stream",
+      "label": "Linear attention",
+      "label_zh": "线性注意力",
+      "steps": [
+        "A chunked linear attention prefill computes local contributions in parallel and propagates state between chunks. Here the last state is 10.",
+        "Decode streams one token at a time. With unit key and query, the next value of 5 updates the state to 15 and the query returns 15.",
+        "The linear layer still holds one state. In a hybrid model, the full attention layer now holds five KV pairs."
+      ],
+      "steps_zh": [
+        "线性注意力做分块预填充时，块内并行算局部贡献，块间传递状态。这里最终留下的状态是 10。",
+        "解码时再读一个值 5，更新后的状态和输出都是 15。",
+        "线性层依旧只保留一份状态。混合模型里的全注意力层则已经存了五对键和值。"
+      ]
+    },
+    {
+      "slug": "inference-quantization",
+      "scene": "cost",
+      "label": "Inference quantization",
+      "label_zh": "推理量化",
+      "steps": [
+        "In this example, packed weights cut read time from 8 units to 3. Spend 5 on conversion and the saving disappears.",
+        "Spend 6 and the smaller weights take longer.",
+        "Check where time goes. Low precision activations may help matrix work, while smaller caches fit more history."
+      ],
+      "steps_zh": [
+        "算例中，权重打包后，读取从 8 格缩到 3 格。如果反量化用掉 5 格，就刚好持平。",
+        "反量化多用一格，总时间就更长了。",
+        "先确认瓶颈。激活量化可能加快矩阵乘法，KV 量化能让显存装下更长的历史。"
+      ]
+    },
+    {
+      "slug": "fp8-kv-prefill",
+      "scene": "timing",
+      "label": "FP8 prefill",
+      "label_zh": "FP8 与 prefill",
+      "steps": [
+        "Simulate a 100 millisecond prefill, with 20 spent on attention and cache writes.",
+        "FP8 halves the stored bytes. Add 2 milliseconds of conversion alone and prefill takes 102.",
+        "Halve the attention time too, and the total becomes 92. Measure the actual backend."
+      ],
+      "steps_zh": [
+        "假设整次 prefill 用 100 毫秒，注意力和写缓存用了 20 毫秒。",
+        "FP8 让键值数据减半。如果只多了 2 毫秒转换时间，总耗时就成了 102 毫秒。",
+        "如果注意力耗时也减半，合计就是 92 毫秒。实际收益要看后端执行了哪条路径。"
+      ]
+    },
+    {
+      "slug": "quantization-regression",
+      "label": "Quantization accuracy",
+      "label_zh": "量化精度回归",
+      "scene": "compare",
+      "steps": [
+        "Restore precision one component at a time. In this simulation the error comes from clipping activations. The narrow range loses half the long prompts.",
+        "Widen the range and the long prompts recover, but a short one now fails.",
+        "Separate scales for different groups of activations recover both sets here. Test on unseen prompts and check the cost."
+      ],
+      "steps_zh": [
+        "逐项恢复精度，就能查出哪一步影响了回答。这个模拟案例里，激活值遭到截断，长提示词有一半答错了。",
+        "放宽量化范围，长提示词都答对了，可短提示词又错了一道。",
+        "给不同组的激活值分别设 scale，这次两组题都通过了。验收时要用没参与校准的新题，还要核对开销。"
       ]
     },
     {
@@ -101,38 +229,6 @@
         "上次删掉所有的零，平均值是 6。这条记忆只说明当时算对了。",
         "这次的数值看起来一样，掩码却把其中一个零标成了有效值。",
         "复用的是读掩码这一步。用今天的掩码，拿 12 除以 3，得到 4。"
-      ]
-    },
-    {
-      "slug": "linear-attention-state",
-      "scene": "stream",
-      "label": "Linear attention",
-      "label_zh": "线性注意力",
-      "steps": [
-        "A chunked linear attention prefill computes local contributions in parallel and propagates state between chunks. Here the last state is 10.",
-        "Decode streams one token at a time. With unit key and query, the next value of 5 updates the state to 15 and the query returns 15.",
-        "The linear layer still holds one state. In a hybrid model, the full attention layer now holds five KV pairs."
-      ],
-      "steps_zh": [
-        "线性注意力做分块预填充时，块内并行算局部贡献，块间传递状态。这里最终留下的状态是 10。",
-        "解码时再读一个值 5，更新后的状态和输出都是 15。",
-        "线性层依旧只保留一份状态。混合模型里的全注意力层则已经存了五对键和值。"
-      ]
-    },
-    {
-      "slug": "batch-token-budget",
-      "scene": "budget",
-      "label": "Batching and scheduling",
-      "label_zh": "组批与调度",
-      "steps": [
-        "Batching shares a forward pass. The scheduler sets a budget of four tokens per round. A needs one for decode, leaving three for B.",
-        "Chunked prefill splits the six prompt tokens of B into two groups of three. A keeps generating during both rounds.",
-        "With continuous batching, B joins while A runs, then A leaves as soon as it finishes. B uses the next two rounds alone."
-      ],
-      "steps_zh": [
-        "组批让请求共用一次前向。调度器给每轮四个 token 的预算。A 解码用一个，B 还能用三个。",
-        "分块预填充把 B 的六个输入 token 切成两组三个。两轮里，A 都能继续生成。",
-        "连续组批允许 B 中途加入。A 一结束就退出，B 单独跑接下来的两轮。"
       ]
     }
   ]
