@@ -52,7 +52,7 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
    python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --lang zh [--say sources/<slug>/zh/say.json]
    ```
    When a voice mispronounces a term, add `[regex, replacement]` pairs to `sources/<slug>/say.json` (English) or `sources/<slug>/zh/say.json` (Chinese), and pass that file with `--say` on every run in that language (the clip cache keys on the spoken text, so one run without it remakes those clips wrong). Spell Greek letters, symbols and code identifiers as words (`["λ", "lambda"]`, `["__syncthreads", "sync threads"]`). The service drops requests now and then: `make_voice.py` retries, keeps every clip it made, and lists the clips that still got no audio. Run it again until none are listed; a sentence that fails on every run needs rewording (then change the Chinese narration and the story's number check to match). Re-run both languages after every narration change. edge-tts uses Microsoft's read-aloud service, which is not an officially licensed API; it suits public narration only.
-6. **Music.** Every Infra 201 page uses the `study` style, an unhurried, warm loop for learning (the user chose it over the varied styles). Then:
+6. **Music.** Each visit plays one of the study loops in `assets/music/` (study, library, notebook, evening), picked at random by the player; `scripts/theme.py` wires this into every page, and the page's own `music.m4a` is only the fallback. Make that fallback with the `study` style:
    ```bash
    python3 $AT/scripts/make_music.py --style study --out episodes/<slug>/music.m4a
    python3 $AT/scripts/levels.py episodes/<slug>/music.m4a episodes/<slug>/voice/start-0.m4a
@@ -77,6 +77,7 @@ Rules learned so far:
 - Every chapter (topic) opens with an overview: one page per question, about 30 seconds each, that states the answer on one of the episode's scenes, with several animation steps if it needs them; the reader zooms in to watch that place in the episode (`sources/topics/<topic>.json` → `topics/<topic>/`).
 - No filler about the talk itself: no "this episode asks one question", "in this chapter", "to answer it, we…", "the next episode…". The opening states the question; every sentence after it says something about the problem.
 - The site's colors are its own, warm paper by day and a chalkboard by night (`assets/theme.css`, inlined into every page by `scripts/theme.py` from each `build.py`); never pure black and white.
+- Music is for studying, and varies: every visit picks one of the study loops in `assets/music/` at random. To add a loop, add a style to `$AT/scripts/make_music.py`, render it to `assets/music/<style>.m4a`, check it with `levels.py`, and re-run `python3 scripts/theme.py` over every page.
 - English and Chinese are separate sites: `index.html` and `zh/index.html`, and a Chinese page links only to Chinese pages.
 - A chapter's poster on the home page shows its questions as text a reader can read at a glance; the picture only illustrates.
 

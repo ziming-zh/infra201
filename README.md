@@ -99,6 +99,7 @@ topics/<topic>/            a chapter's overview: index.html, zh/, voice/, music.
 sources/<slug>/            story and Chinese sources of a talk
 sources/topics/<topic>.json  a chapter's overview spec: one page per question, the scene and what is said over each step
 assets/theme.css           the site palette (warm paper by day, a chalkboard by night), inlined into every page by scripts/theme.py
+assets/music/               the study loops; each visit plays one at random
 assets/home.css            styles for the home pages
 assets/infra201.css        styles for the interactive pages
 scripts/catalog.py         add an episode, rebuild both home pages and the list above, check the folders
