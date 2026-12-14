@@ -119,7 +119,8 @@ HOME = {
            "foot": "Narrated animations, English and Chinese.",
            "chapter": "Chapter {n:02d} · overview", "play": "Watch the overview", "min": "≈ {m} min",
            "count": "{n} episodes · overview ≈ {m} min", "count1": "1 episode · overview ≈ {m} min",
-           "zoom": "Zoom in ↗", "interactive": "Interactive version"},
+           "zoom": "Zoom in ↗", "interactive": "Interactive version",
+           "nq": "{k} questions", "nq1": "1 question", "more": "{k} more questions", "more1": "1 more question"},
     "zh": {"html_lang": "zh-CN", "root": "../", "page_title": "Infra 201：用动画讲 AI infra",
            "description": "用配音小动画讲清楚 AI infra 工作里常碰到的问题：数值格式、kernel 与访存、并行与通信、RL 训练系统。",
            "h1": "Infra 201",
@@ -128,7 +129,8 @@ HOME = {
            "foot": "配音动画，中英文两版。",
            "chapter": "第 {n} 章 · 速览", "play": "看速览", "min": "约 {m} 分钟",
            "count": "{n} 集 · 速览约 {m} 分钟", "count1": "1 集 · 速览约 {m} 分钟",
-           "zoom": "放大看 ↗", "interactive": "交互版"},
+           "zoom": "放大看 ↗", "interactive": "交互版",
+           "nq": "{k} 个问题", "nq1": "1 个问题", "more": "其余 {k} 个问题", "more1": "其余 1 个问题"},
 }
 PLAY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>'
 
@@ -156,34 +158,41 @@ def home(lang, d, specs):
         spec = specs.get(key)
         order = [c["slug"] for c in spec["chapters"]] if spec else []
         group.sort(key=lambda x: (order.index(x["slug"]) if x["slug"] in order else 99, x["date"]))
-        labels = {c["slug"]: c["label_zh" if z else "label"] for c in spec["chapters"]} if spec else {}
         tname = name["zh" if z else "en"]
         ov = f'{up}topics/{key}/{"zh/" if z else ""}'
         m = minutes(spec, z) if spec else 0
-        qs = "".join(f'<li><span class="n">{i + 1:02d}</span><span class="q">{e(x["title_zh" if z else "title"])}</span></li>' for i, x in enumerate(group))
+        # the poster has a fixed shape whatever the chapter holds: title, one sentence, the button, one picture.
+        # The questions are listed under it, and only the first few show until the reader opens the rest.
+        about = e(spec["lede_zh" if z else "lede"]) if spec else ""
+        k = len(group)
+        nq = H["nq1"] if k == 1 else H["nq"].format(k=k)
         pic = f'{up}topics/{key}/{"zh/" if z else ""}poster.png'
         has_pic = (ROOT / "topics" / key / ("zh" if z else "") / "poster.png").is_file()
-        poster = (f'<a class="poster{" one" if len(group) == 1 else ""}" href="{ov}" aria-label="{e(H["play"])}: {e(tname)}">'
-                  f'<div class="text"><p class="kicker">{e(H["chapter"].format(n=n))}</p><h2>{e(tname)}</h2><ol>{qs}</ol>'
-                  f'<span class="play">{PLAY_ICON}{e(H["play"])}<span class="len"> · {e(H["min"].format(m=m))}</span></span></div>'
+        poster = (f'<a class="poster" href="{ov}" aria-label="{e(H["play"])}: {e(tname)}">'
+                  f'<div class="text"><p class="kicker">{e(H["chapter"].format(n=n))}</p><h2>{e(tname)}</h2>'
+                  + (f'<p class="lede">{about}</p>' if about else "")
+                  + f'<span class="play">{PLAY_ICON}{e(H["play"])}<span class="len"><span class="nq"> · {e(nq)}</span> · {e(H["min"].format(m=m))}</span></span></div>'
                   + (f'<div class="pic"><picture><source srcset="{pic[:-4]}-dark.png" media="(prefers-color-scheme: dark)">'
                      f'<img src="{pic}" alt="" loading="lazy" width="1200" height="675"></picture></div>' if has_pic else "")
                   + '</a>')
         rows = []
         for i, x in enumerate(group):
             base = f'{up}episodes/{x["slug"]}/{"zh/" if z else ""}'
-            label = labels.get(x["slug"]) or x["title_zh" if z else "title"]
             extra = ""
             if (ROOT / "episodes" / x["slug"] / "interactive.html").is_file():
                 localized = (ROOT / "episodes" / x["slug"] / "zh/interactive.html").is_file()
                 href = base + "interactive.html" if localized else f'{up}episodes/{x["slug"]}/interactive.html'
                 name = ("图解与推演" if z else "Illustrated notes") if localized else H["interactive"]
                 extra = f'<a class="extra" href="{href}">{e(name)} →</a>'
-            rows.append(f'<li><a href="{base}"><span class="n">{i + 1:02d}</span><span><span class="q">{e(label)}</span>'
+            rows.append(f'<li><a href="{base}"><span class="n">{i + 1:02d}</span><span><span class="q">{e(x["title_zh" if z else "title"])}</span>'
                         f'<span class="sum">{e(x["summary_zh" if z else "summary"])}</span></span><span class="go">{e(H["zoom"])}</span></a>{extra}</li>')
-        about = e(spec["lede_zh" if z else "lede"]) if spec else ""
-        blocks.append(f'  <section class="chapter" id="{key}">\n    {poster}\n    <div class="under"><p class="about">{about}</p>'
-                      f'<ol class="qs">{"".join(rows)}</ol></div>\n  </section>')
+        SHOW = len(rows) if len(rows) <= 4 else 3   # fold only when at least two would be hidden
+        listed = f'<ol class="qs">{"".join(rows[:SHOW])}</ol>'
+        if len(rows) > SHOW:
+            r = len(rows) - SHOW
+            listed += (f'<details class="more"><summary>{e(H["more1"] if r == 1 else H["more"].format(k=r))}</summary>'
+                       f'<ol class="qs" start="{SHOW + 1}">{"".join(rows[SHOW:])}</ol></details>')
+        blocks.append(f'  <section class="chapter" id="{key}">\n    {poster}\n    <div class="under">{listed}</div>\n  </section>')
     if z:
         nav = '<a href="../" lang="en" hreflang="en">EN</a><a href="./" aria-current="page" lang="zh-CN">中文</a>'
     else:
