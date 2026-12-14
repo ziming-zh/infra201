@@ -63,6 +63,11 @@ Overview: [English](topics/evaluation-release/) · [中文](topics/evaluation-re
 
 Overview: [English](topics/serving/) · [中文](topics/serving/zh/)
 
+- 🟢 [A test failed. How does an agent choose its next tool?](episodes/agent-loop/) · [中文](episodes/agent-loop/zh/) — A mean comes back as 3 instead of 6. Follow the test result through the model, the tool runner and a second check.
+- 🟡 [The tool is available. Can the agent submit the patch?](episodes/agent-harness/) · [中文](episodes/agent-harness/zh/) — A test passed on patch A. Watch what MCP, a skill and the harness each do when the agent tries to submit B.
+- 🟡 [Which memories should an agent reuse on a new task?](episodes/agent-memory/) · [中文](episodes/agent-memory/zh/) — Two batches look identical. A remembered shortcut drops a valid zero, while the current mask keeps it.
+- 🔴 [What does linear attention keep between prefill and decode?](episodes/linear-attention-state/) · [中文](episodes/linear-attention-state/zh/) — Split four tokens into two chunks, carry one state across the boundary and compare it with the KV cache in a hybrid model.
+- 🟡 [What do batching and scheduling each optimize in LLM serving?](episodes/batch-token-budget/) · [中文](episodes/batch-token-budget/zh/) — Replay two requests with budgets of four and seven tokens. Faster completion can still mean fewer requests meet both latency targets per second.
 - 🟢 [How many requests meet both latency targets on this budget?](episodes/serving-goodput/) · [中文](episodes/serving-goodput/zh/) — Replay twenty requests and count those that meet both latency targets before dividing the bill.
 - 🟢 [Which change made the assistant give a wrong answer?](episodes/answer-lineage/) · [中文](episodes/answer-lineage/zh/) — A stock count comes out wrong. Check the index and the scanned page, changing one thing at a time to isolate the error.
 - 🔴 [Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?](episodes/pd-disaggregation-parallelism/) · [中文](episodes/pd-disaggregation-parallelism/zh/) — Make the model fit first, then size each pool from its own bottleneck: prefill takes the smallest TP that meets the first-token target, decode a TP that leaves room for a large KV batch and, for MoE, a wide expert-parallel group; data-parallel copies and pool sizes follow the traffic.
@@ -87,6 +92,8 @@ Overview: [English](topics/gpu-fleet/) · [中文](topics/gpu-fleet/zh/)
 Overview: [English](topics/parallelism-communication/) · [中文](topics/parallelism-communication/zh/)
 
 - 🟡 [Same seed, different shards. Why did the weights change?](episodes/sharded-initialization/) · [中文](episodes/sharded-initialization/zh/) — Move the boundaries of an eight-weight tensor and trace each draw back to its position in the reference sequence.
+- 🟡 [One token picks two experts. How many copies cross the link?](episodes/moe-dispatch/) · [中文](episodes/moe-dispatch/zh/) — Move one expert to another GPU. Count activation copies, check the weighted result and see how much communication overlaps compute.
+- 🔴 [DiT and AR with long sequences. What do Ulysses and Ring move?](episodes/dit-ar-sequence/) · [中文](episodes/dit-ar-sequence/zh/) — Follow eight positions across two GPUs. Compare swapping heads with passing KV blocks, then change from denoising to single-token decode.
 - 🟢 [When does a faster kernel leave the step time unchanged?](episodes/critical-path/) · [中文](episodes/critical-path/zh/) — Halving a kernel leaves the step at 18 ms if an independent transfer still takes 18 ms and both must finish.
 - 🟢 [Why can smaller shards save zero bytes in an all-gather?](episodes/padded-all-gather/) · [中文](episodes/padded-all-gather/zh/) — One extra byte changes the aligned slot size on three GPUs.
 - 🔴 [How can a GPU that owns half a sequence attend to all of it?](episodes/sequence-to-heads/) · [中文](episodes/sequence-to-heads/zh/) — An all-to-all trades a slice of positions for full sequences on fewer heads, then the inverse exchange returns the outputs by position.
@@ -100,6 +107,7 @@ Overview: [English](topics/kernels-numerics/) · [中文](topics/kernels-numeric
 
 - 🟢 [The code runs on a new GPU. Is the job ready?](episodes/device-readiness/) · [中文](episodes/device-readiness/zh/) — Follow a layer through host preprocessing, weight loading and a GPU fallback, then test correctness and capacity separately.
 - 🟡 [Why does lower precision help on one GPU and hurt on another?](episodes/low-precision-break-even/) · [中文](episodes/low-precision-break-even/zh/) — Time the multiply, scaling and packing separately to find when a faster multiply makes a layer slower.
+- 🔴 [How do three GPU kernels compute one very long 1D softmax?](episodes/softmax-three-kernels/) · [中文](episodes/softmax-three-kernels/zh/) — Reduce local maxima and scaled sums, merge them in one block, then reread the input to write every probability. Test a wrong merge and inspect CUDA code.
 - 🟡 [When does graph replay pay for changing input lengths?](episodes/graph-break-even/) · [中文](episodes/graph-break-even/zh/) — Vary sequence lengths and reuse counts to see when graph replay pays for setup, padding and extra memory.
 - 🟡 [What does each sparse matrix format trade off?](episodes/sparse-matrix-formats/) · [中文](episodes/sparse-matrix-formats/zh/) — One 6 × 8 matrix with one long row, stored as COO, CSR, ELL, HYB and BSR: each format pays for that row somewhere, in bytes, padding, idle threads or atomics.
 - 🔴 [How do you cut the syncs and memory traffic of a parallel sum on a GPU?](episodes/parallel-reduction/) · [中文](episodes/parallel-reduction/zh/) — Summing 16.8 million floats: from a naive tree with 592,137 barriers and three launches to a kernel that reads the input once, adds in registers, and syncs and writes once per block.
@@ -117,6 +125,7 @@ Overview: [English](topics/state-recovery/) · [中文](topics/state-recovery/zh
 - 🟡 [Why can the same checkpoint give a different first update?](episodes/resume-reduction-order/) · [中文](episodes/resume-reduction-order/zh/) — Trace the first update after a restart and see how a different reduction order can change a rounded sum.
 - 🟡 [Can a complete checkpoint contain a state that never existed?](episodes/async-snapshot/) · [中文](episodes/async-snapshot/zh/) — Move a parameter update between two copies and catch a checkpoint assembled from different steps.
 - 🟡 [Who owns the next batch when a replica rejoins?](episodes/replica-rejoin/) · [中文](episodes/replica-rejoin/zh/) — Remove a replica and bring it back while keeping six draws and the next update aligned.
+- 🟡 [The sandbox went silent. Did the patch go through?](episodes/sandbox-recovery/) · [中文](episodes/sandbox-recovery/zh/) — Separate a test sandbox from a review service. Recover a test run and a missing submission receipt independently.
 - 🟢 [Why can faster training steps finish the job later?](episodes/retained-progress/) · [中文](episodes/retained-progress/zh/) — Over one hour, separate rollback and restart time to see how much the faster training loop can afford to lose.
 - 🟡 [Can you restart from three of four checkpoint shards?](episodes/checkpoint-commit/) · [中文](episodes/checkpoint-commit/zh/) — A failed write leaves three shards. Load the last committed set on two workers and test the next update against a continuous run.
 
