@@ -175,7 +175,10 @@ def home(lang, d, specs):
             label = labels.get(x["slug"]) or x["title_zh" if z else "title"]
             extra = ""
             if (ROOT / "episodes" / x["slug"] / "interactive.html").is_file():
-                extra = f'<a class="extra" href="{up}episodes/{x["slug"]}/interactive.html">{e(H["interactive"])} →</a>'
+                localized = (ROOT / "episodes" / x["slug"] / "zh/interactive.html").is_file()
+                href = base + "interactive.html" if localized else f'{up}episodes/{x["slug"]}/interactive.html'
+                name = ("图解与推演" if z else "Illustrated notes") if localized else H["interactive"]
+                extra = f'<a class="extra" href="{href}">{e(name)} →</a>'
             rows.append(f'<li><a href="{base}"><span class="n">{i + 1:02d}</span><span><span class="q">{e(label)}</span>'
                         f'<span class="sum">{e(x["summary_zh" if z else "summary"])}</span></span><span class="go">{e(H["zoom"])}</span></a>{extra}</li>')
         about = e(spec["lede_zh" if z else "lede"]) if spec else ""

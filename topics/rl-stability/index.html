@@ -1,0 +1,2712 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RL update stability · Overview · Infra 201</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="A noisy training run can start with tied rewards, stale samples, a misplaced divisor or a misleading preference. Change one assumption at a time.">
+<meta property="og:title" content="RL update stability · Overview · Infra 201">
+<meta property="og:description" content="A noisy training run can start with tied rewards, stale samples, a misplaced divisor or a misleading preference. Change one assumption at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
+<style>
+/* Layout: a design-review whiteboard for one talk. A 16:9 dotted stage that steps on click,
+   with the narration set under it like a figure caption, and a rail of scenes above. */
+:root{
+  --bg:#F3F5F8; --paper:#FFFFFF; --panel:#F7F9FB; --fill:#EDF0F4; --grid:#DCE2E9;
+  --ink:#131A24; --ink-2:#465264; --ink-3:#7F8A9A; --line:#DCE1E8; --line-2:#B6C0CD;
+  --blue:#2459C7; --blue-soft:#E4ECFB; --blue-ink:#1B47A0;
+  --orange:#CC5A1C; --orange-soft:#FBEADF; --orange-ink:#9E400D;
+  --green:#1D8752; --green-soft:#E0F2E7; --green-ink:#14653D;
+  --red:#CB3030; --red-soft:#FBE4E2; --red-ink:#A12222;
+  --amber:#C68A08; --amber-soft:#FBF1D6; --amber-ink:#7E5600;
+  --on-blue:#FFFFFF; --on-amber:#1E1600;
+  --code-bg:#141A23; --code-bg-2:#1C2430; --code-line:#2E3947; --code-fg:#DCE3EC; --code-dim:#76839A;
+  --code-kw:#F38BA8; --code-str:#94D3A2; --code-fn:#8CB8FF; --code-warn:#F2C25B; --code-bad:#F38078;
+  --f-disp:"Bricolage Grotesque","Inter",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --pw:min(100%, 1120px, max(620px, calc((100svh - 300px) * 16 / 9)));
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+    --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+    --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+    --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+    --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+    --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+    --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+    --on-blue:#0B0F15; --on-amber:#1E1600;
+    --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B0F15; --paper:#11161E; --panel:#151B24; --fill:#1B222D; --grid:#1E2632;
+  --ink:#E6EBF2; --ink-2:#AAB4C2; --ink-3:#717D8E; --line:#252E3B; --line-2:#3C4757;
+  --blue:#6E9BFF; --blue-soft:#162443; --blue-ink:#B8CDFF;
+  --orange:#F0884A; --orange-soft:#38200F; --orange-ink:#FFC6A0;
+  --green:#46C487; --green-soft:#0F2C1D; --green-ink:#A6EBC6;
+  --red:#F06B64; --red-soft:#3A1717; --red-ink:#FFB8B2;
+  --amber:#EDB43C; --amber-soft:#36290A; --amber-ink:#FFDB8F;
+  --on-blue:#0B0F15; --on-amber:#1E1600;
+  --code-bg:#0A0E14; --code-bg-2:#121822; --code-line:#26303D;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--f-body);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0 48px;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.bar{width:var(--pw);margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding-block:16px 6px;font:500 12.5px/1.2 var(--f-mono);letter-spacing:.02em;color:var(--ink-3)}
+.bar a{text-decoration:none;color:var(--ink-2)}
+.bar a:hover{color:var(--ink)}
+
+/* player */
+.player{width:var(--pw);margin:0 auto}
+.rail{display:flex;gap:12px;align-items:flex-end;margin:10px 0 10px}
+.act{flex:var(--n) 1 0;min-width:0}
+.act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
+.act.cur .act-name{color:var(--ink)}
+.segs{display:flex;gap:3px}
+.seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
+.seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
+.seg i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--ink);
+  transform-origin:left center;transform:scaleX(var(--p,0));transition:transform .45s cubic-bezier(.2,.75,.2,1)}
+.seg:hover::before{background:var(--line-2)}
+
+.stage{position:relative;width:100%;aspect-ratio:16/9;background-color:var(--paper);
+  background-image:radial-gradient(circle, var(--grid) 1.1px, transparent 1.4px);background-size:24px 24px;background-position:12px 12px;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.02), 0 18px 50px -30px rgba(20,30,50,.35)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transform:scale(.965) translateY(12px);
+  transition:opacity .5s ease, transform .85s cubic-bezier(.2,.75,.2,1), visibility 0s linear .6s}
+.stage svg.active{opacity:1;visibility:visible;transform:none;transition:opacity .6s ease .08s, transform 1s cubic-bezier(.2,.75,.2,1) .04s}
+.stage svg.leaving{transform:scale(1.035)}
+.stage.back svg{transform:scale(1.035)} .stage.back svg.active{transform:none} .stage.back svg.leaving{transform:scale(.965) translateY(12px)}
+/* a continuous cut (a scene with cont: true): the scene opens on the last one's picture, so it fades in place, without the zoom */
+.stage.cont svg,.stage.cont svg.leaving{transform:none;transition:opacity .45s ease .25s, visibility 0s linear .7s}
+.stage.cont svg.active{transform:none;transition:opacity .3s ease}
+/* a slow camera push on the scene in view */
+.cam{transform-origin:600px 338px}
+.stage svg.active .cam{animation:cam 26s cubic-bezier(.3,0,.45,1) .2s both}
+/* no push on a scene that a continuous cut follows: the next scene opens on its picture unscaled */
+.stage svg.nocam .cam{animation:none}
+/* a scene that opens close up on its core, then pulls back */
+.zoomout{transform-origin:600px 120px}
+.stage svg.active .zoomout{animation:zoomout 1.9s cubic-bezier(.45,0,.2,1) .15s both}
+@keyframes zoomout{from{transform:translate(0,190px) scale(2.3)}to{transform:none}}
+@keyframes cam{from{transform:scale(1)}to{transform:scale(1.035)}}
+/* the dot grid drifts while the story plays */
+.stage.playing{animation:drift 14s linear infinite}
+@keyframes drift{from{background-position:12px 12px}to{background-position:36px 36px}}
+/* a section tag that slides in when a new part begins */
+.flash{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:9px;padding:8px 14px 8px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(20,30,50,.45);
+  font:600 12px/1 var(--f-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transform:translateX(18px);pointer-events:none;transition:opacity .45s ease, transform .7s cubic-bezier(.2,.75,.2,1)}
+.flash i{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px var(--blue-soft)}
+.flash.show{opacity:1;transform:none}
+.tick{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--blue);transform-origin:left center;transform:scaleX(0);opacity:.85;pointer-events:none}
+@keyframes tick{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hint{position:absolute;right:16px;bottom:14px;font:500 12.5px/1 var(--f-mono);color:var(--ink-3);background:var(--paper);
+  border:1px solid var(--line);border-radius:20px;padding:7px 12px;pointer-events:none;transition:opacity .5s}
+.hint.gone{opacity:0}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:start;padding-top:18px}
+.cap{min-width:0}
+.eyebrow{margin:0 0 6px;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.cap h2{margin:0 0 8px;font:700 clamp(21px, 2.3vw, 28px)/1.15 var(--f-disp);letter-spacing:-.01em;text-wrap:balance}
+/* subtitles, on the picture like a video's, so the eye stays in one place */
+/* The frame grows a strip at its foot for them: the scene keeps its full width above it and nothing is covered. */
+.stage:not(.frame){aspect-ratio:16/10}
+.stage:not(.frame) > svg{height:90%}
+.stage.nosubs{aspect-ratio:16/9}
+.stage.nosubs > svg{height:100%}
+.narr{position:absolute;left:50%;bottom:1.6%;z-index:3;max-width:66%;margin:0;padding:.28em .75em;border-radius:8px;
+  background:rgba(12,14,18,.8);color:#fff;font:500 clamp(13px, 1.65vw, 20px)/1.4 var(--f-body);text-align:center;
+  text-wrap:balance;pointer-events:none;translate:-50% 0}
+.narr:empty,.narr.off{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.narr.swap{animation:swap .45s ease}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.ctrl{display:flex;align-items:center;gap:8px;padding-top:2px}
+.ctrl button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;min-width:42px;padding:0 12px;
+  border-radius:21px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 14px/1 var(--f-body);cursor:pointer;
+  transition:background .2s, border-color .2s, transform .1s}
+.ctrl button:hover{border-color:var(--ink-3)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl button:disabled{opacity:.35;cursor:default}
+.ctrl button svg{width:16px;height:16px;fill:currentColor}
+.ctrl #play{background:var(--ink);border-color:var(--ink);color:var(--paper);padding:0 18px 0 15px;min-width:104px}
+.count{font:500 13px/1 var(--f-mono);color:var(--ink-3);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.keys{grid-column:1 / -1;margin:0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+kbd{font:inherit;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink-2)}
+
+/* transcript */
+.after{width:var(--pw);margin:36px auto 0;display:grid;gap:18px}
+details.transcript{border-top:1px solid var(--line);padding-top:16px}
+details.transcript summary{cursor:pointer;font:600 15px/1.4 var(--f-body);color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:10px}
+details.transcript summary::-webkit-details-marker{display:none}
+details.transcript summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--line-2);border-radius:50%;font:500 15px/1 var(--f-mono);color:var(--ink-3)}
+details[open].transcript summary::before{content:"\2212"}
+.tx{max-width:68ch;padding:8px 0 0 32px}
+.tx section{margin:22px 0 0}
+.tx h3{margin:0 0 6px;font:700 19px/1.25 var(--f-disp)}
+.tx .act-h{margin:34px 0 0;font:500 11.5px/1.3 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.tx p{margin:0 0 10px;color:var(--ink-2)}
+.tx .insight{margin:20px 0 22px;padding:4px 0 4px 20px;border-left:2px solid var(--blue);font:italic 450 22px/1.45 "Newsreader","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:-.005em;color:var(--ink)}
+html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",serif;letter-spacing:.01em}
+.tx .cta-link{margin:16px 0 4px}
+.tx .cta-link a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:1px solid var(--line-2);border-radius:999px;font:600 14.5px/1.2 var(--f-body);color:var(--ink);text-decoration:none}
+.tx .cta-link a:hover{border-color:var(--blue);color:var(--blue-ink)}
+.tx .figcap{margin:2px 0 16px;font:400 13.5px/1.5 var(--f-body);color:var(--ink-3);text-align:center}
+.tx ol{margin:0 0 12px;padding-left:1.4em;color:var(--ink-2)}
+.tx li{margin:0 0 7px;padding-left:.2em}
+/* a few still pictures at the turns of the story */
+.tx .frame{margin:14px 0 6px;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:default}
+.tx .frame *{animation:none !important;transition:none !important}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font:500 12.5px/1.5 var(--f-mono);color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot a{text-decoration:none;color:var(--ink-2)}
+
+@media (max-width:720px){
+  .below{grid-template-columns:1fr}
+  .ctrl{order:-1;justify-content:space-between}
+  .ctrl #play{flex:1}
+  .narr{max-width:88%;bottom:1.2%}
+  .act-name{display:none}
+  .act.cur .act-name{display:block;position:absolute;visibility:hidden}
+  .keys{display:none}
+  .stage{border-radius:12px}
+  .hint{display:none}
+  .tx{padding-left:0}
+  .bar .meta{display:none}
+  .below .rotate{display:block}
+}
+.rotate{display:none;margin:10px 0 0;font:500 12px/1.4 var(--f-mono);color:var(--ink-3)}
+@media (orientation:landscape){.rotate{display:none !important}}
+.bar a{white-space:nowrap}
+
+/* ---------- stage drawing ---------- */
+.stage text{font-family:var(--f-body);fill:var(--ink)}
+.stage .ff-mono{font-family:var(--f-mono)}
+.stage .ff-disp{font-family:var(--f-disp);letter-spacing:-.01em}
+.c-ink{fill:var(--ink)} .c-ink2{fill:var(--ink-2)} .c-ink3{fill:var(--ink-3)} .c-paper{fill:var(--paper)} .c-line{fill:var(--line)} .c-line2{fill:var(--line-2)} .c-fill{fill:var(--fill)}
+.c-blue{fill:var(--blue)} .c-orange{fill:var(--orange)} .c-green{fill:var(--green)} .c-red{fill:var(--red)} .c-amber{fill:var(--amber)}
+.c-blue-ink{fill:var(--blue-ink)} .c-orange-ink{fill:var(--orange-ink)} .c-green-ink{fill:var(--green-ink)} .c-red-ink{fill:var(--red-ink)} .c-amber-ink{fill:var(--amber-ink)}
+.c-blue-soft{fill:var(--blue-soft)} .c-orange-soft{fill:var(--orange-soft)} .c-green-soft{fill:var(--green-soft)} .c-red-soft{fill:var(--red-soft)} .c-amber-soft{fill:var(--amber-soft)}
+.c-code-bg{fill:var(--code-bg)} .c-code-bg2{fill:var(--code-bg-2)} .c-code-fg{fill:var(--code-fg)} .c-code-dim{fill:var(--code-dim)} .c-code-kw{fill:var(--code-kw)}
+.c-code-str{fill:var(--code-str)} .c-code-fn{fill:var(--code-fn)} .c-code-warn{fill:var(--code-warn)} .c-code-bad{fill:var(--code-bad)}
+.stage .c-code-fg{fill:var(--code-fg)} .stage .c-code-dim{fill:var(--code-dim)} .stage .c-code-kw{fill:var(--code-kw)} .stage .c-code-str{fill:var(--code-str)}
+.stage .c-code-fn{fill:var(--code-fn)} .stage .c-code-warn{fill:var(--code-warn)} .stage .c-code-bad{fill:var(--code-bad)}
+.stage .c-ink2{fill:var(--ink-2)} .stage .c-ink3{fill:var(--ink-3)} .stage .c-paper{fill:var(--paper)}
+.stage .c-blue{fill:var(--blue)} .stage .c-orange{fill:var(--orange)} .stage .c-green{fill:var(--green)} .stage .c-red{fill:var(--red)} .stage .c-amber{fill:var(--amber)}
+.stage .c-blue-ink{fill:var(--blue-ink)} .stage .c-orange-ink{fill:var(--orange-ink)} .stage .c-green-ink{fill:var(--green-ink)} .stage .c-red-ink{fill:var(--red-ink)} .stage .c-amber-ink{fill:var(--amber-ink)}
+.ln{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ln.dash{stroke-dasharray:7 7}
+.s-ink{stroke:var(--ink)} .s-ink2{stroke:var(--ink-2)} .s-ink3{stroke:var(--ink-3)} .s-line{stroke:var(--line)} .s-line2{stroke:var(--line-2)} .s-paper{stroke:var(--paper)}
+.s-blue{stroke:var(--blue)} .s-orange{stroke:var(--orange)} .s-green{stroke:var(--green)} .s-red{stroke:var(--red)} .s-amber{stroke:var(--amber)}
+.s-code-dim{stroke:var(--code-dim)} .s-code-line{stroke:var(--code-line)}
+
+/* box kinds */
+.k-card>rect,.k-card>circle{fill:var(--paper);stroke:var(--line-2);stroke-width:1.5}
+.k-panel>rect{fill:var(--panel);stroke:var(--line);stroke-width:1}
+.k-tile>rect,.k-tile>circle{fill:var(--fill);stroke:var(--line);stroke-width:1}
+.k-core>rect,.k-core>circle{fill:var(--ink)} .stage .k-core text{fill:var(--paper)} .stage .k-core .bs{opacity:.72}
+.k-design>rect{fill:var(--paper);stroke:var(--blue);stroke-width:1.75} .stage .k-design .bl{fill:var(--blue-ink)}
+.k-ghost>rect{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:7 7} .stage .k-ghost text{fill:var(--ink-3)}
+.k-blue>rect,.k-blue>circle{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5} .stage .k-blue .bl{fill:var(--blue-ink)}
+.k-orange>rect,.k-orange>circle{fill:var(--orange-soft);stroke:var(--orange);stroke-width:1.5} .stage .k-orange .bl{fill:var(--orange-ink)}
+.k-green>rect,.k-green>circle{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5} .stage .k-green .bl{fill:var(--green-ink)}
+.k-red>rect,.k-red>circle{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5} .stage .k-red .bl{fill:var(--red-ink)}
+.k-amber>rect,.k-amber>circle{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.5} .stage .k-amber .bl{fill:var(--amber-ink)}
+.k-solid-blue>rect,.k-solid-blue>circle{fill:var(--blue)} .stage .k-solid-blue text{fill:var(--on-blue)}
+.k-solid-amber>rect{fill:var(--amber)} .stage .k-solid-amber text{fill:var(--on-amber)} .stage .k-solid-amber .bs{opacity:.8}
+.k-solid-ink>rect{fill:var(--ink)} .stage .k-solid-ink text{fill:var(--paper)}
+.k-ring-red>rect{fill:none;stroke:var(--red);stroke-width:3}
+.k-ring-amber>rect{fill:none;stroke:var(--amber);stroke-width:2.5}
+.k-code>rect{fill:var(--code-bg)}
+.k-term>rect{fill:var(--code-bg-2);stroke:var(--code-line);stroke-width:1.2} .stage .k-term text{fill:var(--code-fg)}
+.stage .bs{fill:var(--ink-2)}
+.stage .k-red .bs,.stage .k-green .bs,.stage .k-blue .bs,.stage .k-orange .bs,.stage .k-amber .bs{fill:var(--ink-2)}
+.cta{cursor:pointer}
+.cta:hover>g>rect{filter:brightness(1.08)}
+
+/* step animation */
+.anim,.mv{transform-box:fill-box;transform-origin:center}
+.anim{opacity:0;--dl:0s;transition:opacity .5s ease var(--dl), transform var(--tt,.75s) cubic-bezier(.2,.75,.2,1) var(--dl), stroke-dashoffset var(--dur,.9s) cubic-bezier(.45,0,.25,1) var(--dl)}
+.anim.on{opacity:1;--dl:var(--d,0s)}
+.fwd .anim:not(.on){--dl:var(--xd,0s)}
+.rise{transform:translateY(16px)} .rise.on{transform:none}
+.pop{transform:scale(.86)} .pop.on{transform:none}
+.grow-x{transform:scaleX(0);transform-origin:0% 50%} .grow-x.on{transform:none}
+.grow-y{transform:scaleY(0);transform-origin:50% 100%} .grow-y.on{transform:none}
+.anim.draw{stroke-dasharray:1 1;stroke-dashoffset:1} .anim.draw.on{stroke-dashoffset:0}
+.mv{--mdl:0s;transition:transform .95s cubic-bezier(.2,.75,.2,1) var(--mdl)}
+.mv.moved{--mdl:var(--md,0s);transform:translate(var(--mx,0px),var(--my,0px)) scale(var(--ms,1))}
+.on .spin,.on.spin{animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center}
+.on .pulse,.on.pulse{animation:pulse 1.25s ease-in-out calc(var(--d,0s) + .55s) 4}
+.on .shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) var(--shd,1s) 2}
+.ripple,.burst,.hop,.tremble{transform-box:fill-box;transform-origin:center}
+.on .ripple,.on.ripple{animation:ripple 2.6s ease-out var(--rd,0s) infinite}
+.on .burst{animation:ripple 1.1s ease-out var(--rd,0s) 1 both}
+@keyframes ripple{from{transform:scale(.7);opacity:.8}to{transform:scale(2.8);opacity:0}}
+.on .flow{stroke-dasharray:5 30;animation:flow 1.4s linear infinite}
+.on .flow2{stroke-dasharray:6 22;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-35}}
+.on .flash{animation:flash 1.4s ease-out .35s 1 both}
+@keyframes flash{0%{opacity:0}18%{opacity:.22}100%{opacity:0}}
+svg[data-k="2"] .quake{animation:shake .5s cubic-bezier(.36,.07,.19,.97) .5s 2}
+svg[data-k="0"] .hop,svg[data-k="1"] .hop,svg[data-k="3"] .hop3{animation:hop .8s ease-in-out infinite}
+.hop3{transform-box:fill-box;transform-origin:center}
+@keyframes hop{50%{transform:translateY(-9px)}}
+svg[data-k="2"] .tremble,svg[data-k="3"] .tremble{animation:tremble .18s linear infinite}
+@keyframes tremble{25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.on .wiggle{transform-box:fill-box;transform-origin:50% 20%;animation:wiggle .9s ease-in-out calc(var(--d,0s) + .5s) 3}
+@keyframes wiggle{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.instant .anim,.instant .mv{transition:none !important}
+.instant .pulse,.instant .spin,.instant .shake,.instant .wiggle{animation:none !important}
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.mv{transition-duration:.01s !important;transition-delay:0s !important}
+  .on .spin,.on.spin,.on .pulse,.on.pulse,.on .shake,.on .wiggle,.on .ripple,.on.ripple,.on .burst,.on .flow,.on .flow2,.on .flash,svg .quake,svg .hop,svg .tremble,.stage svg.active .cam,.stage svg.active .zoomout,.stage.playing{animation:none !important}
+  .stage svg,.stage svg.active,.stage svg.leaving{transition:none;transform:none !important}
+  .flash{transition:none}
+  .narr.swap{animation:none}
+}
+
+/* ---------- site theme: fonts and accent; change these to match the site the talk lives on ----------
+   The blog's own cool neutrals stay; only fonts and the accent are aligned with the homepage. */
+:root{
+  --accent:#1a5cff; --accent-soft:#e2eaff;
+  --f-head:"Newsreader","Noto Serif SC","Songti SC",Georgia,serif;
+  --f-ui-mono:"IBM Plex Mono",ui-monospace,Menlo,"PingFang SC","Noto Sans SC",monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --accent:#5c9dff; --accent-soft:#16264a; } }
+:root[data-theme="dark"]{ --accent:#5c9dff; --accent-soft:#16264a; }
+:focus-visible{outline-color:var(--accent)}
+.bar,.act-name,.eyebrow,.count,.keys,.foot,.tx .act-h,.hint,.flash,.rotate{font-family:var(--f-ui-mono)}
+.bar a:hover,.foot a:hover{color:var(--accent)}
+.seg i{background:var(--accent)}
+.flash i{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.tick{background:var(--accent)}
+.cap h2{font:500 clamp(23px, 2.5vw, 30px)/1.15 var(--f-head);letter-spacing:-.005em}
+.tx h3{font:500 21px/1.25 var(--f-head);letter-spacing:-.005em}
+.tx p,.tx li{font-family:var(--f-head);font-size:17.5px;line-height:1.65}
+html[lang^="zh"] .tx p,html[lang^="zh"] .tx li{font-family:var(--f-body);font-size:16px}
+.tx .insight{border-left-color:var(--accent)}
+.tx .cta-link a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ---------- full screen: the whole player (rail, stage, caption, controls) fills the screen ----------
+   .fs is set whether or not the Fullscreen API exists, so iPhone Safari gets a fixed overlay instead. */
+.player.fs{position:fixed;inset:0;z-index:50;width:100%;height:100%;margin:0;overflow:auto;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  --pw:min(100%, calc((100svh - 190px) * 16 / 10))}
+.player.fs > *{width:var(--pw);margin-inline:auto}
+.player.fs .stage.nosubs{max-width:calc((100svh - 190px) * 16 / 9)}
+.player.fs .keys,.player.fs .rotate{display:none}
+html.fs-lock,html.fs-lock body{overflow:hidden}
+
+/* language switch: always visible, the current language marked */
+.lang{display:inline-flex;align-items:center;gap:10px;margin-left:12px;padding-left:12px;border-left:1px solid var(--line-2)}
+.bar .lang a{font:500 13px/1 var(--f-ui-mono);color:var(--ink-3);padding:4px 0;border-bottom:2px solid transparent}
+.bar .lang a[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);cursor:default}
+.bar .lang a:not([aria-current]):hover{color:var(--accent)}
+@media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
+
+.zoomin{position:absolute;top:12px;right:12px;z-index:6;display:inline-flex;align-items:center;gap:7px;padding:7px 12px 7px 10px;border-radius:999px;
+  font:500 13px/1 var(--f-ui-mono);color:var(--ink);background:color-mix(in srgb,var(--paper) 86%,transparent);border:1px solid var(--line-2);
+  text-decoration:none;backdrop-filter:blur(6px);transition:border-color .2s,color .2s,opacity .3s}
+.zoomin:hover{color:var(--accent);border-color:var(--accent)}
+.zoomin svg{width:14px;height:14px}
+.zoomin[hidden]{display:none}
+@media (max-width:720px){.rail .act.cur .act-name{left:0;max-width:100%}}
+.stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
+.stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
+</style>
+<style id="infra201-theme">
+/* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
+   scripts/theme.py inlines this file into every episode and overview page (between the
+   "infra201 theme" markers), and the home pages link it. Edit here, then rebuild. */
+:root{
+  --bg:#F5EFE3; --paper:#FFFBF2; --panel:#FAF5EA; --fill:#EFE7D7; --grid:#E4D9C3;
+  --ink:#2C2620; --ink-2:#5A5045; --ink-3:#8A7F70; --line:#E5DAC5; --line-2:#C9B9A0;
+  --blue:#2C5E9E; --blue-soft:#E2EAF3; --blue-ink:#1F4677;
+  --orange:#BF5F26; --orange-soft:#F8E6D6; --orange-ink:#8E4116;
+  --green:#3A7D52; --green-soft:#E1EEDF; --green-ink:#295C3B;
+  --red:#B8423A; --red-soft:#F7E0DC; --red-ink:#8E2C26;
+  --amber:#B5841A; --amber-soft:#F6ECCF; --amber-ink:#76550B;
+  --on-blue:#FFFBF2; --on-amber:#2C2312;
+  --accent:#2C5E9E; --accent-soft:#E2EAF3;
+  --narr-bg:rgba(44,38,32,.84); --narr-fg:#FFF8EA;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1B2723; --paper:#22312C; --panel:#263631; --fill:#2D3E38; --grid:#33463F;
+    --ink:#EEEBDF; --ink-2:#C3C8BA; --ink-3:#8F998D; --line:#38493F; --line-2:#516459;
+    --blue:#8DB6E6; --blue-soft:#283E4B; --blue-ink:#C6DBF3;
+    --orange:#EFA36C; --orange-soft:#45362B; --orange-ink:#F8CDA9;
+    --green:#9BD39A; --green-soft:#2B4535; --green-ink:#CBEBC9;
+    --red:#EF8A80; --red-soft:#46302D; --red-ink:#F8C0B9;
+    --amber:#EFCB6E; --amber-soft:#443F2A; --amber-ink:#F7E2A6;
+    --on-blue:#1B2723; --on-amber:#1B2723;
+    --accent:#8DB6E6; --accent-soft:#283E4B;
+    --narr-bg:rgba(14,22,19,.86); --narr-fg:#EEEBDF;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1B2723; --paper:#22312C; --panel:#263631; --fill:#2D3E38; --grid:#33463F;
+  --ink:#EEEBDF; --ink-2:#C3C8BA; --ink-3:#8F998D; --line:#38493F; --line-2:#516459;
+  --blue:#8DB6E6; --blue-soft:#283E4B; --blue-ink:#C6DBF3;
+  --orange:#EFA36C; --orange-soft:#45362B; --orange-ink:#F8CDA9;
+  --green:#9BD39A; --green-soft:#2B4535; --green-ink:#CBEBC9;
+  --red:#EF8A80; --red-soft:#46302D; --red-ink:#F8C0B9;
+  --amber:#EFCB6E; --amber-soft:#443F2A; --amber-ink:#F7E2A6;
+  --on-blue:#1B2723; --on-amber:#1B2723;
+  --accent:#8DB6E6; --accent-soft:#283E4B;
+  --narr-bg:rgba(14,22,19,.86); --narr-fg:#EEEBDF;
+}
+.narr{background:var(--narr-bg);color:var(--narr-fg)}
+.stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
+</style><!-- /infra201 theme -->
+</head>
+<body>
+<header class="bar">
+  <a href="../../">← Infra 201</a>
+  <span class="meta"><span class="date">December 13, 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
+</header>
+<main>
+  <section class="player" id="player" aria-label="RL update stability · Overview">
+    <nav class="rail" id="rail" aria-label="Scenes"></nav>
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
+      <div class="tick" id="tick"></div>
+      <a class="zoomin" id="zoomin" href="#" title="Zoom in: watch this part in the full episode" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Zoom in</span></a>
+      <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
+      <div class="hint" id="hint">click to continue →</div>
+      <p class="narr" id="narr" aria-hidden="true"></p>
+    </div>
+    <div class="below">
+      <div class="cap">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h2 id="title"></h2>
+        <p class="sr" id="narrFull" aria-live="polite"></p>
+      </div>
+      <div class="ctrl">
+        <button id="prev" type="button" aria-label="Previous sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
+        <button id="next" type="button" aria-label="Next sentence"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="snd" type="button" aria-label="Sound on" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button id="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="count" id="count"></span>
+      </div>
+      <p class="rotate">Turn your phone sideways for a bigger stage. Swipe or tap to step.</p>
+      <p class="keys"><kbd>→</kbd> or click: next sentence &nbsp;·&nbsp; <kbd>←</kbd> back &nbsp;·&nbsp; <kbd>P</kbd> play or pause &nbsp;·&nbsp; <kbd>M</kbd> sound on or off &nbsp;·&nbsp; <kbd>C</kbd> subtitles on or off &nbsp;·&nbsp; <kbd>F</kbd> full screen</p>
+    </div>
+  </section>
+  <div class="after">
+    <footer class="foot">
+      <a href="https://github.com/ziming-zh/infra201" target="_blank" rel="noopener">Infra 201 · GitHub</a>
+      <a href="../../">Infra 201</a>
+    </footer>
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- SVG helpers. Every scene is drawn in a 1200 x 675 box. ----------
+   s: visible from step s · x: hidden from step x · d: delay (s) · fx: rise|pop|draw|grow-x|grow-y
+   m: moved from step m (mx, my, ms, md) · count/type: numbers that count, text that types */
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function at(o = {}, base = "") {
+  const isA = o.s != null || o.x != null;
+  let a = "";
+  if (o.s != null) a += ` data-s="${o.s}"`;
+  if (o.x != null) a += ` data-x="${o.x}"`;
+  if (o.m != null) a += ` data-m="${o.m}"`;
+  if (o.count != null) a += ` data-count="${o.count}" data-from="${o.from ?? 0}" data-fmt="${esc(o.fmt || "{}")}" data-dur="${o.cdur || 1200}" data-dec="${o.dec || 0}"`;
+  if (o.type) a += ` data-type="1" data-dur="${o.tdur || 900}"`;
+  if (o.act) a += ` data-act="${o.act}"`;
+  let st = "";
+  if (isA) st += `--d:${o.d || 0}s;`;
+  if (o.xd) st += `--xd:${o.xd}s;`;
+  if (o.dur) st += `--dur:${o.dur}s;`;
+  if (o.tt) st += `--tt:${o.tt}s;`;
+  if (o.m != null) st += `--mx:${o.mx || 0}px;--my:${o.my || 0}px;--ms:${o.ms ?? 1};--md:${o.md || 0}s;`;
+  if (o.st) st += o.st;
+  if (st) a += ` style="${st}"`;
+  const c = [base, o.fx, o.m != null ? "mv" : "", o.c].filter(Boolean).join(" ");
+  if (c) a += ` class="${c}"`;
+  return a;
+}
+/* group; a group that both fades and moves is split in two, so the two transforms never fight */
+function G(inner, o = {}) {
+  const anim = o.s != null || o.x != null;
+  if (o.m != null && anim) {
+    const { m, mx, my, ms, md, ...rest } = o;
+    return `<g${at(rest)}><g${at({ m, mx, my, ms, md })}>${inner}</g></g>`;
+  }
+  return `<g${at(o)}>${inner}</g>`;
+}
+function T(x, y, str, o = {}) {
+  const lines = Array.isArray(str) ? str : [str];
+  const size = o.size || 20, lh = (o.lh || 1.3) * size;
+  const base = ["t", o.f && "ff-" + o.f, o.col && "c-" + o.col].filter(Boolean).join(" ");
+  let a = ` x="${x}" y="${y}" font-size="${size}"`;
+  if (o.a) a += ` text-anchor="${o.a}"`;
+  if (o.w) a += ` font-weight="${o.w}"`;
+  if (o.ls) a += ` letter-spacing="${o.ls}"`;
+  if (o.it) a += ` font-style="italic"`;
+  const fmt = l => (o.raw ? l : esc(l));
+  const inner = lines.length === 1 ? fmt(lines[0])
+    : lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${fmt(l)}</tspan>`).join("");
+  return `<text${a}${at(o, base)}>${inner}</text>`;
+}
+function B(x, y, w, h, label, o = {}) {
+  const k = o.k || "card", r = o.r ?? 12, size = o.size || 20, ss = o.ss || Math.round(size * 0.78);
+  const lines = label == null || label === "" ? [] : (Array.isArray(label) ? label : [label]);
+  const sub = o.sub == null ? [] : (Array.isArray(o.sub) ? o.sub : [o.sub]);
+  const lh = size * 1.22, slh = ss * 1.32, gap = sub.length && lines.length ? 5 : 0;
+  const total = lines.length * lh + sub.length * slh + gap;
+  let cy = y + h / 2 - total / 2;
+  const left = o.a === "start", tx = left ? x + (o.pad ?? 18) : x + w / 2, anc = left ? "start" : "middle";
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"${o.dash ? ' stroke-dasharray="7 7"' : ""}/>`;
+  const fmt = l => (o.raw ? l : esc(l));
+  lines.forEach((l, i) => {
+    const c = cy + lh * (i + 0.5);
+    s += `<text class="t bl${o.f ? " ff-" + o.f : ""}" x="${tx}" y="${(c + size * 0.35).toFixed(1)}" font-size="${size}" font-weight="${o.w || 600}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  cy += lines.length * lh + gap;
+  sub.forEach((l, i) => {
+    const c = cy + slh * (i + 0.5);
+    s += `<text class="t bs${o.sf ? " ff-" + o.sf : ""}" x="${tx}" y="${(c + ss * 0.35).toFixed(1)}" font-size="${ss}" text-anchor="${anc}">${fmt(l)}</text>`;
+  });
+  return `<g${at(o, "k-" + k)}>${s}${o.extra || ""}</g>`;
+}
+function P(d, o = {}) {
+  const base = ["ln", "s-" + (o.col || "line2"), o.dash ? "dash" : ""].filter(Boolean).join(" ");
+  let a = ` d="${d}"`;
+  if (o.fx === "draw") a += ` pathLength="1"`;
+  // the width goes in the style: an attribute would lose to .ln's stroke-width
+  const oo = o.sw ? { ...o, st: `stroke-width:${o.sw}px;` + (o.st || "") } : o;
+  return `<path${a}${at(oo, base)}/>`;
+}
+const L = (x1, y1, x2, y2, o = {}) => P(`M${x1} ${y1}L${x2} ${y2}`, o);
+function head(x, y, deg, o = {}) {
+  const z = o.hs || 12;
+  return `<path d="M0 0L${-z} ${-z / 2}L${-z} ${z / 2}Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})" class="c-${o.col || "ink"}"/>`;
+}
+function headAnim(o, extra) {
+  if (o.s == null && o.x == null) return {};
+  return { s: o.s, x: o.x, d: (o.d || 0) + (o.dash ? 0.2 : (o.dur || 0.9) * extra) };
+}
+function AR(x1, y1, x2, y2, o = {}) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), z = o.hs || 12;
+  const ex = x2 - Math.cos(ang) * z * 0.8, ey = y2 - Math.sin(ang) * z * 0.8;
+  const line = P(`M${x1} ${y1}L${ex.toFixed(1)} ${ey.toFixed(1)}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, ang * 180 / Math.PI, o), headAnim(o, 0.75));
+}
+function ARC(p, o = {}) {
+  const [x1, y1, a, b, c, d, x2, y2] = p;
+  const deg = Math.atan2(y2 - d, x2 - c) * 180 / Math.PI;
+  const line = P(`M${x1} ${y1}C${a} ${b} ${c} ${d} ${x2} ${y2}`, { ...o, fx: o.fx ?? (o.dash ? undefined : "draw") });
+  return line + G(head(x2, y2, deg, o), headAnim(o, 0.85));
+}
+const CK = (x, y, z = 14, col = "green", o = {}) =>
+  P(`M${x - z * 0.5} ${y + z * 0.02}L${x - z * 0.14} ${y + z * 0.38}L${x + z * 0.55} ${y - z * 0.42}`, { sw: 3, ...o, col });
+const XX = (x, y, z = 14, col = "red", o = {}) =>
+  P(`M${x - z * 0.4} ${y - z * 0.4}L${x + z * 0.4} ${y + z * 0.4}M${x + z * 0.4} ${y - z * 0.4}L${x - z * 0.4} ${y + z * 0.4}`, { sw: 3, ...o, col });
+function circ(cx, cy, r, o = {}) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}"${at(o, o.k ? "" : "c-" + (o.col || "ink"))}/>`;
+}
+function badge(cx, cy, r, kind, o = {}) { // filled disc with a check or a cross
+  const disc = `<circle cx="${cx}" cy="${cy}" r="${r}" class="c-${kind === "ok" ? "green" : kind === "bad" ? "red" : "amber"}"/>`;
+  const mark = kind === "ok" ? CK(cx, cy, r * 0.95, "paper", { sw: 2.6 }) : XX(cx, cy, r * 0.85, "paper", { sw: 2.6 });
+  return G(disc + mark, o);
+}
+function cycle(cx, cy, r, col, sw = 3) { // a round arrow, for "it changes"
+  const a0 = -50 * Math.PI / 180, a1 = 230 * Math.PI / 180;
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="ln s-${col}" stroke-width="${sw}"/>` +
+    head(x1, y1, a1 * 180 / Math.PI + 90, { col, hs: r * 0.62 });
+}
+function warn(cx, cy, z = 18, col = "red") { // warning triangle
+  return `<path d="M${cx} ${cy - z * 0.62}L${cx + z * 0.62} ${cy + z * 0.48}L${cx - z * 0.62} ${cy + z * 0.48}Z" class="c-${col}" stroke-linejoin="round"/>` +
+    `<rect x="${cx - 1.4}" y="${cy - z * 0.24}" width="2.8" height="${z * 0.42}" rx="1.2" class="c-paper"/>` +
+    `<circle cx="${cx}" cy="${cy + z * 0.3}" r="1.7" class="c-paper"/>`;
+}
+function codeWall(x, y, w, h, seed = 7, rows = 30) { // a minimap of a large file
+  let r = seed;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const lh = (h - 28) / rows;
+  let s = "";
+  for (let i = 0; i < rows; i++) {
+    let cx = x + 18 + Math.floor(rnd() * 4) * 16;
+    const yy = y + 16 + i * lh, n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n && cx < x + w - 40; j++) {
+      const ww = Math.min(x + w - 18 - cx, 18 + rnd() * 120);
+      const c = ["c-code-dim", "c-code-kw", "c-code-str", "c-code-fn"][rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3)];
+      s += `<rect x="${cx.toFixed(1)}" y="${yy.toFixed(1)}" width="${ww.toFixed(1)}" height="${(lh * 0.46).toFixed(1)}" rx="2" class="${c}" opacity=".7"/>`;
+      cx += ww + 8;
+    }
+  }
+  return s;
+}
+function pointer(x, y) { // mouse cursor, tip at (x, y)
+  return `<path d="M${x} ${y}l0 24l6.5 -6l4.6 10l4 -1.8l-4.5 -9.8l8.6 0z" class="c-ink" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+/* ---------- the story ---------- */
+/* generated by scripts/topic.py from sources/topics/rl-stability.json: edit the spec, not this page */
+const ACTS = ["Diagnosing instability", "Two baselines", "Clipping and gradients", "Reference KL", "Loss reduction", "Implicit reward"];
+const RAIL = ["Diagnosing instability", "Two baselines", "Clipping and gradients", "Reference KL", "Loss reduction", "Implicit reward"];
+const SCENES = [];
+const scene = o => SCENES.push(o);
+const SRC = [
+/* rl-stability-check */ (() => {
+
+const ACTS = ["Reward signal", "Policy replay", "Compare"];
+const RAIL = ACTS;
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+const mid=(x,y,t,size=24,col="ink",o={})=>T(x,y,t,{size,col,a:"middle",w:650,f:"disp",...o});
+function startFrame() {
+  const btn=B(80,434,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
+    '<path d="M104 451v24l20-12z" class="c-paper"/>';
+  return T(78,218,["What should we check", "before changing GRPO?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
+    G(btn,{s:0,d:.52,act:"play",c:"cta"});
+}
+
+// Independent Bernoulli rewards illustrate signal availability, not gradient variance.
+const g=4, p=.10, example=Array.from({length:g},(_,i)=>Number(i===g-1));
+const mean=xs=>xs.reduce((a,b)=>a+b,0)/xs.length;
+const diff=xs=>xs.map(v=>v-mean(xs));
+const none=(1-p)**g, perfect=p**g, mixed=1-none-perfect;
+const sd=Math.sqrt(p*(1-p)/g);
+const sampled=.2, replay=.2, wrong=.4;
+const pct=v=>Number((100*v).toFixed(2))+"%";
+const query=(o={})=>G(B(264,69,672,68,"Which train arrives first?",{k:"tile",size:27})+
+  L(291,142,291,166,{col:"blue",sw:3})+circ(291,167,5,{col:"blue"})+
+  mid(604,173,"Timetable"+"   →   "+"Reply",22,"ink2"),o);
+const xc=i=>240+240*i;
+function attempts(row,y,o={},blank=false) {
+  return row.map((v,i)=>G(B(xc(i)-98,y,196,86,blank?"?":(v?"Correct":"Incorrect"),{k:blank?"card":v?"green":"orange",size:22})+
+    (blank?"":mid(xc(i),y+123,String(v),27,v?"green-ink":"orange-ink")),{...o,...(o.s==null?{}:{d:(o.d||0)+.09*i})})).join("");
+}
+function center(row,y,o={}) {
+  const vals=diff(row);
+  return G(mid(600,y,"Mean"+"  =  "+mean(row),23,"ink2")+
+    vals.map((a,i)=>B(xc(i)-98,y+29,196,60,(a>0?"+":"")+a,{k:a>0?"green":a<0?"orange":"tile",size:26})).join(""),o);
+}
+function groupFrame(){
+ return query({s:0,fx:"rise"})+attempts(example,224,{s:0,x:1,d:.3},true)+attempts(example,224,{s:1,fx:"pop"})+center(example,407,{s:2,fx:"rise"});
+}
+function flatFrame(){
+ const fail=example.map(()=>0),pass=example.map(()=>1);
+ return query()+attempts(example,224,{x:0})+center(example,407,{x:0})+
+  attempts(fail,224,{s:0,x:1})+center(fail,407,{s:0,d:.45,x:1})+
+  attempts(pass,224,{s:1,x:2})+center(pass,407,{s:1,d:.45,x:2})+
+  attempts(example,224,{s:2})+mid(600,462,"How often do both rewards appear?",31,"blue-ink",{s:2,fx:"rise"});
+}
+const chance=(o={})=>B(265,61,670,72,"Success per attempt"+"     "+pct(p),{k:"blue",size:29,...o});
+function oddsFrame(){
+ const w=947,left=127;
+ return G(attempts(example,224),{m:0,my:-63})+chance({s:0,fx:"rise"})+
+  B(left,334,w,68,"",{k:"tile",r:7,s:1})+
+  B(left,334,w*none,68,"All wrong"+"    "+pct(none),{s:1,k:"orange",size:22,r:7,fx:"grow-x"})+
+  L(left+w-w*perfect,331,left+w-w*perfect,412,{s:1,col:"blue",sw:2})+
+  mid(918,451,"All correct"+"   "+pct(perfect),20,"ink2",{s:1,d:.4})+
+  B(left+w*none,334,w*mixed,68,"Mixed"+"   "+pct(mixed),{s:2,k:"green",size:22,r:7,fx:"grow-x"})+
+  mid(600,517,"1 − "+(1-p)+"⁴ − "+p+"⁴  =  "+pct(mixed),32,"green-ink",{s:2,d:.28,fx:"rise"});
+}
+// Exact probability mass for each possible group mean.
+function noiseFrame(){
+ const prob=Array.from({length:g+1},(_,k)=>{let c=1;for(let i=1;i<=k;i++)c*=(g-i+1)/i;return c*p**k*(1-p)**(g-k);});
+ let a=chance()+L(95,402,770,402,{s:0,col:"line2",sw:2})+
+  mid(420,477,"Group mean",22,"ink2",{s:0});
+ prob.forEach((v,i)=>{const x=168+130*i,h=Math.max(2,307*v);
+  a+=B(x-38,402-h,76,h,"",{s:0,d:.10*i,k:i===0||i===g?"orange":"green",fx:"grow-y",r:3})+
+   mid(x,436,(i/g).toFixed(2),20,"ink2",{s:0})+mid(x,388-h,pct(v),18,"ink",{s:0,d:.3+i*.1});});
+ return a+B(800,211,308,86,"Expected mean",{sub:pct(p),k:"blue",size:22,ss:26,s:1,fx:"rise"})+
+  B(800,317,308,86,"Standard deviation",{sub:pct(sd),k:"orange",size:22,ss:26,s:1,d:.3,fx:"rise"})+
+  mid(600,537,"Next check"+"    →    "+"Gradients across batches",23,"blue-ink",{s:2,fx:"rise"});
+}
+function sentence(y,short,o={}) {
+ const icon=Array.from({length:short?2:5},(_,i)=>L(513,y+14+i*(short?39:10),557,y+14+i*(short?39:10),{sw:3,col:short?"blue":"orange"})).join("");
+ return G(B(125,y,232,74,"Question",{k:"card",size:22})+
+  AR(368,y+37,455,y+37,{sw:2,col:"ink3",fx:""})+
+  B(469,y,272,74,short?"Summary":"Full table",{k:short?"blue":"orange",a:"start",pad:110,size:22})+
+  icon+AR(753,y+37,830,y+37,{sw:2,col:"ink3",fx:""})+
+  B(842,y,235,74,"Token T",{k:"green",size:24}),o);
+}
+function contextFrame(){
+ return G(chance(),{x:0})+query({s:0})+
+  B(842,234,235,74,"Token T",{k:"green",s:0,x:1,size:24})+
+  sentence(234,true,{s:1})+mid(600,214,"Sampling",20,"blue-ink",{s:1})+
+  sentence(402,false,{s:2})+mid(600,381,"Reconstructed input",20,"orange-ink",{s:2})+
+  mid(600,538,"Same action, different conditions",24,"red-ink",{s:2,d:.4});
+}
+function compareRatio(b,y,o={}) {
+ const good=b===replay;
+ return G(B(155,y,268,71,good?"Summary":"Full table",{k:good?"blue":"orange",size:22})+
+  mid(610,y+46,b+"   ÷   "+sampled,32)+AR(766,y+36,832,y+36,{col:"ink3",sw:2})+
+  B(856,y,174,71,"× "+b/sampled,{k:good?"green":"red",size:30}),o);
+}
+function ratioFrame(){
+ return G(sentence(234,true),{m:0,my:-150})+G(sentence(402,false),{x:0})+
+  mid(600,219,"Replay probability   ÷   sampling probability",23,"ink2",{s:0,d:.43})+
+  compareRatio(replay,254,{s:0,d:.64,fx:"rise"})+compareRatio(wrong,358,{s:1,fx:"rise"})+
+  mid(600,511,"Clipping cannot reconstruct the input",27,"red-ink",{s:2});
+}
+function testRow(i,name,detail,o={}){
+ const y=108+138*i;
+ return G(circ(133,y+45,10,{col:i===2?"orange":"blue"})+B(180,y,335,90,name,{size:23,k:i===2?"orange":"blue"})+
+  AR(533,y+45,617,y+45,{col:"ink3",sw:2})+B(638,y,450,90,detail,{k:"tile",size:22}),o);
+}
+const checks=[
+ ["Freeze the policy","Input  ·  mask  ·  sampler"],
+ ["Replay on both engines","MoE routes  ·  precision"],
+ ["Allow updates","Log ratios by policy age"]
+];
+function lagFrame(){
+ return G(compareRatio(replay,254),{m:0,my:-237,x:1})+
+  testRow(0,...checks[0],{s:0,d:.6})+L(133,153,133,429,{s:1,col:"line2",sw:2})+
+  testRow(1,...checks[1],{s:1,d:.18})+testRow(2,...checks[2],{s:2,d:.18});
+}
+function compareFrame(){
+ return G(testRow(2,...checks[2]),{m:0,my:-150,x:0})+
+  testRow(0,"Many ties","Prompt mix  ·  group size",{s:0,fx:"rise"})+
+  testRow(1,"Large ratios on old data","Test a tighter age limit",{s:1,fx:"rise"})+
+  testRow(2,"Repeat across seeds","Quality  ·  failures  ·  cost",{s:2,fx:"rise"});
+}
+function answerFrame(){
+ return mid(600,115,"Before the next training run",37,"ink",{s:0,fx:"rise"})+
+  B(118,186,437,127,"Is there a signal?",{k:"blue",size:26,sub:"Mixed groups"+"  ·  "+pct(mixed),s:0,d:.25})+
+  B(643,186,437,127,"Can we replay it?",{k:"orange",size:26,sub:"Same policy  ·  same input",s:0,d:.42})+
+  ARC([337,323,337,385,515,350,554,400],{col:"blue",s:1})+ARC([861,323,861,385,686,350,646,400],{col:"orange",s:1})+
+  B(208,412,784,91,"Compare at equal cost",{k:"green",sub:"Held-out quality  ·  reliability",s:1,d:.5,size:26,ss:20});
+}
+
+scene( {
+  id: "start", act : 0, title: "What should we check before changing GRPO?",
+  steps: [
+    "When training gets noisy, what should we check before changing GRPO?"
+  ],
+  svg() { return startFrame(); }
+});
+
+scene( {
+  id: "group", act : 0, title: "One prompt, four attempts",
+  steps: [
+    "Imagine an assistant that uses a tool to look up a train and then gives an answer. We run the same question four times.",
+    "Give a correct answer one point and a wrong answer zero. Say only the last attempt succeeds.",
+    "GRPO compares these attempts with each other. Subtract the group mean of one quarter to see who did better."
+  ],
+  svg() { return groupFrame(); }
+});
+
+scene( {
+  cont: true, id: "flat", act : 0, title: "A group can give no reward contrast",
+  steps: [
+    "Now the last attempt fails too. Every score equals the mean, so every centered reward is zero.",
+    "Even a perfect group gives zero contrast. A small number in the denominator can prevent division by zero, but cannot create a difference.",
+    "How often do we actually get a mixture of successes and failures?"
+  ],
+  svg() { return flatFrame(); }
+});
+
+scene( {
+  cont: true, id: "odds", act : 0, title: "Only about a third of the groups mix",
+  steps: [
+    "Take a fixed question with a ten percent chance of success on each independent attempt.",
+    "Four failures occur about sixty-six percent of the time. Four successes are rare, but we must subtract those too.",
+    "That leaves about thirty-four percent of groups with a contrast. Track that fraction before adjusting a clip threshold."
+  ],
+  svg() { return oddsFrame(); }
+});
+
+scene( {
+  cont: true, id: "noise", act : 0, title: "Measure noise relative to the signal",
+  steps: [
+    "With so few successes, the group average can swing a lot relative to its small mean.",
+    "Here the standard deviation of that average is fifteen percentage points, against an expected score of ten percent.",
+    "That measures reward noise. To assess gradient noise, also compare gradients across repeated batches."
+  ],
+  svg() { return noiseFrame(); }
+});
+
+scene( {
+  cont: true, id: "context", act : 1, title: "Replay what the assistant actually saw",
+  steps: [
+    "Take a successful answer from a mixed group. Which text did the assistant actually see before choosing its final token?",
+    "Suppose the tool returned a long timetable and we shortened it before the next turn. Save that shorter context and mark the assistant’s own actions.",
+    "If training reconstructs the full table instead, the same token now answers a different question about probability."
+  ],
+  svg() { return contextFrame(); }
+});
+
+scene( {
+  cont: true, id: "ratio", act : 1, title: "A ratio of two can appear without an update",
+  steps: [
+    "Suppose that token had probability one fifth with the summary. Replaying the same input and policy exactly gives a ratio of one.",
+    "With the full table, suppose the probability is two fifths. Dividing by one fifth gives two, even with unchanged weights.",
+    "Clipping that number changes its influence. It cannot restore the missing context match."
+  ],
+  svg() { return ratioFrame(); }
+});
+
+scene( {
+  cont: true, id: "lag", act : 1, title: "Separate replay errors from policy lag",
+  steps: [
+    "First replay with frozen weights and the same input. Check the token mask and the distribution actually used for sampling.",
+    "In a mixture of experts, compare routing decisions and numerical precision if the scores still differ.",
+    "Now let asynchronous training advance. Plot log probability differences by policy age to see what changed after those updates."
+  ],
+  svg() { return lagFrame(); }
+});
+
+scene( {
+  cont: true, id: "compare", act : 2, title: "Change one thing at a time",
+  steps: [
+    "If the replay matches but most groups tie, test the prompt mix or the sampling budget. Count the extra tokens that costs.",
+    "If only older samples show extreme ratios, compare a stricter age limit with the current one on the same workload.",
+    "Repeat each setup across random seeds. Compare held-out quality, failed runs and total cost together."
+  ],
+  svg() { return compareFrame(); }
+});
+
+scene( {
+  id: "answer", act : 2, title: "Choose the update after checking the data",
+  steps: [
+    "Before changing GRPO, ask whether the reward separates attempts and whether training sees the same actions in the same context.",
+    "Then test which update keeps learning reliable at the same budget. A stable run can still optimize the wrong reward."
+  ],
+  svg() { return answerFrame(); }
+});
+
+const close=(x,y)=>Math.abs(x-y)<1e-9;
+if(g!==4 || p!==.1 || mean(example)!==.25 || !close(mixed,.3438) || !close(sd,.15) ||
+  Math.round(none*100)!==66 || replay/sampled!==1 || wrong/sampled!==2 ||
+  !diff(example.map(()=>1)).every(x=>x===0)) throw Error("signal");
+const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
+const expected = [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []];
+if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+
+return SCENES;
+})(),
+/* ppo-grpo-advantage */ (() => {
+
+const ACTS = ["A prediction", "Group scores", "Scaling"];
+const RAIL = ACTS;
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+function startFrame() {
+  const btn=B(80,455,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
+    '<path d="M104 472v24l20-12z" class="c-paper"/>';
+  return T(78,215,["How do PPO and GRPO", "estimate advantage?"],{size:60,lh:1.16,f:"disp",w:760,s:0,fx:"rise"})+
+    G(btn,{s:0,d:.38,act:"play",c:"cta"});
+}
+
+const mid = (x,y,z,size=25,col='ink',o={})=>T(x,y,z,{size,col,w:655,a:'middle',f:'disp',...o});
+const tile = (x,y,w,z,k='blue',o={})=>B(x-w/2,y-33,w,66,z,{k,r:13,size:27,w:710,f:'disp',...o});
+const dot = (x,y,col,o={})=>G(circ(x,y,15,{col:'paper'})+circ(x,y,11,{col}),o);
+const number = (n,d=2)=>Number(n.toFixed(d));
+const signed = (n,d=2)=>(n>0?'+':n<0?'−':'')+number(Math.abs(n),d);
+const rise=(s,d=0)=>({s,d,fx:'rise'});
+const pop=(s,d=0)=>({s,d,fx:'pop'});
+const stroke=(s,d=0,col='blue',sw=4)=>({s,d,col,sw,fx:'draw'});
+const lift=(my,mx=0)=>({m:0,my,mx});
+
+// One two-token suffix. The endpoint has no continuation value.
+const scores=[0,0,0,1], n=scores.length, win=scores[n-1], eps=1e-6;
+const V=[.2,.7,0], gamma=1, lambda=.5, rewards=[0,win];
+const td=rewards.map((r,i)=>r+gamma*V[i+1]-V[i]);
+const gae=td.map((_,i)=>td.slice(i).reduceRight((a,v)=>v+gamma*lambda*a,0));
+const mean=xs=>xs.reduce((a,b)=>a+b,0)/xs.length;
+function normalize(xs) {
+  const mu=mean(xs), diff=xs.map(x=>x-mu), sigma=Math.sqrt(mean(diff.map(d=>d*d)));
+  const factor=1/(sigma+eps);
+  return {xs,mu,diff,sigma,factor,adv:diff.map(x=>x*factor)};
+}
+const regular=normalize(scores), tied=normalize(scores.map(()=>0)), tiny=normalize([0,0,0,.01]);
+const xCol=i=>225+250*i, xTok=i=>400+400*i;
+const suffix=["Earlier token","Final token"];
+function scoreStrip(group,y,o={}) {
+  return G(group.xs.map((v,i)=>tile(xCol(i),y,177,String(v),v?'green':'tile',{size:34})).join(''),o);
+}
+function suffixStrip(y,o={}) {
+  return G(suffix.map((z,i)=>tile(xTok(i),y,246,z,'green')).join('')+
+    AR(542,y,658,y,{col:'green',sw:3,fx:null}),o);
+}
+function rewardFrame() {
+  let s=tile(600,84,320,"Same prompt",'blue',rise(0));
+  scores.forEach((v,i)=>{
+    s+=P('M600 117 C600 165 '+xCol(i)+' 145 '+xCol(i)+' 192',stroke(0,.28+i*.12,'line2',3))+
+      mid(xCol(i),225,'ABCD'[i],24,'ink2',rise(0,.56+i*.12));
+  });
+  return s+scoreStrip(regular,285,pop(0,.95))+
+    ARC([975,326,975,396,800,335,800,400],stroke(1,0,'green'))+
+    suffixStrip(442,rise(1,.5));
+}
+function forecast(y,o={}) {
+  let s='';
+  V.forEach((v,i)=>{
+    const x=200+i*400;
+    s+=tile(x,y,208,'V = '+v,i===V.length-1?'tile':'blue')+
+      mid(x,y+73,i===V.length-1?"End":"Prefix"+'  '+(i?'β':'α'),21,'ink2');
+    if(i<rewards.length)s+=AR(x+120,y,x+280,y,{sw:3,col:'ink2',fx:null})+
+      mid(x+200,y-25,'r = '+rewards[i],26,'green-ink');
+  });
+  return G(s,o);
+}
+function criticFrame() {
+  return suffixStrip(442,lift(-276))+
+    mid(600,75,"PPO  ·  learned value function",30,'blue-ink',rise(0,.56))+
+    suffix.map((_,i)=>AR(xTok(i),213,xTok(i),302,stroke(0,.7+i*.2,'green',3))).join('')+
+    forecast(375,rise(1));
+}
+function deltaLabel(i,y,o={}) {
+  return tile(xTok(i),y,260,'δ = '+signed(td[i]),'blue',o);
+}
+function residualFrame() {
+  return forecast(375,lift(-244))+
+    mid(600,284,'δ = r + γ V′ − V      ·      γ = '+gamma,33,'ink',rise(0,.55))+
+    td.map((v,i)=>{
+      const d=i?0:.9;
+      return mid(xTok(i),367,rewards[i]+' + '+V[i+1]+' − '+V[i],31,'ink2',rise(i,d))+
+        AR(xTok(i),384,xTok(i),423,stroke(i,d+.22,'blue',3))+deltaLabel(i,471,pop(i,d+.52));
+    }).join('');
+}
+function ppoResult(i,y,o={}) {
+  return tile(xTok(i),y,260,'A = '+signed(gae[i]),'green',o);
+}
+function gaeFrame() {
+  return td.map((_,i)=>deltaLabel(i,471,lift(-324))).join('')+
+    mid(600,61,'GAE     A(t) = δ(t) + γλ A(t+1)',32,'ink',rise(0,.65))+
+    AR(800,198,800,381,stroke(0,.7,'green'))+ppoResult(1,429,pop(0,1.45))+
+    ARC([653,428,542,428,623,272,534,272],stroke(1,.15,'orange'))+
+    mid(606,245,'× '+lambda,28,'orange-ink',pop(1,.18))+
+    AR(400,198,400,238,stroke(1,.2))+
+    mid(400,288,number(td[0])+' + '+number(lambda*gamma*td[1]),32,'ink',rise(1,.72))+
+    AR(400,310,400,381,stroke(1,.86,'green'))+ppoResult(0,429,pop(1,1.36))+
+    suffix.map((label,i)=>mid(xTok(i),509,label,22,'ink2',rise(0,.8))).join('');
+}
+function centered(y,o={}) {
+  return G(regular.diff.map((v,i)=>tile(xCol(i),y,177,signed(v),v>0?'green':'orange')).join(''),o);
+}
+function groupFrame() {
+  return gae.map((_,i)=>ppoResult(i,429,lift(-343))).join('')+
+    mid(126,95,'GAE',28,'ink2',rise(0,.58))+
+    mid(600,179,"GRPO  ·  same prompt",30,'ink',rise(0,.72))+
+    scoreStrip(regular,250,rise(0,1))+
+    mid(600,365,'μ = ('+scores.join(' + ')+') ÷ '+n+' = '+regular.mu,34,'blue-ink',rise(1))+
+    scores.map((_,i)=>AR(xCol(i),384,xCol(i),425,stroke(1,.22+i*.07,'line2',3))).join('')+
+    centered(468,pop(1,.9));
+}
+function advantages(group,y,o={}) {
+  return G(group.adv.map((v,i)=>tile(xCol(i),y,177,signed(v),!v?'tile':v>0?'green':'orange',{size:32})).join(''),o);
+}
+function scaleFrame() {
+  return centered(468,lift(-377))+
+    mid(600,186,'σ = √(Σ (R − μ)² / '+n+') ≈ '+number(regular.sigma,3),34,'blue-ink',rise(0,.65))+
+    mid(600,258,'A = (R − μ) / (σ + ε)   ·   ε = '+eps.toFixed(6),30,'ink',rise(1))+
+    scores.map((_,i)=>AR(xCol(i),289,xCol(i),339,stroke(1,.25+i*.12,'blue',3))).join('')+
+    advantages(regular,390,pop(2))+
+    P('M975 430v17h-98v14m98-14h98v14',stroke(2,.42,'green',3))+
+    suffix.map((_,i)=>tile(877+196*i,498,171,signed(regular.adv[n-1]),'green',pop(2,.95+i*.1))).join('')+
+    mid(655,507,"Per token",22,'ink2',rise(2,.94));
+}
+function tiesFrame() {
+  return advantages(regular,390,{...lift(-312),x:1})+
+    mid(600,162,"If every answer misses",29,'ink',rise(0,.62))+
+    scoreStrip(tied,229,rise(0,.86))+
+    mid(600,335,'μ = '+tied.mu+'   ·   σ = '+tied.sigma,34,'blue-ink',rise(0,1.15))+
+    mid(600,400,'A = '+tied.diff[0]+' / ε = '+tied.adv[0],31,'ink',rise(1))+
+    advantages(tied,484,pop(1,.39));
+}
+function spreadFrame() {
+  let s=advantages(tied,484,lift(-415))+
+    mid(600,166,"Partial credit for the last answer",30,'ink',rise(0,.62))+
+    scoreStrip(tiny,228,rise(0,.85))+
+    advantages(tiny,324,pop(0,1.38));
+  [regular,tiny].forEach((g,i)=>{
+    const y=422+i*80;
+    s+=mid(235,y+9,'σ ≈ '+number(g.sigma,5),25,'ink2',rise(1,.22*i))+
+     B(405,y-13,525*g.factor/tiny.factor,26,'',{r:3,k:'solid-blue',s:1,d:.28+i*.22,fx:'grow-x'})+
+     mid(1044,y+9,'× '+number(g.factor),26,'blue-ink',pop(1,.7+i*.22));
+  });
+  return s;
+}
+function answerFrame() {
+  let s='';
+  const row=(i,y,name,rule,a)=>{
+    let out=mid(225,y,name,36,'ink')+mid(225,y+48,rule,23,'ink2');
+    a.forEach((v,j)=>{
+      const x=580+j*365;
+      out+=mid(x,y-47,suffix[j],23,'ink2')+
+        B(x-120,y-20,240,50,'',{r:8,k:'tile'})+
+        B(x-120,y-20,240*v/regular.adv[n-1],50,'',{r:8,k:'solid-blue',s:i,d:.3+j*.15,fx:'grow-x'})+
+        mid(x,y+78,signed(v),33,'blue-ink',pop(i,.55+j*.15));
+    });
+    return G(out,rise(i));
+  };
+  return row(0,152,'PPO + GAE',"Prefix values",gae)+
+    L(97,285,1103,285,stroke(1,0,'line2',2))+
+    row(1,394,'GRPO',"Outcome scores",suffix.map(()=>regular.adv[n-1]));
+}
+
+scene( {
+  id: "start", act : 0, title: "How do PPO and GRPO estimate advantage?",
+  steps: [
+    "How do PPO and GRPO estimate advantage?"
+  ],
+  svg() { return startFrame(); }
+});
+
+scene( {
+  id: "reward", act : 0, title: "A score needs a baseline",
+  steps: [
+    "Say a model answers the same question four times. Only the last answer is right, so the scores are 0, 0, 0 and 1.",
+    "Follow the correct answer. To tell how much better a token did than expected, we need a baseline. That difference is its advantage."
+  ],
+  svg() { return rewardFrame(); }
+});
+
+scene( {
+  cont: true, id: "critic", act : 0, title: "A critic predicts the return at each prefix",
+  steps: [
+    "Take the last two tokens of that answer. A common PPO setup trains a critic to predict the remaining return before each token.",
+    "Suppose the predictions are 0.2 and 0.7. Only the final token earns a reward, and nothing remains after it."
+  ],
+  svg() { return criticFrame(); }
+});
+
+scene( {
+  cont: true, id: "residual", act : 0, title: "A TD error measures the change in the prediction",
+  steps: [
+    "Compare each prediction with the immediate reward plus the next prediction. Here the discount is 1. The first TD error is 0.5.",
+    "At the end, the reward replaces the forecast. The last error is 1 minus 0.7, or 0.3."
+  ],
+  svg() { return residualFrame(); }
+});
+
+scene( {
+  cont: true, id: "gae", act : 0, title: "GAE carries later errors back to earlier tokens",
+  steps: [
+    "GAE adds up these errors with decaying weights. At the last token there is just its own error, 0.3.",
+    "Set lambda to 0.5. The earlier token gets its own error plus half the last one, giving 0.65. PPO can use other advantage estimators too."
+  ],
+  svg() { return gaeFrame(); }
+});
+
+scene( {
+  cont: true, id: "group", act : 1, title: "GRPO takes its baseline from the same prompt",
+  steps: [
+    "Can we skip training that critic? With outcome rewards, GRPO compares the whole answer with the other attempts at the same question.",
+    "Include the correct answer itself. The group mean is 0.25. Subtract it from every score and the winner is ahead by 0.75."
+  ],
+  svg() { return groupFrame(); }
+});
+
+scene( {
+  cont: true, id: "scale", act : 1, title: "The spread sets the size of the advantage",
+  steps: [
+    "To scale those differences, take their root mean square. We divide by 4 here, using the population standard deviation. It comes to about 0.433.",
+    "Divide each difference by that spread plus a small epsilon. Here we add one millionth to keep the denominator positive.",
+    "Each miss gets about minus 0.58. Both tokens we followed in the correct answer get the same advantage, about 1.73."
+  ],
+  svg() { return scaleFrame(); }
+});
+
+scene( {
+  cont: true, id: "ties", act : 2, title: "A tied group gives no relative reward signal",
+  steps: [
+    "What if the last answer also misses? All the scores match the mean, so the standard deviation is zero.",
+    "Epsilon keeps the division defined. Every advantage is zero. Other terms in the training objective can still contribute a gradient."
+  ],
+  svg() { return tiesFrame(); }
+});
+
+scene( {
+  cont: true, id: "spread", act : 2, title: "A smaller spread gives each raw gap more weight",
+  steps: [
+    "Now give the last answer just 0.01 for partial credit. The scores barely differ, but that answer still gets an advantage near 1.73.",
+    "The gap and the spread shrank together. Dividing by each group’s own spread reweights the groups and can magnify scoring noise."
+  ],
+  svg() { return spreadFrame(); }
+});
+
+scene( {
+  id: "answer", act : 2, title: "The baseline determines what counts as better",
+  steps: [
+    "With a critic and GAE, PPO can give different credit to different tokens in the same successful answer.",
+    "Outcome-based GRPO compares answers to the same question. It saves the critic, but relies on sampling several answers and getting meaningful differences in their scores."
+  ],
+  svg() { return answerFrame(); }
+});
+
+// Pin the assumptions expressed in words as well as the numbers spoken aloud.
+if(n!==4||win!==1||eps!==1e-6||gamma!==1||lambda!==.5||td.length!==2||
+   tied.sigma!==0||tied.adv.some(Boolean)||number(tiny.adv[n-1])!==number(regular.adv[n-1])||
+   Math.abs(mean(regular.adv))>1e-10) throw Error('advantage');
+const narrated={
+  reward:[scores],critic:[[],V.slice(0,2)],residual:[[gamma,number(td[0])],[win,V[1],number(td[1])]],
+  gae:[[number(gae[1])],[lambda,number(gae[0])]],group:[[],[regular.mu,regular.diff[n-1]]],
+  scale:[[n,number(regular.sigma,3)],[],[number(-regular.adv[0]),number(regular.adv[n-1])]],
+  spread:[[tiny.xs[n-1],number(tiny.adv[n-1])]]
+};
+for(const sc of SCENES) {
+  const vals = sc.steps.map(line=>(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number));
+  const expected = sc.steps.map((_,i)=>(narrated[sc.id]||[])[i]||[]);
+  if(JSON.stringify(vals)!==JSON.stringify(expected)) throw Error('narration '+sc.id);
+}
+
+return SCENES;
+})(),
+/* ppo-clip-cispo */ (() => {
+
+const ACTS = ["One token", "The two signs", "CISPO"];
+const RAIL = ACTS;
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+function startFrame() {
+  const btn=B(80,455,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
+    '<path d="M104 472v24l20-12z" class="c-paper"/>';
+  return T(78,215,["When does PPO clipping silence", "a token’s gradient?"],{size:60,lh:1.16,f:"disp",w:760,s:0,fx:"rise"})+
+    G(btn,{s:0,d:.38,act:"play",c:"cta"});
+}
+
+const mid = (x,y,z,size=25,col='ink',o={})=>T(x,y,z,{size,col,w:655,a:'middle',f:'disp',...o});
+const tile = (x,y,w,z,k='blue',o={})=>B(x-w/2,y-33,w,66,z,{k,r:13,size:27,w:710,f:'disp',...o});
+const dot = (x,y,col,o={})=>G(circ(x,y,15,{col:'paper'})+circ(x,y,11,{col}),o);
+const number = (n,d=2)=>Number(n.toFixed(d));
+const signed = (n,d=2)=>(n>0?'+':n<0?'−':'')+number(Math.abs(n),d);
+const rise=(s,d=0)=>({s,d,fx:'rise'});
+const pop=(s,d=0)=>({s,d,fx:'pop'});
+const stroke=(s,d=0,col='blue',sw=4)=>({s,d,col,sw,fx:'draw'});
+const lift=(my,mx=0)=>({m:0,my,mx});
+
+// One sampled action at one fixed prefix. Derivatives below are for maximization
+// with respect to the current log probability. Avoid evaluating at either kink.
+const old=.2, current=.3, lowerP=.1, epsilon=.2;
+const lo=number(1-epsilon), hi=number(1+epsilon), cap=hi;
+const right=number(current/old), left=number(lowerP/old), good=1, bad=-good;
+const clipped=r=>Math.max(lo,Math.min(r,hi));
+const raw=(r,a)=>r*a, objective=(r,a)=>Math.min(raw(r,a),clipped(r)*a);
+const slope=(r,a)=>((r>hi&&a>0)||(r<lo&&a<0))?0:raw(r,a);
+const weight=r=>Math.min(r,cap), cispo=(r,a)=>weight(r)*a;
+const inkFor=a=>a>0?'green':'orange';
+const gradLabel='∂J / ∂ log p';
+function ratioBadge(r,x,y,o={}) {
+  return tile(x,y,236,'r = '+number(r),'blue',o);
+}
+function probBar(x,y,label,p,k,o={}) {
+  return G(mid(x,y+8,label,28,k+'-ink')+
+    B(x+122,y-30,592,60,'',{k:'tile',r:10})+
+    B(x+122,y-30,592*p/(2*old),60,'',{k:'solid-blue',r:10,...o,fx:'grow-x'})+
+    mid(x+815,y+12,String(p),36,k+'-ink'),o);
+}
+function ratioFrame() {
+  return mid(600,83,"Same prefix  ·  same token",35,'ink',rise(0))+
+    probBar(184,190,"Old",old,'blue',rise(0,.28))+
+    probBar(184,310,"Current",current,'blue',rise(0,.9))+
+    mid(384,459,"p / p<tspan baseline-shift='sub' font-size='70%'>old</tspan> = "+current+' / '+old,32,'ink',{...rise(1),raw:true})+
+    AR(610,448,734,448,stroke(1,.27))+ratioBadge(right,888,448,pop(1,.8));
+}
+function rawBadge(x,y,o={}) {
+  return tile(x,y,295,'rA = '+raw(right,good),'green',o);
+}
+function rawFrame() {
+  return ratioBadge(right,888,448,lift(-365,67))+
+    mid(405,93,'max  J = rA',37,'ink',rise(0,.6))+
+    L(127,354,721,354,stroke(0,.68,'line2',2))+
+    L(127,350,127,133,stroke(0,.68,'line2',2))+
+    P('M127 354 L710 162',stroke(0,.95,'green',6))+
+    mid(416,217,'A > 0',27,'green-ink',rise(0,1))+
+    mid(731,363,'r',23,'ink2',rise(0,.77))+
+    AR(630,308,695,261,stroke(0,1.2,'green'))+
+    tile(953,213,256,'A < 0','orange',rise(0,1.28))+
+    AR(1025,294,881,294,stroke(0,1.52,'orange'))+
+    mid(953,345,'p ↓',26,'orange-ink',rise(0,1.9))+
+    mid(392,463,gradLabel+' = rA',32,'ink',rise(1))+
+    mid(690,461,'A = '+signed(good),27,'ink2',rise(1,.28))+
+    rawBadge(959,452,pop(1,.68));
+}
+function minimumBadge(x,y,o={}) {
+  return tile(x,y,382,'J = min('+raw(right,good)+', '+clipped(right)*good+') = '+objective(right,good),'green',o);
+}
+function minimumFrame() {
+  let s=rawBadge(959,452,lift(-367,-44))+
+    mid(341,97,'A = '+signed(good)+'   ·   ε = '+epsilon,33,'ink',rise(0,.55));
+  const X=r=>108+560*r, y=206;
+  s+=L(108,y,1092,y,stroke(0,.66,'line2',3))+
+    L(X(lo),y,X(hi),y,stroke(0,.95,'green',11));
+  [lo,hi,right].forEach((r,i)=>{
+    s+=dot(X(r),y,i===2?'blue':'green',pop(0,1.15+i*.11))+
+      mid(X(r),y+48,String(r),25,'ink2',rise(0,1.2+i*.12));
+  });
+  return s+ARC([X(right),181,X(right),125,X(hi),125,X(hi),181],stroke(0,1.66,'blue',3))+
+    mid(600,335,'max   J = min(rA, clip(r, '+lo+', '+hi+') A)',35,'ink',rise(1))+
+    minimumBadge(600,450,pop(1,.55));
+}
+
+// These two charts have the same horizontal scale and the same slope scale.
+// At a fixed sign the flat branch is on one side only.
+const xR=r=>129+363*r, endR=1.8, yR=(v,a)=>(a>0?451:163)-145*v;
+function plot(a,r,next,carry) {
+  const k=inkFor(a), pivot=a>0?hi:lo, base=yR(0,a), xs=[0,pivot,endR];
+  let s=carry+mid(938,78,'A = '+signed(a),32,k+'-ink',rise(0,.48))+
+    mid(84,153,'J',27,'ink2',rise(0,.54))+
+    L(xR(0),143,xR(0),464,stroke(0,.56,'line2',2))+
+    AR(xR(0),base,xR(endR)+29,base,stroke(0,.56,'ink2',2))+
+    mid(830,base+9,'r',26,'ink2',rise(0,.56));
+  [lo,hi].forEach(t=>{
+    s+=L(xR(t),154,xR(t),464,{s:0,d:.8,col:t===pivot?k:'line2',sw:2,dash:true})+
+      mid(xR(t),510,String(t),24,t===pivot?k+'-ink':'ink2',rise(0,.82));
+  });
+  s+=L(xR(0),base,xR(endR),yR(raw(endR,a),a),{s:0,d:.9,col:'ink3',sw:3,dash:true})+
+    P(xs.map((t,i)=>(i?'L':'M')+xR(t)+' '+yR(objective(t,a),a)).join(' '),stroke(0,1.02,k,7));
+  [r,next].forEach((z,i)=>{
+    const d=i?.12:1.63, opts={...pop(i,d),...(!i?{x:1}:{})};
+    const v=objective(z,a), g=slope(z,a);
+    s+=L(xR(z),yR(v,a),xR(z),466,{...opts,col:'blue',sw:2,dash:true})+
+      dot(xR(z),yR(v,a),'blue',opts)+mid(xR(z),510,String(z),27,'blue-ink',opts)+
+      ratioBadge(z,972,191,opts)+mid(972,289,'J = '+signed(v),32,k+'-ink',opts)+
+      mid(972,386,gradLabel,24,'ink2',opts)+
+      tile(972,449,230,signed(g),g?k:'tile',{...opts,size:34});
+  });
+  return s;
+}
+function positiveFrame() {
+  return plot(good,right,left,minimumBadge(600,450,{...lift(-381,-286),x:1})+mid(314,79,'p = '+lowerP+'   ·   r = '+left,32,'blue-ink',rise(1)));
+}
+function negativeFrame() {
+  return plot(bad,left,right,ratioBadge(left,972,191,{...lift(-123,-665),x:1})+mid(307,78,'p = '+current+'   ·   r = '+right,32,'blue-ink',rise(1)));
+}
+function sidePlot(x,y,a,o={}) {
+  const k=inkFor(a), xx=r=>x+212*r, yy=v=>y-86*v;
+  const pivot=a>0?hi:lo;
+  return G(L(x,y,xx(endR),y,{sw:2,col:'line2'})+
+    P([0,pivot,endR].map((r,i)=>(i?'L':'M')+xx(r)+' '+yy(objective(r,a))).join(' '),{sw:6,col:k})+
+    dot(xx(a>0?left:right),yy(objective(a>0?left:right,a)),k)+
+    mid(x+190,y+(a>0?41:-28),'A = '+signed(a),25,k+'-ink'),o);
+}
+function limitFrame() {
+  let s=ratioBadge(right,972,191,lift(-128,-379))+
+    sidePlot(119,256,good,rise(0,.59))+sidePlot(698,151,bad,rise(0,.59))+
+    AR(235,233,311,203,stroke(0,.95,'green'))+
+    AR(1000,298,924,268,stroke(0,.95,'orange'));
+  const X=r=>125+515*r, y=446;
+  s+=L(125,y,X(endR),y,stroke(1,0,'line2',3))+
+    L(X(lo),y,X(hi),y,stroke(1,.2,'green',9))+
+    mid(X(hi),505,String(hi),25,'green-ink',rise(1,.35))+
+    mid(495,391,"Shared parameters",29,'ink',rise(1))+
+    ARC([652,380,756,355,855,359,X(right),413],stroke(1,.37,'blue',3))+
+    dot(X(hi),y,'blue',{...pop(1,.08),m:1,md:.86,mx:X(right)-X(hi)})+
+    ratioBadge(right,X(right),510,pop(1,1.47));
+  return s;
+}
+function weightBadge(x,y,o={}) {
+  return tile(x,y,389,'w = min(r, '+cap+')','blue',o);
+}
+function weightFrame() {
+  const X=r=>121+353*r, Y=w=>486-201*w;
+  return ratioBadge(right,125+515*right,510,{...lift(-436,58),x:1})+
+    mid(382,83,"w = clip(r, 1 − ε<tspan baseline-shift='sub' font-size='70%'>low</tspan>, 1 + ε<tspan baseline-shift='sub' font-size='70%'>high</tspan>)",29,'ink',{...rise(0,.65),raw:true})+
+    L(X(0),Y(0),X(endR),Y(0),stroke(0,.65,'line2',3))+
+    L(X(0),Y(0),X(0),Y(endR),stroke(0,.65,'line2',3))+
+    mid(85,151,'w',26,'ink2',rise(0,.8))+mid(793,494,'r',25,'ink2',rise(0,.8))+
+    P('M'+X(0)+' '+Y(lo)+' H'+X(lo),{...stroke(0,1,'orange',6),x:1})+
+    P('M'+X(lo)+' '+Y(lo)+' L'+X(hi)+' '+Y(hi)+' H'+X(endR),stroke(0,1.15,'blue',6))+
+    mid(80,Y(lo)+8,String(lo),23,'orange-ink',{...rise(0,.85),x:1})+
+    mid(80,Y(cap)+8,String(cap),23,'blue-ink',rise(0,.85))+
+    tile(960,210,292,"Two bounds",'orange',{...rise(0,1),x:1})+
+    P('M'+X(0)+' '+Y(0)+' L'+X(lo)+' '+Y(lo),stroke(1,.12,'blue',6))+
+    dot(X(left),Y(weight(left)),'green',pop(1,.69))+
+    mid(X(left),532,String(left),25,'ink2',rise(1,.62))+
+    mid(963,201,"Upper cap only",27,'blue-ink',rise(1))+
+    weightBadge(952,290,pop(1,.34))+
+    mid(959,397,'w('+left+') = '+weight(left),29,'green-ink',rise(1,.75));
+}
+function gradientFrame() {
+  return weightBadge(952,290,lift(-217,-361))+
+    ratioBadge(right,192,217,rise(0,.59))+
+    AR(325,217,438,217,stroke(0,.8))+
+    tile(595,217,276,'w = '+weight(right),'blue',pop(0,1.24))+
+    AR(749,217,838,217,stroke(0,1.45,'orange'))+
+    tile(983,217,258,'stopgrad(w)','orange',pop(0,1.92))+
+    mid(397,349,'J = stopgrad(w) × A × log p',34,'ink',rise(1))+
+    mid(930,349,'A = '+signed(good),30,'green-ink',rise(1,.24))+
+    AR(585,368,585,422,stroke(1,.55,'green',4))+
+    mid(261,478,gradLabel,29,'ink2',rise(1,.78))+
+    tile(585,468,304,'CISPO   '+signed(cispo(right,good)),'green',pop(1,.94))+
+    tile(945,468,278,'PPO   '+slope(right,good),'tile',pop(1,1.26));
+}
+function answerFrame() {
+  let s=mid(638,77,gradLabel,32,'ink',rise(0))+
+    mid(668,157,'PPO',31,'ink',rise(0,.22))+
+    mid(978,157,'CISPO',31,'ink',rise(1));
+  [[good,right],[bad,left]].forEach(([a,r],i)=>{
+    const y=259+183*i, col=inkFor(a);
+    s+=mid(189,y+6,'A = '+signed(a),30,col+'-ink',rise(0,.2*i))+
+      mid(389,y+6,'r = '+r,30,'blue-ink',rise(0,.27*i))+
+      tile(668,y,213,String(slope(r,a)),'tile',pop(0,.38+.2*i))+
+      tile(978,y,213,signed(cispo(r,a)),col,pop(1,.33+.25*i));
+    const xx=z=>82+222*z;
+    s+=L(xx(0),y+54,xx(endR),y+54,{s:0,d:.3,col:'line2',sw:4})+
+      L(xx(lo),y+54,xx(hi),y+54,stroke(0,.4,'blue',9))+
+      dot(xx(r),y+54,col,pop(0,.66+.3*i));
+  });
+  return s;
+}
+
+scene( {
+  id: "start", act : 0, title: "When does PPO clipping silence a token’s gradient?",
+  steps: [
+    "When does PPO clipping silence a token’s gradient?"
+  ],
+  svg() { return startFrame(); }
+});
+
+scene( {
+  id: "ratio", act : 0, title: "A ratio compares the same token at the same prefix",
+  steps: [
+    "Suppose the old policy sampled a token with probability 0.2. At that same prefix the current policy gives it 0.3.",
+    "Divide current by old. The ratio is 1.5. A ratio above 1 means this token has become more likely."
+  ],
+  svg() { return ratioFrame(); }
+});
+
+scene( {
+  cont: true, id: "raw", act : 0, title: "A large ratio can amplify a noisy advantage",
+  steps: [
+    "Start with that ratio times the advantage. We maximize this term. A positive advantage favors raising the probability, a negative one favors lowering it.",
+    "Set the advantage to 1. The derivative with respect to log probability is the ratio itself, here 1.5. A large ratio can give a noisy estimate too much influence."
+  ],
+  svg() { return rawFrame(); }
+});
+
+scene( {
+  cont: true, id: "minimum", act : 1, title: "PPO takes the smaller of two products",
+  steps: [
+    "To limit that incentive, PPO compares two products. One uses the raw ratio. The other clips the ratio first, here to the interval from 0.8 to 1.2.",
+    "Multiply both by the same advantage, then take the smaller product. Here 1.2 wins over 1.5. The order matters when the sign flips."
+  ],
+  svg() { return minimumFrame(); }
+});
+
+scene( {
+  cont: true, id: "positive", act : 1, title: "Positive advantage flattens only the upper side",
+  steps: [
+    "Keep that positive advantage and trace the objective as the ratio rises. Beyond 1.2 the curve is flat. At 1.5 this token’s policy term gives zero gradient.",
+    "Now lower the probability to 0.1. The ratio falls to 0.5. The raw product is smaller here, so the gradient still pushes the probability up."
+  ],
+  svg() { return positiveFrame(); }
+});
+
+scene( {
+  cont: true, id: "negative", act : 1, title: "Negative advantage flattens only the lower side",
+  steps: [
+    "At that same low ratio, switch the advantage to minus 1. Minus 0.8 is smaller than minus 0.5. The curve is flat below the lower bound.",
+    "Return to a ratio of 1.5. The raw product now wins. The log probability derivative is minus 1.5, pushing the probability down."
+  ],
+  svg() { return negativeFrame(); }
+});
+
+scene( {
+  cont: true, id: "limit", act : 1, title: "Clipping removes an incentive without enforcing a bound",
+  steps: [
+    "So either sign can still give a gradient outside the interval if the probability moved in the wrong direction.",
+    "Even on a flat branch, other tokens update shared parameters. This token’s ratio can keep moving past the threshold."
+  ],
+  svg() { return limitFrame(); }
+});
+
+scene( {
+  cont: true, id: "weight", act : 2, title: "CISPO clips the importance weight",
+  steps: [
+    "Can we keep a gradient on that flat branch? CISPO uses the ratio as an importance weight. Its general formula allows both a floor and a ceiling.",
+    "The MiniMax experiments disabled the floor and tuned only the ceiling. For this example, choose a ceiling of 1.2. A ratio of 0.5 stays unchanged."
+  ],
+  svg() { return weightFrame(); }
+});
+
+scene( {
+  cont: true, id: "gradient", act : 2, title: "The gradient passes through the log probability",
+  steps: [
+    "At a ratio of 1.5, the weight stops at 1.2. Stop gradient holds that weight fixed during backpropagation.",
+    "Multiply that fixed weight by the advantage and the current log probability. With advantage 1, the log probability derivative is 1.2. PPO gave zero here."
+  ],
+  svg() { return gradientFrame(); }
+});
+
+scene( {
+  id: "answer", act : 2, title: "PPO flattens the objective where CISPO caps a weight",
+  steps: [
+    "PPO cuts off this token’s gradient when positive advantage meets a ratio above the ceiling, or negative advantage meets a ratio below the floor.",
+    "With a positive weight and nonzero advantage, CISPO keeps a log probability gradient in both cases. Capping the weight can bias the estimate."
+  ],
+  svg() { return answerFrame(); }
+});
+
+const narrated={
+ ratio:[[old,current],[right,good]],raw:[[],[good,raw(right,good)]],
+ minimum:[[lo,hi],[objective(right,good),raw(right,good)]],positive:[[hi,right],[lowerP,left]],
+ negative:[[Math.abs(bad),-clipped(left)*bad,-left*bad],[right,-slope(right,bad)]],
+ weight:[[],[cap,left]],gradient:[[right,weight(right)],[good,cispo(right,good)]]
+};
+if(!(left<lo&&right>hi&&good===1&&bad===-1&&cap===hi)) throw Error('thresholds');
+for(const a of [good,bad]) for(const r of [left,1,right]) {
+  const h=1e-6, numerical=(objective(r*Math.exp(h),a)-objective(r*Math.exp(-h),a))/(2*h);
+  if(Math.abs(numerical-slope(r,a))>1e-8||!cispo(r,a)) throw Error('derivative');
+}
+for(const sc of SCENES) {
+  const vals = sc.steps.map(line=>(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number));
+  const expected = sc.steps.map((_,i)=>(narrated[sc.id]||[])[i]||[]);
+  if(JSON.stringify(vals)!==JSON.stringify(expected)) throw Error('narration '+sc.id);
+}
+
+return SCENES;
+})(),
+/* grpo-reference-kl */ (() => {
+
+const ACTS = ["Two policies", "Measuring KL", "Training choices"];
+const RAIL = ACTS;
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+
+function startFrame() {
+  const btn=B(80,455,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
+    '<path d="M104 472v24l20-12z" class="c-paper"/>';
+  return T(78,215,["Why does GRPO use a reference", "policy as well as an old policy?"],{size:60,lh:1.16,f:"disp",w:760,s:0,fx:"rise"})+
+    G(btn,{s:0,d:.38,act:"play",c:"cta"});
+}
+
+const mid = (x,y,z,size=25,col='ink',o={})=>T(x,y,z,{size,col,w:655,a:'middle',f:'disp',...o});
+const tile = (x,y,w,z,k='blue',o={})=>B(x-w/2,y-33,w,66,z,{k,r:13,size:27,w:710,f:'disp',...o});
+const dot = (x,y,col,o={})=>G(circ(x,y,15,{col:'paper'})+circ(x,y,11,{col}),o);
+const number = (n,d=2)=>Number(n.toFixed(d));
+const signed = (n,d=2)=>(n>0?'+':n<0?'−':'')+number(Math.abs(n),d);
+const rise=(s,d=0)=>({s,d,fx:'rise'});
+const pop=(s,d=0)=>({s,d,fx:'pop'});
+const stroke=(s,d=0,col='blue',sw=4)=>({s,d,col,sw,fx:'draw'});
+const lift=(my,mx=0)=>({m:0,my,mx});
+
+// One prefix, two outcomes. p is current, q is reference. The sampler can change.
+const pair=a=>[a,number(1-a)], p=pair(.8), q=pair(.5), old=pair(.6), fresh=p.slice();
+const names=['A','B'], ratio=p[0]/old[0], reset=p[0]/fresh[0];
+const logRatios=p.map((v,i)=>Math.log(v/q[i])), u=q.map((v,i)=>v/p[i]);
+const estimates=u.map(z=>z-Math.log(z)-1);
+const average=(dist,values)=>dist.reduce((sum,w,i)=>sum+w*values[i],0);
+const exact=average(p,logRatios), onPolicy=average(p,estimates), offPolicy=average(old,estimates);
+const dec=z=>z.toFixed(3);
+const oldLabel="Old", refLabel="Reference", nowLabel="Current";
+const leftEdge=322, width=769, split=d=>leftEdge+d[0]*width;
+const column=i=>356+488*i;
+function distribution(d,label,y,o={}) {
+  const cut=split(d);
+  return G(mid(193,y+9,label,27,'ink')+
+    B(leftEdge,y-31,cut-leftEdge-3,62,'A   '+d[0],{k:'blue',r:8,size:25})+
+    B(cut+3,y-31,leftEdge+width-cut-3,62,'B   '+d[1],{k:'orange',r:8,size:25}),o);
+}
+function policiesFrame() {
+  return tile(600,76,280,"Same prefix",'tile',rise(0))+
+    AR(600,129,600,172,stroke(0,.24))+
+    distribution(old,oldLabel,222,{s:0,d:.72,fx:'grow-x'})+
+    distribution(q,refLabel,385,{s:1,fx:'grow-x'})+
+    mid(704,485,"Fixed during these updates",24,'ink2',rise(1,.45));
+}
+function refreshFrame() {
+  return distribution(old,oldLabel,222,{...lift(-140),x:1})+
+    distribution(q,refLabel,385,lift(-72))+
+    distribution(p,nowLabel,198,rise(0,.68))+
+    distribution(fresh,oldLabel,82,rise(1,.18))+
+    L(split(old),118,split(old),159,{s:0,x:1,d:1.1,col:'orange',dash:true})+
+    L(split(p),118,split(p),159,{s:1,d:.35,col:'blue',sw:4})+
+    mid(600,462,'r(A) = '+p[0]+' / '+old[0]+' ≈ '+number(ratio),34,'blue-ink',{...rise(0,.97),x:1})+
+    P('M'+split(q)+' 359v18H'+split(p)+'v-18',stroke(1,.44,'orange',4))+
+    mid(348,464,'r(A) = '+p[0]+' / '+fresh[0]+' = '+reset,30,'blue-ink',rise(1,.47))+
+    mid(827,464,'Δp(A) = '+signed(p[0]-q[0]),30,'orange-ink',rise(1,.85));
+}
+function exactTag(y,o={}) {
+  return tile(600,y,492,'KL(p ‖ q) ≈ '+dec(exact)+" nats",'green',o);
+}
+function exactFrame() {
+  let s=distribution(p,nowLabel,198,lift(-122))+
+    distribution(q,refLabel,313,lift(-141))+
+    mid(91,86,'p',26,'ink',rise(0,.65))+
+    mid(91,182,'q',26,'ink',rise(0,.65));
+  names.forEach((z,i)=>{
+    const k=i?'orange':'blue', x=column(i);
+    s+=mid(x,280,z+'   ·   ln('+p[i]+' / '+q[i]+') ≈ '+signed(logRatios[i],3),27,k+'-ink',rise(0,.85+i*.25))+
+      AR(x,298,x,332,stroke(1,.11*i,k,3))+
+      mid(x,390,p[i]+' × ('+signed(logRatios[i],3)+') ≈ '+signed(p[i]*logRatios[i],3),27,'ink',rise(1,.49+i*.11));
+  });
+  return s+mid(600,389,'+',32,'ink2',rise(1,.68))+exactTag(492,pop(1,.97));
+}
+function sampleTag(i,y,o={}) {
+  return tile(column(i),y,309,names[i]+'   ·   '+dec(estimates[i]),i?'orange':'blue',o);
+}
+function sampleFrame() {
+  return exactTag(492,lift(-415))+
+    mid(600,192,'u = q / p',34,'ink',rise(0,.69))+
+    u.map((v,i)=>mid(column(i),274,names[i]+'   ·   '+q[i]+' / '+p[i]+' = '+number(v,3),30,i?'orange-ink':'blue-ink',rise(0,.94+.22*i))).join('')+
+    mid(600,381,'k(u) = u − ln u − 1',34,'ink',rise(1))+
+    estimates.map((_,i)=>AR(column(i),326,column(i),420,stroke(1,.25+i*.13,i?'orange':'blue',3))+
+      sampleTag(i,475,pop(1,.84+i*.29))).join('');
+}
+function averageRow(d,label,y,step=null) {
+  const entry=o=>step===null?{}:o;
+  const k=step?'orange':'green', result=average(d,estimates);
+  let s=mid(181,y+9,label,25,'ink2',entry(rise(step,.54)))+
+    mid(560,y+9,d.map((v,i)=>v+' × '+estimates[i].toFixed(5)).join('   +   '),26,'ink',entry(rise(step,.76)))+
+    tile(994,y,205,'≈ '+dec(result),k,entry(pop(step,1.21)));
+  const x=338,w=444;
+  return s+L(x,y+49,x+w*d[0],y+49,{col:'blue',sw:10,...entry(stroke(step,.95,'blue',10))})+
+    L(x+w*d[0]+8,y+49,x+w,y+49,{col:'orange',sw:10,...entry(stroke(step,1.16,'orange',10))});
+}
+function expectationFrame() {
+  return estimates.map((_,i)=>sampleTag(i,475,lift(-392))).join('')+
+    averageRow(p,nowLabel,205,0)+
+    mid(600,333,'Eₚ [u] = Σ q = '+number(average(p,u))+'    ·    Eₚ [k] = KL(p ‖ q)',28,'green-ink',rise(0,1.47))+
+    averageRow(old,oldLabel,429,1);
+}
+function term(y,o={}) {
+  return tile(810,y,392,'− β KL(p ‖ q)','orange',o);
+}
+function policy(y,o={}) {
+  return tile(356,y,416,"Clipped policy term",'blue',o);
+}
+function penaltyFrame() {
+  return G(averageRow(p,nowLabel,205),lift(-132))+
+    tile(335,240,350,"Group rewards",'green',rise(0,.7))+
+    tile(810,240,392,"Reference policy",'orange',rise(0,1.1))+
+    AR(335,285,335,405,stroke(1,.05,'green',3))+
+    mid(210,354,"Advantage",23,'green-ink',rise(1,.29))+
+    AR(810,285,810,405,stroke(1,.16,'orange',3))+
+    policy(456,pop(1,.72))+term(456,pop(1,.94))+
+    mid(83,465,'max',25,'ink2',rise(1,.8));
+}
+function dapoFrame() {
+  return policy(456,lift(-351))+term(456,{...lift(-351),x:1})+
+    mid(810,116,"No reference KL",29,'orange-ink',rise(1,.22))+
+    tile(204,300,224,"Problem",'tile',rise(0,.65))+
+    Array.from({length:8},(_,i)=>B(352+53*i,277,44,46,'',{k:'blue',r:7,...pop(0,.94+i*.12)})).join('')+
+    AR(793,300,876,300,stroke(0,1.78,'green',3))+
+    tile(1010,300,227,"Check answer",'green',pop(0,2.3))+
+    mid(560,374,"Long reasoning",23,'ink2',rise(0,1.84))+
+    ratioRule(476,rise(1,.63));
+}
+function ratioRule(y,o={}) {
+  return tile(600,y,554,"r = p(token) / p<tspan baseline-shift='sub' font-size='70%'>old</tspan>(token)",'blue',{...o,raw:true});
+}
+function gspoFrame() {
+  return ratioRule(476,lift(-395))+
+    ['r₁','r₂','…','r(T)'].map((v,i)=>tile(273+218*i,196,123,v,'tile',pop(0,.64+i*.13))+
+      P('M'+(273+218*i)+' 240 Q'+(273+218*i)+' 278 600 292',stroke(0,1.18+i*.12,'blue',2))).join('')+
+    tile(600,344,770,'GSPO    ·    clip( exp( Σ ln rᵢ / T ) )','blue',pop(0,1.9))+
+    mid(600,477,"KL omitted from the equations for brevity",30,'orange-ink',rise(1));
+}
+function answerFrame() {
+  return distribution(p,nowLabel,79,rise(0))+
+    distribution(fresh,oldLabel,175,rise(0,.34))+
+    L(split(p),115,split(fresh),137,stroke(0,.54,'green',4))+
+    mid(599,274,'r(A) = '+p[0]+' / '+fresh[0]+' = '+reset,32,'blue-ink',rise(0,.81))+
+    distribution(q,refLabel,366,rise(1))+
+    P('M'+split(q)+' 407v14H'+split(p)+'v-14',stroke(1,.38,'orange',4))+
+    exactTag(494,pop(1,.93));
+}
+
+scene( {
+  id: "start", act : 0, title: "Why does GRPO use a reference policy as well as an old policy?",
+  steps: [
+    "Why does GRPO use a reference policy as well as an old policy?"
+  ],
+  svg() { return startFrame(); }
+});
+
+scene( {
+  id: "policies", act : 0, title: "The sampler and the reference have different jobs",
+  steps: [
+    "Suppose only two tokens can follow a prefix. The old policy sampled this batch. It gives token A probability 0.6 and token B the rest.",
+    "Keep a separate reference policy fixed during these updates. It gives A probability 0.5. This is the behavior we might want to stay close to."
+  ],
+  svg() { return policiesFrame(); }
+});
+
+scene( {
+  cont: true, id: "refresh", act : 0, title: "Refreshing the old policy can hide accumulated drift",
+  steps: [
+    "Now the current policy gives A probability 0.8. Its ratio to the old policy is about 1.33.",
+    "Sample a fresh batch with the current policy. The old policy catches up, so the ratio resets to 1. The gap to the reference remains."
+  ],
+  svg() { return refreshFrame(); }
+});
+
+scene( {
+  cont: true, id: "exact", act : 1, title: "KL averages log ratios under the current policy",
+  steps: [
+    "Measure that gap at this prefix. For each token take the natural log of its current probability divided by its reference probability.",
+    "Weight those log ratios by the current probabilities. One contribution is negative, yet their sum, the exact KL, is about 0.193 nats."
+  ],
+  svg() { return exactFrame(); }
+});
+
+scene( {
+  cont: true, id: "sample", act : 1, title: "One sampled token gives an estimate",
+  steps: [
+    "Instead of summing over the vocabulary, DeepSeekMath uses a sample estimate. Call the reference probability divided by the current probability u. Notice the order flipped.",
+    "Subtract its natural log and then subtract 1. Sampling A gives about 0.095. Sampling B gives about 0.584."
+  ],
+  svg() { return sampleFrame(); }
+});
+
+scene( {
+  cont: true, id: "expectation", act : 1, title: "The sampling distribution determines the expectation",
+  steps: [
+    "Average those estimates using the current probabilities. Both tokens have positive probability under both policies. The extra ratio term averages to 1, so we recover the exact KL.",
+    "Reuse the earlier batch instead, where A had probability 0.6. The uncorrected estimate now averages about 0.290. With stale samples the equality can fail."
+  ],
+  svg() { return expectationFrame(); }
+});
+
+scene( {
+  cont: true, id: "penalty", act : 2, title: "GRPO charges for drift separately from reward",
+  steps: [
+    "Why charge for this gap? A reward can miss behavior worth keeping. A policy can earn more while moving away from that behavior.",
+    "DeepSeekMath’s GRPO subtracts a weighted reference KL from its policy objective. The group scores still determine advantage. The penalty separately discourages drift."
+  ],
+  svg() { return penaltyFrame(); }
+});
+
+scene( {
+  cont: true, id: "dapo", act : 2, title: "DAPO allows more drift for long reasoning",
+  steps: [
+    "That penalty can also discourage useful changes. DAPO trains for long reasoning with answers a rule can check.",
+    "The authors expected substantial changes from the initial model and removed the reference KL. They kept clipping against the sampling policy."
+  ],
+  svg() { return dapoFrame(); }
+});
+
+scene( {
+  cont: true, id: "gspo", act : 2, title: "GSPO changes the unit of clipping",
+  steps: [
+    "GSPO changes what gets clipped. It takes the geometric mean of the token ratios against the old policy and clips at the response level.",
+    "The paper explicitly omits KL regularization from the formulas for brevity. That tells us nothing about whether a particular run used it."
+  ],
+  svg() { return gspoFrame(); }
+});
+
+scene( {
+  id: "answer", act : 2, title: "The old policy tracks a batch, the reference tracks drift",
+  steps: [
+    "The old policy tells us how likely a sampled token was when we collected it. After a refresh its ratio can be 1.",
+    "Reference KL measures how far the current distribution has moved from the behavior we chose to preserve. Whether to penalize that drift depends on the task."
+  ],
+  svg() { return answerFrame(); }
+});
+
+if([p,q,old].some(d=>d.length!==2||d.some(x=>x<=0)||d[0]+d[1]!==1)||
+   Math.abs(exact-onPolicy)>1e-12||Math.abs(average(p,u)-1)>1e-12||
+   Math.abs(offPolicy-exact)<.01||reset!==1||logRatios[1]>=0) throw Error('distribution');
+const narrated={
+  policies:[[old[0]],[q[0]]],refresh:[[p[0],number(ratio)],[reset]],
+  exact:[[],[number(exact,3)]],sample:[[],[1,...estimates.map(x=>number(x,3))]],
+  expectation:[[number(average(p,u))],[old[0],number(offPolicy,3)]],answer:[[reset]]
+};
+for(const sc of SCENES) {
+  const vals = sc.steps.map(line=>(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number));
+  const expected = sc.steps.map((_,i)=>(narrated[sc.id]||[])[i]||[]);
+  if(JSON.stringify(vals)!==JSON.stringify(expected)) throw Error('narration '+sc.id);
+}
+
+return SCENES;
+})(),
+/* loss-all-reduce */ (() => {
+
+const ACTS = ["Local gradients", "Logging", "Update and cost"];
+const RAIL = ACTS;
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter(n) { return ""; }
+const mid=(x,y,t,size=24,col="ink",o={})=>T(x,y,t,{size,col,a:"middle",w:650,f:"disp",...o});
+function startFrame() {
+  const btn=B(80,434,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
+    '<path d="M104 451v24l20-12z" class="c-paper"/>';
+  return T(78,218,["Does reducing the loss", "twice change the gradient?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
+    G(btn,{s:0,d:.52,act:"play",c:"cta"});
+}
+
+// Each worker backpropagates its own scalar. The logging branch cannot reach that graph.
+const theta=2, slopes=[1,3], workers=slopes.length;
+const sum=xs=>xs.reduce((a,b)=>a+b,0), mean=xs=>sum(xs)/xs.length;
+const loss=slopes.map(a=>a*theta), grad=mean(slopes);
+const reduce=(xs,op)=>xs.map(()=>op(xs));
+const once=reduce(loss,sum), twice=reduce(once,sum), correct=reduce(loss,mean), again=reduce(correct,mean);
+const scaled=slopes.map(v=>v/workers);
+const xpos=i=>293+614*i;
+function twins(y,vs,k,o={}){
+ return vs.map((v,i)=>B(xpos(i)-117,y,234,64,String(v),{k,r:11,f:"disp",size:30,...o})).join("");
+}
+function workersRow(o={}){
+ return G(mid(xpos(0),77,"Worker A",22,"ink2")+mid(xpos(1),77,"Worker B",22,"ink2"),o);
+}
+function losses(o={}){
+ return G(twins(109,loss,"blue")+mid(600,152,"Local loss",22,"blue-ink"),o);
+}
+function deriv(vs,y,o={}){
+ return G(twins(y,vs,"green")+mid(600,y+41,"Derivative",22,"green-ink"),o);
+}
+function down(y1,y2,k,o={}) {
+ return slopes.map((_,i)=>AR(xpos(i),y1,xpos(i),y2,{col:k,sw:2.5,...o})).join("");
+}
+function average(vs,y,o={}){
+ return G(B(332,y,536,79,"("+vs.join(" + ")+") ÷ "+workers+"  =  "+mean(vs),{k:"green",f:"disp",size:30}),o);
+}
+function localFrame(){
+ return workersRow({s:0})+B(450,36,300,64,"θ  =  "+theta,{k:"tile",size:28,s:0})+
+   losses({s:1,fx:"rise"})+mid(xpos(0),225,"Lₐ = θ",26,"blue-ink",{s:1})+mid(xpos(1),225,"Lᵦ = "+slopes[1]+"θ",26,"blue-ink",{s:1})+
+   down(257,343,"green",{s:2})+deriv(slopes,368,{s:2,d:.5,fx:"rise"});
+}
+function baselineFrame(){
+ return workersRow()+losses()+G(deriv(slopes,368),{m:0,my:-141})+down(178,218,"green",{s:0,d:.48})+
+   mid(600,355,"Mean of parameter gradients",25,"green-ink",{s:0,d:.6})+
+   average(slopes,383,{s:1,fx:"pop"})+mid(600,522,"Same gradient on both workers",23,"ink2",{s:1,d:.36});
+}
+const gradBadge=(o={})=>B(404,39,392,62,"Gradient"+"    =    "+grad,{k:"green",size:24,...o});
+function op(y,x,kind,o={}) {
+ const v=kind==="SUM"?sum(x):mean(x);
+ const t=x.join(" + ");
+ return G(twins(y,[v,v],"amber")+mid(600,y+40,kind+"   "+(kind==="SUM"?t:"("+t+") ÷ "+workers),22,"amber-ink"),o);
+}
+function logFrame(){
+ return workersRow()+losses()+G(average(slopes,383),{x:0})+
+   mid(600,224,"Detached copy",22,"ink2",{s:0})+down(181,248,"amber",{s:0})+
+   op(266,loss,"SUM",{s:1,fx:"rise"})+
+   B(323,404,554,77,"Mean loss"+"     "+once[0]+" ÷ "+workers+" = "+correct[0],{k:"amber",size:27,s:1,d:.6})+
+   gradBadge({s:2,fx:"pop"});
+}
+function twiceFrame(){
+ return workersRow()+gradBadge()+G(op(266,loss,"SUM"),{m:0,my:-140})+
+   down(204,254,"amber",{s:0,d:.58})+op(268,once,"SUM",{s:1,fx:"pop"})+
+   B(320,381,560,73,"Reported mean"+"     "+twice[0]+" ÷ "+workers+" = "+twice[0]/workers,{s:1,d:.54,size:28,k:"red"})+
+   mid(600,522,"Display only  ·  no training feedback",23,"green-ink",{s:2,fx:"rise"});
+}
+function meanFrame(){
+ return workersRow()+gradBadge()+G(op(126,loss,"SUM")+op(268,once,"SUM"),{x:0})+
+   op(126,loss,"MEAN",{s:0,fx:"rise"})+down(204,254,"amber",{s:1})+op(268,correct,"MEAN",{s:1,d:.35})+
+   mid(600,445,"Same metric, another collective",29,"ink",{s:1,d:.67,fx:"rise"});
+}
+function scaleFrame(){
+ return workersRow()+G(gradBadge(),{x:0})+losses({s:0})+
+   down(180,241,"green",{s:0,d:.2})+mid(600,225,"Divide loss before backward"+"   ÷ "+workers,21,"red-ink",{s:0,d:.4})+
+   deriv(scaled,258,{s:1,fx:"rise"})+average(scaled,375,{s:1,d:.5})+
+   mid(600,525,"Gradient"+"     "+grad+"   →   "+mean(scaled),32,"red-ink",{s:2,fx:"pop"});
+}
+// An illustrative dependency diagram, with no assumed network latency.
+function costFrame(){
+ const x=238,finish=953;
+ let a=G(average(scaled,375),{x:0})+mid(600,96,"When is the result needed?",33,"ink",{s:0})+
+   mid(135,209,"Worker A",22,"ink2",{s:0})+mid(135,321,"Worker B",22,"ink2",{s:0})+
+   B(x,167,192,66,"Ready",{k:"blue",size:22,s:0,fx:"grow-x"})+
+   B(x,279,451,66,"Other work",{s:0,k:"tile",size:22,fx:"grow-x"})+
+   B(434,167,255,66,"Waiting",{s:0,x:1,k:"ghost",size:21,d:.3})+
+   B(434,167,255,66,"Overlap",{s:1,k:"green",size:21,fx:"grow-x"});
+ for(const y of [167,279])a+=B(694,y,finish-694,66,"All-reduce",{s:0,d:.55,k:"amber",size:22});
+ return a+L(finish,146,finish,368,{col:"red",sw:2,s:1})+
+   mid(1047,268,"Read",21,"red-ink",{s:1,d:.3})+
+   AR(x,389,1070,389,{s:0,col:"ink3"})+mid(650,429,"Time  ·  schematic",19,"ink2",{s:0})+
+   mid(600,519,"Compare wall time and gradients separately",26,"blue-ink",{s:2,fx:"rise"});
+}
+function answerFrame(){
+ const labels=["Operation","Logged mean","Gradient"];
+ let a=labels.map((s,i)=>mid([335,728,982][i],106,s,24,"ink2",{s:0})).join("");
+ const data=[["One mean",correct[0],grad],["Two sums, divide once",twice[0]/workers,grad],["Two means",again[0],grad],["Scale loss before backward","—",mean(scaled)]];
+ data.forEach(([s,l,v],i)=>{
+  const y=142+85*i,k=i===3?1:0;
+  a+=G(B(98,y,475,64,s,{k:"tile",size:23})+B(606,y,244,64,String(l),{k:i===1?"red":"amber",size:26})+
+    B(879,y,206,64,String(v),{k:i===3?"red":"green",size:26}),{s:k,d:i===3?0:.16*i,fx:"rise"});
+ });
+ return a+mid(600,535,"Which tensor reaches backward?",25,"blue-ink",{s:1,d:.5});
+}
+
+scene( {
+  id: "start", act : 0, title: "Does reducing the loss twice change the gradient?",
+  steps: [
+    "If we run another all-reduce on the loss, will the model update change?"
+  ],
+  svg() { return startFrame(); }
+});
+
+scene( {
+  id: "local", act : 0, title: "Start with two local losses",
+  steps: [
+    "Two workers share a scalar parameter whose value is two. Each has the same number of training examples.",
+    "For this example, the first local loss equals the parameter. The second is three times the parameter. The losses are two and six.",
+    "Their derivatives are one and three. Keep those numbers separate from the loss values."
+  ],
+  svg() { return localFrame(); }
+});
+
+scene( {
+  cont: true, id: "baseline", act : 0, title: "The optimizer receives the mean gradient",
+  steps: [
+    "Use ordinary data parallel training that averages the parameter gradients. Each worker backpropagates its own loss.",
+    "One plus three, divided by two, gives a gradient of two on both workers. This is our baseline."
+  ],
+  svg() { return baselineFrame(); }
+});
+
+scene( {
+  cont: true, id: "log", act : 1, title: "Make a separate copy for logging",
+  steps: [
+    "Keep that backward path intact. For logging, detach and copy each loss into a separate buffer.",
+    "A sum all-reduce adds two and six and returns eight to each worker. Dividing once by two gives the mean loss of four.",
+    "The logger has no path back to the parameter. The gradient is still two."
+  ],
+  svg() { return logFrame(); }
+});
+
+scene( {
+  cont: true, id: "twice", act : 1, title: "A second sum counts replicas again",
+  steps: [
+    "Go back to the two copies of eight, before division. Suppose a second logger sums them again on the same group.",
+    "Both workers now get sixteen. Dividing only once reports eight, double the correct mean.",
+    "The gradient is still two, as long as the logged value never feeds back into training decisions."
+  ],
+  svg() { return twiceFrame(); }
+});
+
+scene( {
+  cont: true, id: "mean", act : 1, title: "A repeated mean keeps the same value",
+  steps: [
+    "What if both operations compute a mean? The first returns four on each worker.",
+    "Averaging four and four gives four again. This second collective costs communication even though the number stays put."
+  ],
+  svg() { return meanFrame(); }
+});
+
+scene( {
+  cont: true, id: "scale", act : 2, title: "Follow the scalar that drives backward",
+  steps: [
+    "Now change the training path itself. Suppose we divide each original local loss by two before backward, expecting a sum of gradients.",
+    "The local derivatives fall to one half and one and a half. Our data parallel reducer still averages them.",
+    "The optimizer now gets one instead of two. The extra division changed the gradient, though an adaptive optimizer may respond differently."
+  ],
+  svg() { return scaleFrame(); }
+});
+
+scene( {
+  cont: true, id: "cost", act : 2, title: "A small scalar can still make a worker wait",
+  steps: [
+    "Return to the logging branch. Suppose one worker reaches the collective early. It cannot use the final result until the other contributes.",
+    "Independent work can overlap that wait. Reading the result on the host immediately can put the wait on the critical path.",
+    "Compare timelines with logging on and off. Check the gradients on an identical batch as a separate test."
+  ],
+  svg() { return costFrame(); }
+});
+
+scene( {
+  id: "answer", act : 2, title: "Check the path, the group and the divisor",
+  steps: [
+    "Reducing a detached logging copy again can distort a metric or delay the step. By itself it leaves the current gradient alone.",
+    "If the result drives backward or controls training, trace every sum and divisor. For a differentiable collective, check its backward rule too."
+  ],
+  svg() { return answerFrame(); }
+});
+
+if (theta!==2 || workers!==2 || loss.join()!=="2,6" || grad!==2 || once[0]!==8 || twice[0]!==16 ||
+  correct[0]!==4 || again[0]!==4 || scaled.join()!=="0.5,1.5" || mean(scaled)!==1) throw Error("reduction");
+const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
+const expected = [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []];
+if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+
+return SCENES;
+})(),
+/* dpo-reward */ (() => {
+
+const ACTS = ["A preference pair", "Implicit reward", "What the model learns"];
+const RAIL = ["Pair", "Reward", "Bias"];
+const PARTS = [], SCENES = [];
+const scene = o => SCENES.push(o);
+function chapter() { return ""; }
+// Shared stage conventions. A carried drawing has no entrance animation.
+const label = (x,y,t,size=27,col="ink",o={}) => T(x,y,String(t),{size,col,a:"middle",w:640,...o});
+const reveal = (s,d=.55,fx="rise") => ({s,d,fx});
+const lift = my => ({m:0,my,md:.08});
+const pc = v => Math.round(100*v)+"%";
+const strip = (x,y,w,h,col,o={}) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+Math.min(6,w/2,h/2)+'"'+at(o,"c-"+col)+'/>';
+const arrow = (x,y,u,v,s,d=.6,col="blue") => AR(x,y,u,v,{s,d,col,sw:3,hs:15});
+
+// Toy conditional probabilities of full responses. A third bucket holds all other text.
+const aTerm=8, bTerm=7, answer=aTerm+bTerm, answers=[answer,answer+1];
+const ref=[.2,.4], policyP=[.4,.2], beta=.5, offset=0;
+const ratios=policyP.map((p,i)=>p/ref[i]), logs=ratios.map(Math.log);
+const values=logs.map(z=>beta*z+offset), gap=values[0]-values[1];
+const sigmoid=t=>1/(1+Math.exp(-t)), preference=sigmoid(gap), loss=-Math.log(preference);
+const rounded=v=>Number(v.toFixed(2));
+const signed=v=>(v<0?"−":"+")+Math.abs(v).toFixed(2);
+const names=["A","B"], colors=["blue","orange"];
+const side=i=>332+536*i, sumText=aTerm+" + "+bTerm;
+const promptLine=()=>label(600,120,sumText+" = ?",54);
+const keyLabel=(x,y,i)=>circ(x,y,29,{col:colors[i]+"-soft"})+label(x,y+10,names[i],29,colors[i]+"-ink");
+function response(i,mode=-1,y=295){
+  const full=mode===i;
+  const base=10, carry=base-aTerm, rest=bTerm-carry;
+  const text=full?aTerm+" + ("+carry+" + "+rest+") = "+base+" + "+rest+" = "+answers[i]:String(answers[i]);
+  return keyLabel(157,y,i)+B(222,y-41,full?588:188,82,text,{k:colors[i],size:33,r:17});
+}
+function pair(mode) {
+  return response(0,mode,196)+response(1,mode,326);
+}
+const verdict=()=>B(397,425,406,88,"A ≻ B",{k:"green",size:36,sub:"Recorded preference",ss:20});
+const pill=(x,y,t,w=276,color="blue")=>B(x-w/2,y-39,w,78,t,{k:color,size:29,r:16});
+function probs(i,y,model,probs){
+  const x=side(i),p=probs[i];
+  return label(x-150,y+8,model,22,"ink2")+strip(x-70,y-19,193,38,"line")+
+    strip(x-70,y-19,193*p,38,colors[i])+label(x+182,y+9,pc(p),26,colors[i]+"-ink");
+}
+function ratioCards(y=360){
+  return ratios.map((r,i)=>pill(side(i),y,names[i]+"     "+pc(policyP[i])+" / "+pc(ref[i])+"  =  "+r,397,colors[i])).join("");
+}
+const logCards=()=>logs.map((v,i)=>label(side(i),472,"ln "+ratios[i]+" ≈ "+signed(v),31,colors[i]+"-ink")).join("");
+const referenceSymbol='π<tspan baseline-shift="sub" font-size="70%">ref</tspan>';
+const rewardFn=()=>label(600,262,"r(x, y) = β ln [ π(y | x) / "+referenceSymbol+"(y | x) ] + C(x)",33,"ink",{raw:true});
+function rewardCards() {
+  return values.map((v,i)=>pill(side(i),457,names[i]+"     "+signed(v),315,colors[i])).join("");
+}
+function sigmoidPlot() {
+  const X=t=>372+109*t,Y=p=>521-219*p;
+  let s=L(X(-2),Y(0),X(2.1),Y(0))+L(X(0),Y(0),X(0),Y(1));
+  const pts=Array.from({length:101},(_,j)=>j/25-2);
+  s+=P(pts.map((v,i)=>(i?"L":"M")+X(v)+" "+Y(sigmoid(v))).join(""),{col:"blue",sw:5,s:1,fx:"draw"});
+  return s+L(X(gap),Y(0),X(gap),Y(preference),{col:"green",dash:true})+
+    L(X(gap),Y(preference),X(2.18),Y(preference),{col:"green",dash:true})+
+    circ(X(gap),Y(preference),10,{col:"green",...reveal(1,.85,"pop")})+
+    label(X(gap),548,rounded(gap),22,"ink2");
+}
+const pred=()=>B(641,338,388,106,"σ(Δ) ≈ "+pc(preference),{k:"green",size:37,sub:"Preference probability",ss:21});
+const update=()=>pill(600,438,"θ → θ′",235);
+const audit=()=>label(600,487,"Preference flips"+"    /    "+"Arithmetic accuracy",28,"ink2");
+scene( {
+  id: "start", act : 0, title: "Where does DPO get its reward?",
+  steps: [
+    "Where does direct preference optimization, or DPO, get its reward?"
+  ],
+  svg() {
+    const title = T(82, 172, ["Where does DPO", "get its reward?"], {f:"disp",size:61,w:760,lh:1.14,s:0,fx:"rise"});
+    const button = B(82,458,240,60,"Play the story",{k:"solid-blue",a:"start",pad:58,size:21,r:30}) + '<path d="M107 476v24l20-12z" class="c-paper"/>';
+    return title + G(button, {s:0,d:.45,act:"play",c:"cta"});
+  }
+});
+
+scene( {
+  id: "pair", act : 0, title: "A preference tells us which answer won",
+  steps: [
+    "Take a simple prompt. What's 8 plus 7? One answer explains the sum and gets 15. The other just says 16.",
+    "A reviewer prefers the explanation. We record which answer won. There's no numerical reward in this label."
+  ],
+  svg() {
+    let s=G(promptLine(),reveal(0,.1));
+    s+=G(response(0,0,234)+response(1,0,349),reveal(0,.58));
+    return s+badge(868,234,28,"ok",reveal(1,.05,"pop"))+G(verdict(),reveal(1,.5));
+  }
+});
+
+scene( {
+  cont: true, id: "reference", act : 0, title: "Compare each answer to a fixed reference",
+  steps: [
+    "To learn from that pair, score each complete answer under a frozen reference model. Suppose it gives the winner 20% probability and the loser 40%.",
+    "Now score the same answers under the policy we're training. Suppose it gives the winner 40% and the loser 20%. Other answers take the rest."
+  ],
+  svg() {
+    let s=G(verdict(),lift(-368));
+    names.forEach((_,i)=>{
+      s+=G(keyLabel(side(i),212,i),reveal(0,.62));
+      s+=G(probs(i,316,"Ref",ref),reveal(0,1+i*.28,"grow-x"));
+      s+=G(probs(i,448,"Policy",policyP),reveal(1,.2+i*.28,"grow-x"));
+    });
+    return s;
+  }
+});
+
+scene( {
+  cont: true, id: "ratio", act : 1, title: "The policy shifts probability relative to the reference",
+  steps: [
+    "Divide each policy probability by its reference probability. The winner is twice as likely, and the loser is half as likely.",
+    "Take the natural log of each ratio. Multiplying the ratio by a factor now adds a fixed amount to the score."
+  ],
+  svg() {
+    let s="";
+    names.forEach((_,i)=>{
+      s+=G(probs(i,316,"Ref",ref)+probs(i,448,"Policy",policyP),lift(-216));
+      s+=arrow(side(i),264,side(i),307,0,.6);
+    });
+    return s+G(ratioCards(),reveal(0,1.08))+G(logCards(),reveal(1,.25));
+  }
+});
+
+scene( {
+  cont: true, id: "reward", act : 1, title: "A scaled log ratio acts as a reward",
+  steps: [
+    "DPO scales that log ratio by a positive coefficient called beta. This gives an implicit reward, up to an offset that depends only on the prompt.",
+    "Set beta to 0.5 and take the offset to be zero. The rewards are about plus 0.35 and minus 0.35."
+  ],
+  svg() {
+    let s=G(logCards(),lift(-360))+G(rewardFn(),reveal(0,.7));
+    s+=label(600,358,"β = "+beta+"     ·     C(x) = "+offset,29,"ink2",reveal(1,.15));
+    return s+G(rewardCards(),reveal(1,.64,"pop"));
+  }
+});
+
+scene( {
+  cont: true, id: "gap", act : 1, title: "Subtracting cancels the shared offset",
+  steps: [
+    "Subtract the loser's reward from the winner's. Both answers share a prompt, so the offset cancels. Using unrounded values, the gap is about 0.69.",
+    "That gap is the logit. A sigmoid turns it into a predicted preference probability of about 67%. This predicts which answer wins a comparison."
+  ],
+  svg() {
+    let s=G(rewardCards(),lift(-351));
+    s+=label(600,222,"Δ = β (ln "+ratios[0]+" − ln "+ratios[1]+") ≈ "+rounded(gap),33,"ink",reveal(0,.6));
+    s+=label(600,340,"+ C(x) − C(x)",37,"ink2",{...reveal(0,.8),x:1});
+    s+=L(452,328,748,328,{col:"red",sw:4,s:0,x:1,d:1.55,fx:"draw"});
+    return s+G(sigmoidPlot(),reveal(1,.1))+G(pred(),reveal(1,1.14));
+  }
+});
+
+scene( {
+  cont: true, id: "loss", act : 1, title: "The pair supplies a training loss",
+  steps: [
+    "Take the negative log of that predicted probability. Minimizing this loss pushes the policy to favor the winner more strongly relative to the reference.",
+    "Standard DPO can train offline on recorded pairs. The reference stays fixed, and we don't have to train a separate reward model."
+  ],
+  svg() {
+    let s=G(pred(),{m:0,mx:-235,my:-275});
+    s+=label(600,261,"L = −ln σ(Δ) ≈ "+rounded(loss),37,"ink",reveal(0,.7));
+    s+=arrow(600,298,600,382,0,1.11);
+    s+=G(update(),reveal(0,1.55));
+    s+=G(pill(247,438,"Fixed reference",286,"orange"),reveal(1,.1));
+    s+=G(pill(948,438,"Offline pairs",263,"green"),reveal(1,.3));
+    return s+arrow(399,438,470,438,1,.8)+arrow(804,438,733,438,1,.8);
+  }
+});
+
+scene( {
+  cont: true, id: "shortcut", act : 2, title: "Both correctness and length predict this label",
+  steps: [
+    "But look back at the winning answer. It's both correct and longer. This pair alone can't tell us which feature mattered.",
+    "If long answers keep winning in the data, the model may learn to add words even when its arithmetic is wrong. That's one way to game the preference signal."
+  ],
+  svg() {
+    let s=G(update(),lift(-350));
+    s+=G(pair(0),reveal(0,.6));
+    s+=G(badge(858,196,24,"ok")+label(990,205,"Correct",25,"green-ink"),reveal(0,.99));
+    s+=G(L(425,261,810,261,{col:"orange",sw:3})+label(952,269,"Longer",25,"orange-ink"),reveal(0,1.38));
+    s+=G(strip(425,294,382,64,"orange-soft")+label(615,335,"Extra words",24,"orange-ink"),reveal(1,.12,"grow-x"));
+    return s+G(badge(858,326,24,"bad")+label(983,335,"Still wrong",25,"red-ink"),reveal(1,.88));
+  }
+});
+
+scene( {
+  cont: true, id: "test", act : 2, title: "Change the length and keep the math fixed",
+  steps: [
+    "To test for that shortcut, give both answers the same format and length. Check whether the policy still favors the correct result relative to the reference.",
+    "Then make the wrong answer longer. On held-out problems, track how often the preference flips and check arithmetic accuracy separately."
+  ],
+  svg() {
+    let s=G(pair(0),{m:0,my:-69,x:1});
+    // Cover only the old answer bubble. Preserve the A and B labels.
+    s+=G(strip(204,68,630,118,"paper")+B(222,86,188,82,String(answer),{k:"blue",size:33,r:17}),{...reveal(0,.95),x:1});
+    s+=label(600,427,"Matched length",30,"blue-ink",{...reveal(0,1.38),x:1});
+    s+=G(pair(1),reveal(1,.23));
+    s+=G(pill(780,194,"Δ > 0 ?",224)+label(780,267,"Preference for A",25,"ink2"),{...reveal(0,1.48),x:1});
+    return s+G(audit(),reveal(1,.85));
+  }
+});
+
+scene( {
+  id: "answer", act : 2, title: "The reward is implicit in the policy comparison",
+  steps: [
+    "DPO gets its training signal from labeled comparisons. The policy's scaled log probability ratio against a reference acts as the reward, and only the difference matters for each pair.",
+    "That lets us skip a separate reward model. Biased comparisons can still reward the wrong behavior, so test the skill independently."
+  ],
+  svg() {
+    let s=label(600,99,"DPO",29,"blue-ink",reveal(0,.1));
+    s+=G(rewardFn(),{s:0,d:.42,m:0,my:-67});
+    s+=G(pill(278,309,"A ≻ B",218,"green")+pill(844,309,"L = −ln σ("+ "Δ" +")",348),reveal(0,.85));
+    s+=arrow(408,309,648,309,0,1.15);
+    s+=G(label(600,433,"Δ = r(A) − r(B)",32),reveal(0,1.6));
+    return s+G(audit(),reveal(1,.33));
+  }
+});
+if(answers[0]!==aTerm+bTerm||ratios[0]!==2||ratios[1]!==.5||
+   Math.abs(gap-beta*Math.log(ratios[0]/ratios[1]))>1e-10||
+   Math.abs(preference-2/3)>1e-10) throw Error('preference pair');
+const spoken=[[],[aTerm,bTerm,...answers],[],ref.map(v=>v*100),policyP.map(v=>v*100),
+  [],[],[],[beta,...values.map(v=>rounded(Math.abs(v)))],[rounded(gap)],[Math.round(preference*100)],
+  [],[],[],[],[],[],[],[]];
+
+// Both scripts keep the same ordered numeric literals. Compare every beat to its inputs.
+const beats = SCENES.flatMap(sc=>sc.steps);
+if (beats.length!==spoken.length) throw Error('step count');
+beats.forEach((line,i)=>{
+  const nums = (line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
+  if (JSON.stringify(nums)!==JSON.stringify(spoken[i])) throw Error('spoken values at step '+i+' '+nums);
+});
+
+return SCENES;
+})()
+];
+
+function zoomFrame(c, id, k) {
+  // works on the markup itself (no DOM), so the scene checks and stills can draw it too
+  const sc = SRC[c].find(s => s.id === id);
+  const src = sc.svg(), re = /<(\/?)([a-zA-Z][\w:-]*)([^>]*?)(\/?)>/g;
+  let out = "", last = 0, skip = 0, mt;
+  const num = (a, n) => { const m = new RegExp(` data-${n}="(-?[\\d.]+)"`).exec(a); return m ? +m[1] : null; };
+  while ((mt = re.exec(src))) {
+    const [tag, close, , attrs, self] = mt;
+    if (skip) {                       // inside an element that is not on screen at step k
+      if (!self) skip += close ? -1 : 1;
+      last = re.lastIndex;
+      continue;
+    }
+    out += src.slice(last, mt.index);
+    last = re.lastIndex;
+    if (close) { out += tag; continue; }
+    const s = num(attrs, "s"), x = num(attrs, "x"), m = num(attrs, "m");
+    if ((s != null && s > k) || (x != null && x <= k)) { if (!self) skip = 1; continue; }
+    let a = attrs;
+    if (s != null) {
+      a = a.replace(/ data-s="[^"]*"/, ' data-s="0"');
+      if (s > 0) a = a.replace(/--d:([\d.]+)s/, (_, d) => `--d:${(+d + 0.6 * s).toFixed(2)}s`);
+    }
+    if (x != null) a = a.replace(/ data-x="[^"]*"/, "");
+    if (m != null) a = m <= k ? a.replace(/ data-m="[^"]*"/, ' data-m="-1"') : a.replace(/ data-m="[^"]*"/, "");
+    out += `<${mt[2]}${a}${self}>`;
+  }
+  return out + src.slice(last);
+}
+function openCard(kicker, tlines, qs, play) {
+  let s = "";
+  s += T(80, 150, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += T(78, 222, tlines, { f: "disp", size: 54, w: 760, lh: 1.08, s: 0, d: 0.12, fx: "rise" });
+  const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
+    `<path d="M104 469v24l20-12z" class="c-paper"/>`;
+  s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
+  const gap = Math.min(78, 430 / Math.max(1, qs.length));
+  let y = 120 + Math.max(0, (430 - gap * qs.length) / 2);
+  qs.forEach((q, i) => {
+    s += T(650, y + 22, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: 0, d: 0.35 + i * 0.08 });
+    s += T(694, y + 22, q, { size: 19, lh: 1.3, col: "ink2", s: 0, d: 0.35 + i * 0.08, fx: "rise" });
+    y += gap;
+  });
+  return s;
+}
+
+scene({
+  id: "start", act: 0, title: "RL update stability",
+  steps: ["When a training run turns noisy, what changed between the reward and the gradient?"],
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["RL update", "stability"], [["What should we check before changing", "GRPO?"], ["How do PPO and GRPO estimate advantage?"], ["When does PPO clipping silence a token’s", "gradient?"], ["Why does GRPO use a reference policy as", "well as an old policy?"], ["Does reducing the loss twice change the", "gradient?"], ["Where does DPO get its reward?"]], "Play the overview"); }
+});
+scene({
+  id: "q1", act: 0, title: "What should we check before changing GRPO?",
+  steps: ["Suppose each independent answer succeeds ten percent of the time.", "Four misses or four hits give no contrast after subtracting the group mean.", "Only about a third of groups give a contrast. Check this rate and replay the sampled context before changing the update."],
+  svg() { return SRC[0].find(s => s.id === "odds").svg(); }
+});
+scene({
+  id: "q2", act: 1, title: "How do PPO and GRPO estimate advantage?",
+  steps: ["With a learned critic, PPO can give two tokens in one answer different advantages, based on how the predicted return changes.", "With just a final score, GRPO compares answers to one prompt. A tie leaves no reward contrast to normalize."],
+  svg() { return SRC[1].find(s => s.id === "answer").svg(); }
+});
+scene({
+  id: "q3", act: 2, title: "When does PPO clipping silence a token’s gradient?",
+  steps: ["PPO stops rewarding a probability increase past the upper bound for a positive advantage. A negative advantage has the opposite flat side.", "CISPO caps the weight and holds it fixed during differentiation. Both tokens here keep a gradient, with some bias from clipping."],
+  svg() { return SRC[2].find(s => s.id === "answer").svg(); }
+});
+scene({
+  id: "q4", act: 3, title: "Why does GRPO use a reference policy as well as an old policy?",
+  steps: ["A fresh batch can bring the probability ratio back to one, because the sampling policy has caught up.", "The reference stays fixed. A KL penalty can still resist drift from that starting behavior."],
+  svg() { return SRC[3].find(s => s.id === "answer").svg(); }
+});
+scene({
+  id: "q5", act: 4, title: "Does reducing the loss twice change the gradient?",
+  steps: ["Summing logging copies twice counts the same data again. The metric doubles here, but the gradient stays at two.", "Divide the training loss again before backward and the gradient halves. Follow the tensor that reaches the optimizer."],
+  svg() { return SRC[4].find(s => s.id === "answer").svg(); }
+});
+scene({
+  id: "q6", act: 5, title: "Where does DPO get its reward?",
+  steps: ["DPO scores each answer by its scaled log probability relative to a reference. Comparing answers cancels a shared offset.", "The gap predicts a preference, not factual accuracy. Swap the answer lengths to test whether the model learned a shortcut."],
+  svg() { return SRC[5].find(s => s.id === "gap").svg(); }
+});
+const ZOOM = {"q1": "../../episodes/rl-stability-check/#odds", "q2": "../../episodes/ppo-grpo-advantage/#answer", "q3": "../../episodes/ppo-clip-cispo/#answer", "q4": "../../episodes/grpo-reference-kl/#answer", "q5": "../../episodes/loss-all-reduce/#answer", "q6": "../../episodes/dpo-reward/#gap"};
+
+/* ---------- the player ---------- */
+(function () {
+  const $ = id => document.getElementById(id);
+  const stage = $("stage"), tickBar = $("tick"), hint = $("hint"), rail = $("rail");
+  const eyebrow = $("eyebrow"), titleEl = $("title"), narr = $("narr"), countEl = $("count");
+  const btnPrev = $("prev"), btnNext = $("next"), btnPlay = $("play"), playText = $("playText"), playIcon = $("playIcon");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const btnSnd = $("snd"), sndIcon = $("sndIcon");
+  const SND_ON = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  const SND_OFF = '<path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.8l4.2 4.4M15.2 5.8 11 10.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+
+  /* narration: one clip per step, voice/<scene>-<step>.m4a */
+  const audio = new Audio(), ahead = new Audio();
+  audio.preload = ahead.preload = "auto";
+  let voiceOn = true, touched = false, clipKey = "", voiceBad = false, said = 0;
+  try { voiceOn = localStorage.getItem("agwd-voice") !== "off"; } catch (e) { /* ignore */ }
+  const clipOf = (i, k) => `voice/${SCENES[i].id}-${k}.m4a`;
+  ["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  const PLAY = '<path d="M4 2.5v11l9.5-5.5z"/>', PAUSE = '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>';
+
+  /* build every scene once */
+  SCENES.forEach(sc => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    stage.insertBefore(svg, tickBar);
+    sc.el = svg;
+    sc.items = Array.from(svg.querySelectorAll("[data-s],[data-x],[data-m]"));
+    sc.items.forEach(el => {
+      if (el.dataset.s != null || el.dataset.x != null) el.classList.add("anim");
+      if (el.dataset.count != null || el.dataset.type != null) el._full = el.textContent;
+    });
+  });
+  SCENES.forEach((sc, i) => { if (SCENES[i + 1] && SCENES[i + 1].cont) sc.el.classList.add("nocam"); });
+
+  /* numbers that count and text that types */
+  const delayOf = el => { const m = /--d:([\d.]+)s/.exec(el.getAttribute("style") || ""); return m ? parseFloat(m[1]) * 1000 : 0; };
+  const fmt = (el, v) => { const k = +(el.dataset.dec || 0); return el.dataset.fmt.replace("{}", v.toLocaleString("en-US", { minimumFractionDigits: k, maximumFractionDigits: k })); };
+  const stop = el => { if (el._raf) cancelAnimationFrame(el._raf); el._raf = 0; };
+  function finish(el) {
+    stop(el);
+    el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.count) : el._full;
+  }
+  function run(el, on, animate) {
+    stop(el);
+    if (!on) { el.textContent = el.dataset.count != null ? fmt(el, +el.dataset.from) : ""; return; }
+    if (!animate || reduce.matches) { finish(el); return; }
+    const dur = +el.dataset.dur || 1000, t0 = performance.now() + delayOf(el);
+    const counting = el.dataset.count != null, a = +el.dataset.from, b = +el.dataset.count;
+    el.textContent = counting ? fmt(el, a) : "";
+    const step = now => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (counting) el.textContent = fmt(el, a + (b - a) * p);
+      else el.textContent = el._full.slice(0, Math.round(el._full.length * p));
+      if (p < 1) el._raf = requestAnimationFrame(step); else el._raf = 0;
+    };
+    el._raf = requestAnimationFrame(step);
+  }
+
+  /* put scene sc at step k */
+  function apply(sc, k, animate) {
+    const svg = sc.el;
+    svg.dataset.k = k;
+    svg.classList.toggle("instant", !animate);
+    svg.classList.toggle("fwd", !!animate);
+    for (const el of sc.items) {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        const on = (d.s == null || +d.s <= k) && (d.x == null || k < +d.x);
+        const was = el.classList.contains("on");
+        const live = d.count != null || d.type != null;
+        if (on !== was) { el.classList.toggle("on", on); if (live) run(el, on, animate); }
+        else if (on && live && !animate) finish(el);
+      }
+      if (d.m != null) el.classList.toggle("moved", k >= +d.m);
+    }
+    if (!animate) {
+      svg.getBoundingClientRect();
+      requestAnimationFrame(() => svg.classList.remove("instant"));
+    }
+  }
+
+  /* rail of scenes, grouped by act */
+  const segs = [];
+  ACTS.forEach((name, ai) => {
+    const idx = SCENES.map((sc, i) => (sc.act === ai ? i : -1)).filter(i => i >= 0);
+    if (!idx.length) return;
+    const act = document.createElement("div");
+    act.className = "act";
+    act.style.setProperty("--n", idx.length);
+    act.style.flexGrow = idx.length + 1.6;
+    act.innerHTML = `<div class="act-name" title="${name}">${RAIL[ai] || name}</div><div class="segs"></div>`;
+    const box = act.querySelector(".segs");
+    idx.forEach(i => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "seg";
+      b.setAttribute("aria-label", `Scene ${i + 1}: ${SCENES[i].title}`);
+      b.innerHTML = "<i></i>";
+      b.addEventListener("click", e => { e.stopPropagation(); show(i, 0, "fwd"); arm(); });
+      box.appendChild(b); segs[i] = b;
+    });
+    act.dataset.act = ai;
+    rail.appendChild(act);
+  });
+
+  /* the article under the player: written for reading, in a straight line, with a few pictures */
+  let tx = "";
+  const ART = $("article") ? JSON.parse($("article").textContent || "{}") : {}; // the article is optional
+  if (ART.summary) $("transcriptBox").querySelector("summary").textContent = ART.summary;
+  (ART.sections || []).forEach(sec => {
+    const fi = sec.fig ? SCENES.findIndex(sc => sc.id === sec.fig.scene) : -1;
+    const fig = fi >= 0 ? `<figure class="stage frame" data-i="${fi}" data-k="${sec.fig.step}"></figure>` +
+      (sec.fig.caption ? `<p class="figcap">${esc(sec.fig.caption)}</p>` : "") : "";
+    const at = fi >= 0 && sec.fig.after != null ? sec.fig.after : sec.p.length - 1;
+    tx += `<section><h3>${esc(sec.h)}</h3>` + sec.p.map((p, j) => (typeof p === "string" ? `<p>${esc(p)}</p>` : p.insight ? `<p class="insight">${esc(p.insight)}</p>` :
+      p.link ? `<p class="cta-link"><a href="${esc(p.link.href)}" target="_blank" rel="noopener">${esc(p.link.text)}</a></p>` :
+      `<ol>${p.list.map(li => `<li>${esc(li)}</li>`).join("")}</ol>`) + (j === at ? fig : "")).join("") + `</section>`;
+  });
+  if ($("transcript")) $("transcript").innerHTML = tx;
+  // a few still pictures at the turns of the story, drawn the first time the text is opened
+  function still(sc, k) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1200 675");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", sc.title);
+    svg.setAttribute("class", "active");
+    svg.dataset.k = k;
+    svg.innerHTML = `<g class="cam">${sc.svg()}</g>`;
+    svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {
+      const d = el.dataset;
+      if (d.s != null || d.x != null) {
+        el.classList.add("anim");
+        if ((d.s == null || +d.s <= k) && (d.x == null || k < +d.x)) el.classList.add("on");
+      }
+      if (d.m != null && k >= +d.m) el.classList.add("moved");
+      if (d.count != null) el.textContent = fmt(el, +d.count);
+    });
+    return svg;
+  }
+  if ($("transcriptBox")) $("transcriptBox").addEventListener("toggle", e => {
+    if (!e.target.open) return;
+    document.querySelectorAll(".tx .frame:empty").forEach(f => f.appendChild(still(SCENES[+f.dataset.i], +f.dataset.k)));
+  });
+
+  /* navigation */
+  let cur = -1, step = 0, clicks = 0;
+  const last = () => cur === SCENES.length - 1 && step === SCENES[cur].steps.length - 1;
+  function show(i, k, how) {
+    const sc = SCENES[i];
+    if (i !== cur) {
+      if (cur >= 0) {
+        const old = SCENES[cur], oi = cur;
+        old.el.classList.remove("active");
+        old.el.classList.add("leaving");
+        setTimeout(() => { old.el.classList.remove("leaving"); if (cur !== oi) apply(old, -1, false); }, 700);
+        if (sc.act !== old.act && how !== "back" && !/^practice-/.test(sc.id)) flashAct(sc.act);
+      }
+      stage.classList.toggle("back", how === "back");
+      stage.classList.toggle("cont", !!sc.cont && how !== "back");
+      sc.el.classList.remove("leaving");
+      sc.el.classList.add("active");
+      if (how === "back" || reduce.matches) apply(sc, k, false);
+      else {
+        apply(sc, -1, false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (cur === i) apply(sc, step, true); }));
+      }
+    } else apply(sc, k, how !== "back");
+    cur = i; step = k;
+    ui();
+    speak();
+  }
+  function nextStep() {
+    const sc = SCENES[cur];
+    if (step < sc.steps.length - 1) show(cur, step + 1, "step");
+    else if (cur < SCENES.length - 1) show(cur + 1, 0, "fwd");
+    else pause();
+  }
+  function prevStep() {
+    if (step > 0) show(cur, step - 1, "back");
+    else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
+  }
+  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
+  function next() { if (!toLine(subAt + 1)) nextStep(); }
+  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  function ui() {
+    const sc = SCENES[cur];
+    eyebrow.textContent = cur === 0 ? "Overview" : ACTS[sc.act];
+    titleEl.textContent = sc.title;
+    $("narrFull").textContent = sc.steps[step];
+    subsFor(sc.steps[step]);
+    countEl.textContent = `${cur + 1} / ${SCENES.length}`;
+    segs.forEach((b, i) => {
+      const p = i < cur ? 1 : i > cur ? 0 : (step + 1) / SCENES[i].steps.length;
+      b.firstChild.style.setProperty("--p", p);
+      if (i === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    rail.querySelectorAll(".act").forEach(a => a.classList.toggle("cur", +a.dataset.act === sc.act));
+    btnPrev.disabled = cur === 0 && step === 0;
+    btnNext.disabled = last();
+    try { history.replaceState(null, "", cur === 0 ? location.pathname + location.search : "#" + sc.id); } catch (e) { /* ignore */ }
+  }
+
+  /* subtitles: a step's narration one short line at a time, in step with its voice */
+  const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+  function splitLong(p, max, cjk, out) {
+    if (p.length <= max) { out.push(p); return; }
+    const seps = cjk ? /[，：、]/g : /(, |: |; | — )/g;
+    let best = -1, m;
+    const mid = p.length / 2;
+    while ((m = seps.exec(p))) { const at = m.index + m[0].length; if (Math.abs(at - mid) < Math.abs(best - mid)) best = at; }
+    if (best <= 0 || best >= p.length) { out.push(p); return; }
+    splitLong(p.slice(0, best).trim(), max, cjk, out);
+    splitLong(p.slice(best).trim(), max, cjk, out);
+  }
+  function lines(text) {
+    const cjk = CJK.test(text), out = [];
+    const parts = text.match(cjk ? /[^。！？；]+[。！？；]?/g : /[\s\S]+?[.!?]+["'’”)]*(?=\s|$)|[\s\S]+$/g) || [text];
+    parts.map(t => t.trim()).filter(Boolean).forEach(t => splitLong(t, cjk ? 44 : 105, cjk, out));
+    return out;
+  }
+  // how long a line takes to say or read: a Chinese character counts for more than a letter
+  const weight = t => t.length + (t.match(/[\u3000-\u9fff]/g) || []).length * 1.6;
+  let subs = [], subAt = -1, subTimer = 0, subsOn = true;
+  try { subsOn = localStorage.getItem("agwd-subs") !== "off"; } catch (e) { /* ignore */ }
+  function showSub(i) {
+    if (i === subAt || !subs[i]) return;
+    subAt = i;
+    narr.textContent = subs[i];
+    narr.classList.remove("swap"); void narr.offsetWidth; narr.classList.add("swap");
+  }
+  function subsFor(text) {
+    clearTimeout(subTimer);
+    subs = lines(text); subAt = -1;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    showSub(0);
+    readOn();
+  }
+  // with no voice to follow, each line stays up about as long as it takes to read
+  function readOn() {
+    clearTimeout(subTimer);
+    if (subAt >= subs.length - 1) return;
+    subTimer = setTimeout(() => { if (!voiceDriving()) { showSub(subAt + 1); readOn(); } }, 700 + weight(subs[subAt]) * 62);
+  }
+  const voiceDriving = () => clipKey && clipKey === clipOf(cur, step) && !audio.paused && isFinite(audio.duration);
+  /* where each subtitle line starts in its clip: first a guess from the line's share of
+     the text, then, once the clip is decoded, the pause in the voice nearest each guess */
+  const cues = {};
+  function guessCues(ls, d) {
+    const W = ls.map(weight), total = W.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return W.map(w => { const t = sum / total * d; sum += w; return t; });
+  }
+  function findCues(key, text) {
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C || key in cues) return;
+    cues[key] = null;
+    fetch(key).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => new C(1, 1, 44100).decodeAudioData(b, ok, no)))
+      .then(buf => {
+        const x = buf.getChannelData(0), F = Math.round(buf.sampleRate / 100), n = Math.floor(x.length / F), d = buf.duration;
+        const e = new Float32Array(n);
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let j = i * F; j < i * F + F; j++) s += x[j] * x[j];
+          e[i] = Math.sqrt(s / F); peak = Math.max(peak, e[i]);
+        }
+        const gaps = [];   // quiet stretches of at least 0.12 s, in seconds, not counting the silence at the end
+        for (let i = 0, g = -1; i <= n; i++) {
+          const q = i < n && e[i] < peak * 0.05;
+          if (q && g < 0) g = i;
+          if (!q && g >= 0) { if (i - g >= 12 && i / 100 < d - 0.15) gaps.push([g / 100, i / 100]); g = -1; }
+        }
+        // pick one pause per line break, in order: a long pause near its guess scores best, and
+        // a break with no pause near enough keeps its guess at a cost
+        const ls = lines(text), guess = guessCues(ls, d), k = ls.length - 1, m = gaps.length, near = Math.max(1.2, d * 0.12);
+        const NO = -1e9, sc = [], back = [];
+        for (let i = 0; i <= k; i++) { sc.push(new Array(m + 1).fill(NO)); back.push(new Array(m + 1).fill(null)); }
+        sc[0][0] = 0;   // sc[i][j]: the best score with breaks 1..i placed and gaps before j used up
+        for (let i = 1; i <= k; i++) for (let j = 0; j <= m; j++) {
+          if (sc[i - 1][j] === NO) continue;
+          if (sc[i - 1][j] - 0.6 > sc[i][j]) { sc[i][j] = sc[i - 1][j] - 0.6; back[i][j] = [j, -1]; }
+          for (let g = j; g < m; g++) {
+            const dist = Math.abs((gaps[g][0] + gaps[g][1]) / 2 - guess[i]);
+            if (dist >= near) continue;
+            const v = sc[i - 1][j] + gaps[g][1] - gaps[g][0] - 0.15 * dist;
+            if (v > sc[i][g + 1]) { sc[i][g + 1] = v; back[i][g + 1] = [j, g]; }
+          }
+        }
+        let j = 0;
+        for (let jj = 1; jj <= m; jj++) if (sc[k][jj] > sc[k][j]) j = jj;
+        const out = new Array(k + 1).fill(0);
+        for (let i = k; i > 0; i--) { const [pj, g] = back[i][j]; out[i] = g < 0 ? guess[i] : Math.max(gaps[g][0], gaps[g][1] - 0.08); j = pj; }
+        for (let i = 1; i <= k; i++) out[i] = Math.max(out[i], out[i - 1] + 0.2);
+        cues[key] = out;
+      }).catch(() => {});
+  }
+  const cueTimes = () => (cues[clipKey] && cues[clipKey].length === subs.length ? cues[clipKey] : guessCues(subs, audio.duration));
+  audio.addEventListener("timeupdate", () => {
+    if (!voiceDriving() || !subs.length) return;
+    clearTimeout(subTimer);
+    const c = cueTimes();
+    let i = 0;
+    while (i < c.length - 1 && audio.currentTime >= c[i + 1]) i++;
+    showSub(i);
+  });
+  // go to subtitle line i of this step, taking the voice with it; false when there is no such line
+  function toLine(i) {
+    if (i < 0 || i >= subs.length) return false;
+    const voice = voiced() && clipKey === clipOf(cur, step) && isFinite(audio.duration);
+    if (!voice && (voiced() || !subsOn)) return false;
+    showSub(i);
+    if (voice) { audio.currentTime = cueTimes()[i] + 0.01; if (audio.paused) audio.play().catch(() => {}); }
+    else readOn();
+    return true;
+  }
+  function toggleSubs() {
+    subsOn = !subsOn;
+    narr.classList.toggle("off", !subsOn);
+    stage.classList.toggle("nosubs", !subsOn);
+    try { localStorage.setItem("agwd-subs", subsOn ? "on" : "off"); } catch (e) { /* ignore */ }
+  }
+
+  /* autoplay */
+  let playing = false, timer = 0;
+  const voiced = () => voiceOn && touched && !voiceBad;
+  function speak() {
+    audio.pause();
+    if (!voiceOn || !touched) { clipKey = ""; return; }
+    const key = clipOf(cur, step);
+    clipKey = key; voiceBad = false;
+    audio.src = key;
+    findCues(key, SCENES[cur].steps[step]);
+    const tok = ++said, p = audio.play();
+    if (p && p.catch) p.catch(e => { if (tok === said && e.name !== "AbortError") { voiceBad = true; if (playing) arm(); } });
+    musicOn();
+    const n = step < SCENES[cur].steps.length - 1 ? [cur, step + 1] : cur < SCENES.length - 1 ? [cur + 1, 0] : null;
+    if (n) { ahead.src = clipOf(n[0], n[1]); findCues(clipOf(n[0], n[1]), SCENES[n[0]].steps[n[1]]); }
+  }
+  /* a longer breath between scenes than between steps */
+  const gap = () => (step === SCENES[cur].steps.length - 1 ? 1300 : 650);
+  const advance = () => { if (last()) { pause(); return; } nextStep(); arm(); };
+  const tick = ms => { void tickBar.offsetWidth; tickBar.style.animation = `tick ${ms}ms linear forwards`; };
+  audio.addEventListener("ended", () => {
+    if (!playing || !voiced()) return;
+    clearTimeout(timer); timer = setTimeout(advance, gap());
+  });
+  audio.addEventListener("error", () => { if (!audio.src || !clipKey) return; voiceBad = true; if (playing) arm(); });
+  const dwell = () => Math.min(11500, Math.max(4200, 2000 + SCENES[cur].steps[step].length * 46));
+  function arm() {
+    clearTimeout(timer);
+    tickBar.style.animation = "none";
+    if (!playing) return;
+    if (voiced()) {
+      const key = clipKey;
+      const go = () => { if (key === clipKey && playing && voiced()) tick(Math.max(0, audio.duration - audio.currentTime) * 1000 + gap()); };
+      if (audio.readyState >= 1 && isFinite(audio.duration)) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
+      return;
+    }
+    const ms = dwell();
+    tick(ms);
+    timer = setTimeout(advance, ms);
+  }
+  const flash = $("flash");
+  let flashT = 0;
+  function flashAct(a) {
+    flash.querySelector("b").textContent = ACTS[a];
+    flash.classList.add("show");
+    clearTimeout(flashT);
+    flashT = setTimeout(() => flash.classList.remove("show"), 2800);
+  }
+  function setPlayUI() {
+    stage.classList.toggle("playing", playing);
+    playIcon.innerHTML = playing ? PAUSE : PLAY;
+    playText.textContent = playing ? "Pause" : last() ? "Replay" : "Play";
+    btnPlay.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function play() {
+    if (last()) show(0, 0, "fwd");
+    else if (cur === 0 && step === 0 && !voiceOn) nextStep();
+    else if (voiceOn && clipKey === clipOf(cur, step) && !audio.ended && audio.currentTime > 0) { if (audio.paused) audio.play().catch(() => {}); }
+    else speak();
+    playing = true; setPlayUI(); arm(); seen(); musicOn();
+  }
+  function pause() { playing = false; clearTimeout(timer); tickBar.style.animation = "none"; audio.pause(); musicOff(last() ? 3 : 1); setPlayUI(); }
+
+  /* background music: a seamless loop that starts with the voice, whether the talk
+     plays itself or is stepped by hand, and dips while the voice speaks. Stepped by
+     hand, it fades out a while after the last clip ends. */
+  const MUS = 0.2, DUCK = 0.1, IDLE = 9000;
+  let actx = null, mgain = null, msrc = null, mbuf = null, mload = null, mwant = false, midle = 0;
+  function fade(v, sec) {
+    const t = actx.currentTime;
+    mgain.gain.cancelScheduledValues(t);
+    mgain.gain.setValueAtTime(mgain.gain.value, t);
+    mgain.gain.linearRampToValueAtTime(v, t + sec);
+  }
+  async function musicOn() {
+    if (!voiceOn) return;
+    mwant = true; clearTimeout(midle);
+    if (!actx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      actx = new C(); mgain = actx.createGain(); mgain.gain.value = 0; mgain.connect(actx.destination);
+    }
+    if (actx.state === "suspended") actx.resume();
+    if (!mbuf) {
+      mload = mload || fetch("music.m4a").then(r => r.arrayBuffer())
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
+      await mload;
+      if (!mbuf || !mwant || !voiceOn) return;
+    }
+    if (!msrc) { msrc = actx.createBufferSource(); msrc.buffer = mbuf; msrc.loop = true; msrc.connect(mgain); msrc.start(); }
+    fade(audio.paused ? MUS : DUCK, 1.6);
+  }
+  function musicOff(sec) { mwant = false; clearTimeout(midle); if (actx) fade(0, sec); }
+  const musicIdle = () => { if (!playing) { clearTimeout(midle); midle = setTimeout(() => musicOff(3), IDLE); } };
+  audio.addEventListener("play", () => { if (mwant && msrc) fade(DUCK, 0.35); });
+  audio.addEventListener("ended", () => { if (mwant && msrc) { fade(MUS, 0.9); musicIdle(); } });
+  audio.addEventListener("error", () => { if (mwant) musicIdle(); });
+  function setSndUI() {
+    sndIcon.innerHTML = voiceOn ? SND_ON : SND_OFF;
+    btnSnd.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    btnSnd.setAttribute("aria-label", voiceOn ? "Sound on" : "Sound off");
+    btnSnd.title = voiceOn ? "Sound on: voice and music (M)" : "Sound off (M)";
+  }
+  function toggleVoice() {
+    voiceOn = !voiceOn; voiceBad = false;
+    try { localStorage.setItem("agwd-voice", voiceOn ? "on" : "off"); } catch (e) { /* ignore */ }
+    setSndUI();
+    if (voiceOn) { speak(); if (playing) musicOn(); } else { audio.pause(); clipKey = ""; musicOff(0.4); }
+    arm();
+  }
+  const toggle = () => (playing ? pause() : play());
+  function seen() { if (++clicks >= 1) hint.classList.add("gone"); }
+
+  /* input */
+  let swiped = false;
+  stage.addEventListener("click", e => {
+    if (swiped) { swiped = false; return; }
+    const act = e.target.closest && e.target.closest("[data-act]");
+    if (act && act.dataset.act === "play") { play(); return; }
+    if (act && act.dataset.act === "replay") { show(0, 0, "fwd"); play(); return; }
+    next(); seen(); arm(); setPlayUI();
+  });
+  stage.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+  });
+  let tx0 = null, ty0 = 0;
+  stage.addEventListener("touchstart", e => { const t = e.changedTouches[0]; tx0 = t.clientX; ty0 = t.clientY; }, { passive: true });
+  stage.addEventListener("touchend", e => {
+    if (tx0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+    tx0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      if (dx < 0) next(); else prev();
+      seen(); arm(); setPlayUI();
+    }
+  }, { passive: true });
+  btnNext.addEventListener("click", () => { next(); seen(); arm(); setPlayUI(); });
+  btnPrev.addEventListener("click", () => { prev(); arm(); setPlayUI(); });
+  btnPlay.addEventListener("click", toggle);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    const onButton = /BUTTON|SUMMARY|A/.test(tag);
+    if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !onButton)) { e.preventDefault(); next(); seen(); arm(); setPlayUI(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); arm(); setPlayUI(); }
+    else if (e.key === "Home") { show(0, 0, "fwd"); arm(); setPlayUI(); }
+    else if (e.key === "End") { show(SCENES.length - 1, SCENES[SCENES.length - 1].steps.length - 1, "back"); pause(); }
+    else if (e.key === "p" || e.key === "P") toggle();
+    else if (e.key === "m" || e.key === "M") toggleVoice();
+    else if (e.key === "c" || e.key === "C") toggleSubs();
+  });
+
+  /* full screen */
+  const player = document.getElementById("player"), btnFs = document.getElementById("fs");
+  const FS_ON = 'Full screen', FS_OFF = 'Exit full screen';
+  const fsIcon = on => on
+    ? '<path d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const setFs = on => {
+    player.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-lock", on);
+    btnFs.setAttribute("aria-label", on ? FS_OFF : FS_ON);
+    btnFs.setAttribute("aria-pressed", on ? "true" : "false");
+    btnFs.querySelector("svg").innerHTML = fsIcon(on);
+  };
+  const toggleFs = () => {
+    const on = !player.classList.contains("fs");
+    if (on) {
+      setFs(true);
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    } else {
+      setFs(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    stage.focus({ preventScroll: true });
+  };
+  const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFs(false); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  btnFs.addEventListener("click", toggleFs);
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")) return;
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFs(); }
+    else if (e.key === "Escape" && player.classList.contains("fs") && !document.fullscreenElement) setFs(false);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && playing) pause(); });
+  const fromHash = () => {
+    const id = location.hash.replace(/^#/, "");
+    const i = SCENES.findIndex(sc => sc.id === id);
+    return i < 0 ? 0 : i;
+  };
+  window.addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) { show(i, 0, "fwd"); arm(); } });
+
+  btnSnd.addEventListener("click", toggleVoice);
+  setSndUI();
+  show(fromHash(), 0, "fwd");
+  setPlayUI();
+})();
+
+(function () {
+  const z = document.getElementById("zoomin"), stage = document.getElementById("stage"), title = document.getElementById("title");
+  const sync = () => {
+    const id = location.hash.replace(/^#/, "") || "start", href = ZOOM[id];
+    if (href) { z.href = href; z.hidden = false; } else z.hidden = true;
+  };
+  new MutationObserver(sync).observe(title, { childList: true, characterData: true, subtree: true });
+  ["pointerdown", "click", "touchstart"].forEach(t => z.addEventListener(t, e => e.stopPropagation()));
+  z.addEventListener("click", e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.preventDefault();
+    stage.classList.add("zooming");
+    setTimeout(() => { location.href = z.href; }, 430);
+  });
+  window.addEventListener("pageshow", () => stage.classList.remove("zooming"));
+  sync();
+})();
+</script>
+</body>
+</html>

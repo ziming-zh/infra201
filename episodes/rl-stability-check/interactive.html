@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What should we check before changing GRPO? · Illustrated notes · Infra 201</title>
+<meta name="description" content="Use four attempts at the same question to separate sparse rewards from mismatched contexts, policy lag and expert routing.">
+<link rel="alternate" hreflang="zh-CN" href="zh/interactive.html">
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/rl-notes.css">
+<script src="../../assets/rl-notes.js" defer></script>
+</head>
+<body data-lesson="rl-stability-check">
+<header>
+  <a class="brand" href="../../">← Infra 201</a>
+  <nav><a href="../../topics/rl-stability/">RL update stability</a>
+  <a class="locale" href="zh/interactive.html" lang="zh-CN">中文</a></nav>
+</header>
+<main>
+<div class="intro">
+  <div class="kicker">Reinforcement learning &nbsp; / &nbsp; Illustrated notes &nbsp; 00</div>
+  <h1>What should we check before changing GRPO?</h1>
+  <p>Two checks come first. Does the reward distinguish attempts at the same prompt? Can training reproduce the probabilities that generated each action? A tied group contributes no centered reward signal. A replay mismatch can produce extreme ratios before the weights are even updated. Measure both, then compare quality and failure rates at equal cost, before deciding whether the update rule needs to change.</p>
+  <nav class="links"><a class="play" href="./">▶ &nbsp;Play the talk</a>
+  <a href="#cases">Compare cases ↓</a>
+  <a href="#questions">Related questions ↓</a>
+  <a href="#series">All 11 topics ↓</a></nav>
+</div>
+<section class="lab" id="lab" hidden>
+  <div class="experiment">
+    <div class="kicker">Worked example</div>
+    <h2 id="heading"></h2>
+    <p id="setup"></p>
+    <div class="controls">
+      <label for="axis"><span id="xlabel"></span> <output id="value" for="axis"></output></label>
+      <input type="range" id="axis">
+      <div id="variant"><label for="choice" id="choice-label"></label><select id="choice"></select></div>
+      <button type="button" id="reset">↺ Reset</button>
+    </div>
+  </div>
+  <figure>
+    <div id="legend"></div>
+    <svg id="plot" role="img" aria-labelledby="heading" aria-describedby="setup interpretation"></svg>
+    <dl id="stats" aria-live="polite" aria-atomic="true"></dl>
+    <figcaption id="interpretation"></figcaption>
+  </figure>
+</section>
+<div class="reading">
+  <article><h2>Work through the numbers</h2>
+  <section><h3><span>01</span>Count the groups that teach a distinction</h3><div class="math">P(mixed) = 1 − (1 − p)ᴳ − pᴳ</div><p>Fix one prompt. Each independent attempt earns one with probability p and zero otherwise. Four attempts at p = 0.10 give 65.61% all wrong and 0.01% all right. The remaining 34.38% have a contrast. A group such as [0, 0, 0, 1] centers to [−¼, −¼, −¼, ¾]. A tie still allows other terms, such as a reference penalty, to contribute.</p></section><section><h3><span>02</span>Name the quantity that fluctuates</h3><div class="math">SD(R̄) = √(p(1−p)/G)    ·    SD(R̄)/p = √((1−p)/(Gp))</div><p>At p = 0.10 and G = 4 the mean reward has a standard deviation of 0.15, or 150% of its expectation. As p approaches zero the absolute Bernoulli variance shrinks, yet relative noise grows. Gradient variance also depends on scores, lengths and their covariance with advantages. Freeze a checkpoint, resample batches and compare gradient norms and directions.</p></section><section><h3><span>03</span>Replay one turn before tuning the loss</h3><div class="math">rₜ = πθ(aₜ ∣ hₜ) / μ(aₜ ∣ hₜ)</div><p>The assistant saw a summary of a timetable. Its next token had probability 0.20. A trainer that feeds the full table might get 0.40 with identical weights. The resulting 2 compares different histories. Save the exact per-turn input, action mask and behavior log probabilities, including sampling transforms. Treat tool outputs as context. Compare both sides on identical inputs before interpreting any ratio.</p></section></article>
+  <aside>
+    <section id="questions"><h2>Related questions</h2><details><summary>Should we always increase the group size?</summary><p>With a budget of 80 equal-length completions, G = 4 buys 20 prompts. At p = 0.10 we expect about 6.88 mixed groups. G = 8 buys 10 prompts and about 5.70 mixed groups. Each group can carry more information, but prompt coverage falls. Stratify results by difficulty and count generated tokens, including discarded groups. Correlated samples also break the independent-draw calculation.</p></details><details><summary>How do we separate async lag from MoE replay errors?</summary><p>Replay at zero policy age first. Compare token IDs, masks, temperature, top-p support, precision, selected experts and dropped tokens. Then let the trainer advance and bin the log-ratio tails, clipping fraction and effective sample size by policy age. If only old samples deteriorate, test an age limit or correction against the throughput it costs. Missing support cannot be repaired with weights.</p></details><details><summary>What evidence would justify changing algorithms?</summary><p>For sparse terminal outcomes, compare prompt selection and group sampling first. With long, multi-turn credit assignment, measure whether a trained value function predicts future returns well enough to pay for itself. Keep prompts, verifier and compute comparable. Across seeds, report held-out pass@1, failures, gradient spikes and cost to reach a target. A smooth curve can also reflect a stalled policy or a weak verifier.</p></details></section>
+    <section><h2>Original sources</h2><ul><li><a href="https://arxiv.org/abs/2402.03300">DeepSeekMath · §4 ↗</a></li><li><a href="https://arxiv.org/html/2503.14476v1">DAPO · §3 ↗</a></li><li><a href="https://arxiv.org/abs/1802.01561">IMPALA · V-trace ↗</a></li><li><a href="https://arxiv.org/html/2507.18071v1">GSPO · §5.3 ↗</a></li></ul></section>
+  </aside>
+</div>
+<section id="cases">
+  <h2>Choose a first experiment</h2>
+  <table><tbody><tr><th scope="row">Sparse binary rewards</th><td>Count mixed groups by prompt difficulty. Compare resampling and a different prompt mix at equal generated tokens. Keep a held-out set of easy and hard prompts.</td></tr><tr><th scope="row">Long tool sessions</th><td>Compare a terminal group advantage with per-turn credit or a value baseline. Evaluate intermediate decisions against verified state changes. Include the cost of training a critic.</td></tr><tr><th scope="row">Compressed context</th><td>Replay the actual prefix after each summary boundary. Compare log probabilities on the first generated tokens after the compression, with frozen weights.</td></tr><tr><th scope="row">Async sampling</th><td>Bucket samples by version lag. Compare a staleness limit, correction and a synchronous control. Report useful tokens per second as well as discarded work.</td></tr><tr><th scope="row">MoE routing</th><td>At zero lag compare expert IDs, dispatch capacity and precision first. If replay matches, compare token and sequence clipping on the same trajectories. Track tail ratios by length.</td></tr></tbody></table>
+</section>
+<section id="series">
+  <h2>All 11 topics</h2>
+  <ol><li><a href="../../episodes/rl-stability-check/interactive.html" aria-current="page"><span>00</span>What should we check before changing GRPO?</a></li><li><a href="../../episodes/actor-critic/interactive.html"><span>01</span>Why train an actor when we have a critic?</a></li><li><a href="../../episodes/kl-cross-entropy/interactive.html"><span>02</span>Why does minimizing cross-entropy also minimize KL divergence?</a></li><li><a href="../../episodes/reward-design/interactive.html"><span>03</span>What should a multi-turn assistant get rewarded for?</a></li><li><a href="../../episodes/importance-vs-rejection/interactive.html"><span>04</span>How do importance sampling and rejection sampling differ?</a></li><li><a href="../../episodes/ppo-grpo-advantage/interactive.html"><span>05</span>How do PPO and GRPO estimate advantage?</a></li><li><a href="../../episodes/train-test-exploration/interactive.html"><span>06</span>What changes when a model explores at test time?</a></li><li><a href="../../episodes/ppo-clip-cispo/interactive.html"><span>07</span>When does PPO clipping silence a token’s gradient?</a></li><li><a href="../../episodes/grpo-reference-kl/interactive.html"><span>08</span>Why does GRPO use a reference policy as well as an old policy?</a></li><li><a href="../../episodes/loss-all-reduce/interactive.html"><span>09</span>Does reducing the loss twice change the gradient?</a></li><li><a href="../../episodes/dpo-reward/interactive.html"><span>10</span>Where does DPO get its reward?</a></li></ol>
+</section>
+<footer><a href="./">▶ &nbsp;Play the talk</a>
+<a href="../../episodes/actor-critic/interactive.html">Next · Why train an actor when we have a critic? →</a></footer>
+</main>
+</body>
+</html>

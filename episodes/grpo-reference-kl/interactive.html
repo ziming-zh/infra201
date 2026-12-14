@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why does GRPO use a reference policy as well as an old policy? · Illustrated notes · Infra 201</title>
+<meta name="description" content="At one prefix, the old policy can match the current policy exactly while the reference KL remains positive.">
+<link rel="alternate" hreflang="zh-CN" href="zh/interactive.html">
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/rl-notes.css">
+<script src="../../assets/rl-notes.js" defer></script>
+</head>
+<body data-lesson="grpo-reference-kl">
+<header>
+  <a class="brand" href="../../">← Infra 201</a>
+  <nav><a href="../../topics/rl-stability/">RL update stability</a>
+  <a class="locale" href="zh/interactive.html" lang="zh-CN">中文</a></nav>
+</header>
+<main>
+<div class="intro">
+  <div class="kicker">Reinforcement learning &nbsp; / &nbsp; Illustrated notes &nbsp; 08</div>
+  <h1>Why does GRPO use a reference policy as well as an old policy?</h1>
+  <p>The old policy tells us how the batch was sampled. The reference policy describes behavior we want to stay close to. A fresh batch can reset the current-to-old ratio to one even after substantial drift from the reference. DeepSeekMath’s GRPO handles that drift with a separate KL penalty. DAPO explicitly removes it for long reasoning. GSPO changes the unit of clipping to the response and leaves KL out of its equations for brevity. Those equations alone do not establish whether a run used the penalty.</p>
+  <nav class="links"><a class="play" href="./">▶ &nbsp;Play the talk</a>
+  <a href="#cases">Compare cases ↓</a>
+  <a href="#questions">Related questions ↓</a>
+  <a href="#series">All 11 topics ↓</a></nav>
+</div>
+<section class="lab" id="lab" hidden>
+  <div class="experiment">
+    <div class="kicker">Worked example</div>
+    <h2 id="heading"></h2>
+    <p id="setup"></p>
+    <div class="controls">
+      <label for="axis"><span id="xlabel"></span> <output id="value" for="axis"></output></label>
+      <input type="range" id="axis">
+      <div id="variant"><label for="choice" id="choice-label"></label><select id="choice"></select></div>
+      <button type="button" id="reset">↺ Reset</button>
+    </div>
+  </div>
+  <figure>
+    <div id="legend"></div>
+    <svg id="plot" role="img" aria-labelledby="heading" aria-describedby="setup interpretation"></svg>
+    <dl id="stats" aria-live="polite" aria-atomic="true"></dl>
+    <figcaption id="interpretation"></figcaption>
+  </figure>
+</section>
+<div class="reading">
+  <article><h2>Work through the numbers</h2>
+  <section><h3><span>01</span>A fresh batch resets the ratio</h3><div class="math">r(A) = p(A) / p_old(A)     0.8 / 0.6 ≈ 1.33   →   0.8 / 0.8 = 1</div><p>Fix the prefix and let the next token be A or B. The original sampler gave A probability 0.6. The current policy p gives it 0.8. Sample again from p and, before any further updates, the new sampler matches p. Yet the reference q still assigns A probability 0.5. The gap of 0.3 survives the refresh.</p></section><section><h3><span>02</span>What the exact KL measures</h3><div class="math">KL(p ‖ q) = Σₓ p(x) ln[p(x) / q(x)] ≈ 0.193</div><p>Here p = (0.8, 0.2) and q = (0.5, 0.5). Token A contributes 0.8 times ln 1.6, about +0.376. B contributes 0.2 times ln 0.4, about −0.183. The sum is about 0.193 nats. DeepSeekMath’s GRPO subtracts β times this divergence from the policy objective, keeping the penalty separate from the group scores that determine the advantage.</p></section><section><h3><span>03</span>When a sampled estimate has the right expectation</h3><div class="math">u = q(x) / p(x)     k(x) = u − ln u − 1</div><p>Both distributions put positive mass on both tokens. Sampling A gives k ≈ 0.095, while B gives k ≈ 0.584. Under p, the mean of u is the sum of q over both tokens, exactly one. That cancels the final subtraction and leaves the desired KL in expectation. Under the original sampler with probabilities 0.6 and 0.4, the same uncorrected estimate averages about 0.290.</p></section></article>
+  <aside>
+    <section id="questions"><h2>Related questions</h2><details><summary>Must the reference stay frozen for the entire run?</summary><p>It can stay fixed across many batches and still change between outer iterations. In DeepSeekMath’s iterative algorithm, each outer iteration copies the current policy into the reference. Inside that iteration, the old policy is refreshed before sampling each batch. The two snapshots follow different schedules.</p></details><details><summary>Can we correct the estimate from the earlier batch?</summary><p>For this fixed prefix, yes. Weight each sampled k by the current probability divided by the actual sampling probability. A gets 0.8 / 0.6 and B gets 0.2 / 0.4. The expected value returns to about 0.193. This requires coverage of the current distribution and correct sampling probabilities. It does not correct a shift in which prefixes were visited.</p></details><details><summary>Did DAPO and GSPO both drop the reference penalty?</summary><p>DAPO explicitly drops it. The authors expected long reasoning to move far from the initial model and used rules to verify final answers. GSPO takes a geometric mean of current-to-old token ratios and clips at the response level. Section 2 says it omits KL regularization for brevity. That statement concerns the presentation of the math and leaves the training configuration open.</p></details></section>
+    <section><h2>Original sources</h2><ul><li><a href="https://arxiv.org/pdf/2402.03300#page=13">DeepSeekMath / Eqs. 3–4 and Algorithm 1 ↗</a></li><li><a href="https://arxiv.org/pdf/2503.14476#page=3">DAPO / §§2.3–2.4 ↗</a></li><li><a href="https://arxiv.org/pdf/2507.18071#page=2">Group Sequence Policy Optimization / §§2, 4.1 ↗</a></li></ul></section>
+  </aside>
+</div>
+<section id="cases">
+  <h2>Compare the actual constraints</h2>
+  <table><tbody><tr><th scope="row">Old policy</th><td>The behavior snapshot supplies the denominator in the token ratio. Replacing it with the current policy for a new batch resets the initial ratio on matched inputs.</td></tr><tr><th scope="row">Reference policy</th><td>A penalty such as β KL(πθ ‖ πref) charges for divergence from an anchor. Compare retained capabilities and task reward across β at fixed sampling cost.</td></tr><tr><th scope="row">Sequence ratio</th><td>GSPO uses the geometric mean of token ratios. Two ratios of 2 and ½ give 1. Their changes cancel in the sequence statistic. Inspect per-token tails as well.</td></tr></tbody></table>
+</section>
+<section id="series">
+  <h2>All 11 topics</h2>
+  <ol><li><a href="../../episodes/rl-stability-check/interactive.html"><span>00</span>What should we check before changing GRPO?</a></li><li><a href="../../episodes/actor-critic/interactive.html"><span>01</span>Why train an actor when we have a critic?</a></li><li><a href="../../episodes/kl-cross-entropy/interactive.html"><span>02</span>Why does minimizing cross-entropy also minimize KL divergence?</a></li><li><a href="../../episodes/reward-design/interactive.html"><span>03</span>What should a multi-turn assistant get rewarded for?</a></li><li><a href="../../episodes/importance-vs-rejection/interactive.html"><span>04</span>How do importance sampling and rejection sampling differ?</a></li><li><a href="../../episodes/ppo-grpo-advantage/interactive.html"><span>05</span>How do PPO and GRPO estimate advantage?</a></li><li><a href="../../episodes/train-test-exploration/interactive.html"><span>06</span>What changes when a model explores at test time?</a></li><li><a href="../../episodes/ppo-clip-cispo/interactive.html"><span>07</span>When does PPO clipping silence a token’s gradient?</a></li><li><a href="../../episodes/grpo-reference-kl/interactive.html" aria-current="page"><span>08</span>Why does GRPO use a reference policy as well as an old policy?</a></li><li><a href="../../episodes/loss-all-reduce/interactive.html"><span>09</span>Does reducing the loss twice change the gradient?</a></li><li><a href="../../episodes/dpo-reward/interactive.html"><span>10</span>Where does DPO get its reward?</a></li></ol>
+</section>
+<footer><a href="./">▶ &nbsp;Play the talk</a>
+<a href="../../episodes/loss-all-reduce/interactive.html">Next · Does reducing the loss twice change the gradient? →</a></footer>
+</main>
+</body>
+</html>

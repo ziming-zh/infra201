@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How do PPO and GRPO estimate advantage? · Illustrated notes · Infra 201</title>
+<meta name="description" content="Compare a critic’s predictions along a correct answer with the scores of other answers to the same prompt.">
+<link rel="alternate" hreflang="zh-CN" href="zh/interactive.html">
+<link rel="stylesheet" href="../../assets/theme.css">
+<link rel="stylesheet" href="../../assets/rl-notes.css">
+<script src="../../assets/rl-notes.js" defer></script>
+</head>
+<body data-lesson="ppo-grpo-advantage">
+<header>
+  <a class="brand" href="../../">← Infra 201</a>
+  <nav><a href="../../topics/rl-stability/">RL update stability</a>
+  <a class="locale" href="zh/interactive.html" lang="zh-CN">中文</a></nav>
+</header>
+<main>
+<div class="intro">
+  <div class="kicker">Reinforcement learning &nbsp; / &nbsp; Illustrated notes &nbsp; 05</div>
+  <h1>How do PPO and GRPO estimate advantage?</h1>
+  <p>The key question is what counts as better than expected. A common PPO setup trains a critic to predict the return at each prefix and uses GAE to estimate how much each token helped. PPO can use other estimators too. With outcome rewards, GRPO uses the mean score of several answers to the same question as its baseline. It scales each gap by the group’s spread and gives every token in that answer the same advantage. That saves a critic, but the comparison depends on which answers we sampled.</p>
+  <nav class="links"><a class="play" href="./">▶ &nbsp;Play the talk</a>
+  <a href="#cases">Compare cases ↓</a>
+  <a href="#questions">Related questions ↓</a>
+  <a href="#series">All 11 topics ↓</a></nav>
+</div>
+<section class="lab" id="lab" hidden>
+  <div class="experiment">
+    <div class="kicker">Worked example</div>
+    <h2 id="heading"></h2>
+    <p id="setup"></p>
+    <div class="controls">
+      <label for="axis"><span id="xlabel"></span> <output id="value" for="axis"></output></label>
+      <input type="range" id="axis">
+      <div id="variant"><label for="choice" id="choice-label"></label><select id="choice"></select></div>
+      <button type="button" id="reset">↺ Reset</button>
+    </div>
+  </div>
+  <figure>
+    <div id="legend"></div>
+    <svg id="plot" role="img" aria-labelledby="heading" aria-describedby="setup interpretation"></svg>
+    <dl id="stats" aria-live="polite" aria-atomic="true"></dl>
+    <figcaption id="interpretation"></figcaption>
+  </figure>
+</section>
+<div class="reading">
+  <article><h2>Work through the numbers</h2>
+  <section><h3><span>01</span>How a later reward reaches an earlier token</h3><div class="math">δₜ = rₜ + γVₜ₊₁ − Vₜ     Âₜ = δₜ + γλÂₜ₊₁</div><p>Take the last two tokens of the correct answer. The critic predicts 0.2 before the first and 0.7 before the second. Rewards are 0 and 1, and the value after termination is zero. With γ = 1, the TD errors are 0.5 and 0.3. Work backward with λ = 0.5. The last advantage is 0.3. The earlier one is 0.5 plus half of 0.3, or 0.65.</p></section><section><h3><span>02</span>Where the group baseline comes from</h3><div class="math">Âᵢ = (Rᵢ − μ) / (σ + ε)     σ² = Σᵢ(Rᵢ − μ)² / G</div><p>The four scores are 0, 0, 0 and 1. Their mean is 0.25. Each miss is 0.25 below the mean and the hit is 0.75 above it. For this example, use the population standard deviation, dividing the squared deviations by four before taking the square root. That gives about 0.433. Add 0.000001 to the denominator and the advantages round to −0.58 for each miss and +1.73 for the hit.</p></section><section><h3><span>03</span>Scaling changes the weight of a score gap</h3><div class="math">1 / (σ + ε) ≈ 2.31   →   230.89</div><p>Give the last answer just 0.01 for partial credit. Its lead over the mean shrinks from 0.75 to 0.0075, and the spread shrinks by the same factor. The multiplier grows almost a hundredfold. That answer still gets about +1.73. Scaling each group separately can give a tiny scoring fluctuation as much influence on the advantage as a clear win.</p></section></article>
+  <aside>
+    <section id="questions"><h2>Related questions</h2><details><summary>Does PPO require GAE?</summary><p>No. The clipped policy objective takes an advantage estimate as input. For a complete trajectory, one alternative is the observed discounted return minus the critic’s prediction at that prefix. In this example that gives 0.8 for the earlier token, compared with 0.65 for our choice of GAE.</p></details><details><summary>Why might my code give +1.5 for the correct answer?</summary><p>Check the denominator in the variance. Dividing by G − 1 instead of G gives a sample standard deviation of 0.5. With a tiny epsilon the correct answer then gets approximately 0.75 / 0.5 = 1.5. Check the standard deviation convention before comparing runs.</p></details><details><summary>Can a group of identical scores teach the policy anything?</summary><p>Every centered score is zero. A positive epsilon makes the division safe, so the reward term supplies no policy gradient from this group. A separate KL penalty can still contribute. For binary correctness rewards, DAPO resamples to collect groups containing both correct and incorrect answers.</p></details></section>
+    <section><h2>Original sources</h2><ul><li><a href="https://arxiv.org/pdf/1707.06347#page=3">Proximal Policy Optimization Algorithms / §§3, 5 ↗</a></li><li><a href="https://arxiv.org/pdf/1506.02438#page=5">High-Dimensional Continuous Control Using Generalized Advantage Estimation / §3 ↗</a></li><li><a href="https://arxiv.org/pdf/2402.03300#page=13">DeepSeekMath / §§4.1.1–4.1.3 ↗</a></li><li><a href="https://arxiv.org/pdf/2503.14476#page=5">DAPO / §3.2 ↗</a></li><li><a href="https://arxiv.org/abs/2503.20783">Understanding R1-Zero-Like Training ↗</a></li></ul></section>
+  </aside>
+</div>
+<section id="cases">
+  <h2>Check the denominator before comparing runs</h2>
+  <table><tbody><tr><th scope="row">Group mean</th><td>With [0, 0, 0, 1], subtracting the inclusive mean leaves 0.75 on the winner. Leaving it out of its own baseline gives 1. For independent draws, centering alone differs from leave-one-out by (G−1)/G.</td></tr><tr><th scope="row">Group scale</th><td>Multiplying all scores by a positive factor barely changes a standardized advantage when ε is negligible. A noisy near-tie can carry a weight similar to a clear win.</td></tr><tr><th scope="row">Across responses</th><td>Giving two responses of lengths 2 and 8 equal weight allocates half to each. Averaging all tokens allocates 20% and 80% if per-token terms are equal. Keep this choice separate from standardizing rewards.</td></tr></tbody></table>
+</section>
+<section id="series">
+  <h2>All 11 topics</h2>
+  <ol><li><a href="../../episodes/rl-stability-check/interactive.html"><span>00</span>What should we check before changing GRPO?</a></li><li><a href="../../episodes/actor-critic/interactive.html"><span>01</span>Why train an actor when we have a critic?</a></li><li><a href="../../episodes/kl-cross-entropy/interactive.html"><span>02</span>Why does minimizing cross-entropy also minimize KL divergence?</a></li><li><a href="../../episodes/reward-design/interactive.html"><span>03</span>What should a multi-turn assistant get rewarded for?</a></li><li><a href="../../episodes/importance-vs-rejection/interactive.html"><span>04</span>How do importance sampling and rejection sampling differ?</a></li><li><a href="../../episodes/ppo-grpo-advantage/interactive.html" aria-current="page"><span>05</span>How do PPO and GRPO estimate advantage?</a></li><li><a href="../../episodes/train-test-exploration/interactive.html"><span>06</span>What changes when a model explores at test time?</a></li><li><a href="../../episodes/ppo-clip-cispo/interactive.html"><span>07</span>When does PPO clipping silence a token’s gradient?</a></li><li><a href="../../episodes/grpo-reference-kl/interactive.html"><span>08</span>Why does GRPO use a reference policy as well as an old policy?</a></li><li><a href="../../episodes/loss-all-reduce/interactive.html"><span>09</span>Does reducing the loss twice change the gradient?</a></li><li><a href="../../episodes/dpo-reward/interactive.html"><span>10</span>Where does DPO get its reward?</a></li></ol>
+</section>
+<footer><a href="./">▶ &nbsp;Play the talk</a>
+<a href="../../episodes/train-test-exploration/interactive.html">Next · What changes when a model explores at test time? →</a></footer>
+</main>
+</body>
+</html>

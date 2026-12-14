@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPO 的奖励从哪儿来？ · 图解与推演 · Infra 201</title>
+<meta name="description" content="把两个回答分别跟参考模型比，算出 DPO 的隐式奖励，再对调回答的长短，看看模型究竟学到了什么。">
+<link rel="alternate" hreflang="en" href="../interactive.html">
+<link rel="stylesheet" href="../../../assets/theme.css">
+<link rel="stylesheet" href="../../../assets/rl-notes.css">
+<script src="../../../assets/rl-notes.js" defer></script>
+</head>
+<body data-lesson="dpo-reward">
+<header>
+  <a class="brand" href="../../../zh/">← Infra 201</a>
+  <nav><a href="../../../topics/rl-stability/zh/">RL 更新与稳定性</a>
+  <a class="locale" href="../interactive.html" lang="en">EN</a></nav>
+</header>
+<main>
+<div class="intro">
+  <div class="kicker">强化学习 &nbsp; / &nbsp; 图解与推演 &nbsp; 10</div>
+  <h1>DPO 的奖励从哪儿来？</h1>
+  <p>DPO 用偏好对来训练。对每个回答，把当前策略给出的概率除以参考模型给出的概率，取对数再乘 β，就得到了隐式奖励，还可以加一个只跟题目有关的常数。同一道题的两个奖励相减，常数就抵消了。所以能直接拿已有的偏好对训练，省去单独训练奖励模型的步骤。要是长答案总赢，模型也可能学会靠多写几句得分。</p>
+  <nav class="links"><a class="play" href="./">▶ &nbsp;播放动画</a>
+  <a href="#cases">场景对照 ↓</a>
+  <a href="#questions">相关问题 ↓</a>
+  <a href="#series">全部 11 讲 ↓</a></nav>
+</div>
+<section class="lab" id="lab" hidden>
+  <div class="experiment">
+    <div class="kicker">动手推演</div>
+    <h2 id="heading"></h2>
+    <p id="setup"></p>
+    <div class="controls">
+      <label for="axis"><span id="xlabel"></span> <output id="value" for="axis"></output></label>
+      <input type="range" id="axis">
+      <div id="variant"><label for="choice" id="choice-label"></label><select id="choice"></select></div>
+      <button type="button" id="reset">↺ 恢复初值</button>
+    </div>
+  </div>
+  <figure>
+    <div id="legend"></div>
+    <svg id="plot" role="img" aria-labelledby="heading" aria-describedby="setup interpretation"></svg>
+    <dl id="stats" aria-live="polite" aria-atomic="true"></dl>
+    <figcaption id="interpretation"></figcaption>
+  </figure>
+</section>
+<div class="reading">
+  <article><h2>一步步算清楚</h2>
+  <section><h3><span>01</span>先看每个回答相对参考模型变了多少</h3><div class="math">r(x,y) = β ln[πθ(y | x) / πref(y | x)] + C(x)</div><p>问 8 加 7 等于多少，甲写了过程，答 15，乙只答 16。参考模型给这两个完整回答的概率分别是 20% 和 40%，当前策略给的是 40% 和 20%，所以概率比分别为 2 和 0.5。取 β = 0.5，共同的常数取零，两个奖励约为 +0.347 和 −0.347。</p></section><section><h3><span>02</span>从奖励差算到这一对的损失</h3><div class="math">Δ = r(A) − r(B)    P(A ≻ B) = σ(Δ)    L = −ln σ(Δ)</div><p>标注员选了甲。用未取整的奖励相减，常数消掉，差值是 0.5 ln 4，约为 0.693。按 Bradley–Terry 偏好模型，把这个差值送进 sigmoid，得到甲胜出的概率 2/3，损失约为 0.405。这里预测的是标注员会选谁，当前策略直接生成甲的概率仍是 40%。</p></section><section><h3><span>03</span>调 β 时，哪些量保持不变？</h3><div class="math">Δ = β ln 4    L = ln(1 + exp(−β ln 4))</div><p>图里固定了两个模型给出的概率。把 β 从 0.5 调到 1，甲的胜率会从 2/3 升到 80%，损失降到约 0.223。这是因为甲的对数概率比更大。要是甲落后，增大 β 反倒会让损失升高。真正重新训练时，策略给出的概率也会跟着变。</p></section></article>
+  <aside>
+    <section id="questions"><h2>相关问题</h2><details><summary>完整回答的概率怎么计算？</summary><p>把同一道题和同一个已有回答分别喂给两个模型。只对回答部分的 token 累加条件对数概率，掩码和结束符的处理保持一致。当前模型的总和减去参考模型的总和，就是对数概率比。改成按 token 取平均会改变目标函数。</p></details><details><summary>不同题目的奖励能直接拿来比吗？</summary><p>只看成对偏好，没法确定每道题各自的常数。给某道题的所有回答都加上同一个数，题内的比较结果一点也不变。可以比较同一道题的奖励差。要横跨多道题看效果，就在留出集上按统一规则统计答对率。</p></details><details><summary>怎么查模型有没有靠篇幅投机？</summary><p>在留出集上，先让甲乙都只写结果，再只给错答案加过程，两个结果保持不变。每次改写后，两个模型都要重新打分。统计奖励差变号的比例，再独立检查新生成答案的计算准确率。一次翻转只能说明模型对改写敏感，多换几种措辞再看。</p></details></section>
+    <section><h2>原始资料</h2><ul><li><a href="https://arxiv.org/abs/2305.18290">Direct Preference Optimization / Deriving the DPO objective ↗</a></li><li><a href="https://arxiv.org/abs/2403.19159">Disentangling Length from Quality in Direct Preference Optimization ↗</a></li><li><a href="https://arxiv.org/abs/2406.02900">Scaling Laws for Reward Model Overoptimization in Direct Alignment Algorithms ↗</a></li></ul></section>
+  </aside>
+</div>
+<section id="cases">
+  <h2>偏好数据里有哪些捷径？</h2>
+  <table><tbody><tr><th scope="row">长度与位置</th><td>保持事实不变，交换详略，再随机打乱呈现顺序。统计配对样本中偏好翻转的比例。</td></tr><tr><th scope="row">标签质量</th><td>抽查评审分歧和难分高下的样本。让独立评审在不知道模型身份的情况下复核。把正确性有差异的样本和只差文风的样本分开。</td></tr><tr><th scope="row">优化强度</th><td>沿训练过程同时看偏好差值、相对参考模型的偏离和独立任务准确率。若差值继续增大而准确率下降，先检查失败样本，再决定是否选较早的权重或修订数据。</td></tr></tbody></table>
+</section>
+<section id="series">
+  <h2>全部 11 讲</h2>
+  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/loss-all-reduce/zh/interactive.html"><span>09</span>对 loss 多做一次 all-reduce，会改变梯度吗？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html" aria-current="page"><span>10</span>DPO 的奖励从哪儿来？</a></li></ol>
+</section>
+<footer><a href="./">▶ &nbsp;播放动画</a>
+<a href="../../../episodes/rl-stability-check/zh/interactive.html">回到总论 · 换掉 GRPO 之前，先查什么？ →</a></footer>
+</main>
+</body>
+</html>

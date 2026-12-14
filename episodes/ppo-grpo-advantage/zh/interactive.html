@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPO 和 GRPO 分别怎么算优势？ · 图解与推演 · Infra 201</title>
+<meta name="description" content="同一条正确回答，沿着前缀看价值预测，再放回同一道题的四条回答里，算出两套不同的优势。">
+<link rel="alternate" hreflang="en" href="../interactive.html">
+<link rel="stylesheet" href="../../../assets/theme.css">
+<link rel="stylesheet" href="../../../assets/rl-notes.css">
+<script src="../../../assets/rl-notes.js" defer></script>
+</head>
+<body data-lesson="ppo-grpo-advantage">
+<header>
+  <a class="brand" href="../../../zh/">← Infra 201</a>
+  <nav><a href="../../../topics/rl-stability/zh/">RL 更新与稳定性</a>
+  <a class="locale" href="../interactive.html" lang="en">EN</a></nav>
+</header>
+<main>
+<div class="intro">
+  <div class="kicker">强化学习 &nbsp; / &nbsp; 图解与推演 &nbsp; 05</div>
+  <h1>PPO 和 GRPO 分别怎么算优势？</h1>
+  <p>算优势，先得说清楚跟谁比。做 PPO 时，常见的办法是让价值模型根据前缀预测回报，再用 GAE 估计每个 token 的优势。PPO 也能用别的估计方法。只给最终结果打分时，GRPO 让模型对同一道题答好几次。每条得分减去组内均值，再按组内标准差缩放，整条回答的 token 共用这个优势。省下了价值模型，代价是比较结果更依赖这组样本。</p>
+  <nav class="links"><a class="play" href="./">▶ &nbsp;播放动画</a>
+  <a href="#cases">场景对照 ↓</a>
+  <a href="#questions">相关问题 ↓</a>
+  <a href="#series">全部 11 讲 ↓</a></nav>
+</div>
+<section class="lab" id="lab" hidden>
+  <div class="experiment">
+    <div class="kicker">动手推演</div>
+    <h2 id="heading"></h2>
+    <p id="setup"></p>
+    <div class="controls">
+      <label for="axis"><span id="xlabel"></span> <output id="value" for="axis"></output></label>
+      <input type="range" id="axis">
+      <div id="variant"><label for="choice" id="choice-label"></label><select id="choice"></select></div>
+      <button type="button" id="reset">↺ 恢复初值</button>
+    </div>
+  </div>
+  <figure>
+    <div id="legend"></div>
+    <svg id="plot" role="img" aria-labelledby="heading" aria-describedby="setup interpretation"></svg>
+    <dl id="stats" aria-live="polite" aria-atomic="true"></dl>
+    <figcaption id="interpretation"></figcaption>
+  </figure>
+</section>
+<div class="reading">
+  <article><h2>一步步算清楚</h2>
+  <section><h3><span>01</span>最后才拿到奖励，前一个 token 怎么算优势？</h3><div class="math">δₜ = rₜ + γVₜ₊₁ − Vₜ     Âₜ = δₜ + γλÂₜ₊₁</div><p>只看正确回答的最后两个 token。生成前的价值预测依次是 0.2、0.7，奖励是 0、1，结束后的价值为零。取 γ = 1，两步的 TD 误差就是 0.5 和 0.3。再取 λ = 0.5，从后往前算。最后一步的优势是 0.3，前一步加上它的一半，得到 0.65。</p></section><section><h3><span>02</span>把自己的得分也算进平均分</h3><div class="math">Âᵢ = (Rᵢ − μ) / (σ + ε)     σ² = Σᵢ(Rᵢ − μ)² / G</div><p>四条回答得分为 0、0、0、1，平均分是 0.25。答错的各低了 0.25，答对的高了 0.75。这里用总体标准差，离差平方和除以组大小 4 再开方，约为 0.433。分母再加 0.000001，答错的优势各约为 −0.58，答对的约为 +1.73。</p></section><section><h3><span>03</span>同样的分差，在不同组里权重不同</h3><div class="math">1 / (σ + ε) ≈ 2.31   →   230.89</div><p>把最后一条的得分改成 0.01。它领先平均分的幅度从 0.75 缩到 0.0075，标准差也缩为原来的百分之一。缩放倍数却涨了近百倍，这条回答的优势仍约为 +1.73。各组单独缩放时，打分里的一点噪声也可能产生和明显胜出差不多大的优势。</p></section></article>
+  <aside>
+    <section id="questions"><h2>相关问题</h2><details><summary>做 PPO 一定要用 GAE 吗？</summary><p>不一定。PPO 的裁剪目标用到一份优势估计。拿到了完整轨迹，也可以直接用实际折扣回报减去对应前缀的价值预测。按这个办法，前一个 token 的优势是 1 减 0.2，得到 0.8。刚才选的 GAE 参数算出来是 0.65。</p></details><details><summary>为什么我的代码算出答对那条是 +1.5？</summary><p>先看方差的分母。用样本标准差时，离差平方和除以 G − 1，也就是 3，开方后得到 0.5。忽略很小的 ε，答对那条就是 0.75 除以 0.5，约等于 1.5。比较两份实现时，先对齐这个约定。</p></details><details><summary>全组答对或者全组答错，还有梯度吗？</summary><p>每条得分减去均值都等于零。加上正的 ε 可以避免除零，这组奖励对策略梯度的贡献仍为零。单独计算的 KL 惩罚还可能有梯度。按答对答错打分时，DAPO 会继续采样，收集组内既有答对又有答错的题目。</p></details></section>
+    <section><h2>原始资料</h2><ul><li><a href="https://arxiv.org/pdf/1707.06347#page=3">Proximal Policy Optimization Algorithms / §§3, 5 ↗</a></li><li><a href="https://arxiv.org/pdf/1506.02438#page=5">High-Dimensional Continuous Control Using Generalized Advantage Estimation / §3 ↗</a></li><li><a href="https://arxiv.org/pdf/2402.03300#page=13">DeepSeekMath / §§4.1.1–4.1.3 ↗</a></li><li><a href="https://arxiv.org/pdf/2503.14476#page=5">DAPO / §3.2 ↗</a></li><li><a href="https://arxiv.org/abs/2503.20783">Understanding R1-Zero-Like Training ↗</a></li></ul></section>
+  </aside>
+</div>
+<section id="cases">
+  <h2>比较实验前先对齐分母</h2>
+  <table><tbody><tr><th scope="row">组内均值</th><td>[0, 0, 0, 1] 用全组均值，赢家剩 0.75。算基线时排除它自己，赢家剩 1。只做中心化，包含自身的差值等于留一差值乘 (G−1)/G。</td></tr><tr><th scope="row">组内标准差</th><td>若 ε 足够小，把全组得分同时乘一个正数，标准化后的优势几乎不变。噪声导致的微弱获胜，可能获得和明显胜出相近的权重。</td></tr><tr><th scope="row">跨回答聚合</th><td>两条回答分别长 2 和 8 个 token，逐回答平均让它们各占一半。每个 token 项相等时，逐 token 平均则分别占 20% 和 80%。这和奖励标准化要分开看。</td></tr></tbody></table>
+</section>
+<section id="series">
+  <h2>全部 11 讲</h2>
+  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html" aria-current="page"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/loss-all-reduce/zh/interactive.html"><span>09</span>对 loss 多做一次 all-reduce，会改变梯度吗？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html"><span>10</span>DPO 的奖励从哪儿来？</a></li></ol>
+</section>
+<footer><a href="./">▶ &nbsp;播放动画</a>
+<a href="../../../episodes/train-test-exploration/zh/interactive.html">下一讲 · 训练和推理时的探索有什么不同？ →</a></footer>
+</main>
+</body>
+</html>

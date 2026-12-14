@@ -62,6 +62,27 @@ Overview: [English](topics/training-systems/) · [中文](topics/training-system
 - [When does a faster kernel leave the step time unchanged?](episodes/critical-path/) · [中文](episodes/critical-path/zh/) — Halving a kernel leaves the step at 18 ms if an independent transfer still takes 18 ms and both must finish.
 - [Do two local averages give the right gradient?](episodes/token-weighted-gradients/) · [中文](episodes/token-weighted-gradients/zh/) — Move the split between two GPUs and see why six fixed gradients can give two different averages.
 
+### RL signals and sampling · RL 信号与采样
+
+Overview: [English](topics/rl-signals/) · [中文](topics/rl-signals/zh/)
+
+- [Why train an actor when we have a critic?](episodes/actor-critic/) · [中文](episodes/actor-critic/zh/) — A two-token policy shows what a value estimate leaves out and how subtracting it can steady a policy gradient.
+- [Why does minimizing cross-entropy also minimize KL divergence?](episodes/kl-cross-entropy/) · [中文](episodes/kl-cross-entropy/zh/) — Four coin flips turn maximum likelihood into cross-entropy and show why the order of the distributions matters.
+- [What should a multi-turn assistant get rewarded for?](episodes/reward-design/) · [中文](episodes/reward-design/zh/) — A calendar assistant learns the difference between saying a meeting moved and actually moving it with permission.
+- [How do importance sampling and rejection sampling differ?](episodes/importance-vs-rejection/) · [中文](episodes/importance-vs-rejection/zh/) — One biased draw can contribute to a weighted average or pass a random test to become a sample from the target distribution.
+- [What changes when a model explores at test time?](episodes/train-test-exploration/) · [中文](episodes/train-test-exploration/zh/) — A maze separates the chance of finding a good route from the chance of choosing it, and shows what a policy update changes.
+
+### RL update stability · RL 更新与稳定性
+
+Overview: [English](topics/rl-stability/) · [中文](topics/rl-stability/zh/)
+
+- [What should we check before changing GRPO?](episodes/rl-stability-check/) · [中文](episodes/rl-stability-check/zh/) — Use four attempts at the same question to separate sparse rewards from mismatched contexts, policy lag and expert routing.
+- [How do PPO and GRPO estimate advantage?](episodes/ppo-grpo-advantage/) · [中文](episodes/ppo-grpo-advantage/zh/) — Compare a critic’s predictions along a correct answer with the scores of other answers to the same prompt.
+- [When does PPO clipping silence a token’s gradient?](episodes/ppo-clip-cispo/) · [中文](episodes/ppo-clip-cispo/zh/) — Follow one token past both clipping thresholds and compare the gradient that survives under CISPO.
+- [Why does GRPO use a reference policy as well as an old policy?](episodes/grpo-reference-kl/) · [中文](episodes/grpo-reference-kl/zh/) — At one prefix, the old policy can match the current policy exactly while the reference KL remains positive.
+- [Does reducing the loss twice change the gradient?](episodes/loss-all-reduce/) · [中文](episodes/loss-all-reduce/zh/) — Trace two local losses through logging and backward to see when a second reduction changes a metric, a gradient or the step time.
+- [Where does DPO get its reward?](episodes/dpo-reward/) · [中文](episodes/dpo-reward/zh/) — Compare two answers against a frozen reference to recover DPO’s implicit reward, then swap their lengths to test what the policy learned.
+
 <!-- catalog:end -->
 
 ## What an episode is
