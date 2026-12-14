@@ -22,6 +22,7 @@ Overview: [English](topics/quantization/) · [中文](topics/quantization/zh/)
 
 Overview: [English](topics/rl-systems/) · [中文](topics/rl-systems/zh/)
 
+- [How can two rollouts from the same policy have different version lags?](episodes/rollout-version-lag/) · [中文](episodes/rollout-version-lag/zh/) — A tool call keeps one rollout waiting while the trainer advances, so the same sampling version yields different lags at selection.
 - [If the reward comes only at the end, must the gradient flow back through the environment?](episodes/policy-gradient-no-env-backprop/) · [中文](episodes/policy-gradient-no-env-backprop/zh/) — An agent is rewarded only when its task is done, yet policy-gradient training never differentiates the shell or the tests: it weights each saved action's log-probability by the reward.
 
 ### GPU kernels and memory · GPU kernel 与访存
@@ -38,6 +39,8 @@ Overview: [English](topics/kernels-memory/) · [中文](topics/kernels-memory/zh
 
 Overview: [English](topics/parallelism-communication/) · [中文](topics/parallelism-communication/zh/)
 
+- [Why can smaller shards save zero bytes in an all-gather?](episodes/padded-all-gather/) · [中文](episodes/padded-all-gather/zh/) — Follow one extra byte as it changes the aligned slot size on three GPUs.
+- [How can a GPU that owns half a sequence attend to all of it?](episodes/sequence-to-heads/) · [中文](episodes/sequence-to-heads/zh/) — An all-to-all trades a slice of positions for full sequences on fewer heads, then the inverse exchange returns the outputs by position.
 - [FSDP already shards every weight evenly. Why ask for an uneven one?](episodes/ragged-sharding/) · [中文](episodes/ragged-sharding/zh/) — Batching a module's weights into one all-gather returns them ordered by rank, not by weight, so FSDP copies them twice; letting the ranks hold unequal contiguous spans removes the copies and keeps a quantization block inside one rank.
 - [PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?](episodes/interconnects-pcie-nvlink-rdma/) · [中文](episodes/interconnects-pcie-nvlink-rdma/zh/) — Follow one gradient all-reduce across two GPU nodes: PCIe joins the CPU to the GPUs and network cards, NVLink joins GPUs, RDMA joins nodes, and the bottleneck is the slowest link for the bytes it carries.
 - [A step is slow and one GPU is behind: is it tensor or expert parallelism?](episodes/tp-vs-ep-imbalance/) · [中文](episodes/tp-vs-ep-imbalance/zh/) — A tensor-parallel straggler is slow at equal work, while expert-parallel imbalance follows the tokens the router sends, so comparing each GPU's compute time with its token count, step by step, tells them apart.
@@ -48,6 +51,16 @@ Overview: [English](topics/parallelism-communication/) · [中文](topics/parall
 Overview: [English](topics/hardware-portability/) · [中文](topics/hardware-portability/zh/)
 
 - [Moving a CUDA kernel to an Intel GPU: what do you check first?](episodes/porting-kernels-to-intel-gpus/) · [中文](episodes/porting-kernels-to-intel-gpus/zh/) — Follow one CUDA matmul kernel to an Intel GPU: list the hardware facts it assumes (warp size, shared memory, async copy, Tensor Core tiles, occupancy, atomics), match a reference, then retune.
+
+### Training systems · 训练系统
+
+Overview: [English](topics/training-systems/) · [中文](topics/training-systems/zh/)
+
+- [How can a data loader resume without skipping a repeated sample?](episodes/sampler-resume/) · [中文](episodes/sampler-resume/zh/) — In the draw order P, Q, P, R, a checkpoint after Q must preserve the next occurrence of P even if a worker has already fetched it.
+- [Why can a queue of one still run out of memory?](episodes/bounded-queue-memory/) · [中文](episodes/bounded-queue-memory/zh/) — Even with an empty queue, workers can hold buffers for unfinished writes. A fixed pool caps their total size.
+- [Can equal patch counts still leave one GPU waiting?](episodes/patch-count-imbalance/) · [中文](episodes/patch-count-imbalance/zh/) — With independent dense attention, 8 patches per GPU can mean 50 query–key pairs on one GPU and 32 on the other, per head.
+- [When does a faster kernel leave the step time unchanged?](episodes/critical-path/) · [中文](episodes/critical-path/zh/) — Halving a kernel leaves the step at 18 ms if an independent transfer still takes 18 ms and both must finish.
+- [Do two local averages give the right gradient?](episodes/token-weighted-gradients/) · [中文](episodes/token-weighted-gradients/zh/) — Move the split between two GPUs and see why six fixed gradients can give two different averages.
 
 <!-- catalog:end -->
 

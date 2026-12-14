@@ -1,8 +1,8 @@
 {
  "title": "Parallelism and communication",
  "title_zh": "并行与通信",
- "lede": "The links between GPUs, how a serving system sizes its parallelism around them, how to tell which kind of parallelism slows a step, and where training pays for data movement outside the collective.",
- "lede_zh": "GPU 之间的链路，推理服务怎样围绕这些链路确定并行规模，一个 step 变慢时怎样分辨是哪种并行出了问题，以及训练里那些不在 collective 上的数据搬运。",
+ "lede": "Follow data between GPUs, from the links and parallel layouts to the cost of uneven shards, padded messages and exchanging attention heads.",
+ "lede_zh": "从 GPU 互连和并行方式讲到分片搬运，看看通信补齐占去多少空间，以及算注意力时怎样把按位置切换成按头切。",
  "poster": [0, 3],
  "chapters": [
   {
@@ -278,6 +278,100 @@
      "title_zh": "刀得落在这种摆法需要它落的地方",
      "say": "Zero copy and a block-local scale want the same thing: contiguous pieces whose cut points you choose. What is still open in PyTorch is what a placement naming memory does to every operator's sharding rule.",
      "say_zh": "零拷贝和本地 scale 要的是同一样东西：一段段连续内存，切点由你定。PyTorch 那边还没定的，是一个描述内存的 placement 会把每个 operator 的 sharding 规则变成什么样。"
+    }
+   ]
+  },
+  {
+   "slug": "padded-all-gather",
+   "label": "All-gather padding",
+   "label_zh": "通信补齐",
+   "frames": [
+    {
+     "scene": "raw",
+     "step": 2,
+     "title": "A result includes the receiver’s own shard",
+     "title_zh": "结果里包含本地分片",
+     "say": "An all-gather collects three shards of 256 bytes. Each receiver ends up with 768 bytes including its own shard.",
+     "say_zh": "每片 256 字节，all-gather 收齐三片，连同自己那片，每张卡都有 768 字节。"
+    },
+    {
+     "scene": "encode",
+     "step": 1,
+     "title": "Three smaller shards total 416 bytes",
+     "title_zh": "三片编码后共 416 字节",
+     "say": "After encoding, the lengths are 80, 112 and 224 bytes. That is just 416 in total.",
+     "say_zh": "编码后三片分别占 80、112 和 224 字节，合起来只有 416 字节。"
+    },
+    {
+     "scene": "padding",
+     "step": 1,
+     "title": "Equal slots leave 96 bytes of savings",
+     "title_zh": "补到等长只省了 96 字节",
+     "say": "Here we choose equal slots aligned to 32 bytes. Three slots of 224 save 96 bytes after padding.",
+     "say_zh": "例子里用等长槽位，按 32 字节对齐。三片都补到 224 字节，最后省了 96 字节。"
+    },
+    {
+     "scene": "one",
+     "step": 1,
+     "title": "One more byte forces the next size",
+     "title_zh": "多一个字节就得向上取整",
+     "say": "Increase the longest shard to 225 bytes. Now every slot has to be 256 bytes wide.",
+     "say_zh": "最长那片只多一个字节，到了 225。为了对齐，所有槽位都得扩大到 256 字节。"
+    },
+    {
+     "scene": "answer",
+     "step": 1,
+     "title": "Compare the whole padded result",
+     "title_zh": "把补齐的字节一起算上",
+     "say": "Three padded slots take 768 bytes, exactly the raw size. Measure encoding, transfer and decoding together to judge elapsed time.",
+     "say_zh": "三个槽位合计 768 字节，正好回到原来的大小。要判断快不快，得把编解码和通信放在一起计时。"
+    }
+   ]
+  },
+  {
+   "slug": "sequence-to-heads",
+   "label": "Positions and heads",
+   "label_zh": "按位置切，按头切",
+   "frames": [
+    {
+     "scene": "rows",
+     "step": 1,
+     "title": "Each GPU starts with half the positions",
+     "title_zh": "每张卡先拿一半位置",
+     "say": "Two GPUs split six positions down the middle. Each has all four heads for three positions.",
+     "say_zh": "六个位置分给两张卡。每张卡拿三个位置，每个位置有四个头。"
+    },
+    {
+     "scene": "need",
+     "step": 2,
+     "title": "A query needs keys on the other GPU",
+     "title_zh": "一条 query 需要另一张卡上的数据",
+     "say": "At position five, a query needs earlier keys and values from the same head. Some sit on the other GPU.",
+     "say_zh": "位置 5 的 query 要看同一个头里更早位置的 key 和 value，其中一部分还在另一张卡上。"
+    },
+    {
+     "scene": "exchange",
+     "step": 2,
+     "title": "Exchange rows for full columns",
+     "title_zh": "把半截的列换成完整的列",
+     "say": "An all-to-all trades blocks of queries, keys and values. Each GPU now holds all six positions for two heads.",
+     "say_zh": "两边用 all-to-all 交换部分数据。现在每张卡负责两个头，每个头都有完整的六个位置。"
+    },
+    {
+     "scene": "mask",
+     "step": 2,
+     "title": "The causal mask still applies",
+     "title_zh": "因果 mask 仍然有效",
+     "say": "Position six is now local too, but the causal mask still prevents position five from looking ahead.",
+     "say_zh": "位置 6 也到本地了，但它在位置 5 后面，因果 mask 还是要把它挡住。"
+    },
+    {
+     "scene": "takeaways",
+     "step": 1,
+     "title": "Return the outputs by position",
+     "title_zh": "算完再按位置换回来",
+     "say": "Switch to a split by head for attention, then reverse the exchange on the outputs. Each position gets all four heads back together.",
+     "say_zh": "算注意力时临时按头切。算完再把输出反向交换，每个位置就重新集齐了四个头。"
     }
    ]
   }

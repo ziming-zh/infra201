@@ -1,0 +1,255 @@
+{
+  "title": "Training systems",
+  "title_zh": "训练系统",
+  "poster": [
+    2,
+    2
+  ],
+  "chapters": [
+    {
+      "slug": "sampler-resume",
+      "label": "Draw order",
+      "label_zh": "恢复采样顺序",
+      "frames": [
+        {
+          "scene": "order",
+          "step": 1,
+          "title": "An image can be drawn twice",
+          "title_zh": "同一张图可以抽中两次",
+          "say": "Our sampler draws P, Q, P, then R. The two draws of P are separate training examples.",
+          "say_zh": "抽样顺序是 P、Q、P、R。两次抽到 P，训练时就该用两次。"
+        },
+        {
+          "scene": "prefetch",
+          "step": 1,
+          "title": "The reader is one draw ahead",
+          "title_zh": "预取比训练快了一步",
+          "say": "When we save the model after Q, a worker has already fetched the next P. Only the first two draws contributed to the saved updates.",
+          "say_zh": "训练用完 Q 就存了 checkpoint。这时 worker 已经读了第三张，可存下来的更新只用过前两张。"
+        },
+        {
+          "scene": "skip",
+          "step": 2,
+          "title": "Two shortcuts skip the same draw",
+          "title_zh": "两种做法都会漏掉第三张",
+          "say": "Following the reader’s cursor skips that P. Discarding every image we have seen before loses it too.",
+          "say_zh": "跟着预取位置往下读，会跳过第二次抽到的 P。按图片编号去重，也会把它漏掉。"
+        },
+        {
+          "scene": "resume",
+          "step": 1,
+          "title": "Resume at the next unused draw",
+          "title_zh": "从下一次没用过的抽样接着读",
+          "say": "Restore the order and the count of two used draws. The third draw gives us P, then we take R.",
+          "say_zh": "恢复原来的顺序，记住前两次已经用过。接下来就该读第三张 P，再读 R。"
+        },
+        {
+          "scene": "takeaways",
+          "step": 2,
+          "title": "The checkpoint tracks training progress",
+          "title_zh": "存下训练真正用到的位置",
+          "say": "Read P again because that occurrence was still pending. Reproducing a random crop also requires its random state or a repeatable rule.",
+          "say_zh": "这次应该再读 P，预取进度不能代替训练进度。想把随机裁剪也复现出来，还要能恢复它的随机状态，或按位置确定裁法。"
+        }
+      ]
+    },
+    {
+      "slug": "bounded-queue-memory",
+      "label": "Live buffers",
+      "label_zh": "在用的缓冲区",
+      "frames": [
+        {
+          "scene": "hold",
+          "step": 2,
+          "title": "An empty queue can leave a busy worker",
+          "title_zh": "队列空了，写入还没结束",
+          "say": "A queue holds one file name. After a worker takes it, the input and output still occupy 96 megabytes until the write finishes.",
+          "say_zh": "队列只能放一个文件名。名字取走了，输入和输出还得占着 96 兆字节，一直到写完为止。"
+        },
+        {
+          "scene": "peak",
+          "step": 1,
+          "title": "Three writes need 288 MB",
+          "title_zh": "三次写入重叠，要占 288 MB",
+          "say": "Three workers can be writing at once. Their buffers need 288 megabytes, more than the 256 available here.",
+          "say_zh": "三个 worker 可以同时写。三对 buffer 合计要 288 兆字节，可我们只有 256 兆字节可用。"
+        },
+        {
+          "scene": "chunk",
+          "step": 1,
+          "title": "A quarter of a file fits in smaller buffers",
+          "title_zh": "一次只处理四分之一个文件",
+          "say": "Suppose we can split each file into four independent chunks. Now each pair of buffers takes 24 megabytes.",
+          "say_zh": "假设每个文件能分成四块独立处理。一次只读一块，每对 buffer 就只要 24 兆字节。"
+        },
+        {
+          "scene": "pool",
+          "step": 1,
+          "title": "A third reader has to wait",
+          "title_zh": "借不到 buffer 就得等",
+          "say": "Put two pairs in a shared pool and require a pair before reading. A third worker waits until a write releases one.",
+          "say_zh": "池子里只放两对，先借到才能读。第三个 worker 得等前面有人写完归还。"
+        },
+        {
+          "scene": "answer",
+          "step": 2,
+          "title": "Bound the size and number of live buffers",
+          "title_zh": "既要限制大小，也要限制数量",
+          "say": "A queue limit only counts pending names. The pool bounds these data buffers at 48 megabytes, with other memory accounted for separately.",
+          "say_zh": "队列只管还没取走的文件名。池子把这些数据 buffer 限在 48 兆字节，机器上其他内存开销还得另算。"
+        }
+      ]
+    },
+    {
+      "slug": "patch-count-imbalance",
+      "label": "Patch imbalance",
+      "label_zh": "图块与负载",
+      "frames": [
+        {
+          "scene": "split",
+          "step": 2,
+          "title": "Eight patches each, in different groups",
+          "title_zh": "各有八个图块，分法却不同",
+          "say": "Both GPUs hold eight patches. One has images of seven and one, the other has two images of four.",
+          "say_zh": "两张卡各拿八个图块。A 卡两张图分别占七块和一块，B 卡两张图各占四块。"
+        },
+        {
+          "scene": "square",
+          "step": 2,
+          "title": "Each image contributes a square",
+          "title_zh": "一张图对应一个方阵",
+          "say": "With dense attention confined to each image, every patch sees every patch of that image. Seven squared plus one squared gives 50 pairs per head.",
+          "say_zh": "假设每张图单独做双向稠密注意力。七乘七再加一乘一，A 卡每个头就有 50 对。"
+        },
+        {
+          "scene": "compare",
+          "step": 1,
+          "title": "The second GPU has 32 pairs",
+          "title_zh": "另一张卡只算 32 对",
+          "say": "Each four-patch image gives sixteen pairs. That adds up to 32 on the second GPU.",
+          "say_zh": "B 卡的两张图各算四乘四，也就是各 16 对，合起来一共 32 对。"
+        },
+        {
+          "scene": "sync",
+          "step": 1,
+          "title": "A slower branch can stall its peer",
+          "title_zh": "先到同步点的卡要等",
+          "say": "If the extra pairs make the first GPU slower, the second waits at the next synchronization point.",
+          "say_zh": "如果多出来的配对让 A 卡更慢，B 卡到了同步点就得等。"
+        },
+        {
+          "scene": "takeaways",
+          "step": 1,
+          "title": "Estimate per image, measure per device",
+          "title_zh": "先逐图估算，再逐卡计时",
+          "say": "Equal patch counts can hide unequal work. Sum squared image lengths on each GPU, then time the actual kernels.",
+          "say_zh": "图块总数相同，计算量也可能不一样。把每张图的图块数平方，按卡求和做估算，再实测每张卡的耗时。"
+        }
+      ]
+    },
+    {
+      "slug": "critical-path",
+      "label": "Critical path",
+      "label_zh": "关键路径",
+      "frames": [
+        {
+          "scene": "join",
+          "step": 1,
+          "title": "The step waits for both branches",
+          "title_zh": "两条路径都结束才算完成",
+          "say": "A kernel takes twelve milliseconds and an independent transfer takes eighteen. If they start together and fully overlap, the step takes eighteen.",
+          "say_zh": "计算用 12 毫秒，传输用 18 毫秒。假设两边同时开始，完全可以并行，整步就用 18 毫秒。"
+        },
+        {
+          "scene": "faster",
+          "step": 1,
+          "title": "Faster compute makes the wait longer",
+          "title_zh": "计算省下的时间变成了等待",
+          "say": "Cut the kernel time to six milliseconds. The transfer still sets the finish at eighteen.",
+          "say_zh": "把计算缩短到 6 毫秒，传输还得跑到第 18 毫秒。整步一点也没提前。"
+        },
+        {
+          "scene": "switch",
+          "step": 1,
+          "title": "The critical path can switch sides",
+          "title_zh": "关键路径也会换边",
+          "say": "Shorten the transfer to four milliseconds and the six millisecond kernel now finishes last.",
+          "say_zh": "再把传输缩短到 4 毫秒，这次就要等计算了，整步用 6 毫秒。"
+        },
+        {
+          "scene": "serial",
+          "step": 2,
+          "title": "A dependency changes the result",
+          "title_zh": "有依赖，时间就得相加",
+          "say": "If the transfer needs the kernel output, it has to wait. The same kernel improvement cuts the original serial time from thirty to twenty-four milliseconds.",
+          "say_zh": "假如要传的是计算结果，两项就得串行。计算同样省掉 6 毫秒，整步从 30 毫秒缩短到 24 毫秒。"
+        },
+        {
+          "scene": "answer",
+          "step": 2,
+          "title": "Trace dependencies back from the finish",
+          "title_zh": "从结束时刻沿依赖往回找",
+          "say": "A faster kernel leaves the step unchanged if another path still holds the finish in place. Trace the dependencies to find that path.",
+          "say_zh": "只要还有一条路径让整步等到原来的时刻，kernel 提速也省不下整步的时间。从结束的位置沿依赖往回找，就能找到那条路径。"
+        }
+      ]
+    },
+    {
+      "slug": "token-weighted-gradients",
+      "label": "Gradient weighting",
+      "label_zh": "梯度加权",
+      "frames": [
+        {
+          "scene": "target",
+          "step": 1,
+          "title": "Six contributions have a mean of 4",
+          "title_zh": "六个数的平均值是 4",
+          "say": "Give each valid token equal weight. Our six contributions to one gradient component sum to 24, giving a mean of four.",
+          "say_zh": "每个有效 token 权重相同。看梯度的一个分量，六个数加起来是 24，平均是 4。"
+        },
+        {
+          "scene": "even",
+          "step": 2,
+          "title": "Equal counts give the right answer",
+          "title_zh": "两边个数相同，算出来刚好对",
+          "say": "Split the tokens evenly. The two GPU means are six and two, and their average is four.",
+          "say_zh": "两张卡各拿三个 token，均值分别是 6 和 2，再平均正好是 4。"
+        },
+        {
+          "scene": "shift",
+          "step": 2,
+          "title": "Only the boundary moves",
+          "title_zh": "只把切分线往左挪",
+          "say": "Leave only the nine on the first GPU. The other five average three, and the two means now average six.",
+          "say_zh": "左边只留一个 9，右边五个数的均值是 3。两边再平均就变成了 6。"
+        },
+        {
+          "scene": "weights",
+          "step": 2,
+          "title": "One token gets half the weight",
+          "title_zh": "一个 token 占了一半权重",
+          "say": "The lone token gets half the weight. Each of the others gets one tenth.",
+          "say_zh": "一个 token 独占一半权重，剩下五个平分另一半，每个只占十分之一。"
+        },
+        {
+          "scene": "combine",
+          "step": 2,
+          "title": "Sum first and divide once",
+          "title_zh": "先把和与个数分别相加",
+          "say": "Combine the sums of nine and fifteen and the counts of one and five. Dividing once recovers four.",
+          "say_zh": "把两边的和 9 和 15 相加，有效个数 1 和 5 也相加。最后只除一次，又得到 4。"
+        },
+        {
+          "scene": "answer",
+          "step": 1,
+          "title": "Weight each mean by its count",
+          "title_zh": "按有效个数给均值加权",
+          "say": "Local means need weights proportional to their valid counts. Summing contributions and counts gives the same result for either split.",
+          "say_zh": "想让每个 token 等权，就按有效个数给各卡均值加权。直接汇总局部和与个数，两种切法的结果都一样。"
+        }
+      ]
+    }
+  ],
+  "lede": "Follow a training step from the data reader to the gradient update, tracking which draws count, which buffers stay live and which GPU finishes last.",
+  "lede_zh": "从读数据到更新梯度，跟着一次训练看样本用到了哪儿、哪些 buffer 还占着内存，以及哪张卡决定整步的结束时刻。"
+}

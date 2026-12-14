@@ -56,6 +56,7 @@ CSS = """
 .zoomin:hover{color:var(--accent);border-color:var(--accent)}
 .zoomin svg{width:14px;height:14px}
 .zoomin[hidden]{display:none}
+@media (max-width:720px){.rail .act.cur .act-name{left:0;max-width:100%}}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 """
@@ -231,7 +232,8 @@ def build(topic, poster=True):
 
         qtitle = lambda c: (eps[c["slug"]]["title_zh"] if z else eps[c["slug"]]["title"])
         intro = spec.get("intro_zh" if z else "intro") or (ui["intro"] if N > 1 else ui["intro1"]).format(t=title, N=N)
-        qs = [wrap(qtitle(c), 22 if z else 40, z)[:3] for c in spec["chapters"]]
+        # wrap counts two columns per Chinese character. Keep the complete question.
+        qs = [wrap(qtitle(c), 42 if z else 40, z) for c in spec["chapters"]]
         L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js([intro])},\n'
                  f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 22 if z else 26, z))}, {esc_js(qs)}, {esc_js(ui["play"])}); }}\n}});')
         for i, c in enumerate(spec["chapters"]):
@@ -293,7 +295,7 @@ html,body{{margin:0;background:var(--paper);width:1200px;height:675px;overflow:h
 <script>"use strict";{story}
 const sc = SCENES.find(s => s.id === {json.dumps(sid)});
 const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 1200 675"); svg.setAttribute("class", "active");
-svg.innerHTML = `<g class="cam">${{sc.svg()}}</g>`;
+svg.innerHTML = `<g class="cam stage">${{sc.svg()}}</g>`;
 svg.querySelectorAll("[data-s],[data-x],[data-m]").forEach(el => {{ const d = el.dataset;
   if (d.s != null || d.x != null) {{ el.classList.add("anim"); if ((d.s == null || +d.s <= 0) && (d.x == null || 0 < +d.x)) el.classList.add("on"); }}
   if (d.m != null && 0 >= +d.m) el.classList.add("moved");
