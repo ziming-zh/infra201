@@ -46,12 +46,12 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
 3. **Scenes.** Write the story section (`ACTS`, `RAIL`, shared drawing functions, scenes) in `sources/<slug>/story.js`, and build the page with `sources/<slug>/build.py`, copied from `sources/nvfp4-global-scale/` (it sets the title, header, footer, and removes the article). Draw an element that carries across scenes with one function at one place. Compute every number shown or said from its inputs in the script, so the picture and the narration cannot disagree.
    - **Each scene grows out of the last one**, unless it starts a new topic: it opens on the previous scene's key element, drawn by the same function at the same place, is marked `cont: true`, and moves that element aside (`m`) before the new content enters. Its first narration sentence says what it takes from the last scene. See `$AT/references/scenes.md` §5.
 4. **Chinese.** Keep the Chinese sources in `sources/<slug>/zh/`: `narration.json` and `strings.json`. Run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json`. In `strings.json`, map the header and footer links to `../../../` (the Chinese page sits one level deeper), `interactive.html` to `../interactive.html`, and the date. Read every warning: a "not found" means a stage string or link stayed in English. Two warnings are expected: the article's summary text and the chapter-card template literal, when the talk has no chapters.
-5. **Voice**, as `animated-talk` specifies: English with Kokoro `af_bella` at 1.1, Chinese with edge-tts `zh-CN-YunjianNeural` at −4%.
+5. **Voice**, as `animated-talk` specifies: English with edge-tts `en-US-AndrewMultilingualNeural` at rate 0, Chinese with edge-tts `zh-CN-YunjianNeural` at −4% (both are `make_voice.py`'s defaults).
    ```bash
-   python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html
-   python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --lang zh
+   python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --engine edge --voice en-US-AndrewMultilingualNeural --rate 0 [--say sources/<slug>/say.json]
+   python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --lang zh [--say sources/<slug>/zh/say.json]
    ```
-   When a voice mispronounces a term, add `[regex, replacement]` pairs to `sources/<slug>/say.json` (English) or `sources/<slug>/zh/say.json` (Chinese), and pass that file with `--say` on every run in that language (the clip cache keys on the spoken text, so one run without it remakes those clips wrong). Re-run both after every narration change. edge-tts uses Microsoft's read-aloud service, which is not an officially licensed API; it suits public narration only.
+   When a voice mispronounces a term, add `[regex, replacement]` pairs to `sources/<slug>/say.json` (English) or `sources/<slug>/zh/say.json` (Chinese), and pass that file with `--say` on every run in that language (the clip cache keys on the spoken text, so one run without it remakes those clips wrong). Spell Greek letters, symbols and code identifiers as words (`["λ", "lambda"]`, `["__syncthreads", "sync threads"]`). The service drops requests now and then: `make_voice.py` retries, keeps every clip it made, and lists the clips that still got no audio. Run it again until none are listed; a sentence that fails on every run needs rewording (then change the Chinese narration and the story's number check to match). Re-run both languages after every narration change. edge-tts uses Microsoft's read-aloud service, which is not an officially licensed API; it suits public narration only.
 6. **Music.** Pick a style that fits the episode, and vary it across episodes: `python3 $AT/scripts/make_music.py --list` lists them (calm, bright, deep, pulse, dusk). Then:
    ```bash
    python3 $AT/scripts/make_music.py --style <style> --out episodes/<slug>/music.m4a
@@ -73,6 +73,7 @@ Rules learned so far:
 - No article under the talk.
 - English is the default page; Chinese is a rewritten version, not a translation.
 - Every episode is a narrated talk with voice and music; an interactive page is only a companion.
+- English is voiced by edge `en-US-AndrewMultilingualNeural`; Kokoro `af_bella` sounded flat and sleepy, and every episode was re-voiced.
 - Every chapter (topic) has a quick version: one page, no voice, that strings its episodes together a few frames each (`sources/topics/<topic>.json` → `topics/<topic>/`). Each episode's part ends on its answer.
 
 When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
