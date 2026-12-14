@@ -334,6 +334,10 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .zoomin:hover{color:var(--accent);border-color:var(--accent)}
 .zoomin svg{width:14px;height:14px}
 .zoomin[hidden]{display:none}
+.zoomin .lvl{display:inline-flex;align-items:center;gap:5px;padding:0 9px 0 0;margin-right:2px;border-right:1px solid var(--line-2);font-weight:600}
+.zoomin .lvl::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.zoomin .lvl:empty{display:none}
+.zoomin .lvl-easy{color:var(--green-ink)} .zoomin .lvl-medium{color:var(--amber-ink)} .zoomin .lvl-hard{color:var(--red-ink)}
 @media (max-width:720px){.rail .act.cur .act-name{left:0;max-width:100%}}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
@@ -410,7 +414,7 @@ function infra201Music(own) {
     <nav class="rail" id="rail" aria-label="Scenes"></nav>
     <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
       <div class="tick" id="tick"></div>
-      <a class="zoomin" id="zoomin" href="#" title="Zoom in: watch this part in the full episode" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Zoom in</span></a>
+      <a class="zoomin" id="zoomin" href="#" title="Zoom in: watch this part in the full episode" hidden><span class="lvl" id="lvl"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Zoom in</span></a>
       <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
       <div class="hint" id="hint">click to continue →</div>
       <p class="narr" id="narr" aria-hidden="true"></p>
@@ -1612,7 +1616,16 @@ function zoomFrame(c, id, k) {
   }
   return out + src.slice(last);
 }
-function openCard(kicker, tlines, qs, play) {
+// the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
+const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
+function lvlPill(x, y, lv, cjk, o) {
+  if (!lv) return "";
+  const [key, label] = lv, col = LVL_COL[key], fs = cjk ? 13 : 12;
+  const w = Math.round((cjk ? label.length * fs : label.length * fs * 0.6) + 12);
+  return G(`<rect x="${x}" y="${y}" width="${w}" height="20" rx="10" class="c-${col}-soft"/>` +
+    T(x + w / 2, y + 14.5, label, { f: cjk ? null : "mono", size: fs, w: 600, a: "middle", col: col + "-ink" }), o);
+}
+function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   let s = "";
   s += T(80, 150, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
   s += T(78, 222, tlines, { f: "disp", size: 54, w: 760, lh: 1.08, s: 0, d: 0.12, fx: "rise" });
@@ -1632,7 +1645,8 @@ function openCard(kicker, tlines, qs, play) {
     const exit = p < pages.length - 1 ? { x: (p + 1) * PER } : {};
     page.forEach(([q, i], k) => {
       s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35, ...exit });
-      s += T(694, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise", ...exit });
+      s += lvlPill(648, y + size * 1.25, lvls[i], cjk, { s: i, d: 0.35, ...exit });
+      s += T(712, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise", ...exit });
       y += lines[k] * size * 1.25 + size * 0.9;
     });
   });
@@ -1642,7 +1656,7 @@ function openCard(kicker, tlines, qs, play) {
 scene({
   id: "start", act: 0, title: "Serving",
   steps: ["Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?", "How many requests meet both latency targets on this budget?", "Which change made the assistant give a wrong answer?"],
-  svg() { return openCard("INFRA 201 · OVERVIEW", ["Serving"], [["Prefill and decode on separate", "GPUs: how do you choose tensor,", "data and expert parallel sizes for", "each?"], ["How many requests meet both", "latency targets on this budget?"], ["Which change made the assistant", "give a wrong answer?"]], "Play the overview"); }
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["Serving"], [["Prefill and decode on separate", "GPUs: how do you choose tensor,", "data and expert parallel sizes for", "each?"], ["How many requests meet both", "latency targets on this budget?"], ["Which change made the assistant", "give a wrong answer?"]], "Play the overview", [["hard", "Hard"], ["easy", "Easy"], ["easy", "Easy"]], false); }
 });
 scene({
   id: "q1", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
@@ -1660,6 +1674,7 @@ scene({
   svg() { return SRC[2].find(s => s.id === "replay").svg(); }
 });
 const ZOOM = {"q1": "../../episodes/pd-disaggregation-parallelism/#bound", "q2": "../../episodes/serving-goodput/#intersection", "q3": "../../episodes/answer-lineage/#replay"};
+const LVL = {"q1": ["hard", "Hard"], "q2": ["easy", "Easy"], "q3": ["easy", "Easy"]};
 
 /* ---------- the player ---------- */
 (function () {
@@ -2195,6 +2210,8 @@ const ZOOM = {"q1": "../../episodes/pd-disaggregation-parallelism/#bound", "q2":
   const sync = () => {
     const id = location.hash.replace(/^#/, "") || "start", href = ZOOM[id];
     if (href) { z.href = href; z.hidden = false; } else z.hidden = true;
+    const lv = LVL[id], b = document.getElementById("lvl");
+    if (b) { b.className = lv ? "lvl lvl-" + lv[0] : "lvl"; b.textContent = lv ? lv[1] : ""; }
   };
   new MutationObserver(sync).observe(title, { childList: true, characterData: true, subtree: true });
   ["pointerdown", "click", "touchstart"].forEach(t => z.addEventListener(t, e => e.stopPropagation()));

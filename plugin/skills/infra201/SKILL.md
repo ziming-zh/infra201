@@ -30,6 +30,7 @@ Before drawing, state in a few lines and show the user:
 - **The topic (chapter)**: one of the ten work stages, the keys in `episodes.json`: `data-pipeline`, `model-training`, `post-training`, `evaluation-release`, `serving`, `operations` (the path a model takes from its data to users), then `gpu-fleet`, `parallelism-communication`, `kernels-numerics`, `state-recovery` (the shared ground under it). Pick the stage whose work the question belongs to. Never add a chapter: the stages are the only grouping, and they are the stations of the field guide (`sources/overview/work.txt`), where the episode also goes under one work area.
 - **The spine**: 6–12 sentences, one claim each, each following from the last, as `animated-talk` describes. Build up from what the reader knows: a concept the episode depends on gets its own scene before it is used. The last scene answers the opening question.
 - **The music style** (step 3.6).
+- **The difficulty**, always one of three: `easy` (green: one idea, little arithmetic, only what the reader already knows), `medium` (yellow: several moving parts, or one prerequisite built up inside the episode), `hard` (red: a derivation, or several mechanisms the reader must hold at once). Judge it from the spine, and check it against the episodes already rated in the same chapter. It is shown as a badge wherever the episode is listed.
 
 Keep going while the user reads the spine, and fold their answer in.
 
@@ -81,6 +82,7 @@ Rules learned so far:
 - English and Chinese are separate sites: `index.html` and `zh/index.html`, and a Chinese page links only to Chinese pages.
 - One grouping only: the ten work stages are the home page's chapters and the field guide's stations. A batch of new episodes, or episodes with an experiment (the simulated cases), is never a chapter of its own; an experiment is a feature of an episode, listed under its stage.
 - A chapter's poster on the home page has a fixed shape: title, one sentence, the button and one picture. Its questions are listed under it, folded after three when there are more than four.
+- Every episode has a difficulty (easy green, medium yellow, hard red), chosen when the episode is settled and shown wherever it is listed.
 - Cases with numbers are made up for the episode and labelled "simulated case" / "模拟案例". No story that tracks one made-up document through the system ("沿着一份报告"). Name a specific product only when the point needs it.
 
 When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
@@ -121,13 +123,13 @@ Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **
 ## 8. Register and check
 
 ```bash
-python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --music <style> \
+python3 scripts/catalog.py add --slug <slug> --kind talk --topic <topic> --difficulty <easy|medium|hard> --music <style> \
     --title "<English title>" --title-zh "<中文标题>" \
     --summary "<one English sentence>" --summary-zh "<一句中文>" --tags "<a,b>"
 python3 scripts/catalog.py check
 ```
 
-`add` updates `episodes.json` and rebuilds both home pages and the list in `README.md`; running it again with the same slug updates the entry. `check` fails if a talk lacks its Chinese page, its music or its voice clips. Never edit the home pages or the README list by hand.
+`add` updates `episodes.json` and rebuilds both home pages and the list in `README.md`; running it again with the same slug updates the entry. `add` refuses a new episode without `--difficulty`. `check` fails if a talk lacks its Chinese page, its music or its voice clips, or if any episode has no difficulty. The difficulty badges (Easy / Medium / Hard, 简单 / 中等 / 困难) on the home pages and the topic overviews come from `episodes.json`: after changing one, run `catalog.py build` and `topic.py build <topic>`. Never edit the home pages or the README list by hand.
 
 Run `python3 $AT/scripts/check_scenes.py episodes/<slug>/index.html episodes/<slug>/zh/index.html` (script errors, unparsable scenes, elements under the subtitles, and the story's own check that the narration's numbers match). Render `render_cuts.py` (every continuous cut, end beside opening: nothing may jump) and `render_steps.py` (every step) and look at them. Then review it as `animated-talk` asks: serve the repository root (`python3 -m http.server <port> --bind 127.0.0.1`), step through every scene in English and in Chinese, watch each transition (a carried element must not jump), play some clips, check the console, and check a phone-width viewport.
 

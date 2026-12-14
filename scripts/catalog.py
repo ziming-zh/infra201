@@ -3,18 +3,28 @@
 and the README list, check the folders.
 
   python3 scripts/catalog.py add --slug nvfp4-global-scale --title "..." --title-zh "..." \
-      --summary "..." --summary-zh "..." --topic quantization --kind talk [--music deep] \
+      --summary "..." --summary-zh "..." --topic quantization --kind talk --difficulty medium [--music deep] \
       [--tags a,b] [--date YYYY-MM-DD] [--topic-name "Topic" --topic-name-zh "主题"]
   python3 scripts/catalog.py build
   python3 scripts/catalog.py check
 
 English is the default language: index.html of an episode is English, zh/index.html is Chinese.
+
+Every episode has a difficulty, one of DIFFICULTY's keys: easy (green), medium (yellow), hard (red). It is shown as a
+badge wherever the episode is listed (the home pages, the topic overviews), and check fails when an episode has none.
 """
 import argparse, datetime, html, json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "episodes.json"
 KINDS = {"talk": "narrated talk", "interactive": "interactive"}
+# key: (English label, Chinese label, README marker). Colors: green, yellow, red (assets/home.css, scripts/topic.py)
+DIFFICULTY = {"easy": ("Easy", "简单", "🟢"), "medium": ("Medium", "中等", "🟡"), "hard": ("Hard", "困难", "🔴")}
+
+
+def badge(level, z):
+    """the difficulty badge of an episode row on a home page"""
+    return f'<span class="lvl lvl-{level}">{DIFFICULTY[level][1 if z else 0]}</span>'
 
 
 def load():
@@ -38,6 +48,10 @@ def add(a):
     if a.music:
         ep["music"] = a.music
     old = [e for e in d["episodes"] if e["slug"] == a.slug]
+    if a.difficulty:
+        ep["difficulty"] = a.difficulty
+    elif not (old and old[0].get("difficulty")):
+        sys.exit(f"{a.slug} has no difficulty: pass --difficulty {'|'.join(DIFFICULTY)}")
     if old:
         old[0].update(ep)
     else:
@@ -76,6 +90,8 @@ def check():
         bad += [f"missing episodes/{e['slug']}/{n}" for n in need if not (ep / n).is_file()]
         if e["topic"] not in d["topics"]:
             bad.append(f"unknown topic in {e['slug']}: {e['topic']}")
+        if e.get("difficulty") not in DIFFICULTY:
+            bad.append(f"no difficulty for {e['slug']}: set it to {', '.join(DIFFICULTY)} (catalog.py add --difficulty)")
     bad += [f"folder not in episodes.json: episodes/{p.name}" for p in (ROOT / "episodes").iterdir() if p.is_dir() and p.name not in slugs]
     for spec in (ROOT / "sources" / "topics").glob("*.json"):
         t = json.loads(spec.read_text(encoding="utf-8"))
@@ -184,7 +200,7 @@ def home(lang, d, specs):
                 href = base + "interactive.html" if localized else f'{up}episodes/{x["slug"]}/interactive.html'
                 name = ("图解与推演" if z else "Illustrated notes") if localized else H["interactive"]
                 extra = f'<a class="extra" href="{href}">{e(name)} →</a>'
-            rows.append(f'<li><a href="{base}"><span class="n">{i + 1:02d}</span><span><span class="q">{e(x["title_zh" if z else "title"])}</span>'
+            rows.append(f'<li><a href="{base}"><span class="n">{i + 1:02d}</span><span><span class="q">{e(x["title_zh" if z else "title"])}{badge(x["difficulty"], z) if x.get("difficulty") in DIFFICULTY else ""}</span>'
                         f'<span class="sum">{e(x["summary_zh" if z else "summary"])}</span></span><span class="go">{e(H["zoom"])}</span></a>{extra}</li>')
         SHOW = len(rows) if len(rows) <= 4 else 3   # fold only when at least two would be hidden
         listed = f'<ol class="qs">{"".join(rows[:SHOW])}</ol>'
@@ -217,7 +233,7 @@ def build():
     home("en", d, specs)
     home("zh", d, specs)
     eps = sorted(d["episodes"], key=lambda e: e["date"], reverse=True)
-    md = []
+    md = [" · ".join(f"{v[2]} {k}" for k, v in DIFFICULTY.items()) + "\n"]
     for key, name in d["topics"].items():
         group = [e for e in eps if e["topic"] == key]
         if not group:
@@ -227,7 +243,8 @@ def build():
             md.append(f"Overview: [English](topics/{key}/) · [中文](topics/{key}/zh/)\n")
         for e in group:
             zh = f" · [中文](episodes/{e['slug']}/zh/)" if (ROOT / "episodes" / e["slug"] / "zh/index.html").is_file() else ""
-            md.append(f"- [{e['title']}](episodes/{e['slug']}/){zh} — {e['summary']}")
+            lvl = f"{DIFFICULTY[e['difficulty']][2]} " if e.get("difficulty") in DIFFICULTY else ""
+            md.append(f"- {lvl}[{e['title']}](episodes/{e['slug']}/){zh} — {e['summary']}")
         md.append("")
     readme = ROOT / "README.md"
     text = readme.read_text(encoding="utf-8")
@@ -244,6 +261,7 @@ if __name__ == "__main__":
     for f in ("slug", "title", "summary", "topic"):
         s.add_argument("--" + f, required=True)
     s.add_argument("--kind", choices=list(KINDS), required=True)
+    s.add_argument("--difficulty", choices=list(DIFFICULTY), help="easy, medium or hard; required for a new episode")
     for f in ("title-zh", "summary-zh", "music", "tags", "date", "topic-name", "topic-name-zh"):
         s.add_argument("--" + f)
     sub.add_parser("build")

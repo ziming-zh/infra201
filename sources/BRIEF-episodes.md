@@ -61,7 +61,7 @@ python3 $AT/scripts/levels.py episodes/<slug>/music.m4a episodes/<slug>/voice/st
 ## Report (your final message)
 
 For each episode, in this order:
-1. slug, English title (the question), Chinese title, one-sentence English summary, one-sentence Chinese summary, topic key, tags, music style;
+1. slug, English title (the question), Chinese title, one-sentence English summary, one-sentence Chinese summary, topic key, tags, music style, and a proposed difficulty (`easy`, `medium` or `hard`, as the `infra201` skill defines them) with one line of reason;
 2. the spine: one line per scene, with what each scene carries over from the last;
 3. facts you checked, with the source, and anything you are still unsure of;
 4. the output of `check_scenes.py` and of `levels.py`, and any `make_zh.py` warnings beyond the two expected;

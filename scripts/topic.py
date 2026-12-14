@@ -30,6 +30,8 @@ Spec (sources/topics/<topic>.json):
                  "steps": ["...", ...], "steps_zh": ["...", ...]}]}   # one line per step of that scene
 """
 import html, json, os, pathlib, re, subprocess, sys, tempfile, shutil
+sys.dont_write_bytecode = True
+from catalog import DIFFICULTY   # easy / medium / hard, with their English and Chinese labels
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STORY_A, STORY_B = "/* ---------- the story ---------- */", "/* ---------- the player ---------- */"
@@ -51,6 +53,10 @@ CSS = """
 .zoomin:hover{color:var(--accent);border-color:var(--accent)}
 .zoomin svg{width:14px;height:14px}
 .zoomin[hidden]{display:none}
+.zoomin .lvl{display:inline-flex;align-items:center;gap:5px;padding:0 9px 0 0;margin-right:2px;border-right:1px solid var(--line-2);font-weight:600}
+.zoomin .lvl::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.zoomin .lvl:empty{display:none}
+.zoomin .lvl-easy{color:var(--green-ink)} .zoomin .lvl-medium{color:var(--amber-ink)} .zoomin .lvl-hard{color:var(--red-ink)}
 @media (max-width:720px){.rail .act.cur .act-name{left:0;max-width:100%}}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
@@ -65,6 +71,8 @@ ZOOM_JS = r"""
   const sync = () => {
     const id = location.hash.replace(/^#/, "") || "start", href = ZOOM[id];
     if (href) { z.href = href; z.hidden = false; } else z.hidden = true;
+    const lv = LVL[id], b = document.getElementById("lvl");
+    if (b) { b.className = lv ? "lvl lvl-" + lv[0] : "lvl"; b.textContent = lv ? lv[1] : ""; }
   };
   new MutationObserver(sync).observe(title, { childList: true, characterData: true, subtree: true });
   ["pointerdown", "click", "touchstart"].forEach(t => z.addEventListener(t, e => e.stopPropagation()));
@@ -110,7 +118,16 @@ function zoomFrame(c, id, k) {
   }
   return out + src.slice(last);
 }
-function openCard(kicker, tlines, qs, play) {
+// the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
+const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
+function lvlPill(x, y, lv, cjk, o) {
+  if (!lv) return "";
+  const [key, label] = lv, col = LVL_COL[key], fs = cjk ? 13 : 12;
+  const w = Math.round((cjk ? label.length * fs : label.length * fs * 0.6) + 12);
+  return G(`<rect x="${x}" y="${y}" width="${w}" height="20" rx="10" class="c-${col}-soft"/>` +
+    T(x + w / 2, y + 14.5, label, { f: cjk ? null : "mono", size: fs, w: 600, a: "middle", col: col + "-ink" }), o);
+}
+function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   let s = "";
   s += T(80, 150, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
   s += T(78, 222, tlines, { f: "disp", size: 54, w: 760, lh: 1.08, s: 0, d: 0.12, fx: "rise" });
@@ -130,7 +147,8 @@ function openCard(kicker, tlines, qs, play) {
     const exit = p < pages.length - 1 ? { x: (p + 1) * PER } : {};
     page.forEach(([q, i], k) => {
       s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35, ...exit });
-      s += T(694, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise", ...exit });
+      s += lvlPill(648, y + size * 1.25, lvls[i], cjk, { s: i, d: 0.35, ...exit });
+      s += T(712, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise", ...exit });
       y += lines[k] * size * 1.25 + size * 0.9;
     });
   });
@@ -244,15 +262,20 @@ def build(topic, poster=True):
                     ls[j - 1] += ls[j][0]; ls[j] = ls[j][1:]
             return [l for l in ls if l.strip()]
         qs = [keep_punct(wrap(qtitle(c), 34, z)) for c in spec["chapters"]]
+        lvls = []
+        for c in spec["chapters"]:
+            k = eps[c["slug"]].get("difficulty")
+            lvls.append([k, DIFFICULTY[k][1 if z else 0]] if k in DIFFICULTY else None)
         L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js(reads)},\n'
-                 f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 18 if z else 17, z))}, {esc_js(qs)}, {esc_js(ui["play"])}); }}\n}});')
+                 f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 18 if z else 17, z))}, {esc_js(qs)}, {esc_js(ui["play"])}, {esc_js(lvls)}, {esc_js(z)}); }}\n}});')
         for i, c in enumerate(spec["chapters"]):
             q = qtitle(c)
             zoom[f"q{i + 1}"] = f"{ep_root}{c['slug']}/{sub}#{c['scene']}"
             L.append(f'scene({{\n  id: "q{i + 1}", act: {i}, title: {esc_js(q)},\n'
                      f'  steps: {esc_js(c["steps_zh"] if z else c["steps"])},\n'
                      f'  svg() {{ return SRC[{i}].find(s => s.id === {esc_js(c["scene"])}).svg(); }}\n}});')
-        L.append(f"const ZOOM = {esc_js(zoom)};\n\n")
+        L.append(f"const ZOOM = {esc_js(zoom)};")
+        L.append(f"const LVL = {esc_js({f'q{i + 1}': v for i, v in enumerate(lvls) if v})};\n\n")
         story = "\n".join(L)
 
         s = shell
@@ -272,10 +295,10 @@ def build(topic, poster=True):
                    f'      <a href="{home}">Infra 201</a>\n    </footer>', s, count=1, flags=re.S)
         s = re.sub(r'(<section class="player" id="player" aria-label=")[^"]*', lambda m: m.group(1) + html.escape(f"{title} · {ui['kind']}"), s, count=1)
         s = s.replace('<div class="tick" id="tick"></div>',
-                      f'<div class="tick" id="tick"></div>\n      <a class="zoomin" id="zoomin" href="#" title="{ui["zoom_title"]}" hidden>{ZOOM_ICON}<span>{ui["zoom"]}</span></a>', 1)
+                      f'<div class="tick" id="tick"></div>\n      <a class="zoomin" id="zoomin" href="#" title="{ui["zoom_title"]}" hidden><span class="lvl" id="lvl"></span>{ZOOM_ICON}<span>{ui["zoom"]}</span></a>', 1)
         s = s.replace("</script>\n</body>", ZOOM_JS + "</script>\n</body>", 1)
         s = re.sub(r'cur === 0 \? "[^"]*"', lambda m: f'cur === 0 ? "{ui["kind"]}"', s, count=1)
-        assert 'id="zoomin"' in s and "const ZOOM" in s and "ZOOM[id]" in s
+        assert 'id="zoomin"' in s and "const ZOOM" in s and "ZOOM[id]" in s and "const LVL" in s
         out = ROOT / "topics" / topic / ("zh/index.html" if z else "index.html")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(s, encoding="utf-8")
