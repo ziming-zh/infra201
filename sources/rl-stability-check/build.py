@@ -9,7 +9,7 @@ s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
 s=s.replace('<footer class="foot">', '<footer class="foot">\n      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">Read the illustrated notes →</a>', 1)
-TITLE="What should we check before changing GRPO?"
+TITLE="What should you check before replacing GRPO?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),

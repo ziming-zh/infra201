@@ -41,13 +41,13 @@ const waiting=()=>B(437,337,326,70,'A   ·   token '+next+'   ·   '+"Wait",{k:'
 const returned=()=>mid(600,511,"Free list"+'     [ '+shared+' ]',{col:'green-ink'});
 
 scene({
-  id: "start", act: 0, title: "Can scattered KV blocks fit one request?",
+  id: "start", act: 0, title: "Can a new request start when the free KV blocks are scattered?",
   steps: [
-    "Can scattered KV blocks fit one request?"
+    "Can a new request start when the free KV blocks are scattered?"
   ],
   svg() {
-    return T(78,205,["Can scattered KV blocks", "fit one request?"],{f:'disp',size:66,w:760,lh:1.16,s:0,fx:'rise'})+
-      T(81,370,"Infra 201 · Serving",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+    return T(78,205,["Can a new request start when", "the free KV blocks are scattered?"],{f:'disp',size:54,w:760,lh:1.16,s:0,fx:'rise'})+
+      T(81,370,"Infra 201 · serving",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -56,9 +56,9 @@ scene({
 scene({
   id: "holes", act: 0, title: "The longest gap fits only four tokens",
   steps: [
-    "Such a pool is cut into blocks of equal size, each holding the keys and values of a few tokens. Shrunk to 6 blocks of 4 tokens, with other requests holding most of them, every slot fits on screen.",
-    "Request A needs room for 7 tokens. The pool has 8 free slots.",
-    "Try reserving a single continuous range. The largest gap has just 4 slots. Other requests separate the gaps."
+    "The pool is cut into blocks of equal size, and each block holds the keys and values of a few tokens. Shrink it to 6 blocks of 4 tokens, with other requests holding most of them, and every slot fits on the screen.",
+    "Request A needs room for 7 tokens, and the pool has 8 free slots, so in total there's enough.",
+    "But if A needs one unbroken range, it's stuck, because other requests sit between the free blocks and the largest gap has only 4 slots."
   ],
   svg() {
     return G(pool(0),rise(0))+mid(600,313,"Request A"+'   ·   '+n+' tokens',rise(1))+
@@ -72,9 +72,9 @@ scene({
 scene({
   cont: true, id: "map", act: 1, title: "A block table connects the gaps",
   steps: [
-    "Split those 7 tokens into two logical blocks. The first holds 4 tokens, the second holds 3.",
-    "The allocator takes blocks 2 and 5 from its free list. It records their physical addresses as block numbers in a table for A.",
-    "The scheduler can run A. PagedAttention uses the table to find each block in memory, even with other requests in between."
+    "So split A's 7 tokens into two logical blocks instead, the first holding 4 tokens and the second 3.",
+    "The allocator takes blocks 2 and 5 off its free list, and writes their numbers, in order, into a block table for A.",
+    "Now the scheduler can run A. PagedAttention looks each block up in the table, so it doesn't matter that other requests sit in between."
   ],
   svg() {
     let s=pool(0)+G(logical(),rise(0));
@@ -94,8 +94,8 @@ scene({
 scene({
   cont: true, id: "lookup", act: 1, title: "A token keeps its position inside the block",
   steps: [
-    "Follow token 6 through the table. Skip the first 4 tokens. That puts it in slot 2 of the second logical block.",
-    "The table points to physical block 5. Read slot 2 there. The attention mask still follows the original sequence."
+    "Follow token 6 through the table. The first logical block takes the first 4 tokens, so this one sits in slot 2 of the second.",
+    "The table points to physical block 5, so the kernel reads slot 2 there. Which tokens it may attend to still follows their order in the sequence, not where they sit in memory."
   ],
   svg() {
     return pool(n)+logical()+table()+
@@ -110,8 +110,8 @@ scene({
 scene({
   cont: true, id: "tail", act: 1, title: "The last block still has one slot",
   steps: [
-    "Now A grows. Its last block has 1 slot left. Only A can use that space here, so token 8 goes straight in.",
-    "Token 9 needs a new block. The free list is empty, so our scheduler pauses A."
+    "Now A grows. Its last block still has 1 slot free, and since only A can use that slot, token 8 goes straight in.",
+    "Token 9 needs a new block, but the free list is empty, so this scheduler pauses A."
   ],
   svg() {
     const to=sx(px(ids[ids.length-1]),width-1);
@@ -126,11 +126,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "shared", act: 2, title: "One request can finish while another still holds the block",
+  cont: true, id: "shared", act: 2, title: "One request ends, another still reads the block",
   steps: [
-    "A is waiting. Look at block 4. Requests B and C share a read-only prefix there. That makes 2 references.",
-    "B finishes. The count falls to 1. Overwriting the block now would change what C reads.",
-    "C is canceled. Its reference drops away too. The count reaches 0."
+    "While A waits, look at block 4. Requests B and C share a read-only prefix there, so the block has 2 references.",
+    "When B finishes, the count falls to 1. The block isn't free yet, because overwriting it now would change what C reads.",
+    "Then C is canceled, its reference goes too, and the count reaches 0."
   ],
   svg() {
     let s=pool(capacity)+G(waiting(),{x:1,m:0,mx:-365,my:-76,md:.08,ms:.8});
@@ -149,10 +149,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "retire", act: 2, title: "The last GPU read must finish before a new write",
+  cont: true, id: "retire", act: 2, title: "The last GPU read must finish before reuse",
   steps: [
-    "Even with 0 references, a GPU kernel may still be reading that block on another stream. Our allocator holds the block aside.",
-    "A completion event confirms the last read has finished. The allocator returns block 4 to the free list."
+    "Even with 0 references, a GPU kernel on another stream may still be reading that block, so the allocator sets it aside for now.",
+    "Once a completion event confirms that the last read has finished, the allocator returns block 4 to the free list."
   ],
   svg() {
     return pool(capacity)+B(px(shared)-84,124,168,74,"Pending",{k:'orange',size:21})+
@@ -168,8 +168,8 @@ scene({
 scene({
   cont: true, id: "resume", act: 3, title: "A grows without moving its earlier tokens",
   steps: [
-    "Take block 4 off the free list and append it to the table for A. Token 9 occupies its first slot.",
-    "A now uses blocks 2, 5 and 4 in that order. Paging put the gaps to work without moving any of the earlier tokens."
+    "So block 4 comes off the free list and goes at the end of A's table, and token 9 takes its first slot.",
+    "A now runs on blocks 2, 5 and 4, in that order. Paging let it use the gaps wherever they were, without moving any of its earlier tokens."
   ],
   svg() {
     let s=pool(capacity)+empty(shared)+mid(600,511,"Free list"+'     [  ]',{s:0,x:1,col:'ink2',d:.8})+G(filled(shared,[next]),rise(0,.8));

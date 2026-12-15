@@ -12,8 +12,8 @@ TITLE="A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="200 GB/s is 40% of the rated peak; whether that is good depends on what a copy reaches on the same GPU, on whether the kernel is memory-bound, and on the bytes it keeps in flight. A narrated, animated story."'),
- ('content="ONE SENTENCE: what the talk shows."','content="How to judge a kernel’s effective bandwidth: against a measured copy, only when memory-bound, and with the gap pointing to bytes moved, fixed costs or bytes in flight."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="200 GB/s is 40% of the rated peak. Whether that’s good depends on what a copy reaches on the same GPU, whether the kernel is memory-bound, and how many bytes it keeps in flight. A narrated, animated story."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="To judge a kernel’s bandwidth, compare it with a copy measured on the same GPU, but only when memory is the limit, and then let the gap show you where to look."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

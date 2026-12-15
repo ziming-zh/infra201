@@ -9,12 +9,12 @@ s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
 s=s.replace('<footer class="foot">', '<footer class="foot">\n      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">Try the experiment →</a>', 1)
-TITLE="When does graph replay pay for changing input lengths?"
+TITLE="When does graph replay pay off for inputs of different lengths?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Replay three lengths in a loop to compare padding, one graph per shape and eager execution, including setup time and memory."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Replay three lengths in a loop to compare padding, one graph per shape and eager execution, including setup time and memory."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="With three input lengths arriving round after round, see when one padded graph or one graph per length beats eager execution, once setup time and memory are counted."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="With three input lengths arriving round after round, see when one padded graph or one graph per length beats eager execution, once setup time and memory are counted."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 13, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

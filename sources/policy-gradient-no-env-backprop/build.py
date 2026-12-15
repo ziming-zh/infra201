@@ -12,7 +12,7 @@ TITLE="If the reward comes only at the end, must the gradient flow back through 
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="An agent is rewarded only when its task is done. Policy-gradient training never differentiates the shell or the tests: it weights each saved action\'s log-probability by the reward. A narrated, animated story."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="An agent is rewarded only when its task is done, yet policy-gradient training never differentiates the shell or the tests. It weights each saved action\'s log-probability by the reward instead. A narrated, animated story."'),
  ('content="ONE SENTENCE: what the talk shows."','content="Why policy-gradient training of an agent never backpropagates through its environment, even when the reward comes only at the end."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),

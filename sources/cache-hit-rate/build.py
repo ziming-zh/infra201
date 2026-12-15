@@ -12,8 +12,8 @@ TITLE="Can this kernel's cache hit rate still go up?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A cache hit rate can rise only as far as the measured DRAM traffic is above the compulsory floor; find what makes the gap, and check the kernel is memory-bound. A narrated, animated story."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Whether a kernel’s cache hit rate can still go up: compare measured DRAM traffic with the compulsory floor, and find what makes the gap."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A cache hit rate can rise only as far as the measured DRAM traffic sits above the compulsory floor. Find what makes the gap, and check that the kernel is memory-bound at all. A narrated, animated story."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="Whether a kernel’s cache hit rate can still go up depends on how far its measured DRAM traffic sits above the floor, and on what makes the gap."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

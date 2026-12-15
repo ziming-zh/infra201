@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>How can two rollouts from the same policy have different version lags? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="A tool call keeps one rollout waiting while the trainer advances, so the same sampling version yields different lags at selection.">
+<meta name="description" content="One rollout waits for a tool while the trainer keeps updating, so two rollouts sampled with the same policy version lag differently when the trainer picks them.">
 <meta property="og:title" content="How can two rollouts from the same policy have different version lags?">
-<meta property="og:description" content="A tool call keeps one rollout waiting while the trainer advances, so the same sampling version yields different lags at selection.">
+<meta property="og:description" content="One rollout waits for a tool while the trainer keeps updating, so two rollouts sampled with the same policy version lag differently when the trainer picks them.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -388,7 +388,75 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -661,8 +729,8 @@ scene({
 scene({
   id: "pin", act: 0, title: "Both rollouts keep the same sampling policy",
   steps: [
-    "Rollouts take different amounts of time, and the trainer waits for none of them. Follow two, from an agent with only two actions: answer directly or call a tool. The trainer's policy, now v7, gives each action a probability.",
-    "Rollouts A and B each copy v7 at the start and keep it to the end, however far the trainer moves on."
+    "Rollouts finish at different times, and the trainer doesn't wait for any of them. To see what that does, follow two rollouts from an agent with only two actions, answering directly or calling a tool. The trainer's current policy is v7, and it gives each action a probability.",
+    "Rollouts A and B each take a copy of v7 when they start, and they keep sampling with it to the end, however far the trainer moves on."
   ],
   svg() {
     let s = mid(116,121,"Trainer",{s:0}) + version(sampleV,{s:0,fx:"pop"});
@@ -681,8 +749,8 @@ scene({
 scene({
   cont: true, id: "fork", act: 0, title: "A finishes while B waits for a tool",
   steps: [
-    "Even with the same policy, the actions can differ. A answers directly. B calls a tool.",
-    "While B waits, the trainer updates the policy on other data. The trainer now has v8."
+    "Even with the same policy, the two can sample different actions. A answers directly, while B calls a tool.",
+    "While B waits for the result, the trainer updates on other data and reaches v8."
   ],
   svg() {
     let s=board();
@@ -696,9 +764,9 @@ scene({
 scene({
   cont: true, id: "select", act: 0, title: "The trainer selects the rollouts at different versions",
   steps: [
-    "At v8 the trainer picks A for review. Record that version now, even if we check the log later.",
-    "B is still waiting when the trainer reaches v9.",
-    "The tool returns. B finishes with its pinned v7 policy, and the trainer selects B at v9."
+    "At v8 the trainer picks A and gets ready to check whether it can learn from it. The version at that moment goes into the log, because a later check needs it.",
+    "Meanwhile the trainer moves on again and reaches v9, and B is still waiting.",
+    "Then the tool returns. B finishes with the v7 policy it pinned at the start, and the trainer selects it at v9."
   ],
   svg() {
     return board()+advance(0)+eventAt(runs[0],630,"Ready","green",{x:0})+
@@ -709,9 +777,9 @@ scene({
 scene({
   cont: true, id: "lag", act: 1, title: "Version lag is the gap at selection",
   steps: [
-    "For each selection, subtract the sampling version from the trainer version. We call the difference version lag.",
+    "For each selection, take the trainer's version at that moment and subtract the version the rollout sampled with. The difference is called the version lag.",
     "For A, 8 minus 7 gives a lag of 1.",
-    "For B, 9 minus 7 gives a lag of 2. Waiting matters here because the trainer advanced."
+    "For B, 9 minus 7 gives a lag of 2. Its wait added to the lag only because the trainer kept updating in the meantime."
   ],
   svg() {
     let s=G(board()+advance(0)+advance(1)+picked(0)+picked(1),{x:1,m:0,my:54,md:0.3});
@@ -724,8 +792,8 @@ scene({
 scene({
   cont: true, id: "limit", act: 1, title: "A limit of one admits only A",
   steps: [
-    "Suppose we allow a lag of at most 1. A is exactly at the limit, so it passes.",
-    "B is over the limit. This check rejects it."
+    "Now say you allow a lag of at most 1. A sits right at the limit, so it passes.",
+    "B is over the limit, so this check rejects it."
   ],
   svg() {
     let s=G(lagLabel(),{x:0})+gate(limits[0],{s:0,d:0.4,fx:"pop"});
@@ -742,8 +810,8 @@ scene({
 scene({
   cont: true, id: "replay", act: 1, title: "The same selections pass a wider limit",
   steps: [
-    "Keep the same selection records. Raise the limit to 2.",
-    "B now passes alongside A. We changed the rule without changing either rollout."
+    "Keep the same selection records and raise the limit to 2.",
+    "Now B passes as well as A, and neither rollout changed. Only the rule did."
   ],
   svg() {
     let s=reduced()+gate(limits[0],{x:0})+gate(limits[1],{s:0,d:0.45,fx:"pop"});
@@ -761,36 +829,36 @@ scene({
 scene({
   cont: true, id: "distance", act: 1, title: "A version gap leaves the probability change unknown",
   steps: [
-    "B passed. Now take the prompt where it called the tool. How likely was that action under v7? How likely under v9?",
-    "A version number tells us neither probability. Even a single update can change them by a little or a lot.",
-    "Whether the algorithm can learn from B depends on its requirements for data sampled by an older policy."
+    "B passed. Now go back to the prompt where B called the tool. How likely was that call under v7, and how likely is it under v9?",
+    "The version numbers can't tell you either probability, because a single update can move them a little or a lot.",
+    "So whether the trainer can learn from B depends on what its algorithm requires of data that an older policy sampled."
   ],
   svg() {
     let s=G(gate(limits[1])+reduced()+runs.map(r=>AR(481,r.y,848,r.y,{col:"green",sw:4})+status(r,limits[1])).join(''),{m:0,md:0.3,mx:-363,my:0,ms:0.33});
     s+=mid(240,176,"Version check",{s:0,d:1.1});
-    s+=mid(814,103,"Tool call probability",{s:0,d:1.1,size:30})+mid(814,148,"Same prompt",{s:0,d:1.3,col:"ink2"});
+    s+=mid(814,103,"Chance of a tool call",{s:0,d:1.1,size:30})+mid(814,148,"Same prompt",{s:0,d:1.3,col:"ink2"});
     [sampleV,runs[1].picked].forEach((n,i)=>{
       const x=671+i*284;
       s+=B(x-115,194,230,134,v(n),{sub:"?",size:30,ss:45,k:"blue",s:0,d:1.4+i*0.4,fx:"rise"});
     });
     s+=mid(814,273,"→",{size:34,s:0,d:1.8})+mid(814,395,"Change in probability"+"  ?",{s:1,fx:"pop",col:"orange-ink"});
-    return s+B(505,454,620,76,"Algorithm requirements"+"  ?",{k:"amber",s:2,fx:"rise",size:27});
+    return s+B(505,454,620,76,"What the algorithm requires"+"  ?",{k:"amber",s:2,fx:"rise",size:27});
   }
 });
 
 scene({
   id: "takeaways", act: 2, title: "The trainer moved ahead while B waited",
   steps: [
-    "The rollouts have different lags because the trainer moved ahead between selections. Both still sampled from v7.",
-    "With a limit of 1 only A passes. At 2 both pass.",
-    "Passing only says the gap is allowed; whether the algorithm can learn from B is a separate check. B lags more for one reason: the trainer selected it later."
+    "So the two rollouts lag differently because the trainer moved ahead between the two selections, even though both of them sampled with v7.",
+    "With a limit of 1 only A passes, and with a limit of 2 both do.",
+    "Passing only means the gap is allowed, and whether the algorithm can learn from B is a separate check. And B lags more for one reason only. The trainer picked it later."
   ],
   svg() {
     let s="";
     const rows=[
       ["Different selection times","Same sampling version"+"  ·  "+v(sampleV)],
       ["Apply the chosen limit",limits.map(n=>bound(n)+" → "+passList(n)).join("       ")],
-      ["Check the learning rule","Version counts alone cannot show how action probabilities changed."]
+      ["Check the learning rule","Version numbers can't show how far the action probabilities moved."]
     ];
     rows.forEach(([title,sub],i)=>{
       const y=115+i*164;
@@ -860,7 +928,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Samplers generate rollouts with a fixed policy version, while the trainer keeps updating and picks finished rollouts to learn from.", "Each rollout is checked for how many versions it lags. Why can two rollouts from one version lag differently?"],
+  steps: ["Samplers generate rollouts with a fixed policy version, while the trainer keeps updating and picking finished ones.", "The trainer checks how far behind each rollout is. So why can two rollouts from one version lag differently?"],
   svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -868,8 +936,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Version lag counts how far the trainer moved before picking a rollout, not which policy sampled it."],
-  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "take", ["Version lag counts how far the trainer moved before", "picking a rollout, not which policy sampled it."], "TAKEAWAY"); }
+  steps: ["Measure lag when the trainer picks a rollout, because a slow tool call can age it after sampling."],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "take", ["Measure lag when the trainer picks a rollout,", "because a slow tool call can age it after sampling."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

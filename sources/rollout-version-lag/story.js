@@ -84,8 +84,8 @@ scene({
 scene({
   id: "pin", act: 0, title: "Both rollouts keep the same sampling policy",
   steps: [
-    "Rollouts take different amounts of time, and the trainer waits for none of them. Follow two, from an agent with only two actions: answer directly or call a tool. The trainer's policy, now v7, gives each action a probability.",
-    "Rollouts A and B each copy v7 at the start and keep it to the end, however far the trainer moves on."
+    "Rollouts finish at different times, and the trainer doesn't wait for any of them. To see what that does, follow two rollouts from an agent with only two actions, answering directly or calling a tool. The trainer's current policy is v7, and it gives each action a probability.",
+    "Rollouts A and B each take a copy of v7 when they start, and they keep sampling with it to the end, however far the trainer moves on."
   ],
   svg() {
     let s = mid(116,121,"Trainer",{s:0}) + version(sampleV,{s:0,fx:"pop"});
@@ -104,8 +104,8 @@ scene({
 scene({
   cont: true, id: "fork", act: 0, title: "A finishes while B waits for a tool",
   steps: [
-    "Even with the same policy, the actions can differ. A answers directly. B calls a tool.",
-    "While B waits, the trainer updates the policy on other data. The trainer now has v8."
+    "Even with the same policy, the two can sample different actions. A answers directly, while B calls a tool.",
+    "While B waits for the result, the trainer updates on other data and reaches v8."
   ],
   svg() {
     let s=board();
@@ -119,9 +119,9 @@ scene({
 scene({
   cont: true, id: "select", act: 0, title: "The trainer selects the rollouts at different versions",
   steps: [
-    "At v8 the trainer picks A for review. Record that version now, even if we check the log later.",
-    "B is still waiting when the trainer reaches v9.",
-    "The tool returns. B finishes with its pinned v7 policy, and the trainer selects B at v9."
+    "At v8 the trainer picks A and gets ready to check whether it can learn from it. The version at that moment goes into the log, because a later check needs it.",
+    "Meanwhile the trainer moves on again and reaches v9, and B is still waiting.",
+    "Then the tool returns. B finishes with the v7 policy it pinned at the start, and the trainer selects it at v9."
   ],
   svg() {
     return board()+advance(0)+eventAt(runs[0],630,"Ready","green",{x:0})+
@@ -132,9 +132,9 @@ scene({
 scene({
   cont: true, id: "lag", act: 1, title: "Version lag is the gap at selection",
   steps: [
-    "For each selection, subtract the sampling version from the trainer version. We call the difference version lag.",
+    "For each selection, take the trainer's version at that moment and subtract the version the rollout sampled with. The difference is called the version lag.",
     "For A, 8 minus 7 gives a lag of 1.",
-    "For B, 9 minus 7 gives a lag of 2. Waiting matters here because the trainer advanced."
+    "For B, 9 minus 7 gives a lag of 2. Its wait added to the lag only because the trainer kept updating in the meantime."
   ],
   svg() {
     let s=G(board()+advance(0)+advance(1)+picked(0)+picked(1),{x:1,m:0,my:54,md:0.3});
@@ -147,8 +147,8 @@ scene({
 scene({
   cont: true, id: "limit", act: 1, title: "A limit of one admits only A",
   steps: [
-    "Suppose we allow a lag of at most 1. A is exactly at the limit, so it passes.",
-    "B is over the limit. This check rejects it."
+    "Now say you allow a lag of at most 1. A sits right at the limit, so it passes.",
+    "B is over the limit, so this check rejects it."
   ],
   svg() {
     let s=G(lagLabel(),{x:0})+gate(limits[0],{s:0,d:0.4,fx:"pop"});
@@ -165,8 +165,8 @@ scene({
 scene({
   cont: true, id: "replay", act: 1, title: "The same selections pass a wider limit",
   steps: [
-    "Keep the same selection records. Raise the limit to 2.",
-    "B now passes alongside A. We changed the rule without changing either rollout."
+    "Keep the same selection records and raise the limit to 2.",
+    "Now B passes as well as A, and neither rollout changed. Only the rule did."
   ],
   svg() {
     let s=reduced()+gate(limits[0],{x:0})+gate(limits[1],{s:0,d:0.45,fx:"pop"});
@@ -184,36 +184,36 @@ scene({
 scene({
   cont: true, id: "distance", act: 1, title: "A version gap leaves the probability change unknown",
   steps: [
-    "B passed. Now take the prompt where it called the tool. How likely was that action under v7? How likely under v9?",
-    "A version number tells us neither probability. Even a single update can change them by a little or a lot.",
-    "Whether the algorithm can learn from B depends on its requirements for data sampled by an older policy."
+    "B passed. Now go back to the prompt where B called the tool. How likely was that call under v7, and how likely is it under v9?",
+    "The version numbers can't tell you either probability, because a single update can move them a little or a lot.",
+    "So whether the trainer can learn from B depends on what its algorithm requires of data that an older policy sampled."
   ],
   svg() {
     let s=G(gate(limits[1])+reduced()+runs.map(r=>AR(481,r.y,848,r.y,{col:"green",sw:4})+status(r,limits[1])).join(''),{m:0,md:0.3,mx:-363,my:0,ms:0.33});
     s+=mid(240,176,"Version check",{s:0,d:1.1});
-    s+=mid(814,103,"Tool call probability",{s:0,d:1.1,size:30})+mid(814,148,"Same prompt",{s:0,d:1.3,col:"ink2"});
+    s+=mid(814,103,"Chance of a tool call",{s:0,d:1.1,size:30})+mid(814,148,"Same prompt",{s:0,d:1.3,col:"ink2"});
     [sampleV,runs[1].picked].forEach((n,i)=>{
       const x=671+i*284;
       s+=B(x-115,194,230,134,v(n),{sub:"?",size:30,ss:45,k:"blue",s:0,d:1.4+i*0.4,fx:"rise"});
     });
     s+=mid(814,273,"→",{size:34,s:0,d:1.8})+mid(814,395,"Change in probability"+"  ?",{s:1,fx:"pop",col:"orange-ink"});
-    return s+B(505,454,620,76,"Algorithm requirements"+"  ?",{k:"amber",s:2,fx:"rise",size:27});
+    return s+B(505,454,620,76,"What the algorithm requires"+"  ?",{k:"amber",s:2,fx:"rise",size:27});
   }
 });
 
 scene({
   id: "takeaways", act: 2, title: "The trainer moved ahead while B waited",
   steps: [
-    "The rollouts have different lags because the trainer moved ahead between selections. Both still sampled from v7.",
-    "With a limit of 1 only A passes. At 2 both pass.",
-    "Passing only says the gap is allowed; whether the algorithm can learn from B is a separate check. B lags more for one reason: the trainer selected it later."
+    "So the two rollouts lag differently because the trainer moved ahead between the two selections, even though both of them sampled with v7.",
+    "With a limit of 1 only A passes, and with a limit of 2 both do.",
+    "Passing only means the gap is allowed, and whether the algorithm can learn from B is a separate check. And B lags more for one reason only. The trainer picked it later."
   ],
   svg() {
     let s="";
     const rows=[
       ["Different selection times","Same sampling version"+"  ·  "+v(sampleV)],
       ["Apply the chosen limit",limits.map(n=>bound(n)+" → "+passList(n)).join("       ")],
-      ["Check the learning rule","Version counts alone cannot show how action probabilities changed."]
+      ["Check the learning rule","Version numbers can't show how far the action probabilities moved."]
     ];
     rows.forEach(([title,sub],i)=>{
       const y=115+i*164;

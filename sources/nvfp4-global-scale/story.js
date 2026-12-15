@@ -67,7 +67,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 200, ["Can the batch change", "how NVFP4 quantizes", "a request?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · quantization", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -79,8 +79,8 @@ scene({
 scene({
   id: "fp4", act: 0, title: "Four bits hold only eight magnitudes",
   steps: [
-    "Each activation of a request is stored as a four-bit floating-point number: one sign bit, two exponent bits and one mantissa bit.",
-    "That leaves only eight magnitudes: zero, a half, one, one and a half, two, three, four and six. They thin out fast. There is nothing at all between four and six."
+    "To see how they could, start with a single value. Each activation of a request is stored as a four-bit floating-point number, with one sign bit, two exponent bits and one mantissa bit.",
+    "That leaves room for only eight magnitudes, zero, a half, one, one and a half, two, three, four and six. They thin out fast as they grow, and there's nothing at all between four and six."
   ],
   svg() {
     let s = "";
@@ -101,11 +101,11 @@ scene({
 
 /* 2 · fit a row onto the grid */
 scene({
-  cont: true, id: "scale", act: 0, title: "Divide by a scale so the largest value lands on six",
+  cont: true, id: "scale", act: 0, title: "A scale puts the largest value on six",
   steps: [
-    "Every value has to be fitted onto this grid of eight points. Here is a row of request A's activations, and the largest one is five.",
-    "To use the whole grid, the row is divided by a scale, chosen so that the largest value lands exactly on six. Here the scale is five sixths.",
-    "Each value then snaps to the nearest grid point. What gets stored is that grid point plus the scale, and reading a value back multiplies the scale in again."
+    "Every value has to be fitted onto this grid of eight points. Here's a row of request A's activations, and the largest of them is five.",
+    "To use the whole grid, the row is divided by a scale, chosen so that the largest value lands exactly on six. Here that scale is five sixths.",
+    "Each value then snaps to the nearest grid point. What gets stored is that grid point plus the scale, and reading a value back multiplies by the scale again."
   ],
   svg() {
     let s = gridLine();
@@ -115,7 +115,7 @@ scene({
       s += circ(px6(v), 200, 11, { col: "amber", s: 0, d: 0.5 + k * 0.08, fx: "pop", m: 1, mx: px6(v / SCALE) - px6(v), my: 130, md: k * 0.06 });
     });
     s += T(px6(5), 160, "largest = 5", { size: 19, a: "middle", col: "ink2", s: 0, x: 1, d: 1.1 });
-    s += T(600, 250, "÷ scale 5/6: the largest lands on 6", { size: 21, a: "middle", col: "blue-ink", s: 1, d: 0.9 });
+    s += T(600, 250, "÷ scale 5/6, so the largest lands on 6", { size: 21, a: "middle", col: "blue-ink", s: 1, d: 0.9 });
     AV.forEach((v, k) => { s += ring(px6(q4(v / SCALE)), 380, 19, { s: 2, d: 0.2 + k * 0.08, fx: "draw" }); });
     s += T(600, 500, "stored: the grid point, plus the scale", { size: 21, a: "middle", col: "ink2", s: 2, d: 0.9 });
     return s;
@@ -126,8 +126,8 @@ scene({
 scene({
   cont: true, id: "block", act: 0, title: "Every sixteen values share one scale",
   steps: [
-    "That was a few values sharing one scale. A real row has thousands, and if they all shared one, a single large value would push every small value in the row down to zero.",
-    "So NVFP4 gives every block of sixteen neighbouring values its own scale. A large value then only coarsens its own block."
+    "So far a few values shared one scale. A real row has thousands, though, and if they all shared one, a single large value would push every small value in the row down to zero.",
+    "So NVFP4 gives every block of sixteen neighbouring values its own scale, and a large value only coarsens its own block."
   ],
   svg() {
     let s = G(gridLine() + landed(), { m: 0, md: 0.5, mx: -410, my: -300, ms: 0.3 });
@@ -146,8 +146,8 @@ scene({
 scene({
   cont: true, id: "e4m3", act: 0, title: "The block scale itself is rounded to FP8",
   steps: [
-    "Each of these block scales has to be stored too, and it gets eight bits: FP8 in the E4M3 format, with four exponent bits and three mantissa bits.",
-    "Three mantissa bits give eight choices in each power-of-two range. Between four and eight, a scale can only be four, four and a half, five, and so on up to seven and a half. So the block scale gets rounded too."
+    "Each of these block scales has to be stored too, and it gets eight bits, as an FP8 number in the E4M3 format, with four exponent bits and three mantissa bits.",
+    "Three mantissa bits give eight choices between one power of two and the next. So between four and eight, a scale can only be four, four and a half, five and so on up to seven and a half, which means the block scale gets rounded too."
   ],
   svg() {
     let s = bars({ x: 1 }) + blockScales({ x: 1 });
@@ -164,9 +164,9 @@ scene({
 scene({
   cont: true, id: "global", act: 0, title: "One FP32 scale per tensor covers the range",
   steps: [
-    "Eight bits also cap the range. The largest FP8 value is four hundred and forty-eight, and some tensors need block scales far smaller or larger than FP8 can hold.",
-    "So NVFP4 adds a second level: one FP32 scale, g, for the whole tensor. Each block stores its scale divided by g, so a value reads back as the grid value, times the FP8 block scale, times g. A common choice is g equals the tensor's largest value over six times four hundred and forty-eight.",
-    "For weights, the tensor never changes, so g is a constant. For activations, g has to be computed for whatever tensor is being quantized right now. That is where the batch comes in."
+    "Eight bits also limit the range. The largest FP8 value is four hundred and forty-eight, and some tensors need block scales far smaller or far larger than FP8 can hold.",
+    "So NVFP4 adds a second level, one FP32 scale, g, for the whole tensor. Each block stores its scale divided by g, so a value reads back as the grid value, times the FP8 block scale, times g. A common choice is to set g to the tensor's largest value over six times four hundred and forty-eight.",
+    "For weights, the tensor never changes, so g is a constant. For activations, unless g was calibrated ahead of time, it's computed for whatever tensor is being quantized right now, and that's where the batch comes in."
   ],
   svg() {
     let s = fp8Bits(110) + fp8Axis({ x: 1 });
@@ -189,9 +189,9 @@ scene({
 scene({
   cont: true, id: "batch", act: 1, title: "For activations, the tensor is the whole batch",
   steps: [
-    "So what is that activation tensor? It holds every token in the batch, not just yours. Request A is small: its largest value is five.",
-    "Now batch A with request B, which has one value of three hundred. Both requests now sit in one tensor.",
-    "If g is computed from this tensor, A no longer decides its own g. Alone, g is about 0.0019. Next to B, it is about 0.11, sixty times larger."
+    "That activation tensor holds every token in the batch, yours and everyone else's. Request A is small, and its largest value is five.",
+    "Now put A in a batch with request B, which has one value of three hundred, and both requests sit in one tensor.",
+    "If g is computed from this tensor, A no longer decides its own g. Alone, g is about 0.0019, but next to B it's about 0.11, sixty times larger."
   ],
   svg() {
     let s = B(640, 440, 400, 80, "activations: g computed live", { k: "amber", size: 22, m: 0, md: 0.5, mx: -240, my: -410 });
@@ -210,9 +210,9 @@ scene({
 scene({
   cont: true, id: "snap", act: 1, title: "A's block scale rounds to a different FP8 value",
   steps: [
-    "Follow these two values of g into one of A's blocks. Its ideal scale is five sixths. Alone, the scale divided by g is exactly four hundred and forty-eight, which FP8 stores exactly.",
-    "Next to B, the same scale divided by the larger g is about seven point four seven. That is not an FP8 value, so it rounds to seven and a half.",
-    "So A's real scale moves from 0.8333 to 0.8371. A's own data did not change at all. Only its neighbour did."
+    "Follow these two values of g into one of A's blocks, whose ideal scale is five sixths. Alone, that scale divided by g is exactly four hundred and forty-eight, which FP8 stores exactly.",
+    "Next to B, the same scale divided by the larger g is about seven point four seven. That isn't an FP8 value, so it rounds to seven and a half.",
+    "So A's real scale moves from 0.8333 to 0.8371, even though A's own data didn't change at all. Only its neighbour did."
   ],
   svg() {
     let s = gBox(200, 420, "alone", G1.toFixed(4), "card", { m: 0, md: 0.4, my: -390 });
@@ -235,9 +235,9 @@ scene({
 scene({
   cont: true, id: "flip", act: 1, title: "One value crosses the midpoint",
   steps: [
-    "Now quantize one of A's values, 2.0875, with each of these two scales. Alone, dividing gives 2.505: just above the midpoint between two and three, so it stores the code for three.",
-    "Next to B, dividing gives 2.494: just below the midpoint. So it stores the code for two.",
-    "Same request, same value, different four bits. Read back, it is 2.5 alone and 1.67 in the batch, and every other value in that block reads back a little differently too."
+    "Now quantize one of A's values, 2.0875, with each of these two scales. Alone, dividing gives 2.505, just above the midpoint between two and three, so it stores the code for three.",
+    "Next to B, dividing gives 2.494, just below the midpoint, so it stores the code for two.",
+    "One value from the same request now gets two different four-bit codes. Read back, it's 2.5 alone and 1.67 in the batch, and every other value in that block reads back a little differently too."
   ],
   svg() {
     let s = scaleBox(200, 440, "real scale, alone", S1.toFixed(4), "card", { m: 0, md: 0.4, my: -410 });
@@ -263,16 +263,16 @@ scene({
 scene({
   id: "takeaways", act: 2, title: "Yes, when the activation scale comes from the batch",
   steps: [
-    "So, back to the question: yes. When the activation scale is computed from the whole batch, a request's quantized bits depend on its neighbours.",
-    "To prevent it, keep activation scales independent of the batch: use a calibrated constant, or compute the scale per token.",
-    "Weights are not affected, because their scale is a constant. And MXFP4 has no per-tensor scale at all: its block scales only look at the block's own values."
+    "So can the batch change how NVFP4 quantizes a request? Yes, whenever the activation scale is computed from the whole batch, because then a request's quantized bits depend on its neighbours.",
+    "To prevent that, keep activation scales independent of the batch, either with a constant calibrated ahead of time or with a scale computed for each token.",
+    "Weights aren't affected, because their scale is a constant. And MXFP4 has no per-tensor scale at all, so its block scales only ever look at the block's own values."
   ],
   svg() {
     let s = "";
     [
       ["Yes, if the activation scale comes from the batch.", "A request's bits then depend on its neighbours.", "orange"],
       ["Keep activation scales batch-independent.", "A calibrated constant, or one scale per token.", "green"],
-      ["Weights and MXFP4 don't have this problem.", "Constant scales; no per-tensor scale in MXFP4.", "blue"]
+      ["Weights and MXFP4 don't have this problem.", "Weights keep a constant scale, and MXFP4 has no tensor scale.", "blue"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });

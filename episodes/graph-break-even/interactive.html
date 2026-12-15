@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>When does graph replay pay for changing input lengths? · Infra 201</title>
+<title>When does graph replay pay off for inputs of different lengths? · Infra 201</title>
 <style>
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
@@ -81,11 +81,79 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body><nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
 <main>
-<div class="head"><div><div class="kicker">EXPERIMENT　 /　Simulated case</div><h1>When does graph replay pay for changing input lengths?</h1></div></div>
+<div class="head"><div><div class="kicker">EXPERIMENT　 /　Simulated case</div><h1>When does graph replay pay off for inputs of different lengths?</h1></div></div>
 <p id="intro"></p>
 <section>
 <form><div id="controls"></div><button type="reset">↺　Reset example</button></form>
@@ -113,11 +181,11 @@ const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c]
 const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
 const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
 const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='Each round processes three batches of lengths 64, 96 and 128. Eager execution costs 4 + length ÷ 32 ms per batch. Replay costs 2 + length ÷ 32 ms. A shared graph pads every batch to 128.';
+$('intro').textContent='Should you run eagerly, capture one padded graph, or capture one graph per length? Each round runs three batches, of 64, 96 and 128 tokens. Run eagerly, a batch costs 4 ms plus 1 ms for every 32 tokens. Replayed, it costs 2 ms plus the same, and the shared graph pads every batch to 128. Change the number of rounds, the memory you can spare and the compile time to see which plan finishes first.';
 slider('rounds','Rounds · 3 batches each',1,30,15);
 slider('memory','Extra memory available',0,384,192,' MiB',16);
-slider('setup','Compile per graph',0,18,6,' ms');
-check('valid','Numerical, masking and RNG checks pass',true);
+slider('setup','Compile time per graph',0,18,6,' ms');
+check('valid','Outputs, masks and random state check out',true);
 function run(){
  const n=read('rounds'),mem=read('memory'),setup=read('setup')+9+3,pass=read('valid');
  const options=[['Eager',21*n,0],['Padded',setup+18*n,128],['Per shape',3*setup+15*n,288]];
@@ -125,11 +193,11 @@ function run(){
  const scale=Math.max(...options.map(o=>o[1]));
  status(best+' ms',winners.map(o=>o[0]).join(' = '),true);
  let fig=options.map(o=>{
-   const why=valid.includes(o)?o[2]+' MiB':pass?'Over budget':'Check failed';
+   const why=valid.includes(o)?o[2]+' MiB':pass?'Over the memory budget':'Check failed';
    return bar(o[0]+' · '+why,o[1]+' ms',[[o[1],'',!valid.includes(o)?'orange':winners.includes(o)?'green':'blue'],[scale-o[1],'','']]);
  }).join('');
  show(fig+cap('Setup per graph = compile + 9 ms warm-up + 3 ms capture'),
- 'Each graph costs '+setup+' ms. First round strictly faster than eager, if eligible · padded '+(Math.floor(setup/3)+1)+' / per shape '+(Math.floor(3*setup/6)+1)+'. A tie saves no time.');
+ 'Preparing each graph takes '+setup+' ms. Round in which each plan first beats eager, if it passes the checks · padded '+(Math.floor(setup/3)+1)+' / per shape '+(Math.floor(3*setup/6)+1)+'. A round that only ties saves no time.');
 }
 
 function draw(){

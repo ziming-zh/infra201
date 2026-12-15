@@ -1,4 +1,4 @@
-$('intro').textContent='[[Pack the two sequences 0 0 → 1 and 1 0 → 1. Each has two prompt tokens and one answer. Keep their boundaries separate. For both sequences the next-token labels are 0 then 1. Every position uses two logits, 0 and w.|把两条序列 0 0 → 1 和 1 0 → 1 拼进同一批。前两个 token 是提问，最后一个是答案。两条序列各自对齐，下一词标签都是先 0 后 1。各位置共用一组 logits，取值为 0 和 w。]]';
+$('intro').textContent='[[If a new fine-tuning loop reports the same loss as the reference, does its update match too? Two sequences, 0 0 → 1 and 1 0 → 1, share one packed batch, each with two prompt tokens and one answer, and in both the labels for the next token are 0 and then 1. The model gives every position two logits, 0 and w. Choose which labels the new loop scores, set the starting bias w and the learning rate, and compare its loss, gradient and next weight with a reference that scores only the answers.|把两条序列 0 0 → 1 和 1 0 → 1 拼进同一批。前两个 token 是提问，最后一个是答案。两条序列各自对齐，下一词标签都是先 0 后 1。各位置共用一组 logits，取值为 0 和 w。]]';
 pick('mask','[[Mask in the new implementation|新实现的掩码]]',['[[One token early|提前一个位置]]','[[Answer only|只计答案]]','[[All valid labels|所有有效标签]]']);
 slider('bias','[[Initial bias w|初始偏置 w]]',-2,2,0,'',0.1);
 slider('rate','[[SGD learning rate|SGD 学习率]]',0.05,1,0.2,'',0.05);
@@ -14,11 +14,11 @@ function run(){
  const fmt=n=>(Math.abs(n)<.00000001?0:n).toFixed(3);
  const stripe=(label,z)=>cap(label)+grid(4,y.map((v,i)=>[(i<2?'A':'B')+' · '+v+'<small>'+(z[i]?'[[score|计入]]':'[[skip|跳过]]')+'</small>',z[i]?'blue':'']));
  status('w′ = '+fmt(b.next),match?'[[Update matches|更新一致]]':'[[Update differs|更新不同]]',match);
- show(stripe('[[Reference · answer targets|参考实现 · 只计答案]]',ref)+stripe('[[New implementation · targets|新实现 · 实际计入的位置]]',m)+
+ show(stripe('[[Reference · scores the answers|参考实现 · 只计答案]]',ref)+stripe('[[New implementation · scored labels|新实现 · 实际计入的位置]]',m)+
  cap('[[Reference → new implementation|参考实现 → 新实现]]')+
  steps([['[[Mean loss|平均 loss]]',fmt(a.loss)+' → '+fmt(b.loss),Math.abs(a.loss-b.loss)<1e-9?'blue':'orange'],
  ['[[Gradient|梯度]]',fmt(a.g)+' → '+fmt(b.g),match?'green':'orange'],
  ['w′',fmt(a.next)+' → '+fmt(b.next),match?'green':'orange'],
- ['[[Next P(1)|更新后 P(1)]]',fmt(a.prob)+' → '+fmt(b.prob),match?'green':'orange']]),
- 'P(1) = '+fmt(p)+'. [[Gradient = P(1) minus the mean of the selected labels. |梯度等于 P(1) 减去选中标签的均值。]]w′ = '+w+' − '+lr+' × ('+fmt(b.g)+'). '+(match?'[[Repeat on real packed inputs before scaling up.|扩大训练前，再用真实拼接规则复测。]]':'[[Compare the selected labels before interpreting a matching loss.|判断 loss 能否对齐前，先核对实际计入的标签。]]'));
+ ['[[P(1) after the step|更新后 P(1)]]',fmt(a.prob)+' → '+fmt(b.prob),match?'green':'orange']]),
+ 'P(1) = '+fmt(p)+'. [[The gradient is P(1) minus the mean of the scored labels. |梯度等于 P(1) 减去选中标签的均值。]]w′ = '+w+' − '+lr+' × ('+fmt(b.g)+'). '+(match?'[[The two loops agree on this toy batch, so repeat the check on real packed inputs before scaling up.|扩大训练前，再用真实拼接规则复测。]]':'[[A matching loss can't tell you which labels were scored, so compare those labels first.|判断 loss 能否对齐前，先核对实际计入的标签。]]'));
 }

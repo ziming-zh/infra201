@@ -9,12 +9,12 @@ s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
 s=s.replace('<footer class="foot">', '<footer class="foot">\n      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">Try the experiment →</a>', 1)
-TITLE="Moving a CUDA kernel to an Intel GPU: what do you check first?"
+TITLE="What do you check first when a CUDA kernel moves to an Intel GPU?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Moving one CUDA kernel to an Intel GPU: list the hardware facts it assumes (warp size, shared memory, async copy, Tensor Core tiles, occupancy, atomics), match a reference, then retune. A narrated, animated story."'),
- ('content="ONE SENTENCE: what the talk shows."','content="What to check first when a CUDA kernel moves to an Intel GPU: the hardware assumptions, then the numbers, then the tuning."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="When a CUDA kernel moves to an Intel GPU, check each hardware fact it takes for granted, match a reference, and only then retune. A narrated, animated story."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="When a CUDA kernel moves to an Intel GPU, check the hardware facts it assumes first, then its numbers, and tune it last."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

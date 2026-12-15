@@ -6,7 +6,7 @@ root=Path(__file__).resolve().parents[1]
 topics=list(json.loads((root/'episodes.json').read_text())['topics'])   # every chapter, in reading order
 catalog=json.loads((root/'episodes.json').read_text())
 by_slug={e['slug']:e for e in catalog['episodes']}
-rows=[c for key in topics for c in json.loads((root/'sources/topics'/f'{key}.json').read_text())['chapters'] if (root/'sources'/c['slug']/'experiment.js').exists()]
+rows=[c for key in topics for c in json.loads((root/'sources/topics'/f'{key}.json').read_text())['chapters'] if (root/'sources'/c['slug']/'experiment.js').exists() and not (root/'sources'/c['slug']/'lab.js').exists()]   # a lab.js is built by scripts/lab.py
 for i,c in enumerate(rows):
     slug=c['slug']
     e=by_slug[slug]

@@ -89,7 +89,7 @@ scene({
   ],
   svg() {
     return T(78, 216, ["Why roll back a model", "with a higher average score?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · evaluation and release  /  simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         '<path d="M104 474v24l20-12z" class="c-paper"/>', { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -98,9 +98,9 @@ scene({
 scene({
   id: "canary", act: 0, title: "Only a small share gets the new model",
   steps: [
-    "The model under release is an assistant that answers questions about documents. Version A answers every live request; each block stands for an equal share of traffic.",
-    "Route 5% to version B. That's a canary release. We can test the change while limiting how many users it reaches.",
-    "Before looking at scores, set two rules. The overall pass rate must hold, and long documents can lose at most 2 percentage points."
+    "The model being released is an assistant that answers questions about documents. Right now version A handles every live request, and each block in the bar is an equal share of that traffic.",
+    "Now send 5% of it to version B. That's called a canary release, and it means that if B has a problem, only a few users run into it.",
+    "Before any scores come in, decide what B has to meet. The overall pass rate mustn't drop, and on long documents it may lose at most 2 percentage points."
   ],
   svg() {
     return trafficHeader() + traffic(0, { s: 0, x: 1 }) + traffic(share, { s: 1, d: 0.25 }) +
@@ -116,8 +116,8 @@ scene({
 scene({
   cont: true, id: "sample", act: 0, title: "Test both versions on the same documents",
   steps: [
-    "The live split limits exposure. For a fair comparison, give both models a separate test set of 1000 questions, one per document.",
-    "There are 900 short documents and 100 long ones. Grade every answer against the same reference for that question."
+    "The canary only limits how many users see B. To compare the two versions fairly, give both the same separate test of 1000 questions, one for each document.",
+    "Of those documents, 900 are short and 100 are long, and every answer is graded against the same reference, whichever version wrote it."
   ],
   svg() {
     return trafficHeader() + traffic(share) + callout(600, 299, totalN + " paired questions", { s: 0, m: 1, my: -120, size: 32 }) +
@@ -128,11 +128,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "rates", act: 1, title: "The groups move in opposite directions",
+  cont: true, id: "rates", act: 1, title: "Short documents improve while long ones fall",
   steps: [
-    "On those short documents, A passes 90% of the questions. B passes 94%.",
-    "On long documents the pattern flips. A passes 80%, but B manages only 60%.",
-    "Count correct answers. B gains 36 on short documents and loses 20 on long documents, for a net gain of 16."
+    "On the short documents, B does better. A passes 90% of the questions, and B passes 94%.",
+    "On the long ones it goes the other way. A passes 80%, but B gets only 60% right.",
+    "Counted in correct answers, B gains 36 on short documents and loses 20 on long ones, so it ends up 16 answers ahead."
   ],
   svg() {
     return trafficHeader() + traffic(share) + mix({ x: 0, xd: 0.35 }) +
@@ -143,9 +143,9 @@ scene({
 scene({
   cont: true, id: "aggregate", act: 1, title: "The larger group dominates the average",
   steps: [
-    "Those 16 extra correct answers take the total from 890 to 906.",
-    "Divide each by 1000. The overall score rises from 89% to 90.6%, even as performance on long documents falls.",
-    "Short documents carry 9 times as much weight in this average. A small improvement there can outweigh a steep decline on long ones."
+    "Those 16 extra answers raise the total correct from 890 for A to 906 for B.",
+    "Out of 1000 questions, the overall score goes from 89% to 90.6%, even though long documents got much worse.",
+    "That's because there are 9 short documents for every long one, so a small gain on the short ones can outweigh a steep fall on the long ones."
   ],
   svg() {
     return trafficHeader() + traffic(share) + changes() +
@@ -159,9 +159,9 @@ scene({
 scene({
   cont: true, id: "pairs", act: 1, title: "Look at the questions where the answers changed",
   steps: [
-    "Look inside the smaller group. Of 100 long questions, 55 pass on both versions and 15 fail on both.",
-    "B fixes 5 answers but breaks 25 that A got right. These are the cases to investigate first.",
-    "These counts describe this test set. To estimate uncertainty, resample whole document pairs together, keeping both answers attached to each document."
+    "Now look inside the long documents, one question at a time. Of the 100, 55 are right on both versions and 15 are wrong on both.",
+    "The rest are where the versions disagree. B fixes 5 that A got wrong, but breaks 25 that A got right, and those are the ones to investigate first.",
+    "These counts describe only this test set. To see how far they could move, resample the documents with replacement, and keep both answers with each document, so every draw still compares A and B on the same question."
   ],
   svg() {
     let s = trafficHeader() + traffic(share);
@@ -195,11 +195,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "gate", act: 2, title: "The long-document score misses its release threshold",
+  cont: true, id: "gate", act: 2, title: "Long documents fall below their floor",
   steps: [
-    "Now apply the rules we set. At 90.6% overall, B clears the original 89% threshold.",
-    "Long documents started at 80%. Allowing a loss of 2 points puts the floor at 78%. B scores 60%.",
-    "Both conditions must hold. Stop the release and route requests back to A."
+    "Now go back to the two rules. Overall, B scores 90.6%, which clears A's 89%, so the first rule holds.",
+    "Long documents started at 80%, and allowing a loss of 2 points puts their floor at 78%. B scores 60%, far below it.",
+    "B had to pass both rules and it fails one, so the release stops and requests go back to A."
   ],
   svg() {
     return trafficHeader() + traffic(share) + checkRow(224, "All documents", allA, allB, allA, { s: 0, fx: "rise" }) +
@@ -209,11 +209,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "rollback", act: 2, title: "Verify the version each request actually reached",
+  cont: true, id: "rollback", act: 2, title: "Check which version each request reached",
   steps: [
-    "Set B's traffic share to zero and restore A's complete bundle, including its tokenizer and configuration.",
-    "Check the version recorded on new requests after the switch. If a replica still serves B, follow that route before declaring recovery.",
-    "After old requests drain, repeat the long questions on A and check the live error rate against its baseline."
+    "Set B's share of traffic to zero, and bring back all of version A, with its tokenizer and configuration as well as the model, because those were tested together.",
+    "A switch can miss a replica, so look at the version recorded on each new request. If any still reached B, follow that route before you call the rollback done.",
+    "Once the requests from before the switch have finished, run the long questions on A again, and check that the live error rate is back at A's usual level."
   ],
   svg() {
     let s = trafficHeader() + traffic(share, { x: 0, xd: 0.45 }) + decision({ x: 0 }) + traffic(0, { s: 0, d: 0.75 });
@@ -229,10 +229,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "A better average can conceal a serious regression",
+  id: "answer", act: 2, title: "A higher average can hide a falling group",
   steps: [
-    "The average rose because there were many more short documents. The regression on long ones was large enough to trigger a rollback.",
-    "Before the next release, name the groups you need to protect. Give each a threshold, and verify that you can switch back."
+    "So the average went up because the short documents, which outnumber long ones nine to one, got a little better, while the long documents fell far enough to force a rollback.",
+    "An average can't show you which users lost out. So before the next release, decide which groups you need to protect, give each one a threshold of its own, and practice switching back before you need to."
   ],
   svg() {
     return checkRow(155, "All documents", allA, allB, allA, { s: 0, fx: "rise" }) +

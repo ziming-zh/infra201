@@ -2,41 +2,72 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>微调时，loss 相同，为什么更新方向却相反？ · Infra 201</title>
+<title>微调时，loss 相同，为什么更新方向却相反？ · 实时模拟 · Infra 201</title>
+<meta name="description" content="两条问答拼进同一批，掩码只错一位，loss 相同，参数却朝相反方向更新。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.lab{display:grid;grid-template-columns:290px 1fr;border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+form{padding:20px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:15px;align-content:start}
+.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
+.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
+select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
+input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.check{justify-content:flex-start!important;align-items:flex-start;cursor:pointer}.check input{width:17px;height:17px;accent-color:var(--blue);margin:2px 0 0;flex:none}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
+.btns{display:flex;gap:8px}.btns button{flex:1;cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:8px}
+.btns button:hover{border-color:var(--blue)}
+.view{padding:18px 20px 20px;min-width:0;background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+#verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+#vhead{font:750 clamp(20px,2.2vw,27px)/1.2 system-ui,sans-serif;letter-spacing:-.02em}
+#vtext{color:var(--ink-2);font-size:14.5px}
+.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
+canvas{display:block;width:100%}
+.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:14px 0 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:3px;width:16px;border-radius:2px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.m{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
+.m span{display:block;font-size:12px;color:var(--ink-3);font-weight:600}
+.m b{font:700 19px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m small{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#formula{font:600 13px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fill);white-space:pre-line}
+#formula:empty{display:none}
+#log{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px;color:var(--ink-2);max-height:150px;overflow:auto}
+#log li{display:grid;grid-template-columns:22px 52px 1fr;align-items:baseline;gap:4px}
+#log li i{font:700 11px/18px ui-monospace,Menlo,monospace;font-style:normal;width:18px;height:18px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink-3)}
+#log li.you i{background:var(--ink)}#log li.bad i{background:var(--red)}#log li.warn i{background:var(--amber)}#log li.good i{background:var(--green)}
+#log li time{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}#log li.you span{color:var(--ink);font-weight:600}
+#log:empty::before{content:"还没有标记。改一个设置，曲线上就会出现。";color:var(--ink-3);font-size:13px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+@media(max-width:900px){.lab{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.qs{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.btns{grid-column:1/-1}}
+@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:14px 12px}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,68 +112,687 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>微调时，loss 相同，为什么更新方向却相反？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">实时模拟　/　模型训练</div>
+<h1>微调时，loss 相同，为什么更新方向却相反？</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="lab">
+<form id="form" autocomplete="off">
+ <div id="controls" style="display:contents"></div>
+ <div class="field"><span class="lbl">播放速度</span><div class="seg" id="speeds"></div></div>
+ <div class="btns"><button type="button" id="pause"></button><button type="button" id="restart">↺ 重新开始</button></div>
+</form>
+<div class="view">
+ <div id="verdict" aria-live="polite"><span id="vhead"></span><span id="vtext"></span></div>
+ <div class="cap"><span id="flowcap"></span><span id="clock"></span></div>
+ <canvas id="flow" data-h="165" aria-label="整个任务的实时状态"></canvas>
+ <div class="cap"><span id="zoomcap"></span><span id="zoomnote"></span></div>
+ <canvas id="zoom" aria-label="一个环节的放大图"></canvas>
+ <div class="legend" id="zoomlegend"></div>
+ <div class="metrics" id="metrics"></div>
+ <div id="formula"></div>
+ <div class="cap"><span id="chartcap"></span><span>你的改动和随后发生的变化都标在曲线上</span></div>
+ <canvas id="chart" data-h="170" aria-label="随时间变化的记录"></canvas>
+ <div class="legend" id="chartlegend"></div>
+ <ol id="log"></ol>
+</div>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<h2>从头到尾，它是怎么运转的</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#update">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/frozen-backward/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#update">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "batch", "label": "每卡 batch"}, {"id": "fwd", "label": "前向计算"}, {"id": "loss", "label": "计算 loss"}, {"id": "bwd", "label": "反向传播"}, {"id": "sync", "label": "梯度同步"}, {"id": "opt", "label": "优化器更新"}], HERE = ["loss"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 10 || n === Math.round(n) ? String(Math.round(n)) : n.toFixed(1);
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* ---------- /lab helpers ---------- */
+
+/* ---------- this episode's lab: sources/finetune-parity/lab.js ---------- */
+/* Fine-tuning parity: a reference loop and a new loop train side by side on the same batches, live.
+   Built by scripts/lab.py into episodes/finetune-parity/interactive.html; checked headless by scripts/lab_check.py.
+   The model is a toy small enough to compute every loss and gradient exactly: 13 tokens, and next-token logits
+   that add one row for the current token and one for the token before it. Each example is one to four prompt
+   words, the ▸ tag that starts the answer, and a one-token answer set by the last word. */
+const VOC = 13, BOS = 13, TPL = 8, ROWLEN = 24, STEP = 1, RELAUNCH = 6;   // STEP: simulated seconds per step, only to pace the page
+const PHASES = [["batch", 0.1], ["fwd", 0.35], ["loss", 0.5], ["bwd", 0.8], ["sync", 0.85], ["opt", 1]];
+const tok = t => t < 8 ? String(t) : t === TPL ? "▸" : "ABCD"[t - 9];
+const F32 = new Float32Array(1), U32 = new Uint32Array(F32.buffer);
+function bf16(x) { F32[0] = x; const u = U32[0]; U32[0] = ((u + 0x7FFF + ((u >>> 16) & 1)) >>> 0) & 0xFFFF0000; return F32[0]; }   // round to nearest even, 8 significant bits
+const f3 = x => (Math.abs(x) < 5e-4 ? 0 : x).toFixed(3).replace("-", "−"), f2 = x => (Math.abs(x) < 5e-3 ? 0 : x).toFixed(2).replace("-", "−");
+const sgn = x => (x > 5e-5 ? "+" : x < -5e-5 ? "−" : "") + Math.abs(x).toFixed(4);
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹", sup = e => "⁻" + [...String(-e)].map(d => SUP[+d]).join("");
+const sci = x => { if (!(x > 0)) return "0"; if (x >= 0.01) return x.toFixed(2); let e = Math.floor(Math.log10(x)), m = Math.round(x / 10 ** e); if (m === 10) { m = 1; e++; } return (m === 1 ? "" : m + "×") + "10" + sup(e); };   // 8×10⁻⁵
+const LN13 = Math.log(VOC);
+
+/* which positions of an example a loop scores: position j predicts toks[j + 1] */
+function picks(e, kind) {
+  if (kind === "answer") return [e.k];              // the ▸ position, whose label is the answer
+  if (kind === "early") return [e.k - 1];           // shifted once more: the last prompt word, whose label is ▸
+  const a = []; for (let j = 0; j <= e.k; j++) a.push(j); return a;   // every position that has a label
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='把两条序列 0 0 → 1 和 1 0 → 1 拼进同一批。前两个 token 是提问，最后一个是答案。两条序列各自对齐，下一词标签都是先 0 后 1。各位置共用一组 logits，取值为 0 和 w。';
-pick('mask','新实现的掩码',['提前一个位置','只计答案','所有有效标签']);
-slider('bias','初始偏置 w',-2,2,0,'',0.1);
-slider('rate','SGD 学习率',0.05,1,0.2,'',0.05);
-function run(){
- const mode=read('mask'),w=read('bias'),lr=read('rate'),sigmoid=x=>1/(1+Math.exp(-x));
- const p=sigmoid(w),y=[0,1,0,1],ref=[0,1,0,1],m=[[1,0,1,0],ref,[1,1,1,1]][mode];
- const evalMask=mask=>{
-  const n=mask.reduce((a,b)=>a+b,0),target=y.reduce((t,v,i)=>t+mask[i]*v,0)/n;
-  const loss=Math.log1p(Math.exp(w))-target*w,g=p-target,next=w-lr*g;
-  return {loss,g,next,prob:sigmoid(next)};
- };
- const a=evalMask(ref),b=evalMask(m),match=mode===1;
- const fmt=n=>(Math.abs(n)<.00000001?0:n).toFixed(3);
- const stripe=(label,z)=>cap(label)+grid(4,y.map((v,i)=>[(i<2?'A':'B')+' · '+v+'<small>'+(z[i]?'计入':'跳过')+'</small>',z[i]?'blue':'']));
- status('w′ = '+fmt(b.next),match?'更新一致':'更新不同',match);
- show(stripe('参考实现 · 只计答案',ref)+stripe('新实现 · 实际计入的位置',m)+
- cap('参考实现 → 新实现')+
- steps([['平均 loss',fmt(a.loss)+' → '+fmt(b.loss),Math.abs(a.loss-b.loss)<1e-9?'blue':'orange'],
- ['梯度',fmt(a.g)+' → '+fmt(b.g),match?'green':'orange'],
- ['w′',fmt(a.next)+' → '+fmt(b.next),match?'green':'orange'],
- ['更新后 P(1)',fmt(a.prob)+' → '+fmt(b.prob),match?'green':'orange']]),
- 'P(1) = '+fmt(p)+'. 梯度等于 P(1) 减去选中标签的均值。w′ = '+w+' − '+lr+' × ('+fmt(b.g)+'). '+(match?'扩大训练前，再用真实拼接规则复测。':'判断 loss 能否对齐前，先核对实际计入的标签。'));
+/* one forward and backward pass over a batch with a loop's targets and precision */
+function pass(W, batch, kind, bf) {
+  const lg = new Float64Array(VOC), gU = new Float64Array(VOC * VOC), gP = new Float64Array((BOS + 1) * VOC);
+  let loss = 0, n = 0;
+  for (const e of batch) for (const j of picks(e, kind)) {
+    const x = e.toks[j], pv = j ? e.toks[j - 1] : BOS, y = e.toks[j + 1];
+    let mx = -Infinity, s = 0;
+    for (let k = 0; k < VOC; k++) { const u = W.U[x * VOC + k], q = W.P[pv * VOC + k], z = bf ? bf16(bf16(u) + bf16(q)) : u + q; lg[k] = z; if (z > mx) mx = z; }
+    for (let k = 0; k < VOC; k++) { lg[k] = Math.exp(lg[k] - mx); s += lg[k]; }
+    loss -= Math.log(lg[y] / s); n++;
+    for (let k = 0; k < VOC; k++) { const d = lg[k] / s - (k === y ? 1 : 0); gU[x * VOC + k] += d; gP[pv * VOC + k] += d; }
+  }
+  for (let i = 0; i < gU.length; i++) gU[i] /= n;
+  for (let i = 0; i < gP.length; i++) gP[i] /= n;
+  return { loss: loss / n, n, gU, gP };
+}
+/* the probability of the right answer after ▸, averaged over all eight last words: a held-out check of what a loop learned */
+function ansP(W, g, lr) {
+  let s = 0; const z = new Float64Array(VOC);
+  for (let c = 0; c < 8; c++) {
+    let mx = -Infinity, t = 0;
+    for (let k = 0; k < VOC; k++) { let v = W.U[TPL * VOC + k] + W.P[c * VOC + k]; if (g) v -= lr * (g.gU[TPL * VOC + k] + g.gP[c * VOC + k]); z[k] = v; if (v > mx) mx = v; }
+    for (let k = 0; k < VOC; k++) t += Math.exp(z[k] - mx);
+    s += Math.exp(z[9 + c % 4] - mx) / t;
+  }
+  return s / 8;
+}
+function cosine(a, b) { let d = 0, x = 0, y = 0; for (const k of ["gU", "gP"]) for (let i = 0; i < a[k].length; i++) { d += a[k][i] * b[k][i]; x += a[k][i] ** 2; y += b[k][i] ** 2; } return x && y ? clamp(d / Math.sqrt(x * y), -1, 1) : 1; }
+function logitGap(W, batch) {   // how far BF16 logits sit from FP32 ones on this batch
+  let m = 0;
+  for (const e of batch) for (let j = 0; j < e.toks.length; j++) { const x = e.toks[j], pv = j ? e.toks[j - 1] : BOS; for (let k = 0; k < VOC; k++) { const u = W.U[x * VOC + k], q = W.P[pv * VOC + k]; m = Math.max(m, Math.abs(bf16(bf16(u) + bf16(q)) - (u + q))); } }
+  return m;
+}
+/* what the parity test measures on the first step, and whether it passes */
+const testVal = (f, p) => p.test === "loss" ? f.rel : Math.max(f.rel, 1 - f.cos);
+const passes = (f, p) => testVal(f, p) <= p.tol;
+
+function makeSim(p0) {
+  const S = { t: 0, goal: 0, p: p0, mode: "run", downEnd: 0, stepNo: 0, ex: 0, step: null, last: null, first: null, runs: 0, ans: [0, 0] };
+  let dataR, ref, neu;
+  /* both loops load the same starting weights and replay the same batches */
+  function boot() {
+    const R = makeRng(p0.seed * 7 + 1), W = () => ({ U: new Float64Array(VOC * VOC), P: new Float64Array((BOS + 1) * VOC) });
+    ref = W(); neu = W();
+    if (S.p.start === "pre") for (const k of ["U", "P"]) for (let i = 0; i < ref[k].length; i++) { const z = Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R()) * 0.6; ref[k][i] = neu[k][i] = z; }
+    dataR = makeRng(p0.seed * 13 + 5); S.stepNo = 0; S.first = null; S.last = null; S.runs++;
+    S.ans = [ansP(ref), ansP(neu)];
+  }
+  function batch() {
+    const b = [];
+    for (let i = 0; i < S.p.batch; i++) {
+      const k = 1 + Math.floor(dataR() * 4), toks = [];
+      for (let j = 0; j < k; j++) toks.push(Math.floor(dataR() * 8));
+      toks.push(TPL, 9 + toks[k - 1] % 4);
+      b.push({ id: S.ex++, toks, k });
+    }
+    return b;
+  }
+  /* a step: the new loop's code also runs on the reference's weights (the shadow check), then each loop takes its own step */
+  function startStep() {
+    const p = S.p, bf = p.prec === "bf16", B = batch(), a0 = ansP(ref);
+    const r = pass(ref, B, "answer", false), s = pass(ref, B, p.mask, bf), q = pass(neu, B, p.mask, bf);
+    let match = 0; for (const e of B) { const a = picks(e, "answer")[0]; if (picks(e, p.mask).includes(a)) match++; }
+    const chk = { lossRef: r.loss, lossNew: s.loss, cos: cosine(r, s), dRef: ansP(ref, r, p.lr) - a0, dNew: ansP(ref, s, p.lr) - a0, gap: bf ? logitGap(ref, B) : 0, nRef: r.n, nNew: s.n, match };
+    chk.rel = Math.abs(chk.lossNew - chk.lossRef) / chk.lossRef;
+    S.step = { t0: S.t, B, r, q, chk };
+  }
+  function endStep() {
+    const st = S.step, lr = S.p.lr;
+    for (const [W, g] of [[ref, st.r], [neu, st.q]]) { for (let i = 0; i < W.U.length; i++) W.U[i] -= lr * g.gU[i]; for (let i = 0; i < W.P.length; i++) W.P[i] -= lr * g.gP[i]; }
+    if (!S.first) S.first = st.chk;
+    S.last = { chk: st.chk, lossRef: st.r.loss, lossNew: st.q.loss };
+    S.ans = [ansP(ref), ansP(neu)]; S.stepNo++;
+  }
+  boot(); startStep();
+  return {
+    get t() { return S.t; },
+    advance(sec) {   // steps have a fixed length, so simulated time stops exactly on the goal clock
+      S.goal += sec; const target = S.goal; let k = 0;
+      while (S.t < target && k++ < 2000) {
+        if (S.mode !== "run") { if (S.downEnd > target) { S.t = target; break; } S.t = S.downEnd; S.mode = "run"; boot(); startStep(); continue; }
+        const end = S.step.t0 + STEP;
+        if (end > target) { S.t = target; break; }
+        S.t = end; endStep(); startStep();
+      }
+    },
+    set(p, id) {
+      S.p = p;
+      if (id === "tol" || id === "test") return;   // a judgement about the numbers, not a change to either loop
+      S.mode = "restart"; S.downEnd = S.t + RELAUNCH; S.step = null; S.first = S.last = null;
+    },
+    view() {
+      const st = S.step, ph = st ? (S.t - st.t0) / STEP : 0, p = S.p;
+      return { S, stage: st ? (PHASES.find(x => ph < x[1]) || PHASES[5])[0] : null, last: S.last, first: S.first, has: !!S.last, down: S.mode !== "run",
+        differ: p.mask !== "answer", ansRef: S.ans[0], ansNew: S.ans[1] };
+    }
+  };
 }
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+const LAB = {
+  makeSim,
+  lede: L("Your new fine-tuning loop reports the same loss as the reference. Does that mean it trains the same way? Both loops start from the same weights and run side by side on the same batches, and at every step the new loop's code also runs on the reference's weights, so any difference comes from the code. Pick a question below or change the new loop on the left. A change to either loop restarts both from step 0, and it's marked on the curve.",
+    "新写的微调循环报出的 loss 和参考实现一样，这能说明它训练得一样吗？两套循环从同一组初始权重出发，在同样的 batch 上并排跑；每一步还会拿新代码在参考实现的权重上再算一遍，这样差异只可能来自代码。选下面一个问题，或者在左边改新循环。改动任何一边都会让两边从第 0 步重新开始，并标在曲线上。"),
+  start: L("<b>Start anywhere.</b> Pick a question above, or change which targets the new loop scores and watch the answer probability on the curve.", "<b>从哪里开始都行。</b>选上面一个问题，或者改一改新循环计分的目标，看曲线上答对的概率怎么走。"),
+  flowTitle: L("THE WHOLE JOB · REFERENCE AND NEW LOOP ON THE SAME BATCHES", "整个任务 · 参考实现和新循环跑同样的 batch"),
+  enter: "batch",
+  speed: 2, speeds: [1, 2, 8],
+  settle: 3,
+  controls: [
+    { id: "mask", type: "select", label: L("Targets the new loop scores", "新循环计分的目标"), short: L("the new loop's targets", "新循环的计分目标"), value: "early",
+      options: [["answer", L("Answers only, like the reference", "只算回答，和参考实现一致")], ["early", L("One position early", "提前一格")], ["all", L("Every label, prompt too", "所有标签，连提示也算")]],
+      hint: p => p.mask === "early" ? L("The mask is shifted once more than the labels, so it scores the last prompt word's guess of ▸.", "掩码比标签多移了一格，计分的是提示最后一个词对 ▸ 的预测。")
+        : p.mask === "all" ? L("Prompt words are scored too, and most of them are random.", "提示里的词也计分，而它们大多是随机的。") : L("The mask lines up with the shifted labels and picks each answer.", "掩码和移过位的标签对齐，选中的正是每个回答。") },
+    { id: "start", type: "seg", label: L("Starting weights", "初始权重"), short: L("the starting weights", "初始权重"), value: "equal", options: [["equal", L("Equal odds", "概率均等")], ["pre", L("Pretrained", "预训练")]],
+      hint: p => p.start === "equal" ? L("Every token starts at 1 in 13, as with a fresh output layer.", "每个 token 起始概率都是 1/13，像刚初始化的输出层。") : L("The logits start uneven, as in a pretrained model.", "logits 一开始就高低不齐，像预训练过的模型。") },
+    { id: "prec", type: "seg", label: L("New loop's precision", "新循环的精度"), short: L("the new loop's precision", "新循环的精度"), value: "fp32", options: [["fp32", "FP32"], ["bf16", "BF16"]],
+      hint: () => L("BF16 keeps 8 significant bits, so the new loop's logits round off in about the third digit.", "BF16 只保留 8 位有效二进制位，新循环的 logits 大约在第三位有效数字上开始有出入。") },
+    { id: "test", type: "seg", label: L("What your parity test compares", "对齐测试比较什么"), short: L("the parity test", "对齐测试"), value: "loss", options: [["loss", L("First loss", "第一步 loss")], ["both", L("Loss and update", "loss 和更新")]],
+      hint: () => L("Both loops start from the same weights, so the first step is the one to compare. The update is compared by one minus the cosine between the two gradients. Changing this restarts nothing.", "两边从同一组权重出发，所以最该比的是第一步。更新用 1 减去两份梯度的余弦来比。改这一项不会重启。") },
+    { id: "tol", type: "seg", label: L("Difference you accept", "可接受的差异"), short: L("the tolerance", "可接受的差异"), value: 1e-3, options: [[1e-6, "10⁻⁶"], [1e-3, "10⁻³"], [1e-1, "10⁻¹"]],
+      hint: () => L("Relative, for the loss and for the update. Changing it restarts nothing.", "loss 和更新都按相对差异算。改它不会重启。") },
+    { id: "lr", type: "range", label: L("Learning rate", "学习率"), short: L("the learning rate", "学习率"), value: 1, steps: [0.25, 0.5, 1, 2, 4], fmt: v => String(v),
+      hint: () => L("Plain gradient descent, the same for both loops.", "两边都用最普通的梯度下降。") },
+    { id: "batch", type: "range", label: L("Examples per batch", "每个 batch 的样本数"), short: L("the batch", "batch 大小"), value: 8, steps: [4, 8, 16, 32], fmt: v => String(v),
+      hint: () => L("Packed into rows of 24 tokens.", "拼成每行 24 个 token。") }],
+  questions: [
+    { k: L("SAME LOSS, OTHER WAY", "loss 一样，方向不对"), q: L("The new loop's loss matches. Is its first update right?", "新循环的 loss 对上了，它的第一次更新也对吗？"),
+      set: { mask: "early", start: "equal", prec: "fp32", test: "loss", tol: 1e-3, lr: 1, batch: 8 }, speed: 2,
+      try: L("Your test compares the first step's loss, and both read 2.565, so it passes. Watch the close-up for which targets each loop scores, and the curve for the answer probability. Then make the test compare the update as well, and after that switch the new loop's targets to answers only.",
+        "你的测试只比第一步的 loss，两边都是 2.565，于是通过了。看放大图里两边各给哪些目标计分，再看曲线上答对的概率。然后让测试把更新也一起比，最后把新循环的计分目标改成只算回答。"),
+      ans: (p, v) => { const f = v.first || { dRef: 0, dNew: 0, cos: 1 }; return L(`Every token starts at 1 in 13, so whichever target a loop scores costs ln 13, which is ${f3(LN13)}. That's why the losses match even though the new loop scores the last prompt word, whose label is ▸, instead of the answer. The gradient is the probabilities minus a one at the target, so the targets set the direction. From the same weights the reference's first step raises the answer's probability by ${sgn(f.dRef)}, and the new loop's step changes it by ${sgn(f.dNew)}. The two updates have a cosine of ${f2(f.cos)}, so a test that compares them fails at once. After a port, compare the scored targets and the first update, because the loss can match while the step goes the wrong way.`,
+        `每个 token 的起始概率都是 1/13，不管计分的是哪个目标，代价都是 ln 13，也就是 ${f3(LN13)}。所以虽然新循环计分的是提示最后一个词（标签是 ▸），而不是回答，两边的 loss 还是一样。梯度等于概率减去目标处的 1，所以方向由目标决定。从同一组权重出发，参考实现第一步让答对的概率变化 ${sgn(f.dRef)}，新循环这一步让它变化 ${sgn(f.dNew)}。两次更新的余弦是 ${f2(f.cos)}，比较更新的测试立刻就会失败。迁移完代码，要核对计分的目标和第一次更新，因为 loss 可以一样，而这一步却走错了方向。`); },
+      checks: [{ run: 40, expect: (v, p) => v.first && v.first.rel === 0 && passes(v.first, p) && v.first.dRef > 0 && v.first.dNew < 0 && v.ansNew < v.ansRef - 0.3,
+        says: "at equal odds the first losses match exactly, a loss-only test passes, the first updates move the answer probability in opposite directions, and the runs drift apart",
+        then: { set: { test: "both" }, run: 4, expect: (v, p) => v.first && v.first.rel === 0 && !passes(v.first, p) && v.first.cos < 0.5, says: "comparing the update as well fails the same run without a restart",
+          then: { set: { mask: "answer" }, run: 30, expect: (v, p) => v.first && passes(v.first, p) && v.first.cos > 1 - 1e-9 && v.ansNew === v.ansRef, says: "with answers only both loops agree exactly" } } }] },
+    { k: L("A LOSS THAT FALLS FASTER", "降得更快的 loss"), q: L("The new loop's loss falls faster. Is it training better?", "新循环的 loss 降得更快，它训练得更好吗？"),
+      set: { mask: "early", start: "pre", prec: "fp32", test: "loss", tol: 1e-3, lr: 1, batch: 8 }, speed: 2,
+      try: L("From pretrained weights the first losses differ, and then the new loop's orange loss drops below the reference's. Watch the answer probability while that happens. Then switch the new loop's targets to every label and compare the losses again.",
+        "从预训练权重出发，第一步的 loss 就不一样，随后新循环的橙色 loss 降到了参考实现下面。注意这时答对的概率怎么走。然后把新循环的计分目标改成所有标签，再比一次 loss。"),
+      ans: (p, v) => { const l = v.last || { lossRef: 0, lossNew: 0 }; return L(`Shifted one early, every target the new loop scores is ▸, one pattern that's easy to learn, so its loss falls below the reference's, which has to learn which answer goes with which word. Here it's ${f3(l.lossNew)} against ${f3(l.lossRef)} while its answers get worse. Scoring every label does the opposite, because most prompt words are random and can't be predicted, so the loss stays high even though the answers are being learned. A loss's level depends on which targets it scores, so two loops' curves are only comparable when they score the same ones.`,
+        `提前一格时，新循环计分的目标全是 ▸，一个很好学的模式，所以它的 loss 比参考实现降得还低；参考实现得学会每个词对应哪个回答。这里是 ${f3(l.lossNew)} 对 ${f3(l.lossRef)}，可它答对的概率却在下降。所有标签都计分则相反：提示里的词大多是随机的，根本猜不准，所以 loss 一直偏高，尽管回答其实在学。loss 的高低取决于算的是哪些目标，两边的曲线只有在目标相同时才能比。`); },
+      checks: [{ run: 40, expect: (v, p) => v.first && v.first.rel > 1e-2 && !passes(v.first, p) && v.last.lossNew < v.last.lossRef && v.ansNew < v.ansRef - 0.3, says: "from pretrained weights the first losses differ, and the new loop's loss then falls below the reference's while its answers get worse",
+        then: { set: { mask: "all" }, run: 40, expect: v => v.first && v.first.cos < 0.8 && v.last.lossNew > 5 * v.last.lossRef && v.ansNew < v.ansRef - 0.1 && v.ansNew > 0.3, says: "scoring every label keeps the loss far above the reference's while the answers are still partly learned" } }] },
+    { k: L("ROUNDING OR A BUG", "舍入误差还是 bug"), q: L("How much difference is rounding, and how much is a bug?", "多大的差异算舍入，多大的算 bug？"),
+      set: { mask: "answer", start: "pre", prec: "bf16", test: "both", tol: 1e-6, lr: 1, batch: 8 }, speed: 2,
+      try: L("The new loop runs in BF16 and scores the right targets, but a test with a tolerance of 10⁻⁶ fails it. Raise the tolerance to 10⁻³, then switch the targets to one position early and compare how far the loss and the update move.",
+        "新循环用 BF16，计分目标是对的，可 10⁻⁶ 的标准判它不通过。把可接受的差异放宽到 10⁻³，再把计分目标改成提前一格，比较 loss 和更新各差了多少。"),
+      ans: (p, v) => L("Rounding the logits to BF16 moves the first loss by a few parts in ten thousand and leaves the update pointing the same way, with one minus the cosine below a millionth. Scoring the wrong targets moves the loss by several percent, or not at all at equal odds, and turns the update away, so one minus the cosine is close to one. So agree on a tolerance before you compare, put it between the two, and compare the update as well as the loss, because the update separates them by far more.",
+        "logits 舍入到 BF16，第一步的 loss 只差万分之几，更新方向几乎不变，1 减余弦不到百万分之一。计分目标错了，loss 差出百分之几（概率均等时甚至完全一样），更新却转向别处，1 减余弦接近 1。所以对比之前先约定可接受的差异，把它定在这两者之间；而且除了 loss 也要比更新，因为更新把两者拉开得多。"),
+      checks: [{ run: 20, expect: (v, p) => v.first && !v.differ && v.first.rel > 1e-6 && v.first.rel < 1e-3 && 1 - v.first.cos < 1e-5 && !passes(v.first, p), says: "BF16 rounding with the right targets moves the first loss by more than 10⁻⁶ and less than 10⁻³, and the update by under 10⁻⁵",
+        then: { set: { tol: 1e-3 }, run: 6, expect: (v, p) => passes(v.first, p) && LAB.verdict(v, p).cls === "good", says: "at 10⁻³ the BF16 loop passes without a restart",
+          then: { set: { mask: "early" }, run: 30, expect: (v, p) => v.first && v.first.rel > 1e-2 && 1 - v.first.cos > 0.5 && !passes(v.first, p), says: "a mask shifted one early moves the loss by over 1% and turns the update away" } } }] }],
+
+  probe: (v, p) => { const f = v.first; return f ? { lossRef: +f.lossRef.toFixed(4), lossNew: +f.lossNew.toFixed(4), rel: +f.rel.toExponential(1), cos: +f.cos.toFixed(6), dRef: +f.dRef.toFixed(4), dNew: +f.dNew.toFixed(4), pass: passes(f, p), ansRef: +v.ansRef.toFixed(2), ansNew: +v.ansNew.toFixed(2), lastRef: +v.last.lossRef.toFixed(3), lastNew: +v.last.lossNew.toFixed(3), verdict: LAB.verdict(v, p).head } : { down: v.down }; },
+  flow(v, p) {
+    const S = v.S, c = v.last && v.last.chk, F = { batch: {}, fwd: {}, loss: {}, bwd: {}, sync: {}, opt: {} };
+    if (S.step) F[v.stage].dots = [[S.runs * 1e5 + S.stepNo * 2, 0], [S.runs * 1e5 + S.stepNo * 2 + 1, 1]];
+    if (v.down) F.batch.text = L(`restarting\nback in ${Math.ceil(S.downEnd - S.t)} s`, `重启中\n${Math.ceil(S.downEnd - S.t)} 秒后恢复`);
+    else F.batch.text = "\n\n" + L(`${p.batch} examples\nsame tokens`, `${p.batch} 条样本\n输入一致`);
+    F.fwd.text = "\n\n" + L(`logits\nΔ ${c ? sci(c.gap) : "—"}`, `logits\n差 ${c ? sci(c.gap) : "—"}`);
+    F.loss.text = "\n\n" + (v.last ? L(`ref ${f3(v.last.lossRef)}\nnew ${f3(v.last.lossNew)}`, `原 ${f3(v.last.lossRef)}\n新 ${f3(v.last.lossNew)}`) : "—");   // each loop's own loss, as on the curve
+    F.bwd.text = "\n\n" + L(`update cos\n${c ? f2(c.cos) : "—"}`, `更新余弦\n${c ? f2(c.cos) : "—"}`);
+    F.sync.text = "\n\n" + L("one GPU\nno all-reduce", "单卡\n无需同步");
+    F.opt.text = "\n\n" + L(`answer P\nref ${f2(v.ansRef)}\nnew ${f2(v.ansNew)}`, `答对概率\n原 ${f2(v.ansRef)}\n新 ${f2(v.ansNew)}`);
+    return F;
+  },
+  verdict(v, p) {
+    if (v.down) return { head: L("Restarting both loops", "两边一起重启"), text: L("Both loops reload the same starting weights and replay the same batches, so the comparison starts again from step 0.", "两边重新加载同一组初始权重、重放同样的 batch，对比从第 0 步重新开始。"), cls: "warn" };
+    if (!v.first) return { head: L("Running the first step", "正在跑第一步"), text: L("The first step is the one to compare, while both loops still have the same weights.", "最该对比的是第一步，那时两边的权重还完全相同。"), cls: "warn" };
+    const f = v.first, ok = passes(f, p), now = L(` Right now the new loop gets ${Math.round(v.ansNew * 100)}% of answers right, against the reference's ${Math.round(v.ansRef * 100)}%.`, `现在新循环答对 ${Math.round(v.ansNew * 100)}%，参考实现是 ${Math.round(v.ansRef * 100)}%。`);
+    if (v.differ) {
+      if (ok) return { head: L("Your test passes a wrong loop", "测试放过了写错的循环"), cls: "bad", hot: "loss",
+        text: (p.test === "loss" ? L(`The first losses are ${f3(f.lossRef)} and ${f3(f.lossNew)}, close enough for your test, but the loops score different targets and the updates' cosine is ${f2(f.cos)}.`, `第一步的 loss 分别是 ${f3(f.lossRef)} 和 ${f3(f.lossNew)}，够得上你的标准，可两边计分的目标不同，两次更新的余弦只有 ${f2(f.cos)}。`)
+          : L(`The loops score different targets, but a tolerance of ${sci(p.tol)} is loose enough to let the difference through.`, `两边计分的目标不同，可 ${sci(p.tol)} 的标准太松，把差异放过去了。`)) + now };
+      return { head: L("Your test catches the wrong targets", "测试抓住了目标错位"), cls: "bad", hot: "loss",
+        text: (p.test === "loss" || f.rel > p.tol ? L(`The first losses differ by ${sci(f.rel)}, more than you accept, because the loops score different targets.`, `第一步的 loss 差了 ${sci(f.rel)}，超出了可接受的范围，因为两边计分的目标不同。`)
+          : L(`The first losses match, but the updates' cosine is ${f2(f.cos)}, because the loops score different targets.`, `第一步的 loss 一样，可两次更新的余弦只有 ${f2(f.cos)}，因为两边计分的目标不同。`)) + now };
+    }
+    if (!ok) return { head: L("Rounding fails your test", "舍入误差没通过测试"), cls: "warn", hot: "fwd",
+      text: L(`The targets match, but BF16 logits move the first step by ${sci(testVal(f, p))}, more than the ${sci(p.tol)} you accept. That's rounding, not a bug.`, `计分目标一致，可 BF16 的 logits 让第一步差出 ${sci(testVal(f, p))}，超过了可接受的 ${sci(p.tol)}。这是舍入误差，不是 bug。`) };
+    if (p.prec === "bf16" && testVal(f, p) > 0) return { head: L("Same within your tolerance", "在可接受的范围内一致"), cls: "good",
+      text: L(`The targets match and BF16 moves the first step by ${sci(testVal(f, p))}, within the ${sci(p.tol)} you accept.`, `计分目标一致，BF16 让第一步差出 ${sci(testVal(f, p))}，在可接受的 ${sci(p.tol)} 之内。`) };
+    return { head: L("The two loops agree", "两边完全一致"), cls: "good", text: L("Same targets, the same first loss and the same update, so the two runs stay on top of each other.", "目标一样，第一步的 loss 和更新也一样，两次训练一直重合。") };
+  },
+  metrics(v, p) {
+    const f = v.first, NA = "—";
+    return [
+      [L("First-step loss", "第一步的 loss"), f ? `${f3(f.lossRef)} · ${f3(f.lossNew)}` : NA, f ? L(`reference · new loop · differ by ${sci(f.rel)}`, `参考 · 新循环 · 相差 ${sci(f.rel)}`) : L("reference · new loop", "参考 · 新循环")],
+      [L("Targets that match", "对得上的目标"), f ? L(`${f.match} of ${f.nNew}`, `${f.match} / ${f.nNew}`) : NA, f ? L(`new loop's targets that the reference scores too, out of ${f.nRef}`, `新循环的目标里参考实现也算的，参考共 ${f.nRef} 个`) : ""],
+      [L("First update", "第一次更新"), f ? L(`cosine ${f2(f.cos)}`, `余弦 ${f2(f.cos)}`) : NA, f ? L(`answer P ${sgn(f.dRef)} reference · ${sgn(f.dNew)} new`, `答对概率：参考 ${sgn(f.dRef)} · 新 ${sgn(f.dNew)}`) : ""],
+      [L("Answer probability now", "现在答对的概率"), v.down ? NA : f2(v.ansNew), L(`new loop · reference ${f2(v.ansRef)} · step ${v.S.stepNo}`, `新循环 · 参考 ${f2(v.ansRef)} · 第 ${v.S.stepNo} 步`)]];
+  },
+  formula(p, v) {
+    const f = v.first;
+    return L(`loss = mean of −ln p(target) over the scored positions
+at equal odds every p = 1/13, so the loss is ln 13 = ${f3(LN13)} whatever you score
+gradient for a position's logits = p − 1 at the target
+update = −${p.lr} × mean gradient${f ? `\nfirst step · test value ${sci(testVal(f, p))} against a tolerance of ${sci(p.tol)} · ${passes(f, p) ? "passes" : "fails"}` : ""}`,
+      `loss = 对计分位置取 −ln p(目标) 的平均
+概率均等时每个 p 都是 1/13，不管算哪些目标，loss 都是 ln 13 = ${f3(LN13)}
+某个位置 logits 的梯度 = p − 目标处的 1
+更新 = −${p.lr} × 平均梯度${f ? `\n第一步 · 测试值 ${sci(testVal(f, p))}，标准 ${sci(p.tol)} · ${passes(f, p) ? "通过" : "不通过"}` : ""}`);
+  },
+  chart: {
+    title: L("ANSWER PROBABILITY ON HELD-OUT PROMPTS, AND EACH LOOP'S OWN LOSS", "留出提示上的答对概率，以及两边各自的 loss"), every: 0.5, span: 60, min: 1,
+    series: [   // drawn in order: each new-loop line lands on top of its reference line when they coincide
+      { key: "ansRef", label: L("reference's answer probability", "参考实现的答对概率"), color: "ink-3", dash: true },
+      { key: "lossRef", label: L("reference's loss", "参考实现的 loss"), color: "amber", dash: true, axis: "right" },
+      { key: "lossNew", label: L("new loop's loss", "新循环的 loss"), color: "orange", axis: "right" },
+      { key: "ansNew", label: L("new loop's answer probability", "新循环的答对概率"), color: "blue" }],
+    sample: v => v.down || !v.last ? { ansRef: undefined, ansNew: undefined, lossRef: undefined, lossNew: undefined } : { ansRef: v.ansRef, ansNew: v.ansNew, lossRef: v.last.lossRef, lossNew: v.last.lossNew }
+  },
+  zoom: {
+    height: 200,
+    caption: () => L("ZOOM INTO THE LOSS · WHICH TARGETS EACH LOOP SCORES IN THE FIRST PACKED ROW", "放大 loss 这一环 · 第一行拼接样本里两边各给哪些目标计分"),
+    note: (p, v) => v.S.step ? L(`step ${v.S.stepNo}`, `第 ${v.S.stepNo} 步`) : "",
+    legend: [["fill", L("prompt words", "提示里的词")], ["ink-3", L("▸ starts the answer", "▸ 开始回答")], ["green-soft", L("answer", "回答")], ["blue", L("scored by the reference", "参考实现计分")], ["orange", L("scored by the new loop", "新循环计分")], ["red", L("scored by only one of them", "只有一边计分"), "line"]],
+    draw(g, w, h, C, v, p, K) {
+      const S = v.S, st = S.step, small = w < 500, lw = small ? 58 : 84, fs = small ? 10 : 11.5;
+      const rowsY = [6, 36, 66, 96], rh = 24, names = [L("input", "输入"), L("label", "标签"), L("reference", "参考"), L("new loop", "新循环")];
+      g.font = `600 ${fs}px Inter,system-ui,sans-serif`; g.textAlign = "left"; g.fillStyle = C.ink2;
+      names.forEach((t, i) => g.fillText(K.clip(g, t, lw - 8), 2, rowsY[i] + rh / 2 + 4));
+      if (st) {
+        /* the first packed row: whole examples up to 24 tokens, or fewer on a narrow screen */
+        const cap = Math.min(ROWLEN, Math.floor((w - lw - 4) / (small ? 19 : 25))), cells = [];
+        for (const e of st.B) { if (cells.length + e.toks.length > cap) break; e.toks.forEach((t, j) => cells.push({ t, j, e })); }
+        const n = Math.max(1, cells.length), ex = cells.filter(c => c.j === 0).length, cw = Math.min(30, (w - lw - 4 - ex * 4) / n);
+        let x = lw;
+        g.font = `600 ${fs}px ui-monospace,Menlo,monospace`; g.textAlign = "center";
+        for (const c of cells) {
+          if (c.j === 0 && x > lw) x += 4;
+          const { t, j, e } = c, lab = j + 1 < e.toks.length ? e.toks[j + 1] : -1, r = picks(e, "answer").includes(j), q = picks(e, p.mask).includes(j), cx = x + cw / 2;
+          K.round(g, x + 1, rowsY[0], cw - 2, rh, 4); g.fillStyle = t === TPL ? C.ink3 : t > TPL ? C.greenSoft : C.fill; g.fill();
+          g.fillStyle = t === TPL ? C.paper : C.ink; g.fillText(tok(t), cx, rowsY[0] + 16);
+          K.round(g, x + 1, rowsY[1], cw - 2, rh, 4); g.strokeStyle = C.line2; g.lineWidth = 1; g.stroke();
+          g.fillStyle = lab < 0 ? C.ink3 : C.ink; g.fillText(lab < 0 ? "—" : tok(lab), cx, rowsY[1] + 16);
+          for (const [row, on, col] of [[2, r, C.blue], [3, q, C.orange]]) {
+            K.round(g, x + 1, rowsY[row], cw - 2, rh, 4);
+            if (on) { g.fillStyle = col; g.fill(); g.fillStyle = C.paper; g.fillText(tok(lab), cx, rowsY[row] + 16); } else { g.strokeStyle = C.line; g.lineWidth = 1; g.stroke(); }
+            if (r !== q && on) { g.strokeStyle = C.red; g.lineWidth = 2; K.round(g, x + 1, rowsY[row], cw - 2, rh, 4); g.stroke(); g.lineWidth = 1; }
+          }
+          x += cw;
+        }
+        /* this step, from the reference's weights: how one update of each loop would move the answer probability */
+        const c = st.chk, top = 134, right = 10, mid = lw + (w - lw - right) / 2, half = (w - lw - right) / 2 - 6, sc = Math.max(Math.abs(c.dRef), Math.abs(c.dNew), 1e-4);
+        g.font = `600 ${small ? 9.5 : 10.5}px ui-monospace,Menlo,monospace`; g.fillStyle = C.ink3; g.textAlign = "left";
+        g.fillText(K.clip(g, small ? L("ONE STEP · CHANGE IN ANSWER P", "走一步 · 答对概率的变化") : L("ONE STEP FROM THE REFERENCE'S WEIGHTS · CHANGE IN ANSWER PROBABILITY", "从参考实现的权重走一步 · 答对概率的变化"), w - 8), 2, top);
+        g.strokeStyle = C.line2; g.lineWidth = 1; g.beginPath(); g.moveTo(mid, top + 6); g.lineTo(mid, h - 4); g.stroke();
+        [[c.dRef, C.blue, L("reference", "参考")], [c.dNew, C.orange, L("new loop", "新循环")]].forEach(([d, col, name], i) => {
+          const y = top + 10 + i * 26, bw = Math.max(0, half - 50) * Math.abs(d) / sc;
+          g.font = `600 ${fs}px Inter,system-ui,sans-serif`; g.fillStyle = C.ink2; g.textAlign = "left"; g.fillText(K.clip(g, name, lw - 8), 2, y + 12);
+          g.fillStyle = col; g.fillRect(d >= 0 ? mid : mid - bw, y + 2, Math.max(1, bw), 14);
+          g.font = `600 ${fs}px ui-monospace,Menlo,monospace`; g.fillStyle = C.ink; g.textAlign = d >= 0 ? "left" : "right";
+          g.fillText(sgn(d), d >= 0 ? mid + bw + 4 : mid - bw - 4, y + 13);
+        });
+      }
+      if (v.down) {
+        const t = L(`Restarting both loops from the starting weights · ${Math.ceil(S.downEnd - S.t)} s left`, `两边从初始权重重启 · 还剩 ${Math.ceil(S.downEnd - S.t)} 秒`);
+        g.fillStyle = C.paper; g.globalAlpha = .9; g.fillRect(0, h / 2 - 20, w, 40); g.globalAlpha = 1;
+        g.fillStyle = C.ink; g.font = `700 ${small ? 12 : 14}px Inter,system-ui,sans-serif`; g.textAlign = "center"; g.fillText(K.clip(g, t, w - 20), w / 2, h / 2 + 5);
+      }
+    }
+  },
+  how: [
+    [L("A batch is packed", "拼好一个 batch"), L("Each example is one to four prompt words, the ▸ tag that starts the answer, and a one-token answer that depends on the last word. Examples are packed into rows of 24 tokens, and both loops get exactly the same batch.", "每条样本是一到四个提示词、开始回答的 ▸ 标记，以及一个由最后一个词决定的单 token 回答。样本拼成每行 24 个 token，两边拿到的 batch 完全相同。")],
+    [L("Labels shift by one", "标签移一位"), L("Each position predicts the token to its right, so its label is that next token. An example's last token gets no label, so nothing crosses into the next example.", "每个位置预测它右边的 token，所以标签就是下一个 token。样本的最后一个 token 没有标签，不会跨到下一条样本。")],
+    [L("The mask picks the targets", "掩码挑出目标"), L("The reference scores only the ▸ position, whose label is the answer. The new loop's mask decides what it scores, and apart from its precision that's the only difference in its code.", "参考实现只给 ▸ 那个位置计分，它的标签就是回答。新循环的掩码决定它给谁计分；除了精度，这是两边代码唯一的区别。")],
+    [L("Loss, gradient and update", "loss、梯度和更新"), L("The loss averages minus the log probability of each scored target. For a position's logits the gradient is the probabilities minus a one at the target, so the targets decide the direction, and gradient descent steps against it.", "loss 是各计分目标概率取负对数后的平均。某个位置 logits 的梯度等于概率减去目标处的 1，所以方向由目标决定，梯度下降朝反方向走一步。")],
+    [L("The parity test", "对齐测试"), L("At every step the new loop's code also runs on the reference's weights and batch, so any difference comes from the code. Your test looks at the first step, comparing the loss and, if you ask, the update, against the tolerance you set. The bars in the close-up show how one step of each would move the answer probability.", "每一步，新循环的代码还会在参考实现的权重和 batch 上再跑一遍，这样差异只可能来自代码。你的测试看第一步：比 loss，需要的话也比更新，再对照你设的标准。放大图里的横条是两边各走一步会让答对概率怎么变。")],
+    [L("Reading the curve", "怎么读曲线"), L("The blue line is how often the new loop's model gives the right answer on prompts it isn't trained on, and the dashed grey line is the reference's. The orange and dashed amber lines are each loop's own loss, on the right axis. When the new loop's lines cover the dashed ones, the loops agree. A restart shows as a gap. Each change you make is marked with a solid line, and the moments the state changes with dashed ones.", "蓝线是新循环的模型在留出提示上答对的概率，灰色虚线是参考实现的。橙线和琥珀色虚线是两边各自的 loss，看右轴。新循环的线盖住虚线，说明两边一致。重启时曲线会断开。你的每次改动用实线标出，系统状态发生变化的时刻用虚线标出。")]],
+  fine: L("This is a toy that runs live in your browser, small enough that every loss and gradient is exact. The vocabulary has 13 tokens, eight prompt words, the ▸ tag and four answers, and the answer is set by the last prompt word. The model adds one row of logits for the current token and one for the token before it, which is just enough to learn the answers. Both loops use plain gradient descent on the mean cross-entropy of their scored targets. Pretrained weights are drawn at random with a spread of 0.6, the same for both loops. BF16 is emulated by rounding the weights and the logits to 8 significant bits, round to nearest even, while the weights are stored in full precision. A step is paced at one simulated second and a restart takes 6 s, only to pace the page. Real fine-tuning differs in many ways, with chat templates, end-of-sequence tokens, padding and a pretrained model that already favours some tokens, so the size of each effect here is illustrative, but the mechanism is the same.",
+    "这是一个在浏览器里实时运行的玩具模型，小到每个 loss 和梯度都能精确算出。词表有 13 个 token：八个提示词、▸ 标记和四个回答，回答由提示的最后一个词决定。模型把当前 token 的一行 logits 和前一个 token 的一行加起来，刚好够学会这些回答。两边都对计分目标的平均交叉熵做最普通的梯度下降。预训练权重按标准差 0.6 随机生成，两边相同。BF16 用舍入来模拟：权重和 logits 按就近偶数舍入到 8 位有效二进制位，权重本身仍以全精度保存。每步按 1 秒模拟时间推进，重启耗时 6 秒，只是为了控制页面节奏。真实的微调在很多方面不同，比如对话模板、序列结束符、padding，以及一开始就偏好某些 token 的预训练模型，所以这里各种效应的大小只是示意，但机制相同。")
+};
+
+/* ---------- /lab ---------- */
+/* ---------- lab runtime: templates/lab-kit.js ----------
+   Everything with the DOM lives here: the controls, the questions, the whole-job flow on the chapter's map,
+   the close-up, the record over time with your changes marked on it, and the loop. The episode's lab.js
+   supplies LAB (see sources/BRIEF-labs.md); it never touches the page itself. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const CTL = LAB.controls, SPEEDS = LAB.speeds || [1, 4, 16];
+  let P = {}, SIM = null, VIEW = null, paused = false, C = {}, hot = null;
+  let H = [], hStep = LAB.chart.every || 0.5, hLast = -Infinity, M = [], lastHead = null, pend = null, pendAt = 0;
+  const dots = new Map();
+
+  /* ---------- controls ---------- */
+  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
+  function idx(c, v) {
+    const a = values(c); let k = a.findIndex(x => x === v);
+    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
+    return Math.max(0, k);
+  }
+  function html(c) {
+    const hint = `<div class="hint" id="h-${c.id}"></div>`;
+    if (c.type === "select") return `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
+    if (c.type === "seg") return `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
+    if (c.type === "range") return `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
+    if (c.type === "check") return `<div class="field"><label class="check"><input type="checkbox" id="c-${c.id}">${c.label}</label>${hint}</div>`;
+    throw new Error("control type " + c.type);
+  }
+  function write(c, v) {
+    const i = idx(c, v);
+    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
+    else if (c.type === "check") $("c-" + c.id).checked = !!v;
+    else $("c-" + c.id).value = i;
+  }
+  function read(c) {
+    if (c.type === "check") return $("c-" + c.id).checked;
+    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
+    return values(c)[i];
+  }
+  function shown(c, v) {
+    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
+    if (c.type === "check") return v ? L("on", "开") : L("off", "关");
+    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
+  }
+  function labels() {
+    for (const c of CTL) {
+      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
+      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
+    }
+  }
+
+  /* ---------- runs, questions, changes ---------- */
+  function restart() {
+    P.seed = (Math.random() * 2 ** 31) | 0;
+    SIM = LAB.makeSim(Object.assign({}, P)); VIEW = SIM.view();
+    H = []; hStep = LAB.chart.every || 0.5; hLast = -Infinity; M = []; lastHead = null; pend = null; dots.clear();
+    labels(); log(); ui();
+  }
+  function change(c) {
+    const v = read(c); if (v === P[c.id]) return;
+    P[c.id] = v; SIM.set(Object.assign({}, P), c.id); VIEW = SIM.view();
+    const what = c.short || c.label;   // Chinese puts a space between a Chinese character and a Latin word
+    mark("you", L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v), SIM.t);
+    labels(); ui();
+  }
+  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
+  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
+  function choose(i) {
+    const q = LAB.questions[i];
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
+    setAll(q.set); setSpeed(q.speed || LAB.speed || SPEEDS[1]);
+    $("scenario").innerHTML = `<b>${q.q}</b> ${q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
+    $("scenario").querySelector("details").ontoggle = e => { e.target.querySelector("p").textContent = q.ans(P, SIM.view()); };
+    restart();
+  }
+  function mark(kind, text, t) { M.push({ kind, text, t, n: M.length + 1 }); log(); }
+  function log() {
+    $("log").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.t)}</time><span>${m.text}</span></li>`).join("");
+    $("log").scrollTop = 1e9;
+  }
+
+  /* ---------- reading the state ---------- */
+  function ui() {
+    const v = VIEW, d = LAB.verdict(v, P);
+    hot = d.cls === "warn" || d.cls === "bad" ? d.hot || null : null;   // a stage turns red only while something is wrong
+    $("vhead").textContent = d.head; $("vhead").className = d.cls || ""; $("vtext").textContent = d.text || "";
+    /* the moments the state changes go on the curve, once a new state has held for `settle` simulated seconds */
+    if (lastHead === null) lastHead = d.head;
+    else if (d.head === lastHead) pend = null;
+    else if (!pend || pend.head !== d.head) pend = { head: d.head, cls: d.cls, at: SIM.t };
+    else if (SIM.t - pend.at >= (typeof LAB.settle === "function" ? LAB.settle(P) : LAB.settle || 3)) { mark(pend.cls || "", pend.head, pend.at); lastHead = pend.head; pend = null; }
+    $("clock").textContent = L("simulated time ", "模拟时间 ") + fmtClock(SIM.t) + (paused ? L(" · paused", " · 已暂停") : "");
+    $("metrics").innerHTML = LAB.metrics(v, P).map(([a, b, c]) => `<div class="m"><span>${a}</span><b>${b}</b><small>${c || ""}</small></div>`).join("");
+    $("formula").textContent = LAB.formula ? LAB.formula(P, v) : "";
+    $("zoomcap").textContent = LAB.zoom.caption(P, v); $("zoomnote").textContent = LAB.zoom.note ? LAB.zoom.note(P, v) : "";
+  }
+
+  /* ---------- drawing ---------- */
+  function colors() {
+    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim();
+    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
+    C.req = [C.blue, C.orange, C.green, C.red, C.amber];
+  }
+  function fit(cv, h) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // cv.height holds device pixels
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
+  }
+  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
+  function lines(g, s, w) {   // at most two lines; Chinese breaks between characters
+    if (g.measureText(s).width <= w) return [s];
+    const sp = s.includes(" ") ? " " : "", ws = sp ? s.split(" ") : [...s]; let a = ws[0], i = 1;
+    while (i < ws.length && g.measureText(a + sp + ws[i]).width <= w) a += sp + ws[i++];
+    return [clip(g, a, w), clip(g, ws.slice(i).join(sp), w)].filter(Boolean);
+  }
+  const col = n => C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;   // a palette name such as "ink-3"
+  const K = { round, clip, lines, col };
+
+  function drawFlow() {
+    const [g, w, h] = fit($("flow")), F = LAB.flow(VIEW, P), n = MAP.length, small = w < 600;
+    const gap = small ? 6 : 12, bw = (w - gap * (n - 1)) / n, top = 6, bh = h - 12, r = small ? 3 : 4;
+    const seen = new Set(), enter = MAP.findIndex(m => m.id === (LAB.enter || MAP[0].id));
+    const box = i => ({ x: i * (bw + gap), y: top, w: bw, h: bh });
+    MAP.forEach((node, i) => {
+      const b = box(i), s = F[node.id] || {}, isHot = hot === node.id, here = HERE.includes(node.id);
+      g.fillStyle = isHot ? C.redSoft : here ? C.blueSoft : C.paper; g.strokeStyle = isHot ? C.red : here ? C.blue : C.line2; g.lineWidth = isHot || here ? 2 : 1;
+      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
+      g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 12}px Inter,system-ui,sans-serif`; g.textAlign = "center";
+      lines(g, node.label, b.w - 10).forEach((t, k) => g.fillText(t, b.x + b.w / 2, b.y + 16 + k * 14));
+      if (i < n - 1) { g.fillStyle = C.line2; const ax = b.x + b.w + 1, ay = b.y + b.h / 2; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax + gap - 2, ay); g.lineTo(ax, ay + 4); g.fill(); }
+      if (s.text != null) {
+        g.fillStyle = C.ink3; g.font = `600 ${small ? 10 : 12}px ui-monospace,Menlo,monospace`;
+        String(s.text).split("\n").forEach((t, k, a) => g.fillText(clip(g, t, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 8 + (k - (a.length - 1) / 2) * 14));
+      }
+      if (s.gauge != null) {
+        const gx = b.x + 8, gw = b.w - 16, gy = b.y + b.h - 22, f = clamp(s.gauge, 0, 1);
+        g.fillStyle = C.fill; round(g, gx, gy, gw, 11, 5); g.fill();
+        g.fillStyle = f > .95 ? C.red : here ? C.blue : C.ink3; round(g, gx, gy, Math.max(0, gw * f), 11, 5); g.fill();
+        g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 13}px ui-monospace,Menlo,monospace`;
+        const gl = s.gaugeLabel != null ? String(s.gaugeLabel) : Math.round(f * 100) + "%";
+        if (s.count != null) {   // both: the gauge's label on the left above it, the count on the right
+          const c = fmtN(s.count); g.textAlign = "right"; g.fillText(c, b.x + b.w - 7, gy - 6);
+          g.textAlign = "left"; g.fillText(clip(g, gl, b.w - 20 - g.measureText(c).width), b.x + 7, gy - 6);
+        } else g.fillText(clip(g, gl, b.w - 8), b.x + b.w / 2, gy - 7);
+      } else if (s.count != null) { g.fillStyle = C.ink; g.font = `700 ${small ? 13 : 16}px ui-monospace,Menlo,monospace`; g.textAlign = "right"; g.fillText(clip(g, fmtN(s.count), b.w - 10), b.x + b.w - 7, b.y + b.h - 8); }
+      if (s.dots) {
+        const cap = small ? 18 : 40, cols = Math.max(1, Math.floor((b.w - 14) / (r * 2 + 4)));
+        s.dots.slice(0, cap).forEach(([id, c, from], k) => {   // from: the stage a new dot starts at, if not LAB.enter
+          const tx = b.x + 7 + r + (k % cols) * (r * 2 + 4), ty = b.y + 40 + r + Math.floor(k / cols) * (r * 2 + 4);
+          let p = dots.get(id); if (!p) { const fi = from ? MAP.findIndex(m => m.id === from) : -1, e = box(fi >= 0 ? fi : enter < 0 ? 0 : enter); p = { x: e.x + e.w / 2, y: e.y + e.h / 2 }; dots.set(id, p); }
+          p.x += (tx - p.x) * .18; p.y += (ty - p.y) * .18; seen.add(id);
+          g.fillStyle = C.req[((c % 5) + 5) % 5]; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+        });
+      }
+    });
+    for (const k of dots.keys()) if (!seen.has(k)) dots.delete(k);
+  }
+  function drawZoom() { const [g, w, h] = fit($("zoom"), LAB.zoom.height || 190); LAB.zoom.draw(g, w, h, C, VIEW, P, K); }
+
+  function nice(x) { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; }   // a round step, so every tick is a round number
+  function sample() {
+    if (SIM.t - hLast < hStep) return;
+    H.push({ t: SIM.t, v: LAB.chart.sample(VIEW, P) }); hLast = SIM.t;
+    if (H.length > 600) {   // keep the whole run: halve the resolution instead of dropping the start
+      const out = []; for (let i = 0; i + 1 < H.length; i += 2) { const a = H[i], b = H[i + 1], v = {}; for (const k in b.v) v[k] = (a.v[k] + b.v[k]) / 2; out.push({ t: b.t, v }); }
+      H = out; hStep *= 2;
+    }
+  }
+  function drawChart() {
+    const [g, w, h] = fit($("chart")), CH = LAB.chart, S = CH.series, small = w < 600;
+    const right = S.some(s => s.axis === "right"), L0 = small ? 36 : 46, R0 = right ? (small ? 34 : 44) : 10, T0 = 22, B0 = 18;
+    const W = w - L0 - R0, Hh = h - T0 - B0, tmax = Math.max(CH.span || 60, SIM.t), x = t => L0 + W * t / tmax;
+    const top = axis => {   // four steps from 0; a series of whole numbers (a count) gets whole-number ticks
+      let m = 0, whole = true;
+      for (const p of H) for (const s of S) if ((s.axis === "right") === (axis === "right")) { const y = p.v[s.key]; if (isFinite(y)) { if (y > m) m = y; if (y !== Math.round(y)) whole = false; } }
+      const st = nice(Math.max(m * 1.1, axis === "right" ? (CH.rightMin || 1) : (CH.min || 1)) / 4);
+      return 4 * (whole ? Math.max(1, Math.ceil(st)) : st);
+    };
+    /* chart.base (a number or p => number) starts the left axis above 0, for a quantity that only moves near its top */
+    const b0 = typeof CH.base === "function" ? CH.base(P) : CH.base || 0;
+    const yl = b0 ? (() => { let m = b0; for (const p of H) for (const s of S) if (s.axis !== "right") { const v = p.v[s.key]; if (isFinite(v) && v > m) m = v; } return b0 + 4 * nice(Math.max((m - b0) * 1.1, CH.min || 1) / 4); })() : top("left");
+    const yr = right ? top("right") : 1, y = (val, ax) => ax === "right" ? T0 + Hh * (1 - val / yr) : T0 + Hh * (1 - (val - b0) / (yl - b0));
+    g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) {
+      const yy = T0 + Hh * k / 4; g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(L0 + W, yy); g.stroke();
+      g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(fmtN(b0 + (yl - b0) * (1 - k / 4)), L0 - 5, yy + 4);
+      if (right) { g.textAlign = "left"; g.fillText(fmtN(yr * (1 - k / 4)), L0 + W + 5, yy + 4); }
+    }
+    g.textAlign = "center"; g.fillStyle = C.ink3;
+    [0, .5, 1].forEach(f => g.fillText(fmtClock(tmax * f), clamp(x(tmax * f), L0 + 14, L0 + W - 14), h - 4));
+    for (const s of S) {
+      g.strokeStyle = col(s.color); g.lineWidth = s.dash ? 1.5 : 2.2; g.setLineDash(s.dash ? [5, 4] : []);
+      g.beginPath(); let on = false;
+      for (const p of H) { const val = p.v[s.key]; if (!isFinite(val)) { on = false; continue; } const X = x(p.t), Y = y(val, s.axis); on ? g.lineTo(X, Y) : g.moveTo(X, Y); on = true; }
+      g.stroke();
+    }
+    g.setLineDash([]);
+    if (CH.ticks) for (const [t, c] of CH.ticks(VIEW, P)) {   // one-off events (a failure, a retry): a small mark on the time axis, not a state
+      const X = x(t); if (X < L0 || X > L0 + W) continue;
+      g.fillStyle = col(c || "red"); g.beginPath(); g.moveTo(X, T0 + Hh - 7); g.lineTo(X - 4, T0 + Hh); g.lineTo(X + 4, T0 + Hh); g.fill();
+    }
+    let last = -Infinity;   // numbered circles never overlap: one that would is nudged right, with a short leader to its line
+    for (const m of M) {
+      const X = x(m.t), cx = Math.min(L0 + W, Math.max(X, last + 18)), col = m.kind === "you" ? C.ink : m.kind === "bad" ? C.red : m.kind === "warn" ? C.amber : m.kind === "good" ? C.green : C.ink3;
+      last = cx;
+      g.strokeStyle = col; g.lineWidth = m.kind === "you" ? 1.6 : 1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
+      g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
+      if (cx !== X) { g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(cx, T0 - 3); g.stroke(); }
+      g.fillStyle = col; g.beginPath(); g.arc(cx, T0 - 10, 8, 0, 7); g.fill();
+      g.fillStyle = C.paper; g.font = "700 10px ui-monospace,Menlo,monospace"; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 6.5);
+    }
+  }
+
+  /* ---------- the loop ---------- */
+  let prev = performance.now(), lastUI = 0, themeAt = 0;
+  function frame(now) {
+    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    if (now - themeAt > 800) { colors(); themeAt = now; }
+    if (!paused) { SIM.advance(dt * P.speed); VIEW = SIM.view(); sample(); }
+    drawFlow(); drawZoom(); drawChart();
+    if (now - lastUI > 250) { ui(); lastUI = now; }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- page ---------- */
+  $("lede").innerHTML = LAB.lede;
+  $("how").innerHTML = LAB.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  $("fine").textContent = LAB.fine;
+  $("flowcap").textContent = LAB.flowTitle;
+  $("chartcap").textContent = LAB.chart.title;
+  $("zoom").dataset.h = LAB.zoom.height || 190;
+  const sw = (c, kind) => `<i class="${kind || ""}" style="${kind === "hatch" ? `background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px);border:1px solid var(--line-2)` : /dash/.test(kind || "") ? `color:var(--${c})` : `background:var(--${c})`}"></i>`;
+  $("zoomlegend").innerHTML = LAB.zoom.legend.map(([c, t, kind]) => `<span>${sw(c, kind)}${t}</span>`).join("");
+  $("chartlegend").innerHTML = LAB.chart.series.map(s => `<span>${sw(s.color, s.dash ? "line dash" : "line")}${s.label}${s.axis === "right" ? L(" (right axis)", "（右轴）") : ""}</span>`).join("")
+    + (LAB.chart.ticks ? `<span><i style="background:var(--${LAB.chart.tickColor || "red"});width:8px;height:8px;clip-path:polygon(50% 0,0 100%,100% 100%)"></i>${LAB.chart.tickLabel || L("an event", "事件")}</span>` : "")
+    + `<span><i style="background:var(--ink);width:3px"></i>${L("your change", "你的改动")}</span><span><i style="background:var(--red);width:3px"></i>${L("the state changed", "状态变化")}</span>`;
+  $("controls").innerHTML = CTL.map(html).join("");
+  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
+  $("qs").innerHTML = LAB.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
+  $("form").addEventListener("change", e => {
+    if (e.target.name === "speed") { P.speed = SPEEDS[+e.target.value]; return; }
+    const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c);
+  });
+  const pauseText = () => { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); };
+  $("pause").onclick = () => { paused = !paused; pauseText(); ui(); }; pauseText();
+  $("restart").onclick = restart;
+  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && LAB.questions[+rq]) choose(+rq);
+  else { setAll(null); setSpeed(LAB.speed || SPEEDS[1]); $("scenario").innerHTML = LAB.start; restart(); }
+  requestAnimationFrame(frame);
+})();
+/* ---------- /lab runtime ---------- */
+
 </script></body></html>

@@ -13,8 +13,8 @@ TITLE="What changes when a model explores at test time?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A maze separates the chance of finding a good route from the chance of choosing it, and shows what a policy update changes."'),
- ('content="ONE SENTENCE: what the talk shows."','content="A maze separates the chance of finding a good route from the chance of choosing it, and shows what a policy update changes."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="In a small maze, the chance of finding a good route differs from the chance of picking it, and only a training update changes what later requests get."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="In a small maze, the chance of finding a good route differs from the chance of picking it, and only a training update changes what later requests get."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 13, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

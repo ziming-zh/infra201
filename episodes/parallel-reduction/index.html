@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>How do you cut the syncs and memory traffic of a parallel sum on a GPU? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Summing 16.8 million floats on a GPU, from a naive tree of barriers to one that reads the input once, adds in registers, and syncs and writes once per block.">
+<meta name="description" content="Summing 16.8 million floats on a GPU, from a naive tree of barriers to a kernel that adds in registers and syncs and writes once per block.">
 <meta property="og:title" content="How do you cut the syncs and memory traffic of a parallel sum on a GPU?">
-<meta property="og:description" content="Summing 16.8 million floats on a GPU, from a naive tree of barriers to one that reads the input once, adds in registers, and syncs and writes once per block. A narrated, animated story.">
+<meta property="og:description" content="Summing 16.8 million floats on a GPU, from a naive tree of barriers to a kernel that adds in registers and syncs and writes once per block. A narrated, animated story.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -388,7 +388,75 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -688,7 +756,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 200, ["How do you cut the syncs", "and memory traffic of a", "parallel sum on a GPU?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -698,11 +766,11 @@ scene({
 
 /* 1 · the input, and the floor */
 scene({
-  id: "input", act: 0, title: "The sum is limited by memory, not by adds",
+  id: "input", act: 0, title: "Memory sets the speed of the sum",
   steps: [
-    "Computing a loss or a norm ends the same way: one large array added up into a single number. Say the array holds N floats, with N two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
-    "Each float is read once and used in one add: a quarter of an add per byte. Current GPUs can do on the order of ten or more FP32 operations per byte they read, so the adds are nearly free, and the sum waits on memory.",
-    "So the floor is reading 67 megabytes once. At three terabytes per second, the order of a recent data-center GPU, that takes about 22 microseconds. Every barrier, extra write and extra launch is overhead on top of it."
+    "Computing a loss or a norm ends the same way, with one large array added up into a single number. Say the array holds N floats, where N is two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
+    "Each float is read once and used in one add, which is a quarter of an add per byte. Current GPUs can do on the order of ten or more FP32 operations for every byte they read, so the adds are nearly free, and the sum waits on memory.",
+    "So the fastest possible sum reads 67 megabytes once. At three terabytes per second, about what a recent data-center GPU reaches, that takes about 22 microseconds, and every barrier, extra write and extra launch adds time on top."
   ],
   svg() {
     let s = strip(STRIP_Y, { s: 0, d: 0.2, fx: "grow-x" });
@@ -719,11 +787,11 @@ scene({
 
 /* 2 · the naive block */
 scene({
-  cont: true, id: "tree", act: 0, title: "Each block sums 256 values in a tree, with a barrier after every round",
+  cont: true, id: "tree", act: 0, title: "Each block adds in a tree, one barrier per round",
   steps: [
-    "The naive kernel splits the array into blocks of 256 threads: 65,536 blocks. Each thread loads one float into the block's shared memory, and the block waits at a barrier, __syncthreads, so every value is in place.",
-    "Then it adds in a tree. In each round, half of the remaining threads each add two values, and the block waits at a barrier before the next round. 256 values take eight rounds.",
-    "That's nine barriers per block: one after the load, one per round. And most threads sit idle: 255 adds over eight rounds of 256 threads keep only 12 percent of them busy. At the end, thread 0 writes the block's sum to global memory."
+    "The naive kernel splits the array across blocks of 256 threads, which takes 65,536 blocks. Each thread loads one float into the block's shared memory, then the block waits at a barrier, __syncthreads, until every value is in place.",
+    "Then it adds in a tree. In each round, half of the remaining threads add two values each, and the block waits at a barrier before the next round starts, so 256 values take eight rounds.",
+    "That's nine barriers per block, one after the load and one per round. Most threads sit idle, too, since 255 adds spread over eight rounds of 256 threads keep only 12 percent of them busy. At the end, thread 0 writes the block's sum to global memory."
   ],
   svg() {
     let s = strip(STRIP_Y, { m: 0, md: 0.1, my: HOME_Y - STRIP_Y });
@@ -745,8 +813,8 @@ scene({
 scene({
   cont: true, id: "lanes", act: 0, title: "Which threads stay active decides how the warps run",
   steps: [
-    "Look closer at round one, where 128 threads add. With interleaved addressing, the active threads are every second thread, then every fourth. All eight warps keep running with half their lanes idle: the branch diverges inside every warp.",
-    "Packing the active threads together, while the data stays interleaved, makes them hit the same shared-memory banks instead. Sequential addressing fixes both: thread t adds values t and t plus 128. Four warps are full, four have nothing to do, and neighbouring threads read neighbouring words."
+    "Look closer at round one, where 128 threads add. With interleaved addressing, the active threads are every second thread, and in the next round every fourth. So all eight warps keep running with half their lanes idle, because the branch diverges inside every warp.",
+    "Packing the active threads together while the data stays interleaved trades that for bank conflicts, with threads hitting the same shared-memory banks. Sequential addressing fixes both. Thread t adds values t and t plus 128, so four warps are full, four have nothing to do, and neighbouring threads read neighbouring words."
   ],
   svg() {
     let s = atHome() + funnel({ m: 0, md: 0.2, ...THUMB });
@@ -774,9 +842,9 @@ scene({
 scene({
   cont: true, id: "passes", act: 0, title: "65,536 partial sums need two more launches",
   steps: [
-    "Back to the whole array. Every one of the 65,536 blocks writes one partial sum to global memory.",
-    "Those partials need summing too, so a second launch runs 256 blocks, and a third launch runs one. Each launch costs on the order of microseconds before any work starts, which is not small next to a 22 microsecond floor.",
-    "Add it up: three launches, 65,793 partial writes and 592,137 barriers. The input is already read only once; what the naive kernel adds is everything else."
+    "Now step back to the whole array. Each of the 65,536 blocks writes one partial sum to global memory.",
+    "Those partial sums need adding up too, so a second launch runs 256 blocks, and a third runs one. Each launch costs on the order of microseconds before any work starts, which matters next to a floor of 22 microseconds.",
+    "Altogether that's three launches, 65,793 partial writes and 592,137 barriers. The input is already read only once, so everything else the naive kernel does is overhead on top of that read."
   ],
   svg() {
     let s = atHome() + thumb();
@@ -796,11 +864,11 @@ scene({
 
 /* 5 · fix 1: more work per thread */
 scene({
-  cont: true, id: "gridstride", act: 1, title: "Fix 1: each thread sums 64 floats before the tree",
+  cont: true, id: "gridstride", act: 1, title: "Each thread first sums 64 floats on its own",
   steps: [
-    "Fix one: give each thread more work. Launch only enough blocks to fill the GPU, here 1,024, and let each thread walk the array with a stride of the whole grid.",
-    "With 128-bit loads, each thread reads four floats per instruction, and a warp reads 512 bytes in a row, so every load is coalesced. Sixteen loads give each thread 64 floats, summed in a register. The input is still read exactly once.",
-    "Now the tree runs once per block over 16,384 values instead of 256. That alone cuts the barriers to 9,225, and the partial writes to 1,025, in two launches."
+    "The first fix gives each thread more work. Launch only enough blocks to fill the GPU, here 1,024, and let each thread walk the array in steps the size of the whole grid.",
+    "With 128-bit loads, each thread reads four floats per instruction, and a warp reads 512 bytes in a row, so every load is coalesced. Sixteen loads give each thread 64 floats, which it sums in a register, and the input is still read exactly once.",
+    "Now the tree runs once per block, over 16,384 values instead of 256. That alone cuts the barriers to 9,225 and the partial writes to 1,025, in two launches."
   ],
   svg() {
     let s = atHome() + tallyPanel() + tallyVals(NAIVE, { x: 2 }) + tallyVals(FIX1, { s: 2, d: 0.6 }, true);
@@ -823,10 +891,10 @@ scene({
 
 /* 6 · fix 2: shuffles */
 scene({
-  cont: true, id: "shuffle", act: 1, title: "Fix 2: a warp sums 32 registers in five shuffles",
+  cont: true, id: "shuffle", act: 1, title: "A warp sums 32 registers in five shuffles",
   steps: [
-    "Fix two: do the top of the tree in registers. Each thread now holds one sum. A shuffle lets a lane read a register of another lane in the same warp: with an offset of 16, lane i adds the value held by lane i plus 16.",
-    "Then offsets 8, 4, 2 and 1. After five shuffles, lane 0 holds the sum of the whole warp. There was no shared memory and no block-wide barrier: the lanes of a warp exchange registers directly."
+    "The second fix does the top of the tree in registers. Each thread now holds one sum, and a shuffle lets a lane read a register from another lane in the same warp. With an offset of 16, lane i adds the value held by lane i plus 16.",
+    "Then come offsets 8, 4, 2 and 1, and after five shuffles, lane 0 holds the sum of the whole warp. That needed no shared memory and no block-wide barrier, because the lanes of a warp exchange registers directly."
   ],
   svg() {
     let s = atHome() + tally(FIX1);
@@ -839,11 +907,11 @@ scene({
 
 /* 7 · fix 3: one slot per warp */
 scene({
-  cont: true, id: "slots", act: 1, title: "Fix 3: one shared slot per warp, one barrier per block",
+  cont: true, id: "slots", act: 1, title: "One slot per warp, one barrier per block",
   steps: [
-    "Fix three: combine the warps. Each of the block's eight warps ends with one sum in lane 0, and writes it to its own slot in shared memory: eight slots, not 256 values.",
+    "The third fix combines the warps. Each of the block's eight warps ends with one sum in lane 0 and writes it to its own slot in shared memory, so the block shares eight values instead of 256.",
     "One __syncthreads makes sure all eight slots are written. Then warp 0 reads them and shuffles once more, and thread 0 writes the block's sum to global memory, once.",
-    "So each block now has one barrier instead of nine: 1,025 barriers for the whole sum, with still 1,025 partial writes."
+    "So each block now waits at one barrier instead of nine. That's 1,025 barriers for the whole sum, and still 1,025 partial writes."
   ],
   svg() {
     let s = atHome() + tallyPanel() + tallyVals(FIX1, { x: 2 }) + tallyVals(FIX3, { s: 2, d: 0.4 }, true);
@@ -867,11 +935,11 @@ scene({
 
 /* 8 · across blocks */
 scene({
-  cont: true, id: "across", act: 2, title: "Across blocks: one atomic, or one partial and a second pass",
+  cont: true, id: "across", act: 2, title: "Blocks combine by an atomic, or by a second pass",
   steps: [
-    "That leaves 1,024 block sums. One way to combine them: each block does one atomicAdd into a single total. That's one launch, after the total is set to zero.",
-    "The other way: each block writes its partial, and a second, one-block launch sums the 1,024 partials in a fixed order. A single kernel can do the same, if the last block to finish sums them.",
-    "Against the naive kernel: barriers fall from 592,137 to 1,025, partial writes from 65,793 to 1,025, and launches from three to two, or to one with atomics. The input is read once either way."
+    "That leaves 1,024 block sums. One way to combine them is for each block to do one atomicAdd into a single total, which needs one launch, once the total is set to zero.",
+    "The other way is for each block to write its partial sum, and for a second launch, with one block, to add up the 1,024 partials in a fixed order. A single kernel can do the same, if the last block to finish adds them.",
+    "Compared with the naive kernel, barriers fall from 592,137 to 1,025, partial writes from 65,793 to 1,025, and launches from three to two, or to one with atomics. Either way, the input is read once."
   ],
   svg() {
     let s = atHome() + tally(FIX3);
@@ -898,9 +966,9 @@ scene({
 scene({
   cont: true, id: "order", act: 2, title: "Atomic order can change the last bit",
   steps: [
-    "The two ways don't always give the same bits. Float addition rounds after every add, so the order of the adds can change the result. Say four blocks finish with these sums.",
-    "With atomicAdd, the order is whichever block finishes first. One run adds them in the order 0, 1, 2, 3; another run adds them 3, 2, 1, 0. The totals differ in the last bit.",
-    "The two-pass version adds them in the same tree every time, so it gives the same bits on every run, for the same GPU and code. That's why a library reduction such as CUB's is run-to-run deterministic by default, and offers atomics as a faster option for when the bits may vary."
+    "But the two ways don't always give the same bits. Float addition rounds after every add, so the order of the adds can change the result. Say four blocks finish with these sums.",
+    "With atomicAdd, the order depends on which block finishes first. One run adds them in the order 0, 1, 2, 3, and another adds them 3, 2, 1, 0. The two totals differ in the last bit.",
+    "The two-pass version adds them in the same tree every time, so it gives the same bits on every run, as long as the GPU and the code stay the same. That's why a library reduction such as CUB's is run-to-run deterministic by default, and offers atomics as a faster option for when the bits may vary."
   ],
   svg() {
     let s = atHome() + tally(FIX3);
@@ -919,17 +987,17 @@ scene({
 
 /* 10 · the answer */
 scene({
-  id: "takeaways", act: 3, title: "Read once, add in registers, sync once and write once per block",
+  id: "takeaways", act: 3, title: "Read once, add in registers, write once per block",
   steps: [
-    "So, back to the question. The sum is memory-bound, so first read the input once, at full bandwidth: many floats per thread, 128-bit coalesced loads, and about a thousand blocks.",
-    "Then keep the adds in registers: each thread's own sum, then shuffles inside each warp. That leaves one barrier per block, to combine the warps through one shared slot each.",
-    "And write once per block: one atomicAdd if the last bits may vary, or one partial and a fixed-order second pass if every run must give the same bits."
+    "So how do you cut the syncs and the traffic? The sum is memory-bound, so first make sure the input is read once at full bandwidth, with many floats per thread, 128-bit coalesced loads and about a thousand blocks.",
+    "Then keep the adds in registers, first each thread's own sum, then shuffles inside each warp. That leaves one barrier per block, where the warps combine through one shared slot each.",
+    "And write once per block. If every run must give the same bits, write one partial per block and add them in a fixed-order second pass. If the last bit may vary, one atomicAdd per block is enough."
   ],
   svg() {
     let s = "";
     [
       ["Read the input once, at full bandwidth.", "Many floats per thread, 128-bit coalesced loads, ~1,000 blocks.", "blue"],
-      ["Add in registers; sync once per block.", "Per-thread sums, warp shuffles, one shared slot per warp.", "green"],
+      ["Add in registers, and sync once per block.", "Per-thread sums, warp shuffles, one shared slot per warp.", "green"],
       ["Write once per block.", "One atomicAdd, or one partial and a fixed-order second pass for the same bits.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
@@ -984,7 +1052,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE KERNEL IN A MODEL STEP", "back": [["output", "launch", "next kernel"]], "nodes": [{"id": "format", "label": ["Number", "format"]}, {"id": "launch", "label": ["Kernel", "launch"]}, {"id": "memory", "label": ["Memory", "traffic"]}, {"id": "tiles", "label": ["Tiles and", "threads"]}, {"id": "combine", "label": ["Combine", "partials"]}, {"id": "output", "label": ["Write", "output"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["After the tiles are computed, partial results across threads, warps and blocks must become one answer.", "A naive sum waits at a barrier after every step and writes thousands of partial sums. How do you cut both?"],
+  steps: ["Once the tiles are computed, partial results across threads, warps and blocks must become one answer.", "A naive sum waits at a barrier after every step and writes thousands of partial sums. How do you cut both?"],
   svg() { return jobMap(WHERE_JOB, ["combine"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -992,8 +1060,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 3, title: "Back to the whole job",
-  steps: ["Keep partial sums in registers; sync and write once per block."],
-  svg() { return jobMap(WHERE_JOB, ["combine"], "take", ["Keep partial sums in registers; sync and write once", "per block."], "TAKEAWAY"); }
+  steps: ["Keep partial sums in registers, and let each block sync and write only once."],
+  svg() { return jobMap(WHERE_JOB, ["combine"], "take", ["Keep partial sums in registers, and let each block", "sync and write only once."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

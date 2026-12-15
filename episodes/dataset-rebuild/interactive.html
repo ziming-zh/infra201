@@ -2,41 +2,72 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Which training shards need a rebuild after a parser change? · Infra 201</title>
+<title>Which training shards need a rebuild after a parser change? · Live simulation · Infra 201</title>
+<meta name="description" content="When a parser fix and a deletion land together, rebuild each shard that depends on either one, and check the result against a clean build, since equal counts can hide a stale row.">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.lab{display:grid;grid-template-columns:290px 1fr;border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+form{padding:20px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:15px;align-content:start}
+.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
+.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
+select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
+input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.check{justify-content:flex-start!important;align-items:flex-start;cursor:pointer}.check input{width:17px;height:17px;accent-color:var(--blue);margin:2px 0 0;flex:none}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
+.btns{display:flex;gap:8px}.btns button{flex:1;cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:8px}
+.btns button:hover{border-color:var(--blue)}
+.view{padding:18px 20px 20px;min-width:0;background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+#verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+#vhead{font:750 clamp(20px,2.2vw,27px)/1.2 system-ui,sans-serif;letter-spacing:-.02em}
+#vtext{color:var(--ink-2);font-size:14.5px}
+.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
+canvas{display:block;width:100%}
+.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:14px 0 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:3px;width:16px;border-radius:2px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.m{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
+.m span{display:block;font-size:12px;color:var(--ink-3);font-weight:600}
+.m b{font:700 19px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m small{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#formula{font:600 13px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fill);white-space:pre-line}
+#formula:empty{display:none}
+#log{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px;color:var(--ink-2);max-height:150px;overflow:auto}
+#log li{display:grid;grid-template-columns:22px 52px 1fr;align-items:baseline;gap:4px}
+#log li i{font:700 11px/18px ui-monospace,Menlo,monospace;font-style:normal;width:18px;height:18px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink-3)}
+#log li.you i{background:var(--ink)}#log li.bad i{background:var(--red)}#log li.warn i{background:var(--amber)}#log li.good i{background:var(--green)}
+#log li time{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}#log li.you span{color:var(--ink);font-weight:600}
+#log:empty::before{content:"Nothing marked yet. Change a setting and it shows up on the curve.";color:var(--ink-3);font-size:13px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+@media(max-width:900px){.lab{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.qs{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.btns{grid-column:1/-1}}
+@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:14px 12px}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,70 +112,744 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
+<body>
+<nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
 <main>
-<div class="head"><div><div class="kicker">EXPERIMENT　 /　Simulated case</div><h1>Which training shards need a rebuild after a parser change?</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　Reset example</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">LIVE SIMULATION　/　DATA PIPELINE</div>
+<h1>Which training shards need a rebuild after a parser change?</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="lab">
+<form id="form" autocomplete="off">
+ <div id="controls" style="display:contents"></div>
+ <div class="field"><span class="lbl">Speed</span><div class="seg" id="speeds"></div></div>
+ <div class="btns"><button type="button" id="pause"></button><button type="button" id="restart">↺ Restart</button></div>
+</form>
+<div class="view">
+ <div id="verdict" aria-live="polite"><span id="vhead"></span><span id="vtext"></span></div>
+ <div class="cap"><span id="flowcap"></span><span id="clock"></span></div>
+ <canvas id="flow" data-h="165" aria-label="The whole job, live"></canvas>
+ <div class="cap"><span id="zoomcap"></span><span id="zoomnote"></span></div>
+ <canvas id="zoom" aria-label="A close-up of one stage"></canvas>
+ <div class="legend" id="zoomlegend"></div>
+ <div class="metrics" id="metrics"></div>
+ <div id="formula"></div>
+ <div class="cap"><span id="chartcap"></span><span>YOUR CHANGES AND WHAT FOLLOWED ARE MARKED ON THE CURVE</span></div>
+ <canvas id="chart" data-h="170" aria-label="A record over time"></canvas>
+ <div class="legend" id="chartlegend"></div>
+ <ol id="log"></ol>
+</div>
 </section>
-<p class="fine">All data and thresholds are invented. Each case is a simplified, simulated decision.</p>
+<h2>How it works, from start to finish</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#rebuild">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../episodes/loss-replay/interactive.html">Next experiment →</a></footer>
+<footer><a href="index.html#rebuild">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = false;
+const MAP = [{"id": "src", "label": "Raw documents"}, {"id": "prep", "label": "Parse and convert"}, {"id": "shards", "label": "Training shards"}, {"id": "loader", "label": "Sampler and loader"}, {"id": "step", "label": "Training step"}, {"id": "ckpt", "label": "Checkpoint"}], HERE = ["prep", "shards"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
-}
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='The earlier parser fails on receipt E2. Its replacement fixes E2 but breaks table F2. Both versions pass 11 of 12 mask checks. Starting with the replacement, decide what to rebuild. Sample locations are fixed and no examples move between shards.';
-check('fix','Repair the parser for table F',true);
-check('erase','Remove document D and its samples',true);
-check('stale','Test a stale copy of shard 3');
-function run(){
- const shards=[['A1','A2','B1'],['B2','C1','F1'],['C2','D1','F2'],['D2','E1','E2']];
- const fix=read('fix'),erase=read('erase'),skip=read('stale');
- const want=shards.map(s=>s.some(k=>(fix&&k[0]==='F')||(erase&&k[0]==='D')));
- function build(s,f,d){
-   return s.filter(k=>!d||k[0]!=='D').map(k=>({k,version:k[0]==='F'&&f?'patched':'new',mask:k!=='F2'||f}));
- }
- const full=shards.map(s=>build(s,fix,erase));
- const actual=shards.map((s,i)=>i===2&&skip?build(s,false,false):full[i]);
- const same=actual.map((s,i)=>JSON.stringify(s)===JSON.stringify(full[i]));
- const pool=actual.flat(),left=pool.filter(x=>x.mask).length,leak=erase&&pool.some(x=>x.k[0]==='D'),broken=left!==pool.length;
- const n=want.filter(Boolean).length,done=want.filter((v,i)=>v&&(!skip||i!==2)).length;
- const src=['E','F'].map(k=>pool.filter(x=>x.k.startsWith(k)&&x.mask).length);
- const verdict=leak?'D still present':!same.every(Boolean)?'Stale data':broken?'Mask regression':'Verified';
- status(n?done+' / '+n+' rebuilt':'0 shards to rebuild',verdict,same.every(Boolean)&&!broken);
- const list=steps(actual.map((s,i)=>['Shard '+(i+1)+' · '+s.map(x=>x.k+(x.mask?'':' ×')).join(' '),!same[i]?'Stale':want[i]?'Rebuilt':'Reused',same[i]?want[i]?'green':'blue':'red']));
- show(cap('Valid masks by source · all examples at right')+
- grid(3,[['Receipts<small>'+src[0]+' / 2</small>','green'],['Tables<small>'+src[1]+' / 2</small>',broken?'red':'green'],['All<small>'+left+' / '+pool.length+'</small>','blue']])+
- list+'<div class="rule"></div>'+cap('Shards matching a clean rebuild · '+same.filter(Boolean).length+' / 4'),
- (leak?'Reject this snapshot. A deleted document still contributes a sample. ':!same.every(Boolean)?'The old shard has the wrong table transform. ':broken?'A clean rebuild can reproduce a bug, so check masks by source as well. ':'The partial rebuild matches the fresh run and all remaining masks pass. ')+
- 'F affects 2 and 3. D affects 3 and 4. Take the union before rebuilding.');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 10 || n === Math.round(n) ? String(Math.round(n)) : n.toFixed(1);
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* ---------- /lab helpers ---------- */
+
+/* ---------- this episode's lab: sources/dataset-rebuild/lab.js ---------- */
+/* Dataset rebuild: a training run keeps reading 48 shards while workers rebuild them for a table-parser fix and a
+   deletion request, live. Built by scripts/lab.py into episodes/dataset-rebuild/interactive.html; checked headless by
+   scripts/lab_check.py. The corpus, the shard size, the parse times and the cache are assumptions at a scale you can
+   watch, not measurements of a real pipeline. Sources A–D are plain text, E receipts, F tables, as in the episode. */
+const NSH = 48, SLOTS = 32, N = NSH * SLOTS, BATCH = 16, STEP = 0.5, CKPT = 100, PREFETCH = 3;
+const OVER = 4, HIT = 0.02, PARSE = [0.4, 1.2, 1.6], JIT = 1.12;   // seconds: per shard (read, write), per cached row, per parsed row (text, receipt, table); JIT is the mean slowdown
+const KIND = [0, 0, 0, 0, 1, 2], SHARE = [0.30, 0.22, 0.18, 0.06, 0.14, 0.10];
+const D = 3, BROKEN = 0.4, CACHED = 0.9, SLOW = 0.08;   // the new parser drops 40% of table answers; 90% of documents sit in the build cache
+const pc = x => (Math.floor(x * 1000) / 10).toFixed(1) + "%";   // rounded down, so 99.97% never shows as 100%
+
+function makeSim(p0) {
+  const R = makeRng(p0.seed);
+  const src = new Int8Array(N), kind = new Int8Array(N), doc = new Int32Array(N), brk = new Uint8Array(N);
+  const ver = new Int8Array(N), stamp = new Int8Array(N), gone = new Uint8Array(N);
+  /* each source is crawled in runs of 3 to 10 documents of 2 to 6 rows, and the rows fill fixed slots in crawl order */
+  const runs = [];
+  SHARE.forEach((f, s) => {
+    let left = Math.round(f * N);
+    while (left > 0) { const run = { s, docs: [] }, nd = 3 + Math.floor(R() * 8); for (let k = 0; k < nd && left > 0; k++) { const r = Math.min(left, 2 + Math.floor(R() * 5)); run.docs.push(r); left -= r; } runs.push(run); }
+  });
+  for (let i = runs.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); const x = runs[i]; runs[i] = runs[j]; runs[j] = x; }
+  let i = 0, nd = 0; const docsOf = [0, 0, 0, 0, 0, 0], dkind = [];
+  for (const run of runs) for (const r of run.docs) {
+    for (let k = 0; k < r && i < N; k++, i++) { src[i] = run.s; kind[i] = KIND[run.s]; doc[i] = nd; brk[i] = KIND[run.s] === 2 && R() < BROKEN ? 1 : 0; ver[i] = stamp[i] = KIND[run.s] === 2 ? 2 : 0; }
+    docsOf[run.s]++; dkind.push(KIND[run.s]); nd++;
+  }
+  for (; i < N; i++) { src[i] = 0; kind[i] = 0; doc[i] = nd - 1; }
+  /* the build cache: one entry per document and parser version it was parsed with; 90% of documents are still in it */
+  const cMask = new Uint8Array(nd), cLast = new Int8Array(nd);
+  let cachedTables = 0;
+  for (let d = 0; d < nd; d++) if (R() < CACHED) { const v = dkind[d] === 2 ? 2 : 0; cMask[d] = 1 << v; cLast[d] = v; }
+  const hasT = new Uint8Array(NSH), hasD = new Uint8Array(NSH);
+  for (let j = 0; j < N; j++) { const k = Math.floor(j / SLOTS); if (kind[j] === 2) { hasT[k] = 1; if (cMask[doc[j]]) cachedTables++; } if (src[j] === D) hasD[k] = 1; }
+  const order = []; for (let k = 0; k < NSH; k++) order.push(k);
+  const shuffle = a => { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(R() * (k + 1)); const x = a[k]; a[k] = a[j]; a[j] = x; } };
+  shuffle(order);
+  const S = { t: 0, goal: 0, p: p0, gen: 0, src, kind, doc, brk, ver, stamp, gone, hasT, hasD, docsOf, cachedTables,
+    jobs: [], busy: new Uint8Array(NSH), fullNeed: new Int32Array(NSH).fill(-1), needCmp: new Uint8Array(NSH), last: [],
+    builds: 0, cmps: 0, work: 0, caught: 0, caughtShards: 0, jn: 0, stepN: 0, nextStep: STEP, buf: [], cur: null,
+    order, oi: 0, rp: 0, sh: order[0], epoch: 1, bid: 0, dRead: 0, dHist: [], ckpt: 0, ticks: [] };
+  for (let k = 0; k < NSH; k++) S.last.push({ v: "orig", gen: -1 });
+  if (p0.plan === "full" && (p0.fix || p0.drop)) S.fullNeed.fill(0);   // the changes are already waiting when the run starts
+
+  const tv = () => S.p.fix ? 3 : 2;
+  /* lineage: a shard needs a rebuild if any row's recorded parser version or deletion state differs from the recipe */
+  function stampStale(k) {
+    const t = tv(), dr = S.p.drop ? 1 : 0;
+    for (let j = k * SLOTS; j < (k + 1) * SLOTS; j++) { if (src[j] === D && gone[j] !== dr) return true; if (kind[j] === 2 && !gone[j] && stamp[j] !== t) return true; }
+    return false;
+  }
+  const wantBuild = k => S.p.plan === "full" ? S.fullNeed[k] >= 0 : stampStale(k);
+  const jit = () => (0.8 + 0.4 * R()) * (R() < SLOW ? 2.5 : 1);   // one shard in twelve lands on a slow node
+
+  function startJob(k, type) {
+    const p = S.p, t = tv(), out = new Int8Array(SLOTS), og = new Uint8Array(SLOTS), cl = new Int8Array(SLOTS);
+    let cost = OVER, clean = OVER, mism = 0;
+    const cmp = type === "inc" && p.check === "compare";
+    for (let j = 0; j < SLOTS; j++) {
+      const i = k * SLOTS + j;
+      if (src[i] === D && p.drop) { og[j] = 1; if (type === "cmp" && !gone[i]) mism++; continue; }
+      const want = kind[i] === 2 ? t : 0, d = doc[i];
+      cl[j] = want; clean += PARSE[kind[i]];
+      if (type === "cmp") { if (gone[i] || ver[i] !== want) mism++; continue; }   // compare the published copy with a clean build
+      if (type === "inc" && p.cache !== "off" && (p.cache === "doc" ? cMask[d] : cMask[d] & (1 << want))) { out[j] = p.cache === "doc" ? cLast[d] : want; cost += HIT; }
+      else { out[j] = want; cost += PARSE[kind[i]]; }
+    }
+    if (cmp) for (let j = 0; j < SLOTS; j++) if (!og[j] && out[j] !== cl[j]) mism++;
+    if (type !== "inc" || cmp) for (let j = 0; j < SLOTS; j++) if (!og[j]) { const d = doc[k * SLOTS + j]; cMask[d] |= 1 << cl[j]; cLast[d] = cl[j]; }
+    else for (let j = 0; j < SLOTS; j++) if (!og[j]) { const d = doc[k * SLOTS + j]; cMask[d] |= 1 << out[j]; cLast[d] = out[j]; }
+    const d1 = (type === "inc" ? cost : clean) * jit(), d2 = cmp ? clean * jit() : 0;
+    S.jobs.push({ k, type, cmp, t0: S.t, mid: S.t + d1, end: S.t + d1 + d2, out: type === "inc" && !cmp ? out : cl, og, mism, gen: S.gen, tv: t, id: S.jn++ });
+    S.busy[k] = 1;
+  }
+  function finishJob(J) {
+    S.jobs.splice(S.jobs.indexOf(J), 1); S.busy[J.k] = 0;
+    for (let j = 0; j < SLOTS; j++) { const i = J.k * SLOTS + j; gone[i] = J.og[j]; if (!J.og[j]) { ver[i] = J.out[j]; stamp[i] = kind[i] === 2 ? J.tv : 0; } }
+    S.last[J.k] = { v: J.type === "full" ? "clean" : J.type === "cmp" || J.cmp ? "compare" : "count", gen: J.gen };
+    S.needCmp[J.k] = J.type === "inc" && !J.cmp && S.p.check === "compare" ? 1 : 0;
+    if (J.type === "full" && S.fullNeed[J.k] >= 0 && J.gen >= S.fullNeed[J.k]) S.fullNeed[J.k] = -1;
+    if (J.type === "cmp" || J.cmp) S.cmps++;
+    S.builds++; S.work += J.end - J.t0; S.caught += J.mism;
+    if (J.mism && (J.type === "cmp" || J.cmp)) { S.caughtShards++; S.ticks.push([S.t, "red"]); if (S.ticks.length > 200) S.ticks.shift(); }
+    schedule();
+  }
+  function next() {
+    for (let k = 0; k < NSH; k++) if (!S.busy[k] && wantBuild(k)) return [k, S.p.plan === "full" ? "full" : "inc"];
+    if (S.p.check === "compare") for (let k = 0; k < NSH; k++) if (!S.busy[k] && S.needCmp[k]) return [k, "cmp"];
+    return null;
+  }
+  function schedule() { let n; while (S.jobs.length < S.p.workers && (n = next())) startJob(n[0], n[1]); }
+
+  /* the loader reads the newest published copy of each shard, in a new order every epoch, 16 rows a step */
+  const match = i => !(S.p.drop && src[i] === D) && (kind[i] !== 2 || ver[i] === tv());
+  function fillBatch() {
+    const b = { id: S.bid++, n: 0, bad: 0, d: 0, tab: 0 };
+    let guard = 0;
+    while (b.n < BATCH && guard++ < 2 * N) {
+      if (S.rp >= SLOTS) { if (++S.oi >= NSH) { S.oi = 0; S.epoch++; shuffle(S.order); } S.rp = 0; S.sh = S.order[S.oi]; }
+      const i = S.sh * SLOTS + S.rp++;
+      if (gone[i] || (S.p.block && S.p.drop && src[i] === D)) continue;
+      b.n++; if (!match(i)) { b.bad++; if (src[i] === D) b.d++; else b.tab++; }
+    }
+    b.shard = S.sh; S.buf.push(b);
+  }
+  function trainStep() {
+    while (S.buf.length < 1 + PREFETCH) fillBatch();
+    const b = S.buf.shift(); S.cur = b; S.stepN++; S.nextStep += STEP;
+    if (S.p.drop) S.dRead += b.d;
+    if (S.stepN % CKPT === 0) S.ckpt = S.stepN;
+  }
+  schedule();
+  return {
+    get t() { return S.t; },
+    advance(sec) {   // events: a job finishing or a training step; the goal clock keeps simulated time on the wall clock
+      S.goal += sec; const target = S.goal; let n = 0;
+      while (S.t < target && n++ < 5000) {
+        let tn = S.nextStep, J = null;
+        for (const j of S.jobs) if (j.end < tn) { tn = j.end; J = j; }
+        if (tn > target) { S.t = target; break; }
+        S.t = tn;
+        if (J) finishJob(J); else trainStep();
+      }
+      S.dHist.push([S.t, S.dRead]);
+      while (S.dHist.length > 1 && S.dHist[0][0] < S.t - 20) S.dHist.shift();
+    },
+    set(p, id) {
+      S.p = p;
+      if (id === "fix" || id === "drop") {   // a new recipe: the plan decides what has to be rebuilt
+        S.gen++;
+        if (p.plan === "full") S.fullNeed.fill(S.gen);
+        if (id === "drop" && p.drop) { S.dRead = 0; S.dHist = []; }
+      }
+      if (id === "plan") S.fullNeed.fill(p.plan === "full" ? S.gen : -1);
+      if (id === "check") for (let k = 0; k < NSH; k++) S.needCmp[k] = p.check === "compare" && S.last[k].v === "count" ? 1 : 0;   // compare what the count let through
+      if (id === "block") S.buf = [];   // the loader drops its read-ahead and reads again with the new rule
+      schedule();
+    },
+    view() {
+      const t = tv(), drop = S.p.drop, block = S.p.block, want = new Uint8Array(NSH);
+      let vis = 0, ok = 0, miss = 0, stale = 0, slip = 0, dStored = 0, broken = 0, tabRows = 0, queued = 0, cmpLeft = 0, upToDate = 0, dShards = 0;
+      for (let k = 0; k < NSH; k++) {
+        let all = true, hasDk = false;
+        for (let i = k * SLOTS; i < (k + 1) * SLOTS; i++) {
+          const isD = src[i] === D;
+          if (gone[i]) { if (!(isD && drop)) { miss++; all = false; } continue; }
+          if (isD && drop) { dStored++; hasDk = true; all = false; }
+          if (kind[i] === 2) { tabRows++; if (ver[i] === 2 && brk[i]) broken++; if (ver[i] !== t) { stale++; all = false; if (stamp[i] === t) slip++; } }
+          if (isD && drop && block) continue;
+          vis++; if (match(i)) ok++;
+        }
+        if (all) upToDate++;
+        if (hasDk) dShards++;
+        if (!S.busy[k] && wantBuild(k)) { want[k] = 1; queued++; }
+        else if (!S.busy[k] && S.p.check === "compare" && S.needCmp[k]) cmpLeft++;
+      }
+      const buildsBusy = S.jobs.filter(j => j.type !== "cmp").length, h = S.dHist[0];
+      return { S, want, share: ok / Math.max(1, vis + miss), wrong: vis - ok + miss, miss, stale, slip, dStored, dShards, broken, tabRows, queued, cmpLeft,
+        busy: S.jobs.length, building: queued + buildsBusy, left: queued + cmpLeft + S.jobs.length, upToDate,
+        fullRun: S.p.plan === "full" && (queued > 0 || S.jobs.some(j => j.type === "full")), dRecent: h ? S.dRead - h[1] : 0 };
+    }
+  };
 }
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
+/* the back-of-envelope: which shards a change touches, and what each plan costs, from the snapshot the run started on */
+function est(p, S) {
+  let X = 0, Y = 0, Z = 0, U = 0, full = 0, inc = 0;
+  for (let k = 0; k < NSH; k++) {
+    const t = S.hasT[k], d = S.hasD[k], touch = (p.fix && t) || (p.drop && d);
+    X += t; Y += d; Z += t && d ? 1 : 0;
+    let c = OVER, ci = OVER;
+    for (let i = k * SLOTS; i < (k + 1) * SLOTS; i++) {
+      if (S.src[i] === D && p.drop) continue;
+      const kd = S.kind[i]; c += PARSE[kd];
+      ci += (kd === 2 && p.fix) || p.cache === "off" ? PARSE[kd] : CACHED * HIT + (1 - CACHED) * PARSE[kd];
+    }
+    full += c; if (touch) { U++; inc += ci; }
+  }
+  return { X, Y, Z, U, per: full / NSH, full: full * JIT / p.workers, inc: inc * JIT / p.workers };
 }
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+
+const LAB = {
+  makeSim,
+  lede: L("Which shards do you have to rebuild when the table parser changes or a source has to be deleted, and how do you know the result is right? A training run keeps reading 48 shards while workers rebuild them, and every row records the document and the parser version it came from, so a rebuild can follow those records. Pick a question below or change anything on the left. Every change you make is marked on the curve at the bottom.",
+    "表格解析器改了，或者有个来源要删，该重建哪些分片？又怎么知道重建的结果是对的？一个训练任务一直在读 48 个分片，同时有 worker 在重建它们。每一行都记着自己来自哪份文档、用哪个版本的解析器生成，重建就顺着这些记录走。选下面一个问题，或者随意改左边的设置。你每改一次，底下的曲线上都会标出来。"),
+  start: L("<b>Start anywhere.</b> Pick a question above, or turn the table fix or the deletion of D on and off on the left and watch which shards get rebuilt.", "<b>从哪里开始都行。</b>选上面一个问题，或者在左边打开、关掉表格修复和删除 D，看哪些分片被重建。"),
+  flowTitle: L("THE WHOLE JOB · A TRAINING RUN READING 48 SHARDS", "整个任务 · 一个读 48 个分片的训练任务"),
+  enter: "shards",
+  speed: 4,
+  settle: 4,
+  controls: [
+    { id: "fix", type: "check", label: L("Table fix deployed", "上线表格修复"), short: L("the table fix", "表格修复"), value: true,
+      hint: p => p.fix ? L("Tables go back to the old boundary logic, and receipts keep the new parser, which fixed them.", "表格换回旧的切分逻辑，收据继续用新解析器，它修好了收据。")
+        : L("The new parser misses the boundary between question and answer in about 40% of table rows.", "新解析器在约 40% 的表格行里找不到问题和答案的分界。") },
+    { id: "drop", type: "check", label: L("Delete source D", "删除来源 D"), short: L("the deletion of D", "删除 D"), value: true,
+      hint: () => L("Source D, a website, asked to have its pages removed from the training data.", "来源 D 是一个网站，要求把它的网页从训练数据里删掉。") },
+    { id: "plan", type: "seg", label: L("What to rebuild", "重建哪些"), short: L("the plan", "重建方案"), value: "lineage", options: [["lineage", L("Shards that read a change", "读了改动的分片")], ["full", L("Every shard", "全部分片")]],
+      hint: p => p.plan === "full" ? L("Parse every row of every shard again from the sources, without the cache. Slow, but it's a clean build.", "从源文件重新解析每个分片的每一行，不走缓存。慢，但就是一次全量重建。")
+        : L("Follow each row's record and rebuild only the shards holding a changed or deleted input, each once.", "顺着每行的记录，只重建含有被改动或被删除输入的分片，每片只重建一次。") },
+    { id: "cache", type: "seg", label: L("Build cache key", "构建缓存的键"), short: L("the cache key", "缓存的键"), value: "version", options: [["version", L("Document + parser", "文档 + 解析器")], ["doc", L("Document only", "只有文档")], ["off", L("No cache", "不用缓存")]],
+      hint: p => p.cache === "doc" ? L("After a parser change the cache still answers, with the old parse.", "解析器改了以后缓存照样命中，给出的是旧的解析结果。")
+        : p.cache === "off" ? L("Every row in a rebuilt shard is parsed again.", "重建的分片里每一行都重新解析。") : L("A row whose parser changed misses the cache and is parsed again, and the rest come from the cache.", "解析器变了的行不命中缓存，重新解析，其余行从缓存里取。") },
+    { id: "check", type: "seg", label: L("Check before publishing", "发布前的检查"), short: L("the check", "检查方式"), value: "count", options: [["count", L("Count rows", "数行数")], ["compare", L("Compare with a clean build", "和全量重建比对")]],
+      hint: p => p.check === "compare" ? L("Build the shard again without the cache and compare IDs, tokens, masks and versions row by row. That's one more parse of the shard.", "不走缓存再建一遍这个分片，逐行比对 ID、token、掩码和版本。相当于多解析一遍。")
+        : L("A rebuilt shard is published once its row count is right, which costs nothing.", "重建的分片只要行数对就发布，不花时间。") },
+    { id: "block", type: "check", label: L("Block deleted sources in the loader", "读取时拦截已删除的来源"), short: L("blocking in the loader", "读取时拦截"), value: true,
+      hint: () => L("The loader skips rows from a deleted source as it reads, before any shard is rebuilt.", "读取器在读的时候就跳过已删除来源的行，不必等分片重建。") },
+    { id: "workers", type: "range", label: L("Rebuild workers", "重建 worker 数"), short: L("the workers", "worker 数"), value: 4, steps: [1, 2, 3, 4, 6, 8, 12, 16],
+      fmt: v => L(v === 1 ? "1 worker" : v + " workers", v + " 个"),
+      hint: () => L("Each worker rebuilds one shard at a time, so more workers finish sooner but use the same worker time.", "每个 worker 一次重建一个分片。worker 多了完成得快，花的 worker 时间却一样。") }],
+  questions: [
+    { k: L("ONLY WHAT CHANGED", "只重建变了的"), q: L("Do you have to rebuild every shard after a parser fix?", "解析器修好以后，每个分片都得重建吗？"),
+      set: { fix: true, drop: true, plan: "full", cache: "version", check: "count", block: true, workers: 4 }, speed: 16,
+      try: L("A rebuild of every shard from scratch is running, for the table fix and the deletion of D. Watch the shards left on the right axis and how long the blue line stays under 100%. Then switch the plan to rebuilding only the shards that read a change, and watch the queue.",
+        "为了表格修复和删除 D，正在从头重建全部分片。看右轴上还剩多少分片，蓝线在 100% 下方待多久。然后把方案换成只重建读了改动的分片，看队列怎么变。"),
+      ans: (p, v) => { const e = est(Object.assign({}, p, { fix: true, drop: true }), v.S), f = est(Object.assign({}, p, { fix: true, drop: true, plan: "full" }), v.S);
+        return L(`The table rows sit in ${e.X} shards and D's rows in ${e.Y}, and ${e.Z} of those shards hold both. So the two changes touch ${e.U} shards, and a shard on both lists is rebuilt once, for both. The other ${NSH - e.U} read nothing that changed, so they can be reused as they are. A rebuild from scratch parses every row of all ${NSH} shards again, about ${fmtT(f.full)} with ${p.workers} workers, and it reaches the shards that matter only when their turn comes. Following the records, the workers parse the table rows, drop D's rows and take everything else from the cache, which takes about ${fmtT(e.inc)}. Rebuild each shard that reads a changed or deleted input, and reuse the rest.`,
+          `表格行分布在 ${e.X} 个分片里，D 的行在 ${e.Y} 个分片里，其中 ${e.Z} 个两样都有。所以两项改动一共涉及 ${e.U} 个分片，两边都有的分片只重建一次，两件事一起做。其余 ${NSH - e.U} 个分片没读任何改动过的东西，原样复用就行。从头重建要把全部 ${NSH} 个分片的每一行重新解析一遍，${p.workers} 个 worker 约需 ${fmtT(f.full)}，而且要轮到那几个分片才能修好它们。顺着记录走，worker 只解析表格行、去掉 D 的行，其余都从缓存里取，约需 ${fmtT(e.inc)}。读了被改动或被删除输入的分片才重建，其余的复用。`); },
+      checks: [{ run: 60, expect: v => v.left > 30 && v.share < 0.985, says: "from scratch, most of the 48 shards are still waiting a minute in",
+        then: { set: { plan: "lineage" }, run: 200, expect: v => v.left === 0 && v.share > 0.9999 && v.S.builds < NSH, says: "following the records, the changed shards are rebuilt and the queue empties with fewer than 48 builds" } }] },
+    { k: L("THE COUNT MATCHES", "行数对得上"), q: L("If every rebuilt shard has the right number of rows, is the rebuild right?", "重建出的每个分片行数都对，重建就对了吗？"),
+      set: { fix: true, drop: false, plan: "lineage", cache: "doc", check: "count", block: true, workers: 4 }, speed: 16,
+      try: L("The table fix rebuilds the shards with table rows, and the build cache is keyed by document alone. Every shard passes the row count, so watch where the blue line ends up once nothing is left to rebuild. Then switch the check to comparing with a clean build.",
+        "表格修复正在重建含表格行的分片，构建缓存只按文档做键。每个分片的行数都对得上，看队列清空后蓝线停在哪里。然后把检查换成和全量重建比对。"),
+      ans: (p, v) => { const S = v.S;
+        return L(`The cache is keyed by document alone, so for the ${S.cachedTables} table rows whose documents were still in it, the rebuild got back the new parser's output instead of running the fixed one. Those rows keep their IDs and their slots, so every shard has the right number of rows and the count passes. They're even recorded with the new version, so the records can't see them either. A clean build doesn't read the cache, so comparing row by row, with IDs, tokens, masks and versions, finds the stale rows and replaces them${S.caught ? `, ${S.caught} rows in ${S.caughtShards} shards here` : ""}. The comparison costs one more parse of each shard it checks. So compare a rebuild with a clean build before you trust it, and put the parser version in the cache key.`,
+          `缓存只按文档做键，所以有 ${S.cachedTables} 个表格行的文档还在缓存里，重建拿回的是新解析器的旧结果，修好的解析器根本没跑。这些行的 ID 和位置都没变，每个分片的行数都对，数行数自然通过。它们记下的甚至是新版本号，所以靠记录也看不出来。全量重建不读缓存，逐行比对 ID、token、掩码和版本，就能找出这些过期的行并替换掉${S.caught ? `，这里一共 ${S.caughtShards} 个分片里的 ${S.caught} 行` : ""}。比对的代价是每个被查的分片多解析一遍。所以先拿重建结果和全量重建比对，再相信它，并且把解析器版本放进缓存的键里。`); },
+      checks: [{ run: 200, expect: v => v.left === 0 && v.slip > 50 && v.share < 0.97, says: "every shard passes the count but stale table rows stay in the data",
+        then: { set: { check: "compare" }, run: 320, expect: v => v.left === 0 && v.stale === 0 && v.share > 0.9999 && v.S.caught > 50, says: "comparing with a clean build finds the stale rows and replaces them" } }] },
+    { k: L("A DELETION REQUEST", "删除请求"), q: L("Does training keep reading a deleted source until the rebuild is done?", "重建完成之前，训练会一直读到已删除的来源吗？"),
+      set: { fix: false, drop: true, plan: "full", cache: "version", check: "count", block: false, workers: 2 }, speed: 16,
+      try: L("Source D asked to be deleted, and two workers are rebuilding every shard from scratch. Watch the rows of D that training reads in the numbers. Then turn on blocking deleted sources in the loader, and watch the blue line and the copies of D still on disk. Then switch the plan to rebuilding only the shards that read a change.",
+        "来源 D 要求删除，两个 worker 正从头重建全部分片。看指标里训练读到了多少 D 的行。然后打开读取时拦截已删除的来源，看蓝线，再看磁盘上还剩多少 D 的副本。最后把方案换成只重建读了改动的分片。"),
+      ans: (p, v) => { const S = v.S, e = est(Object.assign({}, p, { drop: true, fix: false }), S), f = est(Object.assign({}, p, { drop: true, fix: false, plan: "full" }), S);
+        return L(`Until a shard is rebuilt, its copy of D's rows is still on disk, and a loader that reads whatever a shard holds hands them to training. Rebuilding all ${NSH} shards from scratch with ${p.workers} workers takes about ${fmtT(f.full)}, and training reads ${BATCH} rows every half second the whole time. A block in the loader works on the next batch, so training stops seeing D at once, even in shards built before the request. The copies are still there, though, in ${e.Y} shards, so removing them is a task of its own, and following the records it takes about ${fmtT(e.inc)}. Block a deleted source as soon as the request comes, then track every copy until it's gone. A checkpoint saved before the block may still carry what the model learned from D.`,
+          `分片重建之前，它里面 D 的行还在磁盘上，读取器分片里有什么就读什么，照样交给训练。${p.workers} 个 worker 从头重建全部 ${NSH} 个分片约需 ${fmtT(f.full)}，这段时间里训练每半秒读 ${BATCH} 行。在读取器里拦截，下一个 batch 就生效，训练马上看不到 D，连删除请求之前建好的分片也一样。可副本还在，分布在 ${e.Y} 个分片里，所以清除副本要单独当成一件事来做，顺着记录重建约需 ${fmtT(e.inc)}。收到删除请求就先拦截，再一份份追到副本全部清掉。拦截之前存下的 checkpoint，可能还带着模型从 D 学到的东西。`); },
+      checks: [{ run: 40, expect: v => v.dRecent > 0 && v.dStored > 0 && v.share < 0.98, says: "training keeps reading D's rows while the rebuild runs",
+        then: { set: { block: true }, run: 40, expect: v => v.dRecent === 0 && v.share > 0.9999 && v.dStored > 0, says: "with the block, training stops reading D at once but copies stay on disk",
+          then: { set: { plan: "lineage" }, run: 90, expect: v => v.dStored === 0 && v.left === 0, says: "rebuilding only D's shards removes the last copies" } } }] }],
+
+  probe: (v, p) => ({ share: pc(v.share), left: v.left, busy: v.busy, builds: v.S.builds, stale: v.stale, slip: v.slip, caught: v.S.caught, dRead: v.S.dRead, dRecent: v.dRecent, dStored: v.dStored }),   // what lab_check prints
+  flow(v, p) {
+    const S = v.S, b = x => ["b" + x.id, x.d ? 3 : x.bad ? 1 : 0];
+    const docs = S.docsOf.reduce((a, x) => a + x, 0);
+    return {
+      src: { text: L(`${docs} docs\n`, `${docs} 份文档\n`) + (p.drop ? (p.block ? L("D blocked", "D 已拦截") : L("D to delete", "D 待删除")) : L("6 sources", "6 个来源")) },
+      prep: { dots: S.jobs.map(j => ["s" + j.k, j.type === "cmp" || S.t >= j.mid ? 4 : j.type === "full" ? 0 : 1, "shards"]), count: v.queued + v.cmpLeft },
+      shards: { gauge: v.upToDate / NSH, gaugeLabel: `${v.upToDate}/${NSH}` },
+      loader: { dots: S.buf.map(b), text: "\n\n" + (p.drop && p.block ? L("skips D", "跳过 D") : L(`epoch ${S.epoch}`, `第 ${S.epoch} 轮`)) },
+      step: { dots: S.cur ? [b(S.cur)] : [], text: "\n\n" + L(`step ${S.stepN}`, `第 ${S.stepN} 步`) },
+      ckpt: { text: S.ckpt ? L(`saved at\nstep ${S.ckpt}`, `存于\n第 ${S.ckpt} 步`) : L(`every ${CKPT}\nsteps`, `每 ${CKPT} 步\n存一次`) }
+    };
+  },
+  verdict(v, p) {
+    const S = v.S;
+    if (p.drop && !p.block && v.dStored > 0) return { head: L("Training reads deleted rows", "训练还在读已删除的行"), cls: "bad", hot: "loader",
+      text: L(`${v.dStored} rows of D are still in ${v.dShards} shards and the loader reads whatever a shard holds, so training has read ${fmtN(S.dRead)} of them since the request.`, `D 还有 ${v.dStored} 行留在 ${v.dShards} 个分片里，读取器分片里有什么就读什么，所以删除请求之后训练已经读了 ${fmtN(S.dRead)} 行。`) };
+    if (v.building > 0) {
+      const kept = p.drop && v.dStored ? L(` Training skips D, but ${v.dStored} copies of its rows stay on disk until their shards are rebuilt.`, ` 训练已经跳过 D，但它的 ${v.dStored} 行副本要等所在分片重建后才会消失。`) : "";
+      return v.fullRun ? { head: L("Rebuilding every shard", "全部分片从头重建"), cls: "warn", hot: "prep", text: L(`Every row of every shard is parsed again, and ${v.building} shards are still to do.`, `每个分片的每一行都要重新解析，还剩 ${v.building} 个分片。`) + kept }
+        : { head: L("Rebuilding the changed shards", "重建受影响的分片"), cls: "warn", hot: "prep", text: L(`${v.building} shards that read a changed input are still to do, and the rest are reused.`, `还有 ${v.building} 个读了改动的分片要重建，其余的直接复用。`) + kept };
+    }
+    if (v.cmpLeft + v.busy > 0) return { head: L("Comparing with a clean build", "和全量重建逐行比对"), cls: "warn", hot: "shards",
+      text: L(`${v.cmpLeft + v.busy} rebuilt shards are being built again without the cache and compared row by row.`, `${v.cmpLeft + v.busy} 个重建过的分片正在不走缓存再建一遍，逐行比对。`) };
+    if (v.stale > 0) return { head: L("Stale rows passed the check", "过期的行混过了检查"), cls: "bad", hot: "shards",
+      text: L(`${v.stale} table rows came back from the cache with the old parse, and every shard has the right number of rows, so nothing flagged them.`, `${v.stale} 个表格行从缓存里拿回的是旧的解析结果，可每个分片的行数都对，所以什么也没查出来。`) };
+    if (!p.fix) return { head: L("The clean build has the bug too", "全量重建也带着这个错"), cls: "warn", hot: "prep",
+      text: L(`Every shard matches a clean build, but the new parser drops the answer from ${v.broken} table rows, so matching proves nothing about them.`, `每个分片都和全量重建一致，可新解析器让 ${v.broken} 个表格行丢了答案，一致并不能说明它们是对的。`) };
+    return { head: L("Matches a clean build", "和全量重建一致"), cls: "good", text: L("Every row training reads matches what a clean build from the current parsers and allowed sources would give.", "训练读到的每一行，都和用当前解析器、只从允许的来源全量重建的结果一样。") };
+  },
+  metrics(v, p) {
+    const S = v.S, wrong = [];
+    if (v.stale) wrong.push(L(`${v.stale} stale table rows`, `${v.stale} 行过期表格`));
+    if (p.drop && !p.block && v.dStored) wrong.push(L(`${v.dStored} rows of D`, `${v.dStored} 行 D`));
+    if (v.miss) wrong.push(L(`${v.miss} missing`, `缺 ${v.miss} 行`));
+    return [
+      [L("Training reads that match", "训练读到的行里一致的"), pc(v.share), wrong.length ? wrong.join(" · ") : !p.fix ? L(`the parser still drops ${v.broken} answers`, `解析器仍丢了 ${v.broken} 个答案`) : L("matches a clean build", "和全量重建一致")],
+      [L("Shards left to rebuild", "还要重建的分片"), v.left, v.cmpLeft ? L(`${v.busy} running · ${v.cmpLeft} to compare`, `${v.busy} 个进行中 · ${v.cmpLeft} 个待比对`) : L(`${v.busy} running · ${p.workers} workers`, `${v.busy} 个进行中 · ${p.workers} 个 worker`)],
+      [L("Shard builds so far", "累计构建分片"), S.builds, L(`${fmtT(S.work)} worker time`, `worker 时间 ${fmtT(S.work)}`) + (S.cmps ? L(` · ${S.cmps} compared`, ` · 比对 ${S.cmps}`) : "")],
+      [L("Rows of D read since the request", "删除请求后读到的 D"), p.drop ? fmtN(S.dRead) : "—", !p.drop ? L("no deletion requested", "没有删除请求") : v.dStored ? L(`${v.dStored} rows still on disk`, `磁盘上还有 ${v.dStored} 行`) + (p.block ? L(" · blocked", " · 已拦截") : "") : L("no copies left", "副本已全部清除")]];
+  },
+  formula(p, v) {
+    const e = est(p, v.S), any = p.fix || p.drop;
+    if (!any) return L(`no change from the snapshot the run started on, so nothing to rebuild
+table rows sit in ${e.X} shards, D's rows in ${e.Y}`, `和任务开始时的快照相比没有改动，不用重建
+表格行在 ${e.X} 个分片里，D 的行在 ${e.Y} 个分片里`);
+    const sets = p.fix && p.drop ? L(`table fix ${e.X} shards + deletion ${e.Y} − ${e.Z} on both = ${e.U}`, `表格修复 ${e.X} 片 + 删除 ${e.Y} 片 − 两边都有 ${e.Z} 片 = ${e.U}`)
+      : p.fix ? L(`table fix: the ${e.X} shards that hold table rows`, `表格修复：含表格行的 ${e.X} 个分片`) : L(`deletion: the ${e.Y} shards that hold rows of D`, `删除：含 D 的行的 ${e.Y} 个分片`);
+    return L(`${sets}, so rebuild ${e.U} and reuse ${NSH - e.U}
+every shard from scratch: ${NSH} × about ${fmtT(e.per)} ÷ ${p.workers} workers ≈ ${fmtT(e.full)}
+only what changed: ${e.U} shards, mostly table rows to parse ≈ ${fmtT(e.inc)}`,
+      `${sets}，重建 ${e.U} 个，复用 ${NSH - e.U} 个
+全部从头重建：${NSH} × 约 ${fmtT(e.per)} ÷ ${p.workers} 个 worker ≈ ${fmtT(e.full)}
+只重建变了的：${e.U} 个分片，主要是解析表格行 ≈ ${fmtT(e.inc)}`);
+  },
+  chart: {
+    title: L("SHARE OF WHAT TRAINING READS THAT MATCHES A CLEAN BUILD", "训练读到的行里和全量重建一致的比例"), every: 0.5, span: 240, base: 70,
+    series: [
+      { key: "share", label: L("rows that match a clean build, %", "和全量重建一致的行，%"), color: "blue" },
+      { key: "target", label: L("a clean build, 100%", "全量重建，100%"), color: "ink-3", dash: true },
+      { key: "left", label: L("shards left to rebuild or compare", "还要重建或比对的分片"), color: "orange", axis: "right" }],
+    sample: (v, p) => ({ share: Math.floor(v.share * 1000) / 10, target: 100, left: v.left }),
+    ticks: v => v.S.ticks, tickLabel: L("a comparison caught stale rows", "比对查出过期的行"), tickColor: "red"
+  },
+  zoom: {
+    height: 200,
+    caption: () => L("ZOOM INTO THE TRAINING SHARDS · 48 SHARDS OF 32 ROWS", "放大训练分片 · 48 个分片，每片 32 行"),
+    note: (p, v) => { const e = est(p, v.S); return L(`table rows in ${e.X} shards · D in ${e.Y}`, `表格行在 ${e.X} 片 · D 在 ${e.Y} 片`); },
+    legend: [["line-2", L("plain-text and receipt rows", "纯文本和收据的行")], ["green", L("table rows, fixed parser", "表格行，修复后的解析器")], ["orange", L("table rows, new parser", "表格行，新解析器")],
+      ["red", L("rows of D to delete, faded once blocked", "待删除的 D 的行，拦截后变淡")], ["fill", L("slot emptied by the deletion", "删除后空出的位置")],
+      ["blue", L("shard being rebuilt", "正在重建的分片"), "line"], ["amber", L("being compared with a clean build", "正在和全量重建比对"), "line"], ["ink-3", L("waiting", "排队中"), "line dash"]],
+    draw(g, w, h, C, v, p, K) {
+      const S = v.S, small = w < 520, cols = small ? 8 : 12, rows = NSH / cols, gap = small ? 5 : 8, foot = 16;
+      const sw = (w - gap * (cols - 1)) / cols, rh = (h - foot) / rows;
+      const cell = Math.max(2, Math.floor(Math.min((sw - 3) / 8, (rh - 8) / 4))), bw = cell * 8, bh = cell * 4, t = p.fix ? 3 : 2;
+      const jobs = {}; for (const j of S.jobs) jobs[j.k] = j;
+      for (let k = 0; k < NSH; k++) {
+        const x0 = (k % cols) * (sw + gap) + (sw - bw) / 2, y0 = Math.floor(k / cols) * rh + 3;
+        for (let j = 0; j < SLOTS; j++) {
+          const i = k * SLOTS + j; let col, a = 1;
+          if (S.gone[i]) col = C.fill;
+          else if (S.src[i] === D && p.drop) { col = C.red; a = p.block ? .3 : 1; }
+          else if (S.kind[i] === 2) col = S.ver[i] === 3 ? C.green : C.orange;
+          else col = C.line2;
+          g.globalAlpha = a; g.fillStyle = col; g.fillRect(x0 + (j % 8) * cell, y0 + Math.floor(j / 8) * cell, cell - 1, cell - 1);
+        }
+        g.globalAlpha = 1;
+        const J = jobs[k], cq = !J && !v.want[k] && p.check === "compare" && S.needCmp[k];
+        const oc = J ? (J.type === "cmp" || S.t >= J.mid ? C.amber : C.blue) : v.want[k] ? C.ink3 : cq ? C.amber : null;
+        if (oc) { g.strokeStyle = oc; g.lineWidth = J ? 2 : 1.2; g.setLineDash(J ? [] : [3, 2]); g.strokeRect(x0 - 2, y0 - 2, bw + 3, bh + 3); g.setLineDash([]); }
+        if (J) { const f = clamp((S.t - J.t0) / Math.max(1e-6, J.end - J.t0), 0, 1); g.fillStyle = C.line; g.fillRect(x0, y0 + bh + 3, bw, 2.5); g.fillStyle = oc; g.fillRect(x0, y0 + bh + 3, bw * f, 2.5); }
+      }
+      g.fillStyle = C.ink3; g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.textAlign = "left";
+      const cmp = S.jobs.filter(j => j.type === "cmp" || S.t >= j.mid).length;
+      g.fillText(K.clip(g, L(`${p.workers} workers · ${S.jobs.length - cmp} rebuilding · ${cmp} comparing · ${v.queued + v.cmpLeft} waiting · reused shards keep their copy`,
+        `${p.workers} 个 worker · ${S.jobs.length - cmp} 个在重建 · ${cmp} 个在比对 · ${v.queued + v.cmpLeft} 个排队 · 复用的分片保留原样`), w), 0, h - 4);
+    }
+  },
+  how: [
+    [L("Documents become rows", "文档变成一行行样本"), L("Six sources are parsed into training rows. A to D are plain text, E is receipts and F is tables, and only E and F go through the parser that changed. Each row gets a fixed slot in one of 48 shards, in the order its source was crawled, so a source's rows sit in a few neighbouring shards.",
+      "六个来源被解析成训练样本。A 到 D 是纯文本，E 是收据，F 是表格，只有 E 和 F 经过这次改动的解析器。每一行按来源的抓取顺序，在 48 个分片中的某一个里占一个固定位置，所以同一个来源的行都挤在相邻的几个分片里。")],
+    [L("Every row keeps a record", "每一行都留着记录"), L("With each row the pipeline records its document and the parser version that built it. When the table parser changes or D has to go, the shards to rebuild are the ones whose records name a table or D, and a shard on both lists is rebuilt once.",
+      "流水线为每一行记下它的文档和生成它的解析器版本。表格解析器一改，或者 D 要删，该重建的就是记录里出现表格或 D 的分片，两边都有的分片只重建一次。")],
+    [L("Workers rebuild shards", "worker 重建分片"), L("Each worker takes the next shard in the queue, reads its documents again, takes the rows that didn't change from the build cache and parses the rest, then writes a new copy of the shard. A shard on a slow node now and then takes two and a half times as long.",
+      "每个 worker 从队列里取下一个分片，重新读它的文档，没变的行从构建缓存里取，其余重新解析，再写出这个分片的新副本。偶尔有分片落在慢节点上，要多花一倍半的时间。")],
+    [L("A check before publishing", "发布前先检查"), L("A new copy replaces the old one only after a check. A row count is free, but it can't see what's inside a row. A comparison builds the shard again without the cache and compares IDs, tokens, masks and versions, which costs one more parse.",
+      "新副本要通过检查才能替换旧的。数行数不花时间，却看不到行里的内容。比对是不走缓存再建一遍分片，逐行比对 ID、token、掩码和版本，代价是多解析一遍。")],
+    [L("Training keeps reading", "训练一直在读"), L("The loader reads the newest published copy of each shard, in a new order every epoch, and a step takes 16 rows every half second. With blocking on, it skips rows from a deleted source as it reads them, whatever copy of the shard it has.",
+      "读取器总是读每个分片最新发布的副本，每一轮换一个顺序，每半秒训练一步，每步 16 行。打开拦截后，不管读到的是哪个副本，它都在读的时候跳过已删除来源的行。")],
+    [L("Reading the curve", "怎么读曲线"), L("The blue line is the share of what training reads that matches a clean build of the current parsers and allowed sources. Turning on a change drops it, because the old shards no longer match, and the rebuild brings it back up to the dashed line. The orange line counts the shards still to rebuild or compare, and a red mark on the time axis is a comparison that caught stale rows. Each change you make is marked with a solid line, and the moments the state changes with dashed ones.",
+      "蓝线是训练读到的行里，和用当前解析器、只从允许的来源全量重建的结果一致的比例。打开一项改动，蓝线会往下掉，因为旧分片已经对不上了，重建再把它拉回虚线。橙线是还要重建或比对的分片数，时间轴上的红色小标记是一次比对查出了过期的行。你的每次改动用实线标出，系统状态发生变化的时刻用虚线标出。")]],
+  fine: L("This is an approximate model that runs live in your browser, at a scale you can watch. The dataset has 48 shards of 32 rows. Of its rows, 76% come from four plain-text sources, D among them with 6%, 14% from receipts and 10% from tables. Each source is crawled in runs of 3 to 10 documents of 2 to 6 rows, and the runs are written in a random order. The new parser is assumed to drop the answer from 40% of table rows. Parsing a row is assumed to take 0.4 s for plain text, 1.2 s for a receipt and 1.6 s for a table, a cached row 0.02 s, and reading and writing a shard 4 s more, with each shard taking 0.8 to 1.2 times that and one in twelve landing on a node that's 2.5 times slower. 90% of documents are in the build cache when the run starts. A rebuild from scratch doesn't read the cache, and a comparison is a clean build of the same shard. Training reads 16 rows every half second and saves a checkpoint every 100 steps. Real datasets have thousands of shards of millions of rows, keep content hashes so a comparison can run on a sample, and often keep one set of shards per source and mix them as they load. Deleting rows from the data doesn't remove what checkpoints already learned from them.",
+    "这是一个近似模型，在浏览器里实时运行，规模小到能看清每一行。数据集有 48 个分片，每片 32 行。其中 76% 的行来自四个纯文本来源，D 是其中之一，占 6%；14% 来自收据，10% 来自表格。每个来源按 3 到 10 份文档一批抓取，每份文档 2 到 6 行，各批按随机顺序写入。假设新解析器让 40% 的表格行丢了答案。假设解析一行纯文本要 0.4 秒，收据 1.2 秒，表格 1.6 秒，缓存命中的行 0.02 秒，读写一个分片另需 4 秒；每个分片实际耗时是它的 0.8 到 1.2 倍，每 12 个里有一个落在慢 2.5 倍的节点上。任务开始时 90% 的文档在构建缓存里。从头重建不读缓存，比对就是把同一个分片不走缓存再建一遍。训练每半秒读 16 行，每 100 步存一次 checkpoint。真实的数据集有成千上万个分片，每片几百万行，会保存内容哈希，好让比对只抽样进行；也常常按来源各存一套分片，读取时再混合。从数据里删掉的行，并不会从已经学过它们的 checkpoint 里消失。")
+};
+
+/* ---------- /lab ---------- */
+/* ---------- lab runtime: templates/lab-kit.js ----------
+   Everything with the DOM lives here: the controls, the questions, the whole-job flow on the chapter's map,
+   the close-up, the record over time with your changes marked on it, and the loop. The episode's lab.js
+   supplies LAB (see sources/BRIEF-labs.md); it never touches the page itself. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const CTL = LAB.controls, SPEEDS = LAB.speeds || [1, 4, 16];
+  let P = {}, SIM = null, VIEW = null, paused = false, C = {}, hot = null;
+  let H = [], hStep = LAB.chart.every || 0.5, hLast = -Infinity, M = [], lastHead = null, pend = null, pendAt = 0;
+  const dots = new Map();
+
+  /* ---------- controls ---------- */
+  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
+  function idx(c, v) {
+    const a = values(c); let k = a.findIndex(x => x === v);
+    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
+    return Math.max(0, k);
+  }
+  function html(c) {
+    const hint = `<div class="hint" id="h-${c.id}"></div>`;
+    if (c.type === "select") return `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
+    if (c.type === "seg") return `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
+    if (c.type === "range") return `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
+    if (c.type === "check") return `<div class="field"><label class="check"><input type="checkbox" id="c-${c.id}">${c.label}</label>${hint}</div>`;
+    throw new Error("control type " + c.type);
+  }
+  function write(c, v) {
+    const i = idx(c, v);
+    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
+    else if (c.type === "check") $("c-" + c.id).checked = !!v;
+    else $("c-" + c.id).value = i;
+  }
+  function read(c) {
+    if (c.type === "check") return $("c-" + c.id).checked;
+    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
+    return values(c)[i];
+  }
+  function shown(c, v) {
+    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
+    if (c.type === "check") return v ? L("on", "开") : L("off", "关");
+    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
+  }
+  function labels() {
+    for (const c of CTL) {
+      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
+      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
+    }
+  }
+
+  /* ---------- runs, questions, changes ---------- */
+  function restart() {
+    P.seed = (Math.random() * 2 ** 31) | 0;
+    SIM = LAB.makeSim(Object.assign({}, P)); VIEW = SIM.view();
+    H = []; hStep = LAB.chart.every || 0.5; hLast = -Infinity; M = []; lastHead = null; pend = null; dots.clear();
+    labels(); log(); ui();
+  }
+  function change(c) {
+    const v = read(c); if (v === P[c.id]) return;
+    P[c.id] = v; SIM.set(Object.assign({}, P), c.id); VIEW = SIM.view();
+    const what = c.short || c.label;   // Chinese puts a space between a Chinese character and a Latin word
+    mark("you", L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v), SIM.t);
+    labels(); ui();
+  }
+  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
+  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
+  function choose(i) {
+    const q = LAB.questions[i];
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
+    setAll(q.set); setSpeed(q.speed || LAB.speed || SPEEDS[1]);
+    $("scenario").innerHTML = `<b>${q.q}</b> ${q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
+    $("scenario").querySelector("details").ontoggle = e => { e.target.querySelector("p").textContent = q.ans(P, SIM.view()); };
+    restart();
+  }
+  function mark(kind, text, t) { M.push({ kind, text, t, n: M.length + 1 }); log(); }
+  function log() {
+    $("log").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.t)}</time><span>${m.text}</span></li>`).join("");
+    $("log").scrollTop = 1e9;
+  }
+
+  /* ---------- reading the state ---------- */
+  function ui() {
+    const v = VIEW, d = LAB.verdict(v, P);
+    hot = d.cls === "warn" || d.cls === "bad" ? d.hot || null : null;   // a stage turns red only while something is wrong
+    $("vhead").textContent = d.head; $("vhead").className = d.cls || ""; $("vtext").textContent = d.text || "";
+    /* the moments the state changes go on the curve, once a new state has held for `settle` simulated seconds */
+    if (lastHead === null) lastHead = d.head;
+    else if (d.head === lastHead) pend = null;
+    else if (!pend || pend.head !== d.head) pend = { head: d.head, cls: d.cls, at: SIM.t };
+    else if (SIM.t - pend.at >= (typeof LAB.settle === "function" ? LAB.settle(P) : LAB.settle || 3)) { mark(pend.cls || "", pend.head, pend.at); lastHead = pend.head; pend = null; }
+    $("clock").textContent = L("simulated time ", "模拟时间 ") + fmtClock(SIM.t) + (paused ? L(" · paused", " · 已暂停") : "");
+    $("metrics").innerHTML = LAB.metrics(v, P).map(([a, b, c]) => `<div class="m"><span>${a}</span><b>${b}</b><small>${c || ""}</small></div>`).join("");
+    $("formula").textContent = LAB.formula ? LAB.formula(P, v) : "";
+    $("zoomcap").textContent = LAB.zoom.caption(P, v); $("zoomnote").textContent = LAB.zoom.note ? LAB.zoom.note(P, v) : "";
+  }
+
+  /* ---------- drawing ---------- */
+  function colors() {
+    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim();
+    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
+    C.req = [C.blue, C.orange, C.green, C.red, C.amber];
+  }
+  function fit(cv, h) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // cv.height holds device pixels
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
+  }
+  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
+  function lines(g, s, w) {   // at most two lines; Chinese breaks between characters
+    if (g.measureText(s).width <= w) return [s];
+    const sp = s.includes(" ") ? " " : "", ws = sp ? s.split(" ") : [...s]; let a = ws[0], i = 1;
+    while (i < ws.length && g.measureText(a + sp + ws[i]).width <= w) a += sp + ws[i++];
+    return [clip(g, a, w), clip(g, ws.slice(i).join(sp), w)].filter(Boolean);
+  }
+  const col = n => C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;   // a palette name such as "ink-3"
+  const K = { round, clip, lines, col };
+
+  function drawFlow() {
+    const [g, w, h] = fit($("flow")), F = LAB.flow(VIEW, P), n = MAP.length, small = w < 600;
+    const gap = small ? 6 : 12, bw = (w - gap * (n - 1)) / n, top = 6, bh = h - 12, r = small ? 3 : 4;
+    const seen = new Set(), enter = MAP.findIndex(m => m.id === (LAB.enter || MAP[0].id));
+    const box = i => ({ x: i * (bw + gap), y: top, w: bw, h: bh });
+    MAP.forEach((node, i) => {
+      const b = box(i), s = F[node.id] || {}, isHot = hot === node.id, here = HERE.includes(node.id);
+      g.fillStyle = isHot ? C.redSoft : here ? C.blueSoft : C.paper; g.strokeStyle = isHot ? C.red : here ? C.blue : C.line2; g.lineWidth = isHot || here ? 2 : 1;
+      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
+      g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 12}px Inter,system-ui,sans-serif`; g.textAlign = "center";
+      lines(g, node.label, b.w - 10).forEach((t, k) => g.fillText(t, b.x + b.w / 2, b.y + 16 + k * 14));
+      if (i < n - 1) { g.fillStyle = C.line2; const ax = b.x + b.w + 1, ay = b.y + b.h / 2; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax + gap - 2, ay); g.lineTo(ax, ay + 4); g.fill(); }
+      if (s.text != null) {
+        g.fillStyle = C.ink3; g.font = `600 ${small ? 10 : 12}px ui-monospace,Menlo,monospace`;
+        String(s.text).split("\n").forEach((t, k, a) => g.fillText(clip(g, t, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 8 + (k - (a.length - 1) / 2) * 14));
+      }
+      if (s.gauge != null) {
+        const gx = b.x + 8, gw = b.w - 16, gy = b.y + b.h - 22, f = clamp(s.gauge, 0, 1);
+        g.fillStyle = C.fill; round(g, gx, gy, gw, 11, 5); g.fill();
+        g.fillStyle = f > .95 ? C.red : here ? C.blue : C.ink3; round(g, gx, gy, Math.max(0, gw * f), 11, 5); g.fill();
+        g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 13}px ui-monospace,Menlo,monospace`;
+        const gl = s.gaugeLabel != null ? String(s.gaugeLabel) : Math.round(f * 100) + "%";
+        if (s.count != null) {   // both: the gauge's label on the left above it, the count on the right
+          const c = fmtN(s.count); g.textAlign = "right"; g.fillText(c, b.x + b.w - 7, gy - 6);
+          g.textAlign = "left"; g.fillText(clip(g, gl, b.w - 20 - g.measureText(c).width), b.x + 7, gy - 6);
+        } else g.fillText(clip(g, gl, b.w - 8), b.x + b.w / 2, gy - 7);
+      } else if (s.count != null) { g.fillStyle = C.ink; g.font = `700 ${small ? 13 : 16}px ui-monospace,Menlo,monospace`; g.textAlign = "right"; g.fillText(clip(g, fmtN(s.count), b.w - 10), b.x + b.w - 7, b.y + b.h - 8); }
+      if (s.dots) {
+        const cap = small ? 18 : 40, cols = Math.max(1, Math.floor((b.w - 14) / (r * 2 + 4)));
+        s.dots.slice(0, cap).forEach(([id, c, from], k) => {   // from: the stage a new dot starts at, if not LAB.enter
+          const tx = b.x + 7 + r + (k % cols) * (r * 2 + 4), ty = b.y + 40 + r + Math.floor(k / cols) * (r * 2 + 4);
+          let p = dots.get(id); if (!p) { const fi = from ? MAP.findIndex(m => m.id === from) : -1, e = box(fi >= 0 ? fi : enter < 0 ? 0 : enter); p = { x: e.x + e.w / 2, y: e.y + e.h / 2 }; dots.set(id, p); }
+          p.x += (tx - p.x) * .18; p.y += (ty - p.y) * .18; seen.add(id);
+          g.fillStyle = C.req[((c % 5) + 5) % 5]; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+        });
+      }
+    });
+    for (const k of dots.keys()) if (!seen.has(k)) dots.delete(k);
+  }
+  function drawZoom() { const [g, w, h] = fit($("zoom"), LAB.zoom.height || 190); LAB.zoom.draw(g, w, h, C, VIEW, P, K); }
+
+  function nice(x) { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; }   // a round step, so every tick is a round number
+  function sample() {
+    if (SIM.t - hLast < hStep) return;
+    H.push({ t: SIM.t, v: LAB.chart.sample(VIEW, P) }); hLast = SIM.t;
+    if (H.length > 600) {   // keep the whole run: halve the resolution instead of dropping the start
+      const out = []; for (let i = 0; i + 1 < H.length; i += 2) { const a = H[i], b = H[i + 1], v = {}; for (const k in b.v) v[k] = (a.v[k] + b.v[k]) / 2; out.push({ t: b.t, v }); }
+      H = out; hStep *= 2;
+    }
+  }
+  function drawChart() {
+    const [g, w, h] = fit($("chart")), CH = LAB.chart, S = CH.series, small = w < 600;
+    const right = S.some(s => s.axis === "right"), L0 = small ? 36 : 46, R0 = right ? (small ? 34 : 44) : 10, T0 = 22, B0 = 18;
+    const W = w - L0 - R0, Hh = h - T0 - B0, tmax = Math.max(CH.span || 60, SIM.t), x = t => L0 + W * t / tmax;
+    const top = axis => {   // four steps from 0; a series of whole numbers (a count) gets whole-number ticks
+      let m = 0, whole = true;
+      for (const p of H) for (const s of S) if ((s.axis === "right") === (axis === "right")) { const y = p.v[s.key]; if (isFinite(y)) { if (y > m) m = y; if (y !== Math.round(y)) whole = false; } }
+      const st = nice(Math.max(m * 1.1, axis === "right" ? (CH.rightMin || 1) : (CH.min || 1)) / 4);
+      return 4 * (whole ? Math.max(1, Math.ceil(st)) : st);
+    };
+    /* chart.base (a number or p => number) starts the left axis above 0, for a quantity that only moves near its top */
+    const b0 = typeof CH.base === "function" ? CH.base(P) : CH.base || 0;
+    const yl = b0 ? (() => { let m = b0; for (const p of H) for (const s of S) if (s.axis !== "right") { const v = p.v[s.key]; if (isFinite(v) && v > m) m = v; } return b0 + 4 * nice(Math.max((m - b0) * 1.1, CH.min || 1) / 4); })() : top("left");
+    const yr = right ? top("right") : 1, y = (val, ax) => ax === "right" ? T0 + Hh * (1 - val / yr) : T0 + Hh * (1 - (val - b0) / (yl - b0));
+    g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) {
+      const yy = T0 + Hh * k / 4; g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(L0 + W, yy); g.stroke();
+      g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(fmtN(b0 + (yl - b0) * (1 - k / 4)), L0 - 5, yy + 4);
+      if (right) { g.textAlign = "left"; g.fillText(fmtN(yr * (1 - k / 4)), L0 + W + 5, yy + 4); }
+    }
+    g.textAlign = "center"; g.fillStyle = C.ink3;
+    [0, .5, 1].forEach(f => g.fillText(fmtClock(tmax * f), clamp(x(tmax * f), L0 + 14, L0 + W - 14), h - 4));
+    for (const s of S) {
+      g.strokeStyle = col(s.color); g.lineWidth = s.dash ? 1.5 : 2.2; g.setLineDash(s.dash ? [5, 4] : []);
+      g.beginPath(); let on = false;
+      for (const p of H) { const val = p.v[s.key]; if (!isFinite(val)) { on = false; continue; } const X = x(p.t), Y = y(val, s.axis); on ? g.lineTo(X, Y) : g.moveTo(X, Y); on = true; }
+      g.stroke();
+    }
+    g.setLineDash([]);
+    if (CH.ticks) for (const [t, c] of CH.ticks(VIEW, P)) {   // one-off events (a failure, a retry): a small mark on the time axis, not a state
+      const X = x(t); if (X < L0 || X > L0 + W) continue;
+      g.fillStyle = col(c || "red"); g.beginPath(); g.moveTo(X, T0 + Hh - 7); g.lineTo(X - 4, T0 + Hh); g.lineTo(X + 4, T0 + Hh); g.fill();
+    }
+    let last = -Infinity;   // numbered circles never overlap: one that would is nudged right, with a short leader to its line
+    for (const m of M) {
+      const X = x(m.t), cx = Math.min(L0 + W, Math.max(X, last + 18)), col = m.kind === "you" ? C.ink : m.kind === "bad" ? C.red : m.kind === "warn" ? C.amber : m.kind === "good" ? C.green : C.ink3;
+      last = cx;
+      g.strokeStyle = col; g.lineWidth = m.kind === "you" ? 1.6 : 1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
+      g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
+      if (cx !== X) { g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(cx, T0 - 3); g.stroke(); }
+      g.fillStyle = col; g.beginPath(); g.arc(cx, T0 - 10, 8, 0, 7); g.fill();
+      g.fillStyle = C.paper; g.font = "700 10px ui-monospace,Menlo,monospace"; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 6.5);
+    }
+  }
+
+  /* ---------- the loop ---------- */
+  let prev = performance.now(), lastUI = 0, themeAt = 0;
+  function frame(now) {
+    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    if (now - themeAt > 800) { colors(); themeAt = now; }
+    if (!paused) { SIM.advance(dt * P.speed); VIEW = SIM.view(); sample(); }
+    drawFlow(); drawZoom(); drawChart();
+    if (now - lastUI > 250) { ui(); lastUI = now; }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- page ---------- */
+  $("lede").innerHTML = LAB.lede;
+  $("how").innerHTML = LAB.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  $("fine").textContent = LAB.fine;
+  $("flowcap").textContent = LAB.flowTitle;
+  $("chartcap").textContent = LAB.chart.title;
+  $("zoom").dataset.h = LAB.zoom.height || 190;
+  const sw = (c, kind) => `<i class="${kind || ""}" style="${kind === "hatch" ? `background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px);border:1px solid var(--line-2)` : /dash/.test(kind || "") ? `color:var(--${c})` : `background:var(--${c})`}"></i>`;
+  $("zoomlegend").innerHTML = LAB.zoom.legend.map(([c, t, kind]) => `<span>${sw(c, kind)}${t}</span>`).join("");
+  $("chartlegend").innerHTML = LAB.chart.series.map(s => `<span>${sw(s.color, s.dash ? "line dash" : "line")}${s.label}${s.axis === "right" ? L(" (right axis)", "（右轴）") : ""}</span>`).join("")
+    + (LAB.chart.ticks ? `<span><i style="background:var(--${LAB.chart.tickColor || "red"});width:8px;height:8px;clip-path:polygon(50% 0,0 100%,100% 100%)"></i>${LAB.chart.tickLabel || L("an event", "事件")}</span>` : "")
+    + `<span><i style="background:var(--ink);width:3px"></i>${L("your change", "你的改动")}</span><span><i style="background:var(--red);width:3px"></i>${L("the state changed", "状态变化")}</span>`;
+  $("controls").innerHTML = CTL.map(html).join("");
+  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
+  $("qs").innerHTML = LAB.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
+  $("form").addEventListener("change", e => {
+    if (e.target.name === "speed") { P.speed = SPEEDS[+e.target.value]; return; }
+    const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c);
+  });
+  const pauseText = () => { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); };
+  $("pause").onclick = () => { paused = !paused; pauseText(); ui(); }; pauseText();
+  $("restart").onclick = restart;
+  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && LAB.questions[+rq]) choose(+rq);
+  else { setAll(null); setSpeed(LAB.speed || SPEEDS[1]); $("scenario").innerHTML = LAB.start; restart(); }
+  requestAnimationFrame(frame);
+})();
+/* ---------- /lab runtime ---------- */
+
 </script></body></html>

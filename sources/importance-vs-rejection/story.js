@@ -103,8 +103,8 @@ scene({
 scene({
   id: "draw", act: 0, title: "The sampler draws too few stars",
   steps: [
-    "Rollouts can come out in countless ways; here there are only two, a star or a dot, so each distribution fits on one bar. The target, the policy being trained, gives them equal chances, and the goal is to estimate how often it yields a star.",
-    "But the sampler, the older policy that produced the rollouts, draws a star only 25% of the time. The distribution it actually draws from is called the proposal."
+    "A rollout can turn out in countless ways, but here there are only two, a star or a dot, so each distribution fits on one bar. The target is the policy being trained, which gives both outcomes equal chances, and the goal is to estimate how often it produces a star.",
+    "But the rollouts came from a sampler, the older policy, and it draws a star only 25% of the time. The distribution the samples come from is called the proposal."
   ],
   svg() {
     return G(pool(198,target,"Target p"),reveal(0,.1))+G(sampler(),reveal(1,.15));
@@ -114,8 +114,8 @@ scene({
 scene({
   cont: true, id: "mean", act: 0, title: "A plain average follows the proposal",
   steps: [
-    "Take 4 independent draws from that sampler. Give each star a score of 1 and each dot a score of 0.",
-    "Averaging these scores gives a Monte Carlo estimate. As we take more draws, it converges to 25%. We wanted 50%."
+    "Take 4 independent draws from that sampler, and score each star 1 and each dot 0.",
+    "Averaging the scores gives a Monte Carlo estimate. With more and more draws it settles at 25%, but the number we wanted was 50%."
   ],
   svg() {
     let s=G(sampler(),lift(-271))+batch(247,raw,true);
@@ -125,10 +125,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "weight", act: 1, title: "Count each outcome in proportion to its shortfall",
+  cont: true, id: "weight", act: 1, title: "Weights make up for the missing stars",
   steps: [
-    "Stars turn up half as often as we want. So double the contribution of every star.",
-    "For each outcome, divide its target probability by its proposal probability. That gives a dot a weight of two thirds."
+    "Stars turn up only half as often as the target wants, so each star should count double.",
+    "In general, divide each outcome's target probability by its proposal probability. For a dot, that gives a weight of two thirds."
   ],
   svg() {
     return G(batch(247,raw),lift(-151))+label(600,271,"w = p / q",35,"ink",reveal(0))+
@@ -139,8 +139,8 @@ scene({
 scene({
   cont: true, id: "estimate", act: 1, title: "The weights correct the average",
   steps: [
-    "Multiply each score by its weight. Divide the sum by all 4 draws. This batch gives exactly 50%.",
-    "Another batch might miss every star. Importance sampling is unbiased here because the proposal probability cancels in the expectation."
+    "Multiply each score by its weight and divide the sum by all 4 draws. This batch comes out at exactly 50%.",
+    "Another batch might miss every star, so one batch can still be off. On average, though, importance sampling is unbiased here, because the proposal probability cancels in the expectation."
   ],
   svg() {
     let s=G(weight(0)+weight(1),lift(-296));
@@ -153,8 +153,8 @@ scene({
 scene({
   cont: true, id: "variance", act: 1, title: "Rare stars make the estimate jump",
   steps: [
-    "Now let the sampler draw a star just 1% of the time. A single star carries a weight of 50.",
-    "Most scores are zero. An occasional large contribution drives up the variance. If stars disappear entirely, no weight can recover them."
+    "Now let the sampler draw a star only 1% of the time. Then a single star carries a weight of 50.",
+    "Most scores are zero, and the occasional huge one drives the variance up. If the sampler never draws a star at all, no weight can bring stars back."
   ],
   svg() {
     let s=G(equal(),lift(-363));
@@ -165,10 +165,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "envelope", act: 2, title: "To draw from the target, bound every weight",
+  cont: true, id: "envelope", act: 2, title: "Drawing from the target needs a weight bound",
   steps: [
-    "Go back to our original sampler. This time we want to hand someone an actual draw from the target. A weight alone leaves the shape unchanged.",
-    "For rejection sampling, choose a constant that covers every probability ratio. Our largest ratio is 2. Scaling the proposal by that much covers the target everywhere."
+    "Go back to the original sampler. This time you want to hand someone a sample that follows the target, and a weight can't do that, because a weighted dot is still a dot.",
+    "Rejection sampling starts by choosing a constant that covers every probability ratio. The largest ratio here is 2, so scaling the proposal by that much covers the target everywhere."
   ],
   svg() {
     let s=G(rarePlot(),{...lift(-145),x:1});
@@ -183,8 +183,8 @@ scene({
 scene({
   cont: true, id: "accept", act: 2, title: "A random test turns the bound into a sample",
   steps: [
-    "Divide each weight by that bound to get an acceptance probability. Keep every star. Keep each dot with probability one third, using a fresh random draw.",
-    "A quarter of all proposals are accepted stars. Another quarter are accepted dots. Among accepted samples, the chances are equal."
+    "Dividing each weight by that bound gives an acceptance probability. So every star is kept, and each dot is kept with probability one third, decided by a fresh random draw.",
+    "That makes a quarter of all proposals accepted stars and another quarter accepted dots. So among the samples you keep, stars and dots are equally likely."
   ],
   svg() {
     let s=G(envelope(),lift(-186));
@@ -201,8 +201,8 @@ scene({
 scene({
   cont: true, id: "cost", act: 2, title: "A loose bound wastes draws",
   steps: [
-    "Together that gives a 50% acceptance rate. For normalized distributions, the rate is the reciprocal of the bound.",
-    "If we use 4 as the bound, the output mix stays right, but we accept only 25% of proposals."
+    "Together, that's an acceptance rate of 50%. When both distributions are normalized, the rate is one over the bound.",
+    "If you use 4 as the bound instead, the mix you keep is still right, but you accept only 25% of the proposals."
   ],
   svg() {
     let s=G(kept(),lift(-357));
@@ -212,11 +212,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "Choose by what you need to return",
+  id: "answer", act: 3, title: "Pick the method by what you need back",
   steps: [
-    "To estimate an average, importance sampling weights the scores. Check that the proposal covers what contributes, and watch the variance.",
-    "To return a target sample, rejection sampling needs a valid envelope. A tighter one wastes fewer draws.",
-    "In reinforcement learning, filtering by reward or picking the best candidate uses a different rule. Neither automatically samples from your chosen target."
+    "So to estimate an average, use importance sampling and weight the scores. Make sure the proposal can draw everything that contributes, and keep an eye on the variance.",
+    "To hand back samples from the target, use rejection sampling. It needs an envelope that covers the target everywhere, and the tighter that envelope, the fewer draws you waste.",
+    "In reinforcement learning, filtering rollouts by reward or keeping the best of several follows neither rule, so what comes out isn't automatically a sample from the target you chose."
   ],
   svg() {
     let s="";

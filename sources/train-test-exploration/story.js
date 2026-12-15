@@ -75,7 +75,7 @@ function shadowCheck(){
 scene({
   id: "start", act: 0, title: "What changes when a model explores at test time?",
   steps: [
-    "How does exploring during training differ from exploring at test time?"
+    "What changes when a model explores at test time, instead of during training?"
   ],
   svg() {
     const title = T(82, 172, ["What changes when a model", "explores at test time?"], {f:"disp",size:61,w:760,lh:1.14,s:0,fx:"rise"});
@@ -87,8 +87,8 @@ scene({
 scene({
   id: "maze", act: 0, title: "A policy puts probabilities on routes",
   steps: [
-    "Put one task through both kinds of exploring. Its answers are routes through a small maze, few enough to count: of the 4 routes the model can propose, only one reaches the exit.",
-    "Say the model gives each route the same probability. This distribution is its policy for the maze. A single try succeeds 25% of the time."
+    "To compare the two, put one task through both kinds of exploring. Its answers are routes through a small maze, few enough to count, and of the 4 routes the model can propose, only one reaches the exit.",
+    "Say the model gives every route the same probability. That distribution is its policy for this maze, and a single try succeeds 25% of the time."
   ],
   svg() {
     let s=G(mapBoard(),reveal(0,.05));
@@ -100,8 +100,8 @@ scene({
 scene({
   cont: true, id: "train", act: 1, title: "Training turns attempts into feedback",
   steps: [
-    "During reinforcement learning, sample routes from that policy. This batch happens to include the exit route and a dead end.",
-    "Run both routes in a simulator. Give the exit a reward of 1 and the dead end a reward of 0."
+    "In reinforcement learning, you sample routes from that policy, and this batch happens to hold the exit route and a dead end.",
+    "A simulator runs both routes, and the exit earns a reward of 1 while the dead end earns 0."
   ],
   svg() {
     let s=G(policy(prior),{...moveLeft(-635),x:1});
@@ -120,8 +120,8 @@ scene({
 scene({
   cont: true, id: "update", act: 1, title: "An update can change the next attempt",
   steps: [
-    "Use that reward difference to update the model parameters. A policy gradient step can make the successful route more likely.",
-    "Suppose its probability rises to 40%. That's an illustrative update. Even a fresh request can benefit from what the model learned."
+    "The difference between those rewards drives an update to the model's parameters, and a policy gradient step can make the successful route more likely.",
+    "Say its probability rises to 40%, an illustrative number. Because the weights changed, even a fresh request benefits from what the model learned."
   ],
   svg() {
     let s=G(trial.map(result).join(""),moveLeft(-724));
@@ -136,8 +136,8 @@ scene({
 scene({
   cont: true, id: "budget", act: 2, title: "More attempts can use the same parameters",
   steps: [
-    "For a fair comparison, return to the original model. Freeze its parameters and spend the extra computation on this request alone.",
-    "Draw 4 complete routes. We can score them and take the best, or use search to extend promising partial routes."
+    "For a fair comparison, go back to the original model. Its parameters stay frozen, and the extra computation goes to this one request alone.",
+    "One way to spend it is to draw 4 complete routes, score them and keep the best. Another is search, which extends the partial routes that look promising."
   ],
   svg() {
     let s=G(policy(updated),{...moveLeft(-650),x:1});
@@ -159,8 +159,8 @@ scene({
 scene({
   cont: true, id: "pass", act: 2, title: "How often does the set contain a solution?",
   steps: [
-    "For complete routes, assume the draws are independent and the policy stays fixed. Each attempt misses with probability 75%.",
-    "Multiply the miss probabilities, then subtract from 1. The chance that at least one route works is about 68%. This is pass at 4 for this maze."
+    "Take complete routes first, and assume the draws are independent and the policy stays fixed. Then each attempt misses with probability 75%.",
+    "Multiply the four misses together and subtract the result from 1, and the chance that at least one route works comes out at about 68%. That's pass at 4 for this maze."
   ],
   svg() {
     let s=G(deck(205),lift(-93));
@@ -178,9 +178,9 @@ scene({
 scene({
   cont: true, id: "choose", act: 2, title: "Finding a route and choosing it are separate",
   steps: [
-    "That 68% only tells us whether a solution is present. Picking a candidate uniformly at random still succeeds 25% of the time overall.",
-    "A perfect verifier can simulate each route and pick a success whenever one exists. Only then do we realize the full gain in this example.",
-    "An imperfect scorer might prefer a dead end that gets close to the exit. Best of N returns the highest score."
+    "But that 68% only says whether a working route is somewhere in the set. If you pick one of the four at random, you still succeed 25% of the time overall.",
+    "A perfect verifier can simulate each route and pick a success whenever there is one. Only with a verifier like that does this example get the whole gain.",
+    "An imperfect scorer might prefer a dead end that gets close to the exit, and best of N hands back whatever scores highest."
   ],
   svg() {
     let s=G(chance(),lift(-367));
@@ -197,8 +197,8 @@ scene({
 scene({
   cont: true, id: "limits", act: 3, title: "Repeated mistakes cost compute too",
   steps: [
-    "Suppose every candidate repeats the same randomly chosen route. Even a perfect verifier now succeeds just 25% of the time.",
-    "Generating and checking duplicates still costs work. If the policy never proposes the exit, drawing more complete routes from it cannot help."
+    "Now suppose every candidate repeats the same randomly chosen route. Even a perfect verifier then succeeds only 25% of the time.",
+    "Generating and checking those duplicates still costs work. And if the policy never proposes the exit at all, drawing more complete routes from it can't help."
   ],
   svg() {
     let s=G(shadowCheck(),{m:0,my:-132,ms:.69,x:1});
@@ -211,10 +211,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "Check what survives the request",
+  id: "answer", act: 3, title: "Training changes later requests, search only this one",
   steps: [
-    "Training uses feedback from exploration to update parameters. That can change the odds on future requests.",
-    "With a frozen model, inference spends its budget on search and selection for this request alone. The tries pay off only when the selection picks a route that works."
+    "So training uses what exploring found to update the parameters, and that can change the odds on future requests.",
+    "A frozen model at inference spends its budget on search and selection for this request alone, and those tries pay off only when the selection picks a route that works."
   ],
   svg() {
     let s=G(mapBoard(),reveal(0,.1))+trace(finish,0,.52,"green");

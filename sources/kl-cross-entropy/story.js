@@ -112,8 +112,8 @@ scene({
 scene({
   id: "flips", act: 0, title: "The sample fixes the empirical distribution",
   steps: [
-    "Fine-tuning scores each token of the data by the probability the model gave it. With a vocabulary of just two, heads and tails, the data can be 4 independent coin flips: heads, heads, tails, heads, in this order throughout.",
-    "Heads appeared 3 times and tails once. Those frequencies give our empirical distribution, 75% and 25%. The coin’s true bias is still unknown."
+    "Fine-tuning scores every token in the data by the probability the model gave it. Shrink the vocabulary to two tokens, heads and tails, and the data can be 4 independent coin flips, heads, heads, tails, heads, kept in this order throughout.",
+    "Heads came up 3 times and tails once. Those counts give the empirical distribution, 75% heads and 25% tails, while the coin’s true bias stays unknown."
   ],
   svg() {
     return mid(600,134,"Observed order",35,'ink2',{s:0,d:2.2,fx:'rise'})+flips(true);
@@ -123,8 +123,8 @@ scene({
 scene({
   cont: true, id: "likelihood", act: 0, title: "Likelihood multiplies the probabilities of the observed flips",
   steps: [
-    "Give the model a dial for its probability of heads. At 50%, the probability of our exact sequence is 1 in 16.",
-    "Turn the dial to 75%. The sequence probability rises to about 10.55%. The setting that makes our observations most probable is the maximum likelihood estimate."
+    "Give the model a dial for its probability of heads. At 50%, the chance of producing our exact sequence is 1 in 16.",
+    "Turn the dial to 75%, and the chance of the sequence rises to about 10.55%. The setting that makes what we observed most probable is called the maximum likelihood estimate."
   ],
   svg() {
     return lift(flips,-241)+product(true);
@@ -134,8 +134,8 @@ scene({
 scene({
   cont: true, id: "loss", act: 0, title: "Taking logs turns a product into a sum",
   steps: [
-    "To maximize this product, we can minimize its negative logarithm. Use base 2 so the units are bits. At an even split, every flip costs 1 bit.",
-    "The total negative log likelihood is 4 bits. Divide by 4 flips and the average loss is 1 bit per flip."
+    "Maximizing this product is the same as minimizing its negative logarithm, which turns the product into a sum. In base 2 the unit is the bit, and at an even split every flip costs 1 bit.",
+    "Added up, the negative log likelihood is 4 bits. Divide by the 4 flips, and the average loss is 1 bit per flip."
   ],
   svg() {
     return lift(product,-264,.75)+losses(true)+[380,600,820].map((x,i)=>mid(x,462,'+',30,'ink3',{s:1,d:.1*i})).join('');
@@ -143,10 +143,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "group", act: 0, title: "Mean negative log likelihood is empirical cross-entropy",
+  cont: true, id: "group", act: 0, title: "The average loss is the empirical cross-entropy",
   steps: [
-    "Now group the same losses by outcome. Heads gets 75% of the weight, and tails gets 25%. Those weights come from the sample.",
-    "Use the model’s probabilities inside the logs. The data-weighted average of those negative logs is cross-entropy."
+    "Now group the same losses by outcome instead of by flip. Heads gets 75% of the weight and tails 25%, and those weights come from the sample.",
+    "Inside the logs sit the model’s probabilities. Averaging those negative logs with the data’s weights gives the cross-entropy."
   ],
   svg() {
     return lift(losses,-266,.77)+weighted(true);
@@ -156,8 +156,8 @@ scene({
 scene({
   cont: true, id: "entropy", act: 1, title: "Matching the sample still costs bits",
   steps: [
-    "Set the model to the sample frequencies. A head now costs about 0.415 bits. A tail costs 2 bits.",
-    "Average them with the same weights. We get about 0.811 bits per flip. That is the entropy of this empirical distribution."
+    "Now set the model to the sample frequencies. A head then costs about 0.415 bits, and a tail costs 2.",
+    "Averaged with the same weights, that’s about 0.811 bits per flip. It’s the entropy of this empirical distribution, and even a model that matches the sample exactly still pays it."
   ],
   svg() {
     return lift(weighted,-260,.79)+entropy(true);
@@ -167,9 +167,9 @@ scene({
 scene({
   cont: true, id: "gap", act: 1, title: "Forward KL measures the extra loss",
   steps: [
-    "Keep that entropy fixed and switch the model back to an even split. The average loss returns to 1 bit. The extra cost is about 0.189 bits.",
-    "Subtract the logs inside the average. That gives the log of data probability divided by model probability. Its average under the data is forward KL divergence.",
-    "KL cannot be negative. It reaches zero when the distributions match. That proves why 75% maximizes likelihood for this model."
+    "Keep that entropy fixed and switch the model back to an even split. The average loss goes back to 1 bit, which is about 0.189 bits more than the entropy.",
+    "Subtract the two logs inside the average, and you get the log of the data’s probability divided by the model’s. Averaged under the data, that’s the forward KL divergence.",
+    "KL can never be negative, and it’s zero only when the two distributions match. That’s why, for this model, 75% heads gives the highest likelihood."
   ],
   svg() {
     return lift(entropy)+splitLoss(true)+mid(600,543,'q = p     →     KL = '+fmt(kl(p,p))+'     ·     q('+face[0]+') = '+pct(p[0]),25,'green-ink',{s:2,fx:'rise'});
@@ -179,8 +179,8 @@ scene({
 scene({
   cont: true, id: "direction", act: 1, title: "Reversing KL changes the weights",
   steps: [
-    "Reverse the distributions for the evenly split model. Now the model supplies the weights too. Reverse KL is about 0.208 bits, a different number.",
-    "Now let the model rule out tails. The data contains a tail, so forward KL is infinite. Reverse KL stays finite because the model puts no weight on tails."
+    "Now swap the two distributions for the even-split model, so the model supplies the weights too. Reverse KL comes out at about 0.208 bits, a different number.",
+    "Next, let the model rule out tails completely. The data contains a tail, so forward KL is infinite. Reverse KL stays finite, because the model puts no weight on tails."
   ],
   svg() {
     return directions(true);
@@ -190,8 +190,8 @@ scene({
 scene({
   id: "answer", act: 2, title: "Fixed data makes entropy constant",
   steps: [
-    "For fixed data, cross-entropy equals the data entropy plus forward KL. Only the second term changes as we fit the model. Both losses therefore pick the same best fit.",
-    "A KL penalty in reinforcement learning is different: the changing policy supplies the weights, so its entropy moves too. With the data fixed, entropy stays put, and every bit cut from cross-entropy is a bit cut from KL."
+    "So with the data fixed, cross-entropy is the data’s entropy plus the forward KL. Fitting the model changes only the second term, which is why both losses pick the same best fit.",
+    "A KL penalty in reinforcement learning is different, because there the changing policy supplies the weights, so its entropy moves too. With fixed data the entropy stays put, and every bit you cut from cross-entropy is a bit cut from KL."
   ],
   svg() {
     return mid(600,104,'H(p, q) = H(p) + Dₖₗ(p ‖ q)',48,'ink',{s:0,fx:'rise'})+

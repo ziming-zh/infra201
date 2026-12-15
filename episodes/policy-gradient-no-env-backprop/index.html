@@ -7,7 +7,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Why policy-gradient training of an agent never backpropagates through its environment, even when the reward comes only at the end.">
 <meta property="og:title" content="If the reward comes only at the end, must the gradient flow back through the environment?">
-<meta property="og:description" content="An agent is rewarded only when its task is done. Policy-gradient training never differentiates the shell or the tests: it weights each saved action's log-probability by the reward. A narrated, animated story.">
+<meta property="og:description" content="An agent is rewarded only when its task is done, yet policy-gradient training never differentiates the shell or the tests. It weights each saved action's log-probability by the reward instead. A narrated, animated story.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -388,7 +388,75 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -664,12 +732,12 @@ const BARX = (x0, k) => x0 + k * 24, PB = 380, PH = 170;
 scene({
   id: "start", act: 0, title: "If the reward comes only at the end, must the gradient flow back through the environment?",
   steps: [
-    "An agent trained with reinforcement learning often gets its reward only when a task is finished. Does the gradient then have to flow back through the environment, through every tool the agent used, to reach its first step?"
+    "When you train an agent with reinforcement learning, the reward often arrives only once the whole task is done. Does the gradient then have to travel back through the environment, through every tool the agent used, to reach its first step?"
   ],
   svg() {
     let s = "";
     s += T(80, 150, ["If the reward comes", "only at the end, must", "the gradient flow back", "through the environment?"], { f: "disp", size: 56, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · RL training systems", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · post-training", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 470, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 487v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -681,8 +749,8 @@ scene({
 scene({
   id: "agent", act: 0, title: "A coding agent is rewarded only at the end",
   steps: [
-    "Take a coding agent fixing a bug, cut to three steps so each one can be followed: it reads the code, edits it, and runs the tests. The model writes each step as text, and a tool such as the shell carries it out.",
-    "Only at the end does a number come back: plus one if the tests pass, minus one if they fail. Training should make the steps that led to plus one more likely."
+    "Take a coding agent that fixes a bug, cut down to three steps so each one is easy to follow. It reads the code, edits it and runs the tests. The model writes every step as text, and a tool such as the shell carries it out.",
+    "Nothing comes back until the end, when the tests give plus one if they pass and minus one if they fail. Training has to make the steps that led to plus one more likely."
   ],
   svg() {
     let s = modelBar({ s: 0, fx: "pop" });
@@ -696,11 +764,11 @@ scene({
 
 /* 2 · the tempting picture */
 scene({
-  cont: true, id: "backprop", act: 0, title: "Backpropagating through the environment needs derivatives that don't exist",
+  cont: true, id: "backprop", act: 0, title: "Backpropagation would need derivatives the tools don't have",
   steps: [
-    "The tempting picture is ordinary backpropagation: start at the reward and send the gradient back along this chain, through the test run, the file edit and the shell, into the model.",
-    "That needs a derivative at every link: how the reward changes with the code, how the code changes with the patch, and how the shell's output changes with the command.",
-    "None of them exists. A test result is pass or fail, and a shell and a file system are ordinary programs, not differentiable functions. So the usual algorithms, such as REINFORCE and PPO, never take this path."
+    "The tempting picture is ordinary backpropagation. You start at the reward and send the gradient back along this chain, through the test run, the file edit and the shell, until it reaches the model.",
+    "For that, every link needs a derivative. You'd have to know how the reward changes with the code, how the code changes with the patch, and how the shell's output changes with the command.",
+    "None of these exists. A test either passes or fails, and the shell and the file system are ordinary programs with no derivative to take. That's why the usual algorithms, REINFORCE and PPO among them, never take this path."
   ],
   svg() {
     let s = modelBar() + writes() + actions() + reward();
@@ -719,10 +787,10 @@ scene({
 
 /* 3 · phase one: rollout */
 scene({
-  cont: true, id: "rollout", act: 1, title: "Phase one: run the agent for real, and keep only data",
+  cont: true, id: "rollout", act: 1, title: "Phase one runs the agent and keeps only data",
   steps: [
-    "Instead, they split training into two phases. Phase one is the rollout: the agent does this task for real. The shell runs the commands, the file changes, the tests run, and the reward comes back.",
-    "What is kept is plain data: each input the model saw, the tokens it sampled, and the reward. It can be written to disk. No computation graph of the environment is kept, because nothing will be differentiated through it."
+    "Instead, these algorithms split training into two phases. The first is the rollout, where the agent does the task for real. The shell runs the commands, the file changes on disk, the tests run, and the reward comes back.",
+    "All that's kept is plain data, meaning every input the model saw, the tokens it sampled and the reward, and it can all go to disk. Nobody saves a computation graph of the environment, because nothing will ever be differentiated through it."
   ],
   svg() {
     let s = modelBar() + writes() + actions() + reward();
@@ -737,11 +805,11 @@ scene({
 
 /* 4 · phase two: teacher forcing */
 scene({
-  cont: true, id: "replay", act: 1, title: "Phase two: score the saved actions under the current model",
+  cont: true, id: "replay", act: 1, title: "Phase two rescores the saved actions",
   steps: [
-    "Phase two is training, and it starts from this saved run. Each saved input is fed to the current model.",
-    "The model does not sample again. It is asked how much probability it now gives the action that was actually taken. That is teacher forcing, as in supervised fine-tuning, with the saved action as the label.",
-    "All three come out of one forward pass over the saved sequence. That pass builds a new computation graph, and only the model is inside it."
+    "The second phase is training, and it starts from this saved run. Each saved input goes into the current model.",
+    "This time the model doesn't sample. Instead, training asks how much probability it now gives the action that was taken back then. That's teacher forcing, the same as in supervised fine-tuning, with the saved action playing the label.",
+    "All three come out of a single forward pass over the saved sequence. That pass builds a fresh computation graph, and the only thing inside it is the model."
   ],
   svg() {
     let s = savedRun({ m: 0, md: 0.3, my: -340 });
@@ -765,9 +833,9 @@ scene({
 scene({
   cont: true, id: "loss", act: 1, title: "The reward multiplies every step's log-probability",
   steps: [
-    "Now bring in the reward. It arrived after step three, but it is just a number, and a number can multiply each of these three terms.",
-    "The loss is minus R times the sum of the three log-probabilities. Its gradient is a sum of three terms, one per step, each scaled by R.",
-    "That is the difference from the tempting picture: a sum of terms, not a product of derivatives through the environment. The first step gets R directly, without passing through the shell or the tests."
+    "Now bring in the reward. It arrived after step three, but it's only a number, and a number can multiply each of these three terms.",
+    "The loss is minus R times the sum of the three log-probabilities. So its gradient is a sum of three terms, one per step, each scaled by R.",
+    "That's what the tempting picture got wrong. There's no product of derivatives through the environment, only a sum of terms, so the first step gets R directly, without going through the shell or the tests."
   ],
   svg() {
     let s = G(logRow(), { m: 0, md: 0.3, my: -160 });
@@ -776,7 +844,7 @@ scene({
     s += T(430, 250, "+", { f: "disp", size: 34, w: 700, a: "middle", s: 1 });
     s += T(770, 250, "+", { f: "disp", size: 34, w: 700, a: "middle", s: 1 });
     s += lossLine({ s: 1, d: 0.3, type: true, tdur: 1600 });
-    s += T(600, 420, "a sum: one term per step, each × R", { f: "disp", size: 24, w: 700, a: "middle", col: "green-ink", s: 2, fx: "rise" });
+    s += T(600, 420, "a sum with one term per step, each × R", { f: "disp", size: 24, w: 700, a: "middle", col: "green-ink", s: 2, fx: "rise" });
     s += T(600, 490, CHAIN, { f: "mono", size: 20, a: "middle", col: "red-ink", s: 2, d: 0.8 });
     s += L(330, 484, 870, 484, { col: "red", sw: 3, s: 2, d: 1.4, fx: "draw" });
     s += T(600, 528, "not needed", { size: 17, a: "middle", col: "red", s: 2, d: 1.8 });
@@ -788,9 +856,9 @@ scene({
 scene({
   cont: true, id: "prob", act: 2, title: "The action is fixed, but its probability is not",
   steps: [
-    "Take the first term. Its action is fixed, read from disk: the agent opened the file with the bug. What has a gradient is not the action but the probability the model gives it, which depends on the parameters.",
-    "An image classifier works the same way. The label “cat” is fixed, and you can still take the gradient of the probability the model gives to “cat”.",
-    "This run passed, so R is plus one, and one gradient step raises that probability: here, from thirty to forty-six percent. Had the tests failed, R would be minus one, and the same term would lower it."
+    "Look at the first term. Here the agent opened the file with the bug, and that action is read back from disk, so it can't change. What does have a gradient is the probability the model gives that action, because the probability depends on the parameters.",
+    "An image classifier works the same way. The label “cat” is fixed, yet you can still take the gradient of the probability the model gives to “cat”.",
+    "This run passed, so R is plus one, and one gradient step raises that probability, here from thirty to forty-six percent. If the tests had failed, R would be minus one, and the same term would push it down."
   ],
   svg() {
     let s = lossLine({ m: 0, md: 0.3, my: -275 });
@@ -815,12 +883,12 @@ scene({
 
 /* 7 · the first step's effect is learned from many runs */
 scene({
-  cont: true, id: "samples", act: 2, title: "The first step's effect on later steps is learned from many runs",
+  cont: true, id: "samples", act: 2, title: "Many runs teach what the first step was worth",
   steps: [
-    "But opening the right file pays off only later, because it changes everything the agent sees next. Nothing in this sum computes that effect.",
-    "It doesn't need to. The probability of a whole run is the model's probabilities times the environment's transitions, and the transitions don't depend on the parameters. So their gradient is zero, and the gradient of the expected reward is the reward times the sum of the log-probability gradients, averaged over runs.",
-    "So the effect is learned from statistics. Across many runs, those that open the right file pass more often: here three out of four, against none out of two. On average, its probability is pushed up.",
-    "The price is noise. This run opened the right file and still failed, because of a later mistake. One run says little, so training needs many."
+    "But opening the right file pays off only later, because it changes everything the agent sees next, and no term in this sum computes that effect. To see why none has to, write the probability of a whole run as the model's choices times the environment's responses.",
+    "The environment's part doesn't depend on the parameters, so its gradient is zero. What's left is the policy gradient, where the gradient of the expected reward is the reward times the sum of the log-probability gradients, averaged over runs.",
+    "So that effect is learned from statistics. Across many runs, the ones that open the right file pass more often, here three times out of four against none out of two, and on average its probability goes up.",
+    "The price is noise. This run opened the right file and still failed, because of a mistake later on. A single run tells you little, which is why training needs so many."
   ],
   svg() {
     let s = G(barsAfter(), { m: 0, md: 0.3, mx: 620, my: 85, ms: 0.6 });
@@ -828,10 +896,10 @@ scene({
     s += B(170, 68, 270, 50, "Π π(aₜ | sₜ)", { k: "blue", size: 21, f: "mono", s: 0, d: 1.1, fx: "pop" });
     s += T(470, 101, "×", { f: "disp", size: 28, a: "middle", s: 0, d: 1.2 });
     s += B(500, 68, 330, 50, "Π P(sₜ₊₁ | sₜ, aₜ)", { k: "tile", size: 21, f: "mono", s: 0, d: 1.4, fx: "pop" });
-    s += T(305, 142, "the model: depends on θ", { size: 16, a: "middle", col: "blue-ink", s: 0, d: 1.6 });
-    s += T(665, 142, "the environment: how a step shapes the next", { size: 16, a: "middle", col: "ink2", s: 0, d: 1.8 });
+    s += T(305, 142, "the model, which depends on θ", { size: 16, a: "middle", col: "blue-ink", s: 0, d: 1.6 });
+    s += T(665, 142, "the environment, how each step shapes the next", { size: 16, a: "middle", col: "ink2", s: 0, d: 1.8 });
     s += L(510, 93, 820, 93, { col: "red", sw: 3, s: 1, d: 0.3, fx: "draw" });
-    s += T(665, 166, "no θ in it: its gradient is 0", { size: 16, a: "middle", col: "red", s: 1, d: 0.8 });
+    s += T(665, 166, "no θ here, so its gradient is 0", { size: 16, a: "middle", col: "red", s: 1, d: 0.8 });
     s += T(450, 214, "∇J = E[ R(τ) · Σ ∇ log π(aₜ | sₜ) ]", { f: "mono", size: 22, a: "middle", w: 600, s: 1, d: 1.6, type: true, tdur: 1400 });
     RUNS.forEach(([f, r], i) => { s += runRow(ROWY(i), f, r, { s: 2, d: 0.2 + i * 0.3 }); });
     s += T(995, 246, tally("A"), { size: 18, a: "middle", col: "blue-ink", w: 600, s: 2, d: 2.2 });
@@ -844,12 +912,12 @@ scene({
 
 /* 8 · vanishing gradients versus credit assignment */
 scene({
-  cont: true, id: "credit", act: 2, title: "The gradient reaches step one, but it can blame the wrong step",
+  cont: true, id: "credit", act: 2, title: "The signal reaches every step, and blames them all",
   steps: [
-    "Now take that failed run, and say it had twenty steps. If we could backpropagate through time, as in a recurrent network, the gradient reaching step one would pass through a Jacobian at every step. If each one shrinks it to seventy percent, step one gets about a thousandth: a vanishing gradient.",
-    "The policy gradient has no such product. Every step's term is multiplied by the same R, so step one gets the full signal, however long the run.",
-    "Its problem is a different one: the signal can be wrong. Here nineteen steps were right and only the last was a mistake, yet R is minus one for the whole run, so all twenty are pushed down. That is the credit assignment problem.",
-    "Critics, GAE and process rewards address it. They estimate, or reward directly, how much each step helped, so the steps that were right take less of the blame."
+    "Now take that failed run and say it had twenty steps. If you could backpropagate through time, as in a recurrent network, the gradient would pass through a Jacobian at every step on its way back. If each one shrinks it to seventy percent, step one ends up with about a thousandth. That's a vanishing gradient.",
+    "The policy gradient has no such product. Every step's term is multiplied by the same R, so step one gets the full signal, however long the run is.",
+    "Its trouble is a different one, because the signal can be wrong. Here nineteen steps were right and only the last was a mistake, yet R is minus one for the whole run, so all twenty get pushed down. That's the credit assignment problem.",
+    "Critics, GAE and process rewards go after exactly this. They estimate how much each step helped, or reward each step directly, so the steps that were right take less of the blame."
   ],
   svg() {
     let s = G(failedRun(ROWY(FAILED)), { m: 0, md: 0.3, my: 40 - ROWY(FAILED) });
@@ -888,9 +956,9 @@ scene({
 scene({
   cont: true, id: "attention", act: 2, title: "Inside the model, gradients do reach earlier tokens",
   steps: [
-    "Those twenty steps were all written by one model, which leaves one more path to check: inside it. A run is one long token sequence, the model's actions with the tools' output in between. Only the model's tokens get a term in the loss; the tools' output is context it reads.",
-    "Here gradients do flow backwards. Later tokens read earlier positions through attention, so the loss at a later token also updates the parameters that computed those earlier positions.",
-    "But they stop at two places. Earlier tokens are fixed inputs, so no gradient asks why a token was sampled, and none passes through the shell that wrote the output. Each earlier choice is updated by its own term in the sum."
+    "All twenty steps were written by one model, so there's one more place a gradient could travel, inside the model itself. To the model, a run is one long token sequence, its own actions with the tools' output in between. Only the model's tokens get a term in the loss, and the tools' output is context it reads.",
+    "Here, gradients do flow backwards. Later tokens read earlier positions through attention, so the loss at a later token also updates the parameters that computed those earlier positions.",
+    "But they stop in two places. An earlier token is a fixed input, so no gradient asks why it was sampled, and none passes through the shell that wrote the output. Each earlier choice is updated by its own term in the sum."
   ],
   svg() {
     let s = failedRun(40);
@@ -901,9 +969,9 @@ scene({
       s += B(110 + i * 200, 300, 180, 52, t, { k: m ? "blue" : "tile", size: 19, f: m ? "mono" : undefined, s: 0, d: 0.8 + i * 0.2, fx: "pop" });
     });
     s += B(230, 498, 26, 26, "", { k: "blue", r: 6, s: 0, d: 2 });
-    s += T(268, 518, "model's tokens: one loss term each", { size: 17, s: 0, d: 2 });
+    s += T(268, 518, "the model's tokens each get a loss term", { size: 17, s: 0, d: 2 });
     s += B(660, 498, 26, 26, "", { k: "tile", r: 6, s: 0, d: 2.3 });
-    s += T(698, 518, "tools' output: context, no loss term", { size: 17, s: 0, d: 2.3 });
+    s += T(698, 518, "tool output is context, with no loss term", { size: 17, s: 0, d: 2.3 });
     [[200, 200], [400, 228], [600, 256]].forEach(([x, cy], i) => {
       s += ARC([800, 296, 800, cy, x, cy, x, 296], { col: "blue", sw: 2.5, s: 1, d: 0.3 + i * 0.3 });
     });
@@ -913,25 +981,25 @@ scene({
       s += badge(x, 410, 13, "bad", { s: 2, d: 0.4 + i * 0.5, fx: "pop" });
       s += T(x, 446, t, { size: 16, a: "middle", col: "red-ink", s: 2, d: 0.5 + i * 0.5 });
     });
-    s += T(820, 446, "each choice: its own term in the sum", { size: 17, a: "middle", col: "green-ink", s: 2, d: 1.8 });
+    s += T(820, 446, "each choice is updated by its own term", { size: 17, a: "middle", col: "green-ink", s: 2, d: 1.8 });
     return s;
   }
 });
 
 /* 10 · the answer */
 scene({
-  id: "answer", act: 3, title: "No: the environment stays outside the graph",
+  id: "answer", act: 3, title: "No, the environment stays outside the graph",
   steps: [
-    "So, back to the question: no. The environment stays outside the computation graph. The rollout only records what the model saw, what it did, and the reward that came back.",
-    "Training then weights each action's log-probability by the reward and adds the terms up. The first step gets its signal without any derivative of the shell or the tests.",
-    "What remains hard is not a vanishing gradient but credit: deciding which steps earned the reward. That takes many runs, and critics, GAE or process rewards."
+    "So the answer is no. The environment stays outside the computation graph, and the rollout only records what the model saw, what it did and the reward that came back.",
+    "Training then weights each action's log-probability by the reward and adds up the terms. That's how the first step gets its signal, without any derivative of the shell or the tests.",
+    "What stays hard isn't a vanishing gradient. It's deciding which steps earned the reward, and that takes many runs, helped by critics, GAE or process rewards."
   ],
   svg() {
     let s = "";
     [
-      ["No: the environment stays outside the graph.", "Rollouts save inputs, sampled tokens and the reward as plain data.", "green"],
-      ["The reward weights each action's log-probability.", "−R · Σ log π(aₜ | sₜ): a sum of terms, not a chain through the tools.", "blue"],
-      ["The hard part is credit, not a vanishing gradient.", "Many runs, plus critics, GAE or process rewards, decide which step earned R.", "orange"]
+      ["No, the environment stays outside the graph.", "Rollouts save inputs, sampled tokens and the reward as plain data.", "green"],
+      ["The reward weights each action's log-probability.", "−R · Σ log π(aₜ | sₜ) adds terms and never chains through the tools.", "blue"],
+      ["The hard part is giving each step its credit.", "Many runs, plus critics, GAE or process rewards, decide which step earned R.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
@@ -985,7 +1053,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["In RL post-training, the model acts through tools, a reward arrives at the end, and the loss turns it into a gradient.", "A shell or a test has no derivative. Must the gradient pass back through them?"],
+  steps: ["In RL post-training, the model acts through tools, gets one reward at the end, and the loss turns it into a gradient.", "A shell or a test has no derivative. Must the gradient pass through them?"],
   svg() { return jobMap(WHERE_JOB, ["tools", "loss"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -993,8 +1061,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 3, title: "Back to the whole job",
-  steps: ["The gradient runs through the model's probabilities of its actions, never through the tools that ran them."],
-  svg() { return jobMap(WHERE_JOB, ["tools", "loss"], "take", ["The gradient runs through the model's probabilities", "of its actions, never through the tools that ran", "them."], "TAKEAWAY"); }
+  steps: ["You don't need to differentiate through tools, since the gradient flows through the model's probabilities for its actions."],
+  svg() { return jobMap(WHERE_JOB, ["tools", "loss"], "take", ["You don't need to differentiate through tools, since", "the gradient flows through the model's probabilities", "for its actions."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

@@ -31,14 +31,14 @@ scene({
   steps: ["One token picks two experts. How many copies cross the link?"],
   svg() {
 return T(78,209,["One token picks two experts.", "How many copies cross the link?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Parallelism  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,387,"Infra 201 · parallelism and communication  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
   id: "route", act: 0, title: "The router picks experts, the network sees destinations",
-  steps: ["Expert parallelism spreads the experts across GPUs, a few on each. Follow a single token, so every copy can be counted: on its source GPU, the router picks experts A and B.", "The router gives A a quarter of the weight and B three quarters. Both experts need the same input vector."],
+  steps: ["Expert parallelism spreads the experts across GPUs, a few on each. To count every copy, follow a single token, x. On its source GPU, the router picks experts A and B for it.", "It gives A a quarter of the weight and B three quarters, and the token's output will be that weighted sum. But both experts read the same input vector, x."],
   svg() {
 return reveal(0,tok()+mid(160,336,"Source GPU",24,'ink2'))+
  reveal(0,tile(501,248,238,108,"Router", 'card',32),.24)+arr(254,248,370,248,0,.1)+
@@ -47,8 +47,8 @@ return reveal(0,tok()+mid(160,336,"Source GPU",24,'ink2'))+
   }
 });
 scene({
-  cont: true, id: "copies", act: 0, title: "One payload per token and destination",
-  steps: ["With MoE expert parallelism, two selected experts on the same remote GPU can share one transmitted activation.", "Dispatch keeps both routes and weights. The receiving GPU gives each expert a copy for its own computation.", "Move B to a different destination GPU. Direct dispatch now sends two copies. Count distinct destinations for each token."],
+  cont: true, id: "copies", act: 0, title: "One copy per token per destination GPU",
+  steps: ["If A and B sit on the same remote GPU, they can share one copy of x, so it crosses the link once.", "The dispatch still records both routes and both weights, so the receiving GPU can hand each expert its own copy to compute on.", "Now move B to a different GPU. A direct dispatch has to send x to both GPUs, which makes two copies, so what counts is how many different GPUs each token goes to."],
   svg() {
 return G(tok()+rank(236,342,'GPU 1')+vec(454,248)+wire(255,248,422,248)+wire(590,248,690,248)+
  mid(505,185,"1 copy",30,'blue-ink'),{s:0,x:2})+
@@ -60,7 +60,7 @@ return G(tok()+rank(236,342,'GPU 1')+vec(454,248)+wire(255,248,422,248)+wire(590
 });
 scene({
   cont: true, id: "combine", act: 1, title: "Two contributions must return to the right token",
-  steps: ["Keep those same routes. Suppose one output coordinate is 8 from A and 4 from B.", "Combine restores the token order and uses each weight once. Two plus three gives five. Dropping B would leave only two."],
+  steps: ["On the way back, each expert's result has to reach the right token. Keep the same routes, and say that for one coordinate of the output, A gives 8 and B gives 4.", "The combine step puts the tokens back in order and applies each weight once, so a quarter of eight plus three quarters of four gives two plus three, which is five. If B's result were dropped, only two would be left."],
   svg() {
 return G(rank(144,146,'GPU 1')+rank(302,146,'GPU 2')+expert(0,169)+expert(1,327),{m:0,my:-47})+
  reveal(0,tile(161,201,168,86,'y','green',38),.9)+
@@ -72,7 +72,7 @@ return G(rank(144,146,'GPU 1')+rank(302,146,'GPU 2')+expert(0,169)+expert(1,327)
 });
 scene({
   id: "serial", act: 2, title: "The first chunk must arrive before it can run",
-  steps: ["Now send two independent chunks of tokens. In this example each dispatch takes two milliseconds and each expert computation takes three.", "Run the four operations in sequence. They take ten milliseconds before the return path, which we hold fixed."],
+  steps: ["Sending x also takes time, and the experts can't start until it arrives. Say the tokens go out in two independent chunks, where each dispatch takes two milliseconds and each expert computation takes three.", "Run the four operations one after another and they take ten milliseconds, not counting the return path, which stays the same throughout."],
   svg() {
 return axis()+op(0,0,0)+op(1,net,0,.45)+op(2,net+math,1)+op(3,2*net+math,1,.5)+
  reveal(0,mid(600,75,"Two chunks  ·  return path excluded",26,'ink2'))+
@@ -80,8 +80,8 @@ return axis()+op(0,0,0)+op(1,net,0,.45)+op(2,net+math,1)+op(3,2*net+math,1,.5)+
   }
 });
 scene({
-  cont: true, id: "overlap", act: 2, title: "Send the second chunk during the first computation",
-  steps: ["Once the first chunk arrives, compute on it while dispatching the second into a separate buffer.", "In the ideal schedule the second transfer finishes early. The last computation ends at eight milliseconds, saving two.", "Deduplicate by destination and overlap independent chunks. Check the slowest GPU for contention and a late combine before claiming a speedup."],
+  cont: true, id: "overlap", act: 2, title: "The second chunk travels while the first computes",
+  steps: ["But the second chunk doesn't need to wait. Once the first chunk arrives, the experts can compute on it while the second is dispatched into a separate buffer.", "In this ideal schedule the second transfer finishes before the first computation does, so the last computation ends at eight milliseconds, two sooner than before.", "So send each token once per destination GPU, and overlap independent chunks. But before you count on the speedup, check the slowest GPU, because contention there or a late combine can eat it."],
   svg() {
 return axis()+seq()+reveal(0,mid(600,75,"Separate buffers  ·  no resource contention",26,'ink2'))+
  reveal(1,L(230+84*end,105,230+84*end,388,{col:'green',sw:3,dash:true})+mid(995,225,end+' ms',35,'green-ink'))+
@@ -107,7 +107,7 @@ function placement(ox,p,o){
 }
 scene({
   id: "answer", act: 2, title: "One copy per destination GPU, not per expert",
-  steps: ["So two experts do not mean two copies. With A and B on one GPU, x crosses the link once, and that GPU feeds both.", "With A and B on two GPUs, x crosses twice. A token sends one copy to each distinct GPU that holds its experts, however many experts it picks."],
+  steps: ["So two experts don't have to mean two copies. With A and B on one GPU, x crosses the link once, and that GPU feeds both.", "With A and B on two GPUs, x crosses twice. A token sends one copy to each different GPU that holds one of its experts, however many experts it picks."],
   svg() {
 return placement(60,placeSame,atStep(0))+G(L(590,120,590,420,{col:'line',sw:2}),atStep(1))+placement(630,placeApart,atStep(1,.2))+
  reveal(1,mid(600,505,"Copies = destination GPUs, not experts",32,'blue-ink'),.7);

@@ -12,8 +12,8 @@ TITLE="What does each sparse matrix format trade off?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="One small matrix stored as COO, CSR, ELL, HYB and BSR: what each format pays in bytes, padding, load balance and updates. A narrated, animated story."'),
- ('content="ONE SENTENCE: what the talk shows."','content="One small matrix stored as COO, CSR, ELL, HYB and BSR: what each format pays in bytes, padding, load balance and updates."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="One small matrix with one long row, stored in five sparse formats, shows where each format pays, in bytes, padding, idle threads or slow updates. A narrated, animated story."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="One small matrix with one long row, stored in five sparse formats, shows where each format pays, in bytes, padding, idle threads or slow updates."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

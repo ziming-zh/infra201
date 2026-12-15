@@ -388,7 +388,75 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -623,14 +691,14 @@ scene({
   steps: ["What do batching and scheduling each optimize in LLM serving?"],
   svg() {
 return T(78,209,["What do batching and scheduling", "each optimize in LLM serving?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Serving  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,387,"Infra 201 · serving  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
-  id: "traffic", act: 0, title: "Batching shares a forward pass",
-  steps: ["Batching and scheduling settle that together. Batching groups work into one forward pass, to share its overhead and keep the GPU busy. Scheduling picks who runs in each pass, and how much work each gets.", "Two requests are enough to show the trade. A arrives at zero with two prompt tokens; B arrives four milliseconds later with six, while A is still writing. Each wants three output tokens.", "Use a simple timing model. Each round costs two milliseconds plus one per input token processed. A finishes prefill and emits its first token at four milliseconds."],
+  id: "traffic", act: 0, title: "Batching shares a pass, scheduling divides it",
+  steps: ["Batching and scheduling settle that between them. Batching puts work from several requests into one forward pass, so they share its overhead and the GPU stays busy. Scheduling decides who runs in each pass, and how much of their work goes in.", "Two requests are enough to show the trade-off. A arrives at time zero with two prompt tokens, and B arrives four milliseconds later with six, while A is still writing its answer. Each of them wants three output tokens.", "To keep the timing simple, say each round takes two milliseconds, plus one for every token it processes. A runs its prefill in the first round, so its first token comes out at four milliseconds."],
   svg() {
 return G(tile(364,260,440,74,"Batching  ·  shared work",'blue',28)+tile(862,260,480,74,"Scheduling  ·  who and how much",'orange',27),{s:0,fx:'rise',m:1,my:-160})+
  many(2,i=>reveal(1,tag(i,110,218+i*121)+mid(225,227+i*121,requests[i].t+' ms',26,'ink2')+
@@ -640,8 +708,8 @@ return G(tile(364,260,440,74,"Batching  ·  shared work",'blue',28)+tile(862,260
   }
 });
 scene({
-  cont: true, id: "budget", act: 1, title: "Reserve a slot for the ongoing decode",
-  steps: ["Batching shares a forward pass. The scheduler sets a budget of four tokens per round. A needs one for decode, leaving three for B.", "Chunked prefill splits the six prompt tokens of B into two groups of three. A keeps generating during both rounds.", "With continuous batching, B joins while A runs, then A leaves as soon as it finishes. B uses the next two rounds alone."],
+  cont: true, id: "budget", act: 1, title: "Each round saves a slot for A",
+  steps: ["Say the scheduler allows four tokens per round. A needs one of them to decode its next token, which leaves three for B's prompt.", "So B's six prompt tokens are split into two chunks of three, which is called chunked prefill, and A keeps generating in both rounds.", "B joined while A was still running, and A leaves the batch as soon as it finishes. That's continuous batching, and it gives B the next two rounds to itself."],
   svg() {
 return space(sm,0,0)+space(sm,1,0)+space(sm,2,1)+space(sm,3,2)+space(sm,4,2)+
  reveal(0,mid(786,96,"4 slots",24,'ink2'))+
@@ -650,8 +718,8 @@ return space(sm,0,0)+space(sm,1,0)+space(sm,2,1)+space(sm,3,2)+space(sm,4,2)+
   }
 });
 scene({
-  cont: true, id: "gaps", act: 2, title: "The first wait and the following gaps",
-  steps: ["A emits at 4, 10 and 16 milliseconds. Its first token took four milliseconds. Both inter-token gaps are six.", "B emits at 16, 19 and 22. Subtract its arrival at four. Its time to first token is twelve milliseconds, including any waiting."],
+  cont: true, id: "gaps", act: 2, title: "Each reply has a first wait, then gaps",
+  steps: ["A's tokens come out at 4, 10 and 16 milliseconds. So its first token took four milliseconds, and the two gaps after it are six each.", "B's come out at 16, 19 and 22. Since B arrived at four, its time to first token is twelve milliseconds, and that includes the time it spent waiting."],
   svg() {
 return clock(sm,0,162,0)+clock(sm,1,387,1)+reveal(0,mid(606,263,'ITL = 6, 6     ·     TPOT = '+sm.avg[0]+' ms',28,'blue-ink'))+
  reveal(1,mid(600,506,'TTFT = '+sm.times[1][0]+' − '+requests[1].t+' = '+sm.wait[1]+' ms',28,'orange-ink'));
@@ -659,15 +727,15 @@ return clock(sm,0,162,0)+clock(sm,1,387,1)+reveal(0,mid(606,263,'ITL = 6, 6     
 });
 scene({
   cont: true, id: "trade", act: 2, title: "A bigger budget can lengthen one gap",
-  steps: ["Raise the budget to seven. A shares a round with all six prompt tokens of B. B now waits nine milliseconds for its first token.", "A now emits at 4, 13 and 17. The individual gaps are nine and four. Their average, the time per output token after the first, is six and a half."],
+  steps: ["Now raise the budget to seven tokens. A's next token shares a round with all six of B's prompt tokens, so B waits only nine milliseconds for its first token.", "But that long round holds A up. Its tokens now come out at 4, 13 and 17, with gaps of nine and four, and their average, the time per output token, is six and a half."],
   svg() {
 return reveal(0,mid(600,72,"Budget"+'   '+sm.b+'  →  '+lg.b,29,'ink2'))+
  clock(lg,1,201,0)+clock(lg,0,393,1)+reveal(1,mid(604,516,'TPOT = (9 + 4) ÷ 2 = '+lg.avg[0]+' ms',32,'blue-ink'),.47);
   }
 });
 scene({
-  cont: true, id: "score", act: 2, title: "Count requests passing both targets",
-  steps: ["Require a first token within twelve milliseconds and a mean gap at most six. Both requests pass at budget four. At seven, A fails the second target.", "Six output tokens in twenty milliseconds give three hundred tokens per second. Two completions give a hundred requests per second. Only one passes, so goodput is fifty per second.", "The smaller batch budget delivered about ninety-one qualifying requests per second. Choose the scheduling policy against the latency targets at the same traffic load."],
+  cont: true, id: "score", act: 2, title: "Count the requests that pass both targets",
+  steps: ["Say the targets are a first token within twelve milliseconds and an average gap of at most six. With a budget of four, both requests pass, but with seven, A misses the second target.", "On raw numbers, the bigger budget looks better. It finishes six output tokens in twenty milliseconds, which is three hundred tokens a second, or a hundred requests a second. But only one of the two requests passes, so its goodput is fifty a second.", "The smaller budget delivered about ninety-one passing requests a second. So when you compare scheduling policies, replay the same traffic and count the requests that meet both latency targets."],
   svg() {
 const row=(m,y)=>mid(141,y+10,m.b,30)+many(2,i=>tile(377+264*i,y,238,82,m.wait[i]+'  /  '+m.avg[i],m.avg[i]>6?'red':'green',30))+
  mid(959,y+9,m.pass+' ÷ '+m.t+' ms',28,'ink2');
@@ -722,7 +790,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Requests wait in a queue until the scheduler batches them, choosing how many tokens of each run in every round.", "A new prompt arrives while another reply is still being written. Start the prompt sooner, or keep the running reply smooth?"],
+  steps: ["Requests wait in a queue until the scheduler batches them, deciding how many tokens of each run in every round.", "A new prompt arrives while another reply is still being written. Start the prompt sooner, or keep the running reply smooth?"],
   svg() { return jobMap(WHERE_JOB, ["sched"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -730,8 +798,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Batching makes each round cheaper; judge the scheduler by how many requests meet both latency targets."],
-  svg() { return jobMap(WHERE_JOB, ["sched"], "take", ["Batching makes each round cheaper; judge the", "scheduler by how many requests meet both latency", "targets."], "TAKEAWAY"); }
+  steps: ["Judge a scheduler by how many requests a second meet both latency targets."],
+  svg() { return jobMap(WHERE_JOB, ["sched"], "take", ["Judge a scheduler by how many requests a second meet", "both latency targets."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

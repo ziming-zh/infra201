@@ -111,7 +111,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 200, ["How do you cut the syncs", "and memory traffic of a", "parallel sum on a GPU?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -121,11 +121,11 @@ scene({
 
 /* 1 · the input, and the floor */
 scene({
-  id: "input", act: 0, title: "The sum is limited by memory, not by adds",
+  id: "input", act: 0, title: "Memory sets the speed of the sum",
   steps: [
-    "Computing a loss or a norm ends the same way: one large array added up into a single number. Say the array holds N floats, with N two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
-    "Each float is read once and used in one add: a quarter of an add per byte. Current GPUs can do on the order of ten or more FP32 operations per byte they read, so the adds are nearly free, and the sum waits on memory.",
-    "So the floor is reading 67 megabytes once. At three terabytes per second, the order of a recent data-center GPU, that takes about 22 microseconds. Every barrier, extra write and extra launch is overhead on top of it."
+    "Computing a loss or a norm ends the same way, with one large array added up into a single number. Say the array holds N floats, where N is two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
+    "Each float is read once and used in one add, which is a quarter of an add per byte. Current GPUs can do on the order of ten or more FP32 operations for every byte they read, so the adds are nearly free, and the sum waits on memory.",
+    "So the fastest possible sum reads 67 megabytes once. At three terabytes per second, about what a recent data-center GPU reaches, that takes about 22 microseconds, and every barrier, extra write and extra launch adds time on top."
   ],
   svg() {
     let s = strip(STRIP_Y, { s: 0, d: 0.2, fx: "grow-x" });
@@ -142,11 +142,11 @@ scene({
 
 /* 2 · the naive block */
 scene({
-  cont: true, id: "tree", act: 0, title: "Each block sums 256 values in a tree, with a barrier after every round",
+  cont: true, id: "tree", act: 0, title: "Each block adds in a tree, one barrier per round",
   steps: [
-    "The naive kernel splits the array into blocks of 256 threads: 65,536 blocks. Each thread loads one float into the block's shared memory, and the block waits at a barrier, __syncthreads, so every value is in place.",
-    "Then it adds in a tree. In each round, half of the remaining threads each add two values, and the block waits at a barrier before the next round. 256 values take eight rounds.",
-    "That's nine barriers per block: one after the load, one per round. And most threads sit idle: 255 adds over eight rounds of 256 threads keep only 12 percent of them busy. At the end, thread 0 writes the block's sum to global memory."
+    "The naive kernel splits the array across blocks of 256 threads, which takes 65,536 blocks. Each thread loads one float into the block's shared memory, then the block waits at a barrier, __syncthreads, until every value is in place.",
+    "Then it adds in a tree. In each round, half of the remaining threads add two values each, and the block waits at a barrier before the next round starts, so 256 values take eight rounds.",
+    "That's nine barriers per block, one after the load and one per round. Most threads sit idle, too, since 255 adds spread over eight rounds of 256 threads keep only 12 percent of them busy. At the end, thread 0 writes the block's sum to global memory."
   ],
   svg() {
     let s = strip(STRIP_Y, { m: 0, md: 0.1, my: HOME_Y - STRIP_Y });
@@ -168,8 +168,8 @@ scene({
 scene({
   cont: true, id: "lanes", act: 0, title: "Which threads stay active decides how the warps run",
   steps: [
-    "Look closer at round one, where 128 threads add. With interleaved addressing, the active threads are every second thread, then every fourth. All eight warps keep running with half their lanes idle: the branch diverges inside every warp.",
-    "Packing the active threads together, while the data stays interleaved, makes them hit the same shared-memory banks instead. Sequential addressing fixes both: thread t adds values t and t plus 128. Four warps are full, four have nothing to do, and neighbouring threads read neighbouring words."
+    "Look closer at round one, where 128 threads add. With interleaved addressing, the active threads are every second thread, and in the next round every fourth. So all eight warps keep running with half their lanes idle, because the branch diverges inside every warp.",
+    "Packing the active threads together while the data stays interleaved trades that for bank conflicts, with threads hitting the same shared-memory banks. Sequential addressing fixes both. Thread t adds values t and t plus 128, so four warps are full, four have nothing to do, and neighbouring threads read neighbouring words."
   ],
   svg() {
     let s = atHome() + funnel({ m: 0, md: 0.2, ...THUMB });
@@ -197,9 +197,9 @@ scene({
 scene({
   cont: true, id: "passes", act: 0, title: "65,536 partial sums need two more launches",
   steps: [
-    "Back to the whole array. Every one of the 65,536 blocks writes one partial sum to global memory.",
-    "Those partials need summing too, so a second launch runs 256 blocks, and a third launch runs one. Each launch costs on the order of microseconds before any work starts, which is not small next to a 22 microsecond floor.",
-    "Add it up: three launches, 65,793 partial writes and 592,137 barriers. The input is already read only once; what the naive kernel adds is everything else."
+    "Now step back to the whole array. Each of the 65,536 blocks writes one partial sum to global memory.",
+    "Those partial sums need adding up too, so a second launch runs 256 blocks, and a third runs one. Each launch costs on the order of microseconds before any work starts, which matters next to a floor of 22 microseconds.",
+    "Altogether that's three launches, 65,793 partial writes and 592,137 barriers. The input is already read only once, so everything else the naive kernel does is overhead on top of that read."
   ],
   svg() {
     let s = atHome() + thumb();
@@ -219,11 +219,11 @@ scene({
 
 /* 5 · fix 1: more work per thread */
 scene({
-  cont: true, id: "gridstride", act: 1, title: "Fix 1: each thread sums 64 floats before the tree",
+  cont: true, id: "gridstride", act: 1, title: "Each thread first sums 64 floats on its own",
   steps: [
-    "Fix one: give each thread more work. Launch only enough blocks to fill the GPU, here 1,024, and let each thread walk the array with a stride of the whole grid.",
-    "With 128-bit loads, each thread reads four floats per instruction, and a warp reads 512 bytes in a row, so every load is coalesced. Sixteen loads give each thread 64 floats, summed in a register. The input is still read exactly once.",
-    "Now the tree runs once per block over 16,384 values instead of 256. That alone cuts the barriers to 9,225, and the partial writes to 1,025, in two launches."
+    "The first fix gives each thread more work. Launch only enough blocks to fill the GPU, here 1,024, and let each thread walk the array in steps the size of the whole grid.",
+    "With 128-bit loads, each thread reads four floats per instruction, and a warp reads 512 bytes in a row, so every load is coalesced. Sixteen loads give each thread 64 floats, which it sums in a register, and the input is still read exactly once.",
+    "Now the tree runs once per block, over 16,384 values instead of 256. That alone cuts the barriers to 9,225 and the partial writes to 1,025, in two launches."
   ],
   svg() {
     let s = atHome() + tallyPanel() + tallyVals(NAIVE, { x: 2 }) + tallyVals(FIX1, { s: 2, d: 0.6 }, true);
@@ -246,10 +246,10 @@ scene({
 
 /* 6 · fix 2: shuffles */
 scene({
-  cont: true, id: "shuffle", act: 1, title: "Fix 2: a warp sums 32 registers in five shuffles",
+  cont: true, id: "shuffle", act: 1, title: "A warp sums 32 registers in five shuffles",
   steps: [
-    "Fix two: do the top of the tree in registers. Each thread now holds one sum. A shuffle lets a lane read a register of another lane in the same warp: with an offset of 16, lane i adds the value held by lane i plus 16.",
-    "Then offsets 8, 4, 2 and 1. After five shuffles, lane 0 holds the sum of the whole warp. There was no shared memory and no block-wide barrier: the lanes of a warp exchange registers directly."
+    "The second fix does the top of the tree in registers. Each thread now holds one sum, and a shuffle lets a lane read a register from another lane in the same warp. With an offset of 16, lane i adds the value held by lane i plus 16.",
+    "Then come offsets 8, 4, 2 and 1, and after five shuffles, lane 0 holds the sum of the whole warp. That needed no shared memory and no block-wide barrier, because the lanes of a warp exchange registers directly."
   ],
   svg() {
     let s = atHome() + tally(FIX1);
@@ -262,11 +262,11 @@ scene({
 
 /* 7 · fix 3: one slot per warp */
 scene({
-  cont: true, id: "slots", act: 1, title: "Fix 3: one shared slot per warp, one barrier per block",
+  cont: true, id: "slots", act: 1, title: "One slot per warp, one barrier per block",
   steps: [
-    "Fix three: combine the warps. Each of the block's eight warps ends with one sum in lane 0, and writes it to its own slot in shared memory: eight slots, not 256 values.",
+    "The third fix combines the warps. Each of the block's eight warps ends with one sum in lane 0 and writes it to its own slot in shared memory, so the block shares eight values instead of 256.",
     "One __syncthreads makes sure all eight slots are written. Then warp 0 reads them and shuffles once more, and thread 0 writes the block's sum to global memory, once.",
-    "So each block now has one barrier instead of nine: 1,025 barriers for the whole sum, with still 1,025 partial writes."
+    "So each block now waits at one barrier instead of nine. That's 1,025 barriers for the whole sum, and still 1,025 partial writes."
   ],
   svg() {
     let s = atHome() + tallyPanel() + tallyVals(FIX1, { x: 2 }) + tallyVals(FIX3, { s: 2, d: 0.4 }, true);
@@ -290,11 +290,11 @@ scene({
 
 /* 8 · across blocks */
 scene({
-  cont: true, id: "across", act: 2, title: "Across blocks: one atomic, or one partial and a second pass",
+  cont: true, id: "across", act: 2, title: "Blocks combine by an atomic, or by a second pass",
   steps: [
-    "That leaves 1,024 block sums. One way to combine them: each block does one atomicAdd into a single total. That's one launch, after the total is set to zero.",
-    "The other way: each block writes its partial, and a second, one-block launch sums the 1,024 partials in a fixed order. A single kernel can do the same, if the last block to finish sums them.",
-    "Against the naive kernel: barriers fall from 592,137 to 1,025, partial writes from 65,793 to 1,025, and launches from three to two, or to one with atomics. The input is read once either way."
+    "That leaves 1,024 block sums. One way to combine them is for each block to do one atomicAdd into a single total, which needs one launch, once the total is set to zero.",
+    "The other way is for each block to write its partial sum, and for a second launch, with one block, to add up the 1,024 partials in a fixed order. A single kernel can do the same, if the last block to finish adds them.",
+    "Compared with the naive kernel, barriers fall from 592,137 to 1,025, partial writes from 65,793 to 1,025, and launches from three to two, or to one with atomics. Either way, the input is read once."
   ],
   svg() {
     let s = atHome() + tally(FIX3);
@@ -321,9 +321,9 @@ scene({
 scene({
   cont: true, id: "order", act: 2, title: "Atomic order can change the last bit",
   steps: [
-    "The two ways don't always give the same bits. Float addition rounds after every add, so the order of the adds can change the result. Say four blocks finish with these sums.",
-    "With atomicAdd, the order is whichever block finishes first. One run adds them in the order 0, 1, 2, 3; another run adds them 3, 2, 1, 0. The totals differ in the last bit.",
-    "The two-pass version adds them in the same tree every time, so it gives the same bits on every run, for the same GPU and code. That's why a library reduction such as CUB's is run-to-run deterministic by default, and offers atomics as a faster option for when the bits may vary."
+    "But the two ways don't always give the same bits. Float addition rounds after every add, so the order of the adds can change the result. Say four blocks finish with these sums.",
+    "With atomicAdd, the order depends on which block finishes first. One run adds them in the order 0, 1, 2, 3, and another adds them 3, 2, 1, 0. The two totals differ in the last bit.",
+    "The two-pass version adds them in the same tree every time, so it gives the same bits on every run, as long as the GPU and the code stay the same. That's why a library reduction such as CUB's is run-to-run deterministic by default, and offers atomics as a faster option for when the bits may vary."
   ],
   svg() {
     let s = atHome() + tally(FIX3);
@@ -342,17 +342,17 @@ scene({
 
 /* 10 · the answer */
 scene({
-  id: "takeaways", act: 3, title: "Read once, add in registers, sync once and write once per block",
+  id: "takeaways", act: 3, title: "Read once, add in registers, write once per block",
   steps: [
-    "So, back to the question. The sum is memory-bound, so first read the input once, at full bandwidth: many floats per thread, 128-bit coalesced loads, and about a thousand blocks.",
-    "Then keep the adds in registers: each thread's own sum, then shuffles inside each warp. That leaves one barrier per block, to combine the warps through one shared slot each.",
-    "And write once per block: one atomicAdd if the last bits may vary, or one partial and a fixed-order second pass if every run must give the same bits."
+    "So how do you cut the syncs and the traffic? The sum is memory-bound, so first make sure the input is read once at full bandwidth, with many floats per thread, 128-bit coalesced loads and about a thousand blocks.",
+    "Then keep the adds in registers, first each thread's own sum, then shuffles inside each warp. That leaves one barrier per block, where the warps combine through one shared slot each.",
+    "And write once per block. If every run must give the same bits, write one partial per block and add them in a fixed-order second pass. If the last bit may vary, one atomicAdd per block is enough."
   ],
   svg() {
     let s = "";
     [
       ["Read the input once, at full bandwidth.", "Many floats per thread, 128-bit coalesced loads, ~1,000 blocks.", "blue"],
-      ["Add in registers; sync once per block.", "Per-thread sums, warp shuffles, one shared slot per warp.", "green"],
+      ["Add in registers, and sync once per block.", "Per-thread sums, warp shuffles, one shared slot per warp.", "green"],
       ["Write once per block.", "One atomicAdd, or one partial and a fixed-order second pass for the same bits.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;

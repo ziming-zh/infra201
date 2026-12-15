@@ -22,8 +22,8 @@ scene({
 scene({
   id: "rows", act: 0, title: "Each GPU starts with half the positions",
   steps: [
-    "A sequence gets split when a long context's activations outgrow one GPU's memory. 6 tokens and 4 attention heads are enough to draw every cell: each row is a position, and each column a head.",
-    "Split the rows across 2 GPUs. Each GPU gets 3 positions for every head."
+    "A sequence gets split like this when a long context's activations outgrow one GPU's memory. To draw every cell, take only 6 tokens and 4 attention heads, with one row per position and one column per head.",
+    "Now split the rows across 2 GPUs, so each GPU gets 3 positions for every head."
   ],
   svg() {
     return drawRows();
@@ -33,9 +33,9 @@ scene({
 scene({
   cont: true, id: "need", act: 0, title: "A query may need data on the other GPU",
   steps: [
-    "Look inside a cell on GPU B. It holds the query, key and value for that position and head.",
-    "Take the query at position 5. It scores keys in the same head and uses those scores to weight their values.",
-    "Even with a causal mask that blocks future tokens, this query can use earlier positions on GPU A. Those keys and values are missing on B."
+    "Inside each cell on GPU B sit the query, key and value for that position and head.",
+    "Take the query at position 5. It scores the keys in its own head, and those scores decide how much of each value it takes.",
+    "A causal mask blocks later tokens, but this query still reads the earlier positions, and those sit on GPU A. B doesn't have their keys and values."
   ],
   svg() {
     return drawNeed();
@@ -45,8 +45,8 @@ scene({
 scene({
   cont: true, id: "groups", act: 1, title: "Attention can run separately for each head",
   steps: [
-    "The missing data all belong to the same head as the query. During attention, each head works independently.",
-    "So assign heads 1 and 2 to A, and heads 3 and 4 to B. Each GPU already holds part of its columns."
+    "Everything it's missing belongs to the query's own head, and during attention each head works on its own.",
+    "So give heads 1 and 2 to A, and heads 3 and 4 to B. Each GPU already holds part of its new columns."
   ],
   svg() {
     return drawGroups();
@@ -56,9 +56,9 @@ scene({
 scene({
   cont: true, id: "exchange", act: 1, title: "An all-to-all assembles full columns",
   steps: [
-    "Keep those local pieces. Split the queries, keys and values on each GPU by destination head group.",
-    "In an all-to-all, each GPU sends the other GPU its missing rows. The pieces join in sequence order.",
-    "Now each GPU holds all 6 positions for 2 heads. Each cell still has just one owner."
+    "Each GPU keeps the pieces that are already in the right place, and sorts the others by which GPU now owns their head.",
+    "Then an all-to-all sends each GPU the rows it's missing, and the pieces fall into place in sequence order.",
+    "Now each GPU holds all 6 positions for 2 heads, and every cell still has exactly one owner."
   ],
   svg() {
     return drawExchange();
@@ -68,9 +68,9 @@ scene({
 scene({
   cont: true, id: "mask", act: 1, title: "The full sequence is local, and the mask still applies",
   steps: [
-    "Now the query at position 5 has the entire column on B. With a causal mask it can use positions 1 through 5, including itself.",
-    "Position 6 is local too, but the mask still excludes it.",
-    "Both GPUs compute their heads in parallel. Each cell now represents the output of a head at that position."
+    "So the query at position 5 finds its whole column on B, and with the causal mask it uses positions 1 through 5, itself included.",
+    "Position 6 is on B as well, but the mask still keeps it out.",
+    "Both GPUs compute their heads at the same time, and each cell now holds one head's output at that position."
   ],
   svg() {
     return drawMask();
@@ -80,8 +80,8 @@ scene({
 scene({
   cont: true, id: "restore", act: 1, title: "The inverse exchange puts outputs back by position",
   steps: [
-    "These outputs are still split by head. The next operation needs all the heads together for each local position.",
-    "Run the all-to-all in reverse on the outputs. Early rows go back to A and later rows go back to B.",
+    "But these outputs are split by head, and the next operation needs all the heads together for each position.",
+    "So run the all-to-all in reverse on the outputs, which sends the early rows back to A and the later ones back to B.",
     "Each GPU is back to 3 positions and all 4 heads."
   ],
   svg() {
@@ -92,8 +92,8 @@ scene({
 scene({
   id: "takeaways", act: 2, title: "Split by head while attention runs",
   steps: [
-    "One way to give each GPU the full sequence is to change what it owns. Trade a subset of positions for a subset of heads, and keep the same attention mask.",
-    "This needs heads that divide evenly across the GPUs; other strategies move keys and values instead. Afterward, the inverse exchange returns each GPU its own positions, now attended over the whole sequence."
+    "So a GPU that owns half the sequence can still attend to all of it, if it trades its positions for a share of the heads while attention runs. The attention mask doesn't change.",
+    "Afterward, the reverse exchange gives each GPU back its own positions, now attended over the whole sequence. The trade needs a head count that divides evenly across the GPUs, and other methods move the keys and values instead."
   ],
   svg() {
     return drawTakeaways();

@@ -2,41 +2,72 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>一小段 PyTorch 运算，时间能省在哪里？ · Infra 201</title>
+<title>一小段 PyTorch 运算，时间能省在哪里？ · 实时模拟 · Infra 201</title>
+<meta name="description" content="用同一段运算对照 PyTorch 融合与 CUDA Graph 重放，再看 TVM 怎样为不同硬件生成实现。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.lab{display:grid;grid-template-columns:290px 1fr;border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+form{padding:20px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:15px;align-content:start}
+.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
+.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
+select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
+input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.check{justify-content:flex-start!important;align-items:flex-start;cursor:pointer}.check input{width:17px;height:17px;accent-color:var(--blue);margin:2px 0 0;flex:none}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
+.btns{display:flex;gap:8px}.btns button{flex:1;cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:8px}
+.btns button:hover{border-color:var(--blue)}
+.view{padding:18px 20px 20px;min-width:0;background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+#verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+#vhead{font:750 clamp(20px,2.2vw,27px)/1.2 system-ui,sans-serif;letter-spacing:-.02em}
+#vtext{color:var(--ink-2);font-size:14.5px}
+.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
+canvas{display:block;width:100%}
+.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:14px 0 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:3px;width:16px;border-radius:2px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.m{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
+.m span{display:block;font-size:12px;color:var(--ink-3);font-weight:600}
+.m b{font:700 19px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m small{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#formula{font:600 13px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fill);white-space:pre-line}
+#formula:empty{display:none}
+#log{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px;color:var(--ink-2);max-height:150px;overflow:auto}
+#log li{display:grid;grid-template-columns:22px 52px 1fr;align-items:baseline;gap:4px}
+#log li i{font:700 11px/18px ui-monospace,Menlo,monospace;font-style:normal;width:18px;height:18px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink-3)}
+#log li.you i{background:var(--ink)}#log li.bad i{background:var(--red)}#log li.warn i{background:var(--amber)}#log li.good i{background:var(--green)}
+#log li time{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}#log li.you span{color:var(--ink);font-weight:600}
+#log:empty::before{content:"还没有标记。改一个设置，曲线上就会出现。";color:var(--ink-3);font-size:13px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+@media(max-width:900px){.lab{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.qs{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.btns{grid-column:1/-1}}
+@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:14px 12px}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,62 +112,642 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>一小段 PyTorch 运算，时间能省在哪里？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">实时模拟　/　算子与数值</div>
+<h1>一小段 PyTorch 运算，时间能省在哪里？</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="lab">
+<form id="form" autocomplete="off">
+ <div id="controls" style="display:contents"></div>
+ <div class="field"><span class="lbl">播放速度</span><div class="seg" id="speeds"></div></div>
+ <div class="btns"><button type="button" id="pause"></button><button type="button" id="restart">↺ 重新开始</button></div>
+</form>
+<div class="view">
+ <div id="verdict" aria-live="polite"><span id="vhead"></span><span id="vtext"></span></div>
+ <div class="cap"><span id="flowcap"></span><span id="clock"></span></div>
+ <canvas id="flow" data-h="165" aria-label="整个任务的实时状态"></canvas>
+ <div class="cap"><span id="zoomcap"></span><span id="zoomnote"></span></div>
+ <canvas id="zoom" aria-label="一个环节的放大图"></canvas>
+ <div class="legend" id="zoomlegend"></div>
+ <div class="metrics" id="metrics"></div>
+ <div id="formula"></div>
+ <div class="cap"><span id="chartcap"></span><span>你的改动和随后发生的变化都标在曲线上</span></div>
+ <canvas id="chart" data-h="170" aria-label="随时间变化的记录"></canvas>
+ <div class="legend" id="chartlegend"></div>
+ <ol id="log"></ol>
+</div>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<h2>从头到尾，它是怎么运转的</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#timing">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/graph-break-even/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#timing">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "format", "label": "数值格式"}, {"id": "launch", "label": "主机下发"}, {"id": "memory", "label": "显存读写"}, {"id": "tiles", "label": "分块与线程"}, {"id": "combine", "label": "合并部分和"}, {"id": "output", "label": "写回输出"}], HERE = ["launch", "memory"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 10 || n === Math.round(n) ? String(Math.round(n)) : n.toFixed(1);
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* ---------- /lab helpers ---------- */
+
+/* ---------- this episode's lab: sources/fusion-vs-replay/lab.js ---------- */
+/* Fusion or graph replay: a job runs the same pointwise chain in every layer, step after step, live.
+   Built by scripts/lab.py into episodes/fusion-vs-replay/interactive.html; checked headless by scripts/lab_check.py.
+   GPUs: NVIDIA datasheets (memory bandwidth). The host's cost per launch, the GPU's fixed cost per kernel, the sync and
+   the restart, compile and capture times are stated assumptions. CUDA graphs and torch.compile are PyTorch's and NVIDIA's own. */
+const GPUS = [
+  { id: "l4", name: "L4 · 24 GB", bw: 300e9 },
+  { id: "l40s", name: "L40S · 48 GB", bw: 864e9 },
+  { id: "h100", name: "H100 SXM · 80 GB", bw: 3.35e12 }];
+const LAYERS = 24, OPS = 3, FIX = 2e-6, EFF = 0.8, SYNC = 10e-6, RESTART = 5, COMPILE = 10, STALL = 300e-6, PSTALL = 1 / 2000, WIN = 1, KI = 1024, MI = 2 ** 20;
+const MODES = {
+  eager: { fused: false, graph: false, name: L("Eager, one launch per kernel", "eager，每个 kernel 下发一次"), hint: L("72 small kernels a step, each launched by the host.", "每步 72 个小 kernel，每个都由主机下发。") },
+  fused: { fused: true, graph: false, name: L("Fused with torch.compile", "用 torch.compile 融合"), hint: L("One kernel per layer reads the input once and writes the output once.", "每层一个 kernel，输入读一次，输出写一次。") },
+  graph: { fused: false, graph: true, name: L("Replayed as a CUDA graph", "捕获成 CUDA graph 重放"), hint: L("The same 72 kernels, launched by the host once a step.", "还是那 72 个 kernel，主机每步只下发一次。") },
+  both: { fused: true, graph: true, name: L("Fused, inside a CUDA graph", "融合后再放进 CUDA graph"), hint: L("24 fused kernels, launched once a step.", "24 个融合后的 kernel，每步下发一次。") }};
+const gpu = p => GPUS.find(g => g.id === p.gpu) || GPUS[2];
+const mode = p => MODES[p.mode] || MODES.eager;
+const fmtK = n => n >= MI ? n / MI + "M" : n >= KI ? n / KI + "K" : String(n);
+const fmtBW = b => b >= 1e12 ? (b / 1e12).toFixed(2) + " TB/s" : Math.round(b / 1e9) + " GB/s";
+const fmtU = s => s >= 1e-3 && s < 0.1 ? (s * 1e3).toFixed(s < 0.01 ? 2 : 1) + " ms" : fmtT(s);
+const pc = x => Math.round(x * 100) + "%";
+
+/* the back-of-envelope for one step: the host launches, the GPU runs each kernel once it's launched and the one before it is done */
+function est(p) {
+  const g = gpu(p), m = mode(p), N = p.n, kernels = LAYERS * (m.fused ? 1 : OPS), launches = m.graph ? 1 : kernels, c = p.host * 1e-6;
+  const bytesK = 2 * N * p.dtype, move = bytesK / (g.bw * EFF), kt = FIX + move, busy = kernels * kt, host = launches * c;
+  const finish = m.graph ? c + busy : c + (kernels - 1) * Math.max(c, kt) + kt, step = finish + SYNC;
+  return { g, m, N, kernels, launches, c, bytesK, bytes: kernels * bytesK, move, kt, busy, host, step, idle: 1 - busy / step, mem: move / kt, passes: kernels * 2, blocks: Math.max(1, Math.ceil(N / 1024)) };
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='图重放保留 3 个 kernel，融合将它们合为 1 个。改变下发开销和复用次数，找出两种方案各自何时能收回准备成本。';
-slider('launch','每次下发的可见开销',0,10,3,' μs');
-slider('runs','同一形状调用次数',1,100,20);
-slider('pad','每次图重放的填充开销',0,12,0,' μs');
-slider('fused','融合后 GPU 执行时间',4,20,6,' μs');
-check('cold','计入一次性准备成本',true);
-function run(){
- const c=read('launch'),r=read('runs'),pad=read('pad'),f=read('fused'),cold=read('cold');
- const per=[3*(4+c),c+12+pad,c+f],setup=cold?[0,60,240]:[0,0,0],times=per.map((t,i)=>t*r+setup[i]);
- const win=Math.min(...times),max=Math.max(...times),names=['Eager','CUDA Graph','融合'];
- const first=i=>per[i]<per[0]?Math.floor(setup[i]/(per[0]-per[i]))+1:'—';
- status(win+' μs',names.filter((_,i)=>times[i]===win).join(' = '),true);
- show(cap('总耗时 = 准备时间 + 次数 × 稳态耗时')+
- times.map((v,i)=>bar(names[i],setup[i]+' + '+r+' × '+per[i]+' = '+v+' μs',[[setup[i],'','orange'],[v-setup[i],'',win===v?'green':'blue'],[max-v,'','']])).join('')+
- cap('累计耗时首次低于 eager 的次数 · 横线表示无法胜出')+
- grid(2,[['CUDA Graph · '+first(1),'blue'],[names[2]+' · '+first(2),'blue']]),
- '原始 kernel 各用 4 微秒。此处假设建图用 60 微秒，编译用 240 微秒，两种优化分别和原方案比较。实际还要计入额外拷贝，并检查有效位置的掩码。');
+const same = (p, o) => est(Object.assign({}, p, o));
+
+function makeSim(p0) {
+  const R = makeRng(p0.seed), Z = () => ({ steps: 0, time: 0, busy: 0, move: 0, bytes: 0, launches: 0 });
+  const S = { t: 0, goal: 0, p: p0, e: est(p0), downUntil: 0, phases: [], cum: Z(), hist: [Object.assign({ t: 0 }, Z())], trace: null, traceAt: -1e9, capture: 0, ticks: [], prev: null, last: null };
+  const launchCost = c => c * (0.8 + 0.4 * R()) + (R() < PSTALL ? STALL : 0);   // the host's own noise: Python, the dispatcher, now and then a pause
+  /* one step: the host launches, the GPU runs, the host waits for the GPU at the end and copies back a small result */
+  function step() {
+    const e = S.e, m = e.m, rec = S.t - S.traceAt >= 0.5, kt = e.kt * (1 + 0.04 * (R() - .5)), fx = FIX / e.kt * kt;
+    const L1 = rec ? [] : null, K1 = rec ? [] : null;
+    let h = 0, gf = 0;
+    if (m.graph) {   // one launch, then the kernels back to back
+      h = launchCost(e.c); gf = h + e.kernels * kt;
+      if (rec) { L1.push([0, h]); for (let j = 0; j < e.kernels; j++) K1.push([h + j * kt, h + j * kt + fx, h + (j + 1) * kt]); }
+    } else for (let j = 0; j < e.kernels; j++) {
+      const h0 = h; h += launchCost(e.c);
+      const st = Math.max(gf, h); gf = st + kt;
+      if (rec) { L1.push([h0, h]); K1.push([st, st + fx, gf]); }
+    }
+    const cap = S.capture; S.capture = 0;
+    const dur = cap + Math.max(h, gf) + SYNC;
+    if (cap) { S.ticks.push(S.t); if (S.ticks.length > 200) S.ticks.shift(); }
+    S.t += dur;
+    const c = S.cum; c.steps++; c.time += dur; c.busy += e.kernels * kt; c.move += e.kernels * (kt - fx); c.bytes += e.bytes; c.launches += e.launches;
+    S.last = { dur, h, gf };
+    if (rec) { S.trace = { L: L1, K: K1, h, gf, dur: Math.max(h, gf) + SYNC, cap, kernels: e.kernels, graph: m.graph }; S.traceAt = S.t; }
+  }
+  return {
+    get t() { return S.t; },
+    advance(sec) {   // the goal clock keeps the sim on real time: a step that overshoots one frame is paid back in the next
+      S.goal += sec; const target = S.goal; let k = 0;
+      while (S.t < target && k++ < 20000) {
+        if (S.t < S.downUntil) { S.t = Math.min(target, S.downUntil); continue; }
+        step();
+      }
+      S.hist.push(Object.assign({ t: S.t }, S.cum));
+      while (S.hist.length > 2 && S.hist[1].t <= S.t - WIN) S.hist.shift();
+    },
+    set(p, id) {
+      const v = this.view(); if (!v.down && v.steps) S.prev = v.step;
+      const old = S.p; S.p = p; S.e = est(p);
+      if (id === "mode" || id === "dtype" || id === "gpu") {   // new code or a new machine: relaunch, compile the fused kernels, capture the graph
+        const m = mode(p);
+        S.phases = [[S.t + RESTART, "restart"]];
+        if (m.fused) S.phases.push([S.t + RESTART + COMPILE, "compile"]);
+        S.downUntil = S.phases[S.phases.length - 1][0]; S.traceAt = -1e9; S.capture = 0;   // the relaunch captures its graph as part of warming up
+      } else if (id === "n" && mode(p).graph && p.n !== old.n) {   // a new shape needs a new graph: a warm-up step, then the capture
+        S.capture = same(p, { mode: mode(p).fused ? "fused" : "eager" }).step + 1e-3; S.traceAt = -1e9;
+      } else S.traceAt = -1e9;
+    },
+    view() {
+      const h = S.hist[0], c = S.cum, dt = S.t - h.t, ds = c.steps - h.steps, down = S.t < S.downUntil;
+      const step = ds ? (c.time - h.time) / ds : null, busy = ds ? (c.busy - h.busy) / ds : null;
+      const ph = down ? (S.phases.find(x => x[0] > S.t) || [S.downUntil, "restart"]) : null;
+      return { S, e: S.e, down, phase: ph ? ph[1] : null, left: Math.max(0, S.downUntil - S.t), steps: ds, rate: dt > 0.05 ? ds / dt : 0, step, busy,
+        idle: ds ? Math.max(0, 1 - (c.busy - h.busy) / (c.time - h.time)) : null, mem: ds ? (c.move - h.move) / Math.max(1e-12, c.busy - h.busy) : null,
+        bw: dt > 0.05 ? (c.bytes - h.bytes) / dt : 0, bytes: ds ? (c.bytes - h.bytes) / ds : null };
+    }
+  };
 }
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+const LAB = {
+  makeSim,
+  lede: L("When a chain of small operations is slow, should you fuse it or replay it as a CUDA graph? A job runs the same three pointwise kernels, a scale, a shift and a ReLU, in each of 24 layers, step after step, and the close-up shows one step's trace on the host and on the GPU. You decide how the chain runs and how big its tensors are, and every change you make is marked on the curve at the bottom.",
+    "一串小运算跑得慢，该融合，还是捕获成 CUDA graph 重放？一个任务在 24 层里各跑同样三个逐元素 kernel：乘、加、ReLU，一步接一步。放大图画出一步在主机和 GPU 上的 trace。由你来定这串运算怎么跑、张量多大。你每改一次，底下的曲线上都会标出来。"),
+  start: L("<b>Start anywhere.</b> Pick a question above, or change how the chain runs or the tensor size on the left and watch the trace and the curve.", "<b>从哪里开始都行。</b>选上面一个问题，或者在左边改运行方式和张量大小，看 trace 和曲线怎么变。"),
+  flowTitle: L("THE WHOLE JOB · A POINTWISE CHAIN IN 24 LAYERS, STEP AFTER STEP", "整个任务 · 24 层里的逐元素运算，一步接一步"),
+  enter: "format",
+  speed: 4,
+  settle: 3,
+  controls: [
+    { id: "mode", type: "select", label: L("How the chain runs", "这串运算怎么跑"), short: L("how the chain runs", "运行方式"), value: "eager", options: Object.keys(MODES).map(k => [k, MODES[k].name]),
+      hint: p => mode(p).hint + L(" A change relaunches the job.", " 改了要重启任务。") },
+    { id: "n", type: "range", label: L("Elements per tensor", "每个张量的元素数"), short: L("the tensor size", "张量大小"), value: MI, steps: [16 * KI, 64 * KI, 256 * KI, MI, 4 * MI, 16 * MI], fmt: fmtK, heavy: 16 * KI,
+      hint: p => { const e = est(p); return L(`Each kernel reads and writes ${fmtB(e.bytesK)}.${mode(p).graph ? " A new size needs a new graph, captured on the next step." : ""}`, `每个 kernel 读写共 ${fmtB(e.bytesK)}。${mode(p).graph ? "换了大小要重新捕获一张图，在下一步完成。" : ""}`); } },
+    { id: "host", type: "range", label: L("Host time per launch", "主机每次下发的耗时"), short: L("the host time per launch", "每次下发耗时"), value: 10, steps: [2, 5, 10, 20, 40], fmt: v => v + " µs", heavy: 2,
+      hint: () => L("Python, PyTorch's dispatcher and the launch call itself. It varies by a fifth either way, with a rare pause.", "包括 Python、PyTorch 的分发器和下发调用本身。上下浮动五分之一，偶尔还会停顿一下。") },
+    { id: "dtype", type: "seg", label: L("Number format", "数值格式"), short: L("the number format", "数值格式"), value: 4, options: [[4, "FP32 · 4 B"], [2, "BF16 · 2 B"]],
+      hint: () => L("Fewer bytes per element means less traffic per kernel. A change relaunches the job.", "每个元素字节越少，每个 kernel 的流量越小。改了要重启任务。") },
+    { id: "gpu", type: "select", label: "GPU", short: "GPU", value: "h100", options: GPUS.map(g => [g.id, g.name]),
+      hint: p => L(`${fmtBW(gpu(p).bw)}. Changing the GPU relaunches the job.`, `带宽 ${fmtBW(gpu(p).bw)}。换 GPU 要重启任务。`) }],
+  questions: [
+    { k: L("LAUNCH GAPS", "下发空档"), q: L("Why does the GPU sit idle when the tensors are small?", "张量小的时候，GPU 为什么老是闲着？"),
+      set: { mode: "eager", n: 64 * KI, host: 10, dtype: 4, gpu: "h100" }, speed: 4,
+      try: L("Each kernel here moves only 512 KiB, so it finishes long before the host has launched the next one. Look at the gaps in the GPU lane of the close-up. Switch to fused kernels and wait for the compile, then switch to CUDA graph replay, and compare the time per step and how much of it the GPU sits idle.",
+        "这里每个 kernel 只搬 512 KiB，主机还没下发下一个，它早就跑完了。看放大图 GPU 那一行里的空档。先换成融合，等编译完，再换成 CUDA graph 重放，对比每步的时间，以及 GPU 闲着的比例。"),
+      ans: p => { const a = same(p, { mode: "eager" }), b = same(p, { mode: "fused" }), c = same(p, { mode: "graph" }), d = same(p, { mode: "both" });
+        return L(`Each kernel needs about ${fmtU(a.kt)} on the GPU, but the host spends ${p.host} µs launching each one, so the GPU waits for every launch. Eager, a step takes ${fmtU(a.step)}, and the GPU sits idle for ${pc(a.idle)} of it. Fusion cuts the 72 kernels to 24, so the step falls to ${fmtU(b.step)}, but each of those 24 still waits for its own launch, and the GPU is idle ${pc(b.idle)} of the time. Graph replay keeps all 72 kernels and launches them once, so the step takes ${fmtU(c.step)} and the idle share falls to ${pc(c.idle)}. Now the GPU is busy, though mostly with each kernel's fixed cost, so fusing inside the graph would take it to ${fmtU(d.step)}. When the trace shows the GPU waiting between kernels, fix the launches first.`,
+          `每个 kernel 在 GPU 上只要约 ${fmtU(a.kt)}，主机却要花 ${p.host} µs 下发一个，所以 GPU 每次都在等下发。eager 时一步 ${fmtU(a.step)}，GPU 闲着的时间占 ${pc(a.idle)}。融合把 72 个 kernel 减到 24 个，一步降到 ${fmtU(b.step)}，可这 24 个 kernel 仍要各等各的下发，GPU 还是闲着 ${pc(b.idle)}。图重放保留全部 72 个 kernel，只下发一次，一步 ${fmtU(c.step)}，空闲降到 ${pc(c.idle)}。这时 GPU 是忙了，但忙的多是每个 kernel 的固定开销，所以在图里再做融合，能降到 ${fmtU(d.step)}。trace 里 GPU 在 kernel 之间干等时，先解决下发。`); },
+      checks: [{ run: 15, expect: v => v.idle > 0.6 && LAB.verdict(v, v.S.p).hot === "launch", says: "eager with 64K elements: the GPU idles most of each step, waiting on launches",
+        then: { set: { mode: "fused" }, run: 40, expect: v => v.step < 0.45 * v.S.prev && v.idle > 0.6, says: "fused: the step is about three times shorter, but the GPU still idles most of it",
+          then: { set: { mode: "graph" }, run: 30, expect: v => v.step < 0.85 * v.S.prev && v.idle < 0.2, says: "graph replay: shorter than fused, and the GPU is busy" } } }] },
+    { k: L("ARRAY TRAFFIC", "数组读写"), q: L("Will graph replay speed up a chain of large tensors?", "张量很大时，图重放能让这串运算变快吗？"),
+      set: { mode: "eager", n: 16 * MI, host: 10, dtype: 4, gpu: "h100" }, speed: 4,
+      try: L("Each kernel here reads and writes 128 MiB, so the host stays far ahead and the GPU never waits. Switch to CUDA graph replay and watch the time per step. Then switch to fused kernels, and watch the time and the traffic on the right axis.",
+        "这里每个 kernel 读写 128 MiB，主机远远跑在前面，GPU 从不等待。换成 CUDA graph 重放，看每步的时间。再换成融合，看时间和右轴上的流量。"),
+      ans: p => { const a = same(p, { mode: "eager" }), c = same(p, { mode: "graph" }), b = same(p, { mode: "fused" });
+        return L(`Each kernel moves ${fmtB(a.bytesK)}, which takes about ${fmtU(a.move)} at 80% of this GPU's bandwidth, much longer than the ${p.host} µs the host needs to launch the next one. So the launches are hidden, and the GPU is busy for all but ${pc(a.idle)} of a ${fmtU(a.step)} step. Graph replay removes launches nobody was waiting for, so the step stays at ${fmtU(c.step)}. Fusion keeps each layer's two intermediate arrays in registers, so a layer reads and writes 2 arrays where it used to move 6, and the traffic per step falls from ${fmtB(a.bytes)} to ${fmtB(b.bytes)}. The step falls to ${fmtU(b.step)}. When the GPU is busy moving intermediate arrays, fuse the chain, because no change to the launches will help.`,
+          `每个 kernel 搬 ${fmtB(a.bytesK)}，按这张卡带宽的 80% 算约 ${fmtU(a.move)}，远比主机下发下一个的 ${p.host} µs 长。所以下发都被盖住了，${fmtU(a.step)} 的一步里 GPU 只闲 ${pc(a.idle)}。图重放省掉的是没人在等的下发，一步还是 ${fmtU(c.step)}。融合把每层的两个中间数组留在寄存器里，每层只读写 2 个数组，不再是 6 个，每步流量从 ${fmtB(a.bytes)} 降到 ${fmtB(b.bytes)}，一步降到 ${fmtU(b.step)}。GPU 忙着搬中间数组时，就把这串运算融合起来，改下发方式帮不上忙。`); },
+      checks: [{ run: 15, expect: v => v.idle < 0.05 && v.mem > 0.9 && LAB.verdict(v, v.S.p).hot === "memory", says: "eager with 16M elements: the GPU never waits and spends its time moving arrays",
+        then: { set: { mode: "graph" }, run: 30, expect: v => Math.abs(v.step / v.S.prev - 1) < 0.03, says: "graph replay: the step time doesn't change",
+          then: { set: { mode: "fused" }, run: 40, expect: (v, p) => v.step < 0.4 * v.S.prev && Math.abs(v.bytes / same(p, { mode: "eager" }).bytes - 1 / 3) < 0.01, says: "fused: a third of the traffic and about a third of the step time" } } }] },
+    { k: L("BOTH AT ONCE", "两样都有"), q: L("What if the trace shows both gaps and traffic?", "如果 trace 里既有空档又有读写，怎么办？"),
+      set: { mode: "eager", n: MI, host: 10, dtype: 4, gpu: "h100" }, speed: 4,
+      try: L("At 1M elements the GPU waits on launches for about half of each step. Switch to CUDA graph replay, then read the verdict and the close-up again before you switch to fused kernels inside a CUDA graph.",
+        "1M 个元素时，GPU 每步大约一半时间在等下发。先换成 CUDA graph 重放，再看一遍结论和放大图，然后换成融合后放进 CUDA graph。"),
+      ans: p => { const a = same(p, { mode: "eager" }), c = same(p, { mode: "graph" }), d = same(p, { mode: "both" });
+        return L(`Eager, each kernel needs ${fmtU(a.kt)} on the GPU while the host needs ${p.host} µs to launch it, so the GPU sits idle for ${pc(a.idle)} of a ${fmtU(a.step)} step. Replay removes those gaps and the step falls to ${fmtU(c.step)}. But now the trace looks different, because ${pc(c.mem)} of every kernel's time goes to moving its arrays, so the intermediate arrays are what's left. Fusing inside the graph cuts the traffic to a third, and the step falls to ${fmtU(d.step)}, ${(a.step / d.step).toFixed(1)} times faster than eager. Fix the cost the trace shows, then take a new trace, since the next cost often hides behind the first.`,
+          `eager 时，每个 kernel 在 GPU 上要 ${fmtU(a.kt)}，主机下发要 ${p.host} µs，所以 ${fmtU(a.step)} 的一步里 GPU 闲着 ${pc(a.idle)}。重放去掉了这些空档，一步降到 ${fmtU(c.step)}。可这时 trace 变了样：每个 kernel 有 ${pc(c.mem)} 的时间在搬数组，剩下的就是中间数组。在图里再做融合，流量降到三分之一，一步降到 ${fmtU(d.step)}，比 eager 快 ${(a.step / d.step).toFixed(1)} 倍。trace 显示什么开销就先解决什么，然后再抓一次 trace，下一个开销常常藏在前一个后面。`); },
+      checks: [{ run: 15, expect: v => v.idle > 0.35 && v.idle < 0.65, says: "eager with 1M elements: the GPU idles about half of each step",
+        then: { set: { mode: "graph" }, run: 30, expect: v => v.idle < 0.1 && v.step < 0.6 * v.S.prev && LAB.verdict(v, v.S.p).hot === "memory", says: "graph replay: the gaps are gone and the arrays are what's left",
+          then: { set: { mode: "both" }, run: 40, expect: v => v.step < 0.45 * v.S.prev && LAB.verdict(v, v.S.p).cls === "good", says: "fused inside a graph: the step falls to well under half again" } } }] }],
+
+  probe: (v, p) => ({ step: v.step == null ? "-" : fmtU(v.step), before: v.S.prev == null ? "-" : fmtU(v.S.prev), idle: v.idle == null ? "-" : pc(v.idle), mem: v.mem == null ? "-" : pc(v.mem), traffic: v.bytes == null ? "-" : fmtB(v.bytes), head: LAB.verdict(v, p).head }),   // what lab_check prints
+  flow(v, p) {
+    const e = v.e, dt = p.dtype === 2 ? "BF16 · 2 B" : "FP32 · 4 B";
+    return {
+      format: { text: L(`${dt}\n${fmtK(p.n)} elements`, `${dt}\n${fmtK(p.n)} 个元素`) },
+      launch: { text: v.down ? (v.phase === "compile" ? L(`compiling\n${fmtT(v.left)} left`, `编译中\n还剩 ${fmtT(v.left)}`) : L(`restarting\n${fmtT(v.left)} left`, `重启中\n还剩 ${fmtT(v.left)}`))
+        : L(`${e.launches} launch${e.launches > 1 ? "es" : ""}\n${fmtU(e.launches * e.c)} host`, `下发 ${e.launches} 次\n主机 ${fmtU(e.launches * e.c)}`) },
+      memory: { gauge: v.bw / e.g.bw, gaugeLabel: fmtBW(v.bw) },
+      tiles: { text: L(`${e.kernels} kernels\nof ${fmtN(e.blocks)} blocks`, `${e.kernels} 个 kernel\n各 ${fmtN(e.blocks)} 个 block`) },
+      combine: { text: L("pointwise,\nno partials", "逐元素运算\n无需合并") },
+      output: { text: v.step == null ? "—" : L(`${fmtU(v.step)}/step\n${fmtN(v.rate)} steps/s`, `每步 ${fmtU(v.step)}\n每秒 ${fmtN(v.rate)} 步`) }
+    };
+  },
+  verdict(v, p) {
+    const e = v.e;
+    if (v.down) return v.phase === "compile" ? { head: L("Compiling the fused kernels", "正在编译融合 kernel"), text: L(`torch.compile generates and compiles one kernel per layer, so no steps run for another ${fmtT(v.left)}.`, `torch.compile 为每层生成并编译一个 kernel，还有 ${fmtT(v.left)} 一步也不跑。`), cls: "warn", hot: "launch" }
+      : { head: L("Restarting the job", "任务重启中"), text: L(`The job relaunches with the new setting, so no steps run for ${fmtT(v.left)}.`, `任务用新设置重新启动，还有 ${fmtT(v.left)} 一步也不跑。`), cls: "warn", hot: "launch" };
+    if (!v.steps) return { head: L("Starting", "正在启动"), text: L("The first steps are on their way.", "第一批 step 正在路上。"), cls: "warn" };
+    if (v.idle > 0.35) return { head: L("The GPU waits on launches", "GPU 在等下发"), text: L(`Each kernel needs ${fmtU(e.kt)} but the host takes about ${p.host} µs to launch it, so the GPU is idle ${pc(v.idle)} of the step.`, `每个 kernel 只要 ${fmtU(e.kt)}，主机下发却要约 ${p.host} µs，所以一步里 GPU 有 ${pc(v.idle)} 的时间闲着。`), cls: "warn", hot: "launch" };
+    if (v.mem >= 0.5 && !e.m.fused) return { head: L("Intermediate arrays take the time", "时间花在中间数组上"), text: L(`The GPU spends ${pc(v.mem)} of each kernel moving arrays, and two of every three it writes are read straight back.`, `GPU 在每个 kernel 里有 ${pc(v.mem)} 的时间在搬数组，写出的数组每三个里有两个马上又被读回来。`), cls: "warn", hot: "memory" };
+    if (v.mem >= 0.5) return { head: L("Each array moves once", "每个数组只搬一次"), text: L(`The GPU is busy, and the fused kernels read each input once and write each output once, which is as little traffic as this chain needs.`, `GPU 一直在忙，融合后的 kernel 输入只读一次、输出只写一次，这串运算的流量已经降到最低。`), cls: "good" };
+    return { head: L("Too little work per kernel", "每个 kernel 的活太少"), text: L(`Each kernel moves its arrays in ${fmtU(e.move)} but has a fixed cost of about ${fmtU(FIX)}, so ${e.m.fused ? "only larger tensors would help" : "fewer, fused kernels would help"}.`, `每个 kernel 搬数组只要 ${fmtU(e.move)}，固定开销却有约 ${fmtU(FIX)}，${e.m.fused ? "只有更大的张量才有帮助" : "融合成更少的 kernel 会有帮助"}。`), cls: "warn", hot: "tiles" };
+  },
+  metrics(v, p) {
+    const e = v.e, NA = "—";
+    return [
+      [L("Time per step", "每步时间"), v.step == null ? NA : fmtU(v.step), v.S.prev != null ? L(`${fmtU(v.S.prev)} before your change`, `改动前 ${fmtU(v.S.prev)}`) : L(`about ${fmtU(e.step)} expected`, `估计约 ${fmtU(e.step)}`)],
+      [L("GPU idle", "GPU 空闲"), v.idle == null ? NA : pc(v.idle), L(`${e.launches} launch${e.launches > 1 ? "es" : ""} × ${p.host} µs on the host`, `主机下发 ${e.launches} 次 × ${p.host} µs`)],
+      [L("Array traffic per step", "每步数组流量"), fmtB(e.bytes), L(`${e.passes} array passes · ${fmtBW(v.bw)}`, `数组读写 ${e.passes} 遍 · ${fmtBW(v.bw)}`)],
+      [L("GPU work per step", "每步 GPU 工作量"), v.busy == null ? NA : fmtU(v.busy), L(`${e.kernels} kernels × ${fmtU(e.kt)}`, `${e.kernels} 个 kernel × ${fmtU(e.kt)}`)]];
+  },
+  formula(p, v) {
+    const e = est(p), m = e.m, c = p.host;
+    const ln = m.graph ? L(`host: 1 graph launch × ${c} µs`, `主机：下发 1 次图 × ${c} µs`) : L(`host: ${e.kernels} launches × ${c} µs = ${fmtU(e.host)}`, `主机：下发 ${e.kernels} 次 × ${c} µs = ${fmtU(e.host)}`);
+    const fin = m.graph ? L(`step ≈ ${c} µs + ${fmtU(e.busy)} + 10 µs sync = ${fmtU(e.step)}`, `每步 ≈ ${c} µs + ${fmtU(e.busy)} + 10 µs 同步 = ${fmtU(e.step)}`)
+      : e.kt >= e.c ? L(`kernels outlast launches, so step ≈ ${c} µs + ${fmtU(e.busy)} + 10 µs sync = ${fmtU(e.step)}`, `kernel 比下发慢，每步 ≈ ${c} µs + ${fmtU(e.busy)} + 10 µs 同步 = ${fmtU(e.step)}`)
+      : L(`launches outlast kernels, so step ≈ ${fmtU(e.host)} + ${fmtU(e.kt)} + 10 µs sync = ${fmtU(e.step)}`, `下发比 kernel 慢，每步 ≈ ${fmtU(e.host)} + ${fmtU(e.kt)} + 10 µs 同步 = ${fmtU(e.step)}`);
+    return L(`${LAYERS} layers × ${m.fused ? "1 fused kernel" : "3 kernels"} = ${e.kernels} kernels, each reading and writing ${fmtB(e.bytesK)}
+GPU: ${e.kernels} × (2 µs + ${fmtB(e.bytesK)} ÷ 80% of ${fmtBW(e.g.bw)}) = ${e.kernels} × ${fmtU(e.kt)} = ${fmtU(e.busy)}
+${ln}
+${fin} → GPU idle ${pc(e.idle)}`,
+      `${LAYERS} 层 × ${m.fused ? "1 个融合 kernel" : "3 个 kernel"} = ${e.kernels} 个 kernel，每个读写 ${fmtB(e.bytesK)}
+GPU：${e.kernels} ×（2 µs + ${fmtB(e.bytesK)} ÷ ${fmtBW(e.g.bw)} 的 80%）= ${e.kernels} × ${fmtU(e.kt)} = ${fmtU(e.busy)}
+${ln}
+${fin} → GPU 空闲 ${pc(e.idle)}`);
+  },
+  chart: {
+    title: L("TIME PER STEP AND GPU WORK PER STEP (µs), AND ARRAY TRAFFIC PER STEP (MiB)", "每步时间与每步 GPU 工作量（µs），以及每步数组流量（MiB）"), every: 0.5, span: 90,
+    series: [
+      { key: "step", label: L("time per step, µs", "每步时间，µs"), color: "blue" },
+      { key: "busy", label: L("GPU work per step, µs", "每步 GPU 工作量，µs"), color: "ink-3", dash: true },
+      { key: "mib", label: L("array traffic per step, MiB", "每步数组流量，MiB"), color: "orange", axis: "right" }],
+    sample: v => ({ step: v.step == null ? undefined : v.step * 1e6, busy: v.busy == null ? undefined : v.busy * 1e6, mib: v.bytes == null ? undefined : v.bytes / MI }),
+    ticks: v => v.S.ticks.map(t => [t, "orange"]), tickColor: "orange", tickLabel: L("a graph is captured for a new size", "为新大小捕获一张图")
+  },
+  zoom: {
+    height: 200,
+    caption: () => L("ZOOM INTO ONE STEP · THE TRACE ON THE HOST AND ON THE GPU", "放大一步 · 主机和 GPU 上的 trace"),
+    note: (p, v) => { const tr = v.S.trace; return tr ? L(`one step · ${fmtU(tr.dur)}`, `一步 · ${fmtU(tr.dur)}`) : ""; },
+    legend: [["orange", L("the host launching a kernel or a graph", "主机下发 kernel 或图")], ["line-2", L("the host waiting for the GPU", "主机等 GPU")], ["blue", L("a kernel moving its arrays", "kernel 在搬数组")],
+      ["blue-soft", L("a kernel's fixed cost", "kernel 的固定开销")], ["red-soft", L("the GPU idle, waiting for a launch", "GPU 空闲，等下发")]],
+    draw(g, w, h, C, v, p, K) {
+      const S = v.S, tr = S.trace, small = w < 500, fs = small ? 9.5 : 10.5, lab = small ? 30 : 40, W = w - lab;
+      const hy = 16, hh = 26, gy = 62, gh = small ? 40 : 48, ty = gy + gh + 22, ay = ty + 18;
+      g.font = `600 ${fs}px Inter,system-ui,sans-serif`; g.fillStyle = C.ink2; g.textAlign = "left";
+      g.fillText(L("host", "主机"), 0, hy + hh / 2 + 4); g.fillText("GPU", 0, gy + gh / 2 + 4);
+      if (tr) {
+        const D = tr.dur, X = t => lab + W * clamp(t / D, 0, 1);
+        g.fillStyle = C.line2; g.fillRect(X(tr.h), hy, Math.max(0, X(D) - X(tr.h)), hh);   // the host waits for the GPU, then syncs
+        g.fillStyle = C.redSoft; g.fillRect(lab, gy, W, gh);                                   // idle unless a kernel covers it
+        for (const [a, b] of tr.L) { g.fillStyle = C.orange; g.fillRect(X(a), hy, Math.max(1, X(b) - X(a) - (tr.L.length > 40 ? 0 : .6)), hh); }
+        for (const [a, f, b] of tr.K) {
+          g.fillStyle = C.blueSoft; g.fillRect(X(a), gy, Math.max(.8, X(f) - X(a)), gh);
+          g.fillStyle = C.blue; g.fillRect(X(f), gy, Math.max(0, X(b) - X(f)), gh);
+        }
+        g.fillStyle = C.paper; g.fillRect(X(tr.gf), gy, Math.max(0, X(D) - X(tr.gf)), gh);   // after the last kernel: the copy back and the sync
+        if (tr.K.length <= 72 && W / tr.K.length > 5) { g.fillStyle = C.paper; for (const [a] of tr.K) g.fillRect(X(a), gy, .8, gh); }   // kernel edges
+        g.strokeStyle = C.line2; g.lineWidth = 1; g.strokeRect(lab + .5, hy + .5, W - 1, hh - 1); g.strokeRect(lab + .5, gy + .5, W - 1, gh - 1);
+        let busy = 0, mv = 0; for (const [a, f, b] of tr.K) { busy += b - a; mv += b - f; }
+        const idle = 1 - busy / D, txt = idle > 0.35 ? L(`The GPU is idle ${pc(idle)} of this step, waiting for the host to launch`, `这一步 GPU 有 ${pc(idle)} 的时间闲着，等主机下发`)
+          : mv / busy >= 0.5 ? L(`The GPU is busy, and ${pc(mv / busy)} of its time goes to moving arrays`, `GPU 一直在忙，其中 ${pc(mv / busy)} 的时间在搬数组`)
+          : L(`The GPU is busy, but mostly with each kernel's fixed cost`, `GPU 一直在忙，但忙的多是每个 kernel 的固定开销`);
+        g.fillStyle = C.ink; g.font = `600 ${fs + 1}px Inter,system-ui,sans-serif`; g.textAlign = "left"; g.fillText(K.clip(g, txt, w - 4), 0, ty);
+        g.font = `500 ${fs}px ui-monospace,Menlo,monospace`; g.fillStyle = C.ink3;
+        g.fillText(K.clip(g, L(`${tr.L.length} launch${tr.L.length > 1 ? "es" : ""} · ${tr.kernels} kernels`, `下发 ${tr.L.length} 次 · ${tr.kernels} 个 kernel`), W * .6), lab, ay);
+        g.textAlign = "right"; g.fillText(fmtU(D), w, ay);
+      } else { g.fillStyle = C.ink3; g.textAlign = "center"; g.fillText(L("waiting for the first step", "等第一步"), w / 2, gy + gh / 2); }
+      if (v.down) {
+        const t = v.phase === "compile" ? L(`Compiling the fused kernels · ${fmtT(v.left)} left`, `正在编译融合 kernel · 还剩 ${fmtT(v.left)}`) : L(`Restarting the job · ${fmtT(v.left)} left`, `任务重启中 · 还剩 ${fmtT(v.left)}`);
+        g.fillStyle = C.paper; g.globalAlpha = .9; g.fillRect(0, h / 2 - 22, w, 44); g.globalAlpha = 1;
+        g.fillStyle = C.ink; g.font = `700 ${small ? 12 : 14}px Inter,system-ui,sans-serif`; g.textAlign = "center"; g.fillText(K.clip(g, t, w - 20), w / 2, h / 2 + 5);
+      }
+    }
+  },
+  how: [
+    [L("A step starts on the host", "一步从主机开始"), L("Each step, Python walks through the 24 layers, and in each one it calls a scale, a shift and a ReLU on a tensor of the size you set. Eager, every call goes through PyTorch's dispatcher to a kernel launch, which costs the host the time you set.",
+      "每一步，Python 依次走过 24 层，每层对你设定大小的张量调用一次乘、一次加和一次 ReLU。eager 时，每次调用都要经过 PyTorch 的分发器，变成一次 kernel 下发，花掉主机你设的那些时间。")],
+    [L("The GPU runs what's been launched", "GPU 跑已下发的 kernel"), L("A kernel can start once it has been launched and the one before it is done. If the kernels are short and the launches slow, the GPU finishes each one and waits for the next, which shows as red gaps in the close-up.",
+      "一个 kernel 要等它被下发、前一个也跑完，才能开始。kernel 短、下发慢时，GPU 跑完一个就得等下一个，放大图里就是红色的空档。")],
+    [L("Each kernel moves arrays", "每个 kernel 都要搬数组"), L("Each of the three kernels reads one whole array and writes another, so a layer moves 6 arrays, and 4 of them are intermediates that the next kernel reads straight back. A kernel also has a fixed cost of about 2 µs however little it moves.",
+      "三个 kernel 每个都读一整个数组、写另一个，所以每层搬 6 个数组，其中 4 个是中间结果，下一个 kernel 马上又读回去。不管搬得多少，每个 kernel 还有约 2 µs 的固定开销。")],
+    [L("Fusion and replay change different costs", "融合和重放改的是不同的开销"), L("torch.compile fuses the three into one kernel per layer that reads the input once and writes the output once. A CUDA graph keeps all the kernels but lets the host launch the whole step at once. Each needs a restart, and the fused kernels take a while to compile.",
+      "torch.compile 把三个融合成每层一个 kernel，输入只读一次，输出只写一次。CUDA graph 保留所有 kernel，但让主机一次下发整步。两种都要重启任务，融合 kernel 还要花一段时间编译。")],
+    [L("The step ends with a sync", "一步以同步结束"), L("At the end of each step the host copies a small result back, so it waits for the GPU to finish. The next step starts from an empty queue, which means every step pays for its first launch.",
+      "每步结束时主机要把一个小结果拷回来，所以得等 GPU 跑完。下一步从空队列开始，每一步都要为第一次下发付出时间。")],
+    [L("Reading the curve", "怎么读曲线"), L("The blue line is the time per step, and the dashed line is the GPU's own work in that step, so the space between them is time the GPU spent waiting for launches. The orange line, on the right axis, is the array traffic per step. Each change you make is marked with a solid line, the moments the state changes with dashed ones, and each new graph capture with a small mark on the time axis.",
+      "蓝线是每步的时间，虚线是这一步里 GPU 自己的工作量，两者之间的距离就是 GPU 在等下发的时间。橙线看右轴，是每步的数组流量。你的每次改动用实线标出，系统状态发生变化的时刻用虚线标出，每次重新捕获图在时间轴上有个小记号。")]],
+  fine: L("This is an approximate model that runs live in your browser. Memory bandwidth comes from NVIDIA's datasheets, 300 GB/s for the L4, 864 GB/s for the L40S and 3.35 TB/s for the H100 SXM, and each kernel is assumed to move its arrays at 80% of it, on top of a fixed 2 µs per kernel for its launch latency and its first and last wave. The host's time per launch is the value you set, varying by a fifth either way, with a 300 µs pause once in about 2,000 launches. Each step ends with a 10 µs sync and copy back. Restarting the job takes 5 s, torch.compile takes another 10 s to compile the fused kernels, which are compiled for any tensor size, and a new size in a CUDA graph is captured in one warm-up step plus 1 ms. Real traces differ. Most steps also have large matrix multiplies, which hide the launches behind them, PyTorch's caching allocator and memory pools for graphs aren't modelled, and a graph's kernels can start slightly sooner one after another than launched ones.",
+    "这是一个近似模型，在浏览器里实时运行。显存带宽取自 NVIDIA 数据手册，L4 为 300 GB/s，L40S 为 864 GB/s，H100 SXM 为 3.35 TB/s。假设每个 kernel 按其中 80% 的速度搬数组，另有每个 kernel 固定约 2 µs，用于下发延迟以及第一波和最后一波线程。主机每次下发的耗时就是你设的值，上下浮动五分之一，约每 2,000 次下发会停顿一次 300 µs。每步结束时有 10 µs 的同步和回拷。重启任务要 5 秒，torch.compile 编译融合 kernel 另需 10 秒，编译出的 kernel 适用于任意张量大小；在 CUDA graph 里换一个新大小，要先跑一步预热再花 1 ms 捕获。真实的 trace 各有不同：多数 step 里还有大的矩阵乘法，能把后面的下发盖住；PyTorch 的缓存分配器和图的显存池没有建模；图里的 kernel 一个接一个启动，也比逐个下发的稍快一些。")
+};
+
+/* ---------- /lab ---------- */
+/* ---------- lab runtime: templates/lab-kit.js ----------
+   Everything with the DOM lives here: the controls, the questions, the whole-job flow on the chapter's map,
+   the close-up, the record over time with your changes marked on it, and the loop. The episode's lab.js
+   supplies LAB (see sources/BRIEF-labs.md); it never touches the page itself. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const CTL = LAB.controls, SPEEDS = LAB.speeds || [1, 4, 16];
+  let P = {}, SIM = null, VIEW = null, paused = false, C = {}, hot = null;
+  let H = [], hStep = LAB.chart.every || 0.5, hLast = -Infinity, M = [], lastHead = null, pend = null, pendAt = 0;
+  const dots = new Map();
+
+  /* ---------- controls ---------- */
+  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
+  function idx(c, v) {
+    const a = values(c); let k = a.findIndex(x => x === v);
+    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
+    return Math.max(0, k);
+  }
+  function html(c) {
+    const hint = `<div class="hint" id="h-${c.id}"></div>`;
+    if (c.type === "select") return `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
+    if (c.type === "seg") return `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
+    if (c.type === "range") return `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
+    if (c.type === "check") return `<div class="field"><label class="check"><input type="checkbox" id="c-${c.id}">${c.label}</label>${hint}</div>`;
+    throw new Error("control type " + c.type);
+  }
+  function write(c, v) {
+    const i = idx(c, v);
+    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
+    else if (c.type === "check") $("c-" + c.id).checked = !!v;
+    else $("c-" + c.id).value = i;
+  }
+  function read(c) {
+    if (c.type === "check") return $("c-" + c.id).checked;
+    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
+    return values(c)[i];
+  }
+  function shown(c, v) {
+    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
+    if (c.type === "check") return v ? L("on", "开") : L("off", "关");
+    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
+  }
+  function labels() {
+    for (const c of CTL) {
+      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
+      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
+    }
+  }
+
+  /* ---------- runs, questions, changes ---------- */
+  function restart() {
+    P.seed = (Math.random() * 2 ** 31) | 0;
+    SIM = LAB.makeSim(Object.assign({}, P)); VIEW = SIM.view();
+    H = []; hStep = LAB.chart.every || 0.5; hLast = -Infinity; M = []; lastHead = null; pend = null; dots.clear();
+    labels(); log(); ui();
+  }
+  function change(c) {
+    const v = read(c); if (v === P[c.id]) return;
+    P[c.id] = v; SIM.set(Object.assign({}, P), c.id); VIEW = SIM.view();
+    const what = c.short || c.label;   // Chinese puts a space between a Chinese character and a Latin word
+    mark("you", L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v), SIM.t);
+    labels(); ui();
+  }
+  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
+  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
+  function choose(i) {
+    const q = LAB.questions[i];
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
+    setAll(q.set); setSpeed(q.speed || LAB.speed || SPEEDS[1]);
+    $("scenario").innerHTML = `<b>${q.q}</b> ${q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
+    $("scenario").querySelector("details").ontoggle = e => { e.target.querySelector("p").textContent = q.ans(P, SIM.view()); };
+    restart();
+  }
+  function mark(kind, text, t) { M.push({ kind, text, t, n: M.length + 1 }); log(); }
+  function log() {
+    $("log").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.t)}</time><span>${m.text}</span></li>`).join("");
+    $("log").scrollTop = 1e9;
+  }
+
+  /* ---------- reading the state ---------- */
+  function ui() {
+    const v = VIEW, d = LAB.verdict(v, P);
+    hot = d.cls === "warn" || d.cls === "bad" ? d.hot || null : null;   // a stage turns red only while something is wrong
+    $("vhead").textContent = d.head; $("vhead").className = d.cls || ""; $("vtext").textContent = d.text || "";
+    /* the moments the state changes go on the curve, once a new state has held for `settle` simulated seconds */
+    if (lastHead === null) lastHead = d.head;
+    else if (d.head === lastHead) pend = null;
+    else if (!pend || pend.head !== d.head) pend = { head: d.head, cls: d.cls, at: SIM.t };
+    else if (SIM.t - pend.at >= (typeof LAB.settle === "function" ? LAB.settle(P) : LAB.settle || 3)) { mark(pend.cls || "", pend.head, pend.at); lastHead = pend.head; pend = null; }
+    $("clock").textContent = L("simulated time ", "模拟时间 ") + fmtClock(SIM.t) + (paused ? L(" · paused", " · 已暂停") : "");
+    $("metrics").innerHTML = LAB.metrics(v, P).map(([a, b, c]) => `<div class="m"><span>${a}</span><b>${b}</b><small>${c || ""}</small></div>`).join("");
+    $("formula").textContent = LAB.formula ? LAB.formula(P, v) : "";
+    $("zoomcap").textContent = LAB.zoom.caption(P, v); $("zoomnote").textContent = LAB.zoom.note ? LAB.zoom.note(P, v) : "";
+  }
+
+  /* ---------- drawing ---------- */
+  function colors() {
+    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim();
+    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
+    C.req = [C.blue, C.orange, C.green, C.red, C.amber];
+  }
+  function fit(cv, h) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // cv.height holds device pixels
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
+  }
+  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
+  function lines(g, s, w) {   // at most two lines; Chinese breaks between characters
+    if (g.measureText(s).width <= w) return [s];
+    const sp = s.includes(" ") ? " " : "", ws = sp ? s.split(" ") : [...s]; let a = ws[0], i = 1;
+    while (i < ws.length && g.measureText(a + sp + ws[i]).width <= w) a += sp + ws[i++];
+    return [clip(g, a, w), clip(g, ws.slice(i).join(sp), w)].filter(Boolean);
+  }
+  const col = n => C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;   // a palette name such as "ink-3"
+  const K = { round, clip, lines, col };
+
+  function drawFlow() {
+    const [g, w, h] = fit($("flow")), F = LAB.flow(VIEW, P), n = MAP.length, small = w < 600;
+    const gap = small ? 6 : 12, bw = (w - gap * (n - 1)) / n, top = 6, bh = h - 12, r = small ? 3 : 4;
+    const seen = new Set(), enter = MAP.findIndex(m => m.id === (LAB.enter || MAP[0].id));
+    const box = i => ({ x: i * (bw + gap), y: top, w: bw, h: bh });
+    MAP.forEach((node, i) => {
+      const b = box(i), s = F[node.id] || {}, isHot = hot === node.id, here = HERE.includes(node.id);
+      g.fillStyle = isHot ? C.redSoft : here ? C.blueSoft : C.paper; g.strokeStyle = isHot ? C.red : here ? C.blue : C.line2; g.lineWidth = isHot || here ? 2 : 1;
+      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
+      g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 12}px Inter,system-ui,sans-serif`; g.textAlign = "center";
+      lines(g, node.label, b.w - 10).forEach((t, k) => g.fillText(t, b.x + b.w / 2, b.y + 16 + k * 14));
+      if (i < n - 1) { g.fillStyle = C.line2; const ax = b.x + b.w + 1, ay = b.y + b.h / 2; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax + gap - 2, ay); g.lineTo(ax, ay + 4); g.fill(); }
+      if (s.text != null) {
+        g.fillStyle = C.ink3; g.font = `600 ${small ? 10 : 12}px ui-monospace,Menlo,monospace`;
+        String(s.text).split("\n").forEach((t, k, a) => g.fillText(clip(g, t, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 8 + (k - (a.length - 1) / 2) * 14));
+      }
+      if (s.gauge != null) {
+        const gx = b.x + 8, gw = b.w - 16, gy = b.y + b.h - 22, f = clamp(s.gauge, 0, 1);
+        g.fillStyle = C.fill; round(g, gx, gy, gw, 11, 5); g.fill();
+        g.fillStyle = f > .95 ? C.red : here ? C.blue : C.ink3; round(g, gx, gy, Math.max(0, gw * f), 11, 5); g.fill();
+        g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 13}px ui-monospace,Menlo,monospace`;
+        const gl = s.gaugeLabel != null ? String(s.gaugeLabel) : Math.round(f * 100) + "%";
+        if (s.count != null) {   // both: the gauge's label on the left above it, the count on the right
+          const c = fmtN(s.count); g.textAlign = "right"; g.fillText(c, b.x + b.w - 7, gy - 6);
+          g.textAlign = "left"; g.fillText(clip(g, gl, b.w - 20 - g.measureText(c).width), b.x + 7, gy - 6);
+        } else g.fillText(clip(g, gl, b.w - 8), b.x + b.w / 2, gy - 7);
+      } else if (s.count != null) { g.fillStyle = C.ink; g.font = `700 ${small ? 13 : 16}px ui-monospace,Menlo,monospace`; g.textAlign = "right"; g.fillText(clip(g, fmtN(s.count), b.w - 10), b.x + b.w - 7, b.y + b.h - 8); }
+      if (s.dots) {
+        const cap = small ? 18 : 40, cols = Math.max(1, Math.floor((b.w - 14) / (r * 2 + 4)));
+        s.dots.slice(0, cap).forEach(([id, c, from], k) => {   // from: the stage a new dot starts at, if not LAB.enter
+          const tx = b.x + 7 + r + (k % cols) * (r * 2 + 4), ty = b.y + 40 + r + Math.floor(k / cols) * (r * 2 + 4);
+          let p = dots.get(id); if (!p) { const fi = from ? MAP.findIndex(m => m.id === from) : -1, e = box(fi >= 0 ? fi : enter < 0 ? 0 : enter); p = { x: e.x + e.w / 2, y: e.y + e.h / 2 }; dots.set(id, p); }
+          p.x += (tx - p.x) * .18; p.y += (ty - p.y) * .18; seen.add(id);
+          g.fillStyle = C.req[((c % 5) + 5) % 5]; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+        });
+      }
+    });
+    for (const k of dots.keys()) if (!seen.has(k)) dots.delete(k);
+  }
+  function drawZoom() { const [g, w, h] = fit($("zoom"), LAB.zoom.height || 190); LAB.zoom.draw(g, w, h, C, VIEW, P, K); }
+
+  function nice(x) { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; }   // a round step, so every tick is a round number
+  function sample() {
+    if (SIM.t - hLast < hStep) return;
+    H.push({ t: SIM.t, v: LAB.chart.sample(VIEW, P) }); hLast = SIM.t;
+    if (H.length > 600) {   // keep the whole run: halve the resolution instead of dropping the start
+      const out = []; for (let i = 0; i + 1 < H.length; i += 2) { const a = H[i], b = H[i + 1], v = {}; for (const k in b.v) v[k] = (a.v[k] + b.v[k]) / 2; out.push({ t: b.t, v }); }
+      H = out; hStep *= 2;
+    }
+  }
+  function drawChart() {
+    const [g, w, h] = fit($("chart")), CH = LAB.chart, S = CH.series, small = w < 600;
+    const right = S.some(s => s.axis === "right"), L0 = small ? 36 : 46, R0 = right ? (small ? 34 : 44) : 10, T0 = 22, B0 = 18;
+    const W = w - L0 - R0, Hh = h - T0 - B0, tmax = Math.max(CH.span || 60, SIM.t), x = t => L0 + W * t / tmax;
+    const top = axis => {   // four steps from 0; a series of whole numbers (a count) gets whole-number ticks
+      let m = 0, whole = true;
+      for (const p of H) for (const s of S) if ((s.axis === "right") === (axis === "right")) { const y = p.v[s.key]; if (isFinite(y)) { if (y > m) m = y; if (y !== Math.round(y)) whole = false; } }
+      const st = nice(Math.max(m * 1.1, axis === "right" ? (CH.rightMin || 1) : (CH.min || 1)) / 4);
+      return 4 * (whole ? Math.max(1, Math.ceil(st)) : st);
+    };
+    /* chart.base (a number or p => number) starts the left axis above 0, for a quantity that only moves near its top */
+    const b0 = typeof CH.base === "function" ? CH.base(P) : CH.base || 0;
+    const yl = b0 ? (() => { let m = b0; for (const p of H) for (const s of S) if (s.axis !== "right") { const v = p.v[s.key]; if (isFinite(v) && v > m) m = v; } return b0 + 4 * nice(Math.max((m - b0) * 1.1, CH.min || 1) / 4); })() : top("left");
+    const yr = right ? top("right") : 1, y = (val, ax) => ax === "right" ? T0 + Hh * (1 - val / yr) : T0 + Hh * (1 - (val - b0) / (yl - b0));
+    g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) {
+      const yy = T0 + Hh * k / 4; g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(L0 + W, yy); g.stroke();
+      g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(fmtN(b0 + (yl - b0) * (1 - k / 4)), L0 - 5, yy + 4);
+      if (right) { g.textAlign = "left"; g.fillText(fmtN(yr * (1 - k / 4)), L0 + W + 5, yy + 4); }
+    }
+    g.textAlign = "center"; g.fillStyle = C.ink3;
+    [0, .5, 1].forEach(f => g.fillText(fmtClock(tmax * f), clamp(x(tmax * f), L0 + 14, L0 + W - 14), h - 4));
+    for (const s of S) {
+      g.strokeStyle = col(s.color); g.lineWidth = s.dash ? 1.5 : 2.2; g.setLineDash(s.dash ? [5, 4] : []);
+      g.beginPath(); let on = false;
+      for (const p of H) { const val = p.v[s.key]; if (!isFinite(val)) { on = false; continue; } const X = x(p.t), Y = y(val, s.axis); on ? g.lineTo(X, Y) : g.moveTo(X, Y); on = true; }
+      g.stroke();
+    }
+    g.setLineDash([]);
+    if (CH.ticks) for (const [t, c] of CH.ticks(VIEW, P)) {   // one-off events (a failure, a retry): a small mark on the time axis, not a state
+      const X = x(t); if (X < L0 || X > L0 + W) continue;
+      g.fillStyle = col(c || "red"); g.beginPath(); g.moveTo(X, T0 + Hh - 7); g.lineTo(X - 4, T0 + Hh); g.lineTo(X + 4, T0 + Hh); g.fill();
+    }
+    let last = -Infinity;   // numbered circles never overlap: one that would is nudged right, with a short leader to its line
+    for (const m of M) {
+      const X = x(m.t), cx = Math.min(L0 + W, Math.max(X, last + 18)), col = m.kind === "you" ? C.ink : m.kind === "bad" ? C.red : m.kind === "warn" ? C.amber : m.kind === "good" ? C.green : C.ink3;
+      last = cx;
+      g.strokeStyle = col; g.lineWidth = m.kind === "you" ? 1.6 : 1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
+      g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
+      if (cx !== X) { g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(cx, T0 - 3); g.stroke(); }
+      g.fillStyle = col; g.beginPath(); g.arc(cx, T0 - 10, 8, 0, 7); g.fill();
+      g.fillStyle = C.paper; g.font = "700 10px ui-monospace,Menlo,monospace"; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 6.5);
+    }
+  }
+
+  /* ---------- the loop ---------- */
+  let prev = performance.now(), lastUI = 0, themeAt = 0;
+  function frame(now) {
+    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    if (now - themeAt > 800) { colors(); themeAt = now; }
+    if (!paused) { SIM.advance(dt * P.speed); VIEW = SIM.view(); sample(); }
+    drawFlow(); drawZoom(); drawChart();
+    if (now - lastUI > 250) { ui(); lastUI = now; }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- page ---------- */
+  $("lede").innerHTML = LAB.lede;
+  $("how").innerHTML = LAB.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  $("fine").textContent = LAB.fine;
+  $("flowcap").textContent = LAB.flowTitle;
+  $("chartcap").textContent = LAB.chart.title;
+  $("zoom").dataset.h = LAB.zoom.height || 190;
+  const sw = (c, kind) => `<i class="${kind || ""}" style="${kind === "hatch" ? `background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px);border:1px solid var(--line-2)` : /dash/.test(kind || "") ? `color:var(--${c})` : `background:var(--${c})`}"></i>`;
+  $("zoomlegend").innerHTML = LAB.zoom.legend.map(([c, t, kind]) => `<span>${sw(c, kind)}${t}</span>`).join("");
+  $("chartlegend").innerHTML = LAB.chart.series.map(s => `<span>${sw(s.color, s.dash ? "line dash" : "line")}${s.label}${s.axis === "right" ? L(" (right axis)", "（右轴）") : ""}</span>`).join("")
+    + (LAB.chart.ticks ? `<span><i style="background:var(--${LAB.chart.tickColor || "red"});width:8px;height:8px;clip-path:polygon(50% 0,0 100%,100% 100%)"></i>${LAB.chart.tickLabel || L("an event", "事件")}</span>` : "")
+    + `<span><i style="background:var(--ink);width:3px"></i>${L("your change", "你的改动")}</span><span><i style="background:var(--red);width:3px"></i>${L("the state changed", "状态变化")}</span>`;
+  $("controls").innerHTML = CTL.map(html).join("");
+  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
+  $("qs").innerHTML = LAB.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
+  $("form").addEventListener("change", e => {
+    if (e.target.name === "speed") { P.speed = SPEEDS[+e.target.value]; return; }
+    const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c);
+  });
+  const pauseText = () => { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); };
+  $("pause").onclick = () => { paused = !paused; pauseText(); ui(); }; pauseText();
+  $("restart").onclick = restart;
+  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && LAB.questions[+rq]) choose(+rq);
+  else { setAll(null); setSpeed(LAB.speed || SPEEDS[1]); $("scenario").innerHTML = LAB.start; restart(); }
+  requestAnimationFrame(frame);
+})();
+/* ---------- /lab runtime ---------- */
+
 </script></body></html>

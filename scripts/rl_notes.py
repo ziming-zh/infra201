@@ -55,6 +55,7 @@ def page(i, slug, z):
 <meta name="description" content="{escape(ep[t("summary","summary_zh")])}">
 <link rel="alternate" hreflang="{t('zh-CN','en')}" href="{other}">
 <link rel="stylesheet" href="{up}assets/theme.css">
+<script src="{up}assets/theme.js"></script>
 <link rel="stylesheet" href="{up}assets/rl-notes.css">
 <script src="{up}assets/rl-notes.js" defer></script>
 </head>

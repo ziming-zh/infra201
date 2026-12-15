@@ -13,8 +13,8 @@ TITLE="What should a multi-turn assistant get rewarded for?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A calendar assistant learns the difference between saying a meeting moved and actually moving it with permission."'),
- ('content="ONE SENTENCE: what the talk shows."','content="A calendar assistant learns the difference between saying a meeting moved and actually moving it with permission."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A calendar assistant shows why a reward should check that the meeting moved, with the user\'s permission, instead of trusting what the assistant says."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="A calendar assistant shows why a reward should check that the meeting moved, with the user\'s permission, instead of trusting what the assistant says."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 13, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

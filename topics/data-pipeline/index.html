@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Data pipeline · Overview · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Replay a loss spike, check which shards changed and follow the next sample through a restart.">
+<meta name="description" content="Follow samples from raw documents into training, and find out where a restart should resume, which shards to rebuild and what caused a loss spike.">
 <meta property="og:title" content="Data pipeline · Overview · Infra 201">
-<meta property="og:description" content="Replay a loss spike, check which shards changed and follow the next sample through a restart.">
+<meta property="og:description" content="Follow samples from raw documents into training, and find out where a restart should resume, which shards to rebuild and what caused a loss spike.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -342,6 +342,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -386,23 +402,75 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -686,10 +754,10 @@ scene( {
 });
 
 scene( {
-  id: "order", act : 0, title: "The same image can occupy different positions",
+  id: "order", act : 0, title: "The same image can come up twice",
   steps: [
-    "Say a sampler picks images in a fixed order. We call each pick a draw. The order here is P, Q, P, R.",
-    "The sampler allows repeats. Draw 1 and draw 3 refer to the same image, P."
+    "Say the sampler hands out images in a fixed order, and each pick is called a draw. Here the order is P, Q, P, R.",
+    "Repeats are allowed, so draw 1 and draw 3 are the same image, P. That repeat is what makes a restart tricky."
   ],
   svg() {
     let s="";
@@ -699,10 +767,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "commit", act : 0, title: "The saved training state includes P and Q",
+  cont: true, id: "commit", act : 0, title: "The checkpoint covers P and Q",
   steps: [
-    "Follow those draws into training. In this example each image contributes to a separate update. The trainer finishes P, then Q.",
-    "We save the model and optimizer after Q. This checkpoint reflects 2 completed draws. That count is our committed cursor."
+    "Now follow the draws into training. To keep the example small, each image gets an update of its own, so the trainer finishes P and then Q.",
+    "Right after Q, the job saves the model and the optimizer in a checkpoint. The checkpoint holds 2 draws, and that count is the committed position."
   ],
   svg() {
     let s=strip()+bracket({x:0});
@@ -712,10 +780,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "prefetch", act : 0, title: "A worker has already fetched the next P",
+  cont: true, id: "prefetch", act : 0, title: "A worker has already read the next P",
   steps: [
-    "By the time we save that checkpoint, a worker has already read draw 3 into memory. Reading ahead like this is called prefetching.",
-    "So the worker has read 3 images. Only 2 have affected the saved model."
+    "But the loader doesn't wait for training. By the time the checkpoint is saved, one of its workers has already read draw 3 into memory, which is called prefetching.",
+    "So the worker has read 3 images, but only 2 of them have changed the saved model."
   ],
   svg() {
     const ahead=read-1;
@@ -727,11 +795,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "skip", act : 1, title: "Resuming at the read position skips a draw",
+  cont: true, id: "skip", act : 1, title: "Resuming where the worker stopped skips a draw",
   steps: [
-    "Imagine the process stops and the prefetched image disappears. If we resume after the last read, we go straight to R.",
-    "That skips draw 3. What if we keep a list of image IDs the trainer has seen?",
-    "P is already on that list. Filtering out every P would lose the very same draw."
+    "Now suppose the job crashes, and the prefetched image is lost with the worker's memory. If the loader picks up after the last image it read, it goes straight to R.",
+    "That skips draw 3, which training never saw. You might try to guard against this with a list of the image IDs training has already seen.",
+    "But P is already on that list, from the first draw. So a filter that drops every image it has seen would still lose the second P."
   ],
   svg() {
     let s=strip()+done()+tag(read-1,"Prefetched","orange",{x:0})+savedCursor({x:1})+worker({x:1});
@@ -744,10 +812,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "restore", act : 1, title: "Pair the saved training state with its draw order and cursor",
+  cont: true, id: "restore", act : 1, title: "Save the draw order and the count",
   steps: [
-    "To tell those occurrences of P apart, save the draw order with the checkpoint. Our list is short enough to store in full.",
-    "Save the committed count alongside it. Here the completed updates cover exactly 2 draws."
+    "To tell the two draws of P apart, the checkpoint has to know the order they came in. So save the draw order with it, and since this one is short, store it whole.",
+    "Next to the order, save how many draws training has used. The updates in this checkpoint cover exactly 2."
   ],
   svg() {
     return strip()+done()+seenIds({x:0})+tag(committed,"Skipped","red",{x:0})+tag(read,"Next","orange",{x:0})+
@@ -759,8 +827,8 @@ scene( {
 scene( {
   cont: true, id: "resume", act : 1, title: "The next draw is P, then R",
   steps: [
-    "On restart, restore that same order and count. Add 1 to the count of 2. The next draw is number 3.",
-    "Load P again, then R. Together with the saved updates, that reproduces the intended sample order."
+    "When the job restarts, the loader restores that order and that count. The count is 2, so adding 1 gives the next draw, number 3.",
+    "That's image P again, and then image R. With the updates already in the checkpoint, training sees the order it would have seen without the crash."
   ],
   svg() {
     let s=strip()+done()+orderBox({x:0})+countBox({x:0})+L(sx(committed)-121,130,sx(committed)-121,425,{col:"green",sw:4});
@@ -773,10 +841,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "crop", act : 1, title: "Replaying the order may give a different crop",
+  cont: true, id: "crop", act : 1, title: "The same draw can still give a different crop",
   steps: [
-    "Look closer at that repeated P. If training takes a random crop, the original worker might have picked this region.",
-    "After a restart the same draw could give a different region. To reproduce the pixels too, restore the crop's randomness or derive it deterministically from the draw and a fixed seed."
+    "With the order restored, look closer at that second P. If training cuts a random crop from each image, the worker that prefetched it may have cut this region.",
+    "After a restart, the same draw can land on a different region. So if you need the same pixels too, save the random state behind the crop, or compute the crop from a fixed seed and the draw number."
   ],
   svg() {
     const x=sx(committed), left=392, right=808;
@@ -791,18 +859,18 @@ scene( {
 });
 
 scene( {
-  id: "takeaways", act : 2, title: "Yes, read P again at its next scheduled position",
+  id: "takeaways", act : 2, title: "Resume from the count the checkpoint saved",
   steps: [
-    "Read P again. The saved updates end at Q, and the sampler calls for P next.",
-    "Restore the draw order and resume after the last draw included in the checkpoint, even if prefetch ran ahead.",
-    "That recovers the sample order. Reproducing random transformations takes additional state or deterministic choices."
+    "So the loader should read P again. The checkpoint's updates end at Q, and in the saved order P comes next.",
+    "Workers usually read ahead of training, so their position overstates what the model has used. Restore the draw order, then continue after the last draw the checkpoint counted.",
+    "That brings back the order of the samples. A random transform like the crop needs its own saved state, or a choice you can recompute from the draw."
   ],
   svg() {
     let s="";
     const rows=[
       ["Read "+repeated+" again","Use the next draw in the saved order."],
-      ["Save the committed position","Keep the sampling order with the training state."],
-      ["Replay random transforms separately","Matching image IDs alone cannot reproduce a random crop."]
+      ["Save the committed position","Store the draw order with the checkpoint."],
+      ["Replay random transforms separately","The same image can still get a different crop."]
     ];
     rows.forEach(([title,sub],i)=>{
       const y=119+i*158;
@@ -819,7 +887,7 @@ scene( {
 (function checkNarration(){
   const next = saved.cursor+1;
   const expected={order:[[],paired.map(i=>i+1)],commit:[[],[committed]],prefetch:[[read],[read,committed]],
-    skip:[[],[next],[]],restore:[[],[saved.cursor]],resume:[[1,committed,next],[]]};
+    skip:[[],[next],[]],restore:[[],[saved.cursor]],resume:[[committed,1,next],[]]};
   for(const sc of SCENES) sc.steps.forEach((line,k)=>{
     const nums=(line.match(/\d+/g)||[]).map(Number);
     const want=sc.id==='resume' && k===0 && /重启/.test(line)
@@ -877,7 +945,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["A training job reads samples through a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader must continue at exactly the sample training would have seen next."],
+  steps: ["A training job gets its samples from a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader has to pick up at exactly the sample training would have seen next."],
   svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -885,8 +953,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Resume from what the checkpoint counted, not from what the loader had read."],
-  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "take", ["Resume from what the checkpoint counted, not from", "what the loader had read."], "TAKEAWAY"); }
+  steps: ["Resume from the draws the checkpoint counted, because the loader has usually read past them."],
+  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "take", ["Resume from the draws the checkpoint counted,", "because the loader has usually read past them."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -952,7 +1020,7 @@ scene( {
   ],
   svg() {
     return T(78, 216, ["Why can a queue of one", "still run out of memory?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · training systems", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · data pipeline", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         `<path d="M104 474v24l20-12z" class="c-paper"/>`, { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -961,8 +1029,8 @@ scene( {
 scene( {
   id: "slot", act : 0, title: "One slot holds a file name",
   steps: [
-    "Imagine a training job that converts data files. Its queue holds a single file name at a time.",
-    "The name tells a worker which file to open. The file itself stays on disk until the worker reads it."
+    "Look at that queue up close. It has one slot, which can hold a single file name and nothing else.",
+    "The name only tells a worker which file to open. The file itself stays on disk until the worker reads it."
   ],
   svg() {
     let s = G(slotBox(), { s: 0, fx: "rise" }) + tag(0, 178, 282, { s: 0, d: 0.5, fx: "pop" });
@@ -983,9 +1051,9 @@ scene( {
 scene( {
   cont: true, id: "hold", act : 0, title: "Taking the name frees the slot",
   steps: [
-    "A worker takes the name. The queue is empty again.",
-    "Say the worker reads 64 megabytes into an input buffer and reserves 32 megabytes for the output.",
-    "In this design the worker keeps both buffers until the write finishes. That's 96 megabytes still in use."
+    "When a worker takes the name, the queue is empty again.",
+    "The worker then reads the file, 64 megabytes, into an input buffer, and sets aside 32 megabytes for the output.",
+    "It keeps both buffers until the output is written to disk, so 96 megabytes stay in use long after the queue has emptied."
   ],
   svg() {
     return slotBox() + tag(0, 178, 282, { m: 0, md: 0.4, mx: 260, my: rowY(0) - 282 }) +
@@ -999,11 +1067,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "overlap", act : 0, title: "Several writes can still be in progress",
+  cont: true, id: "overlap", act : 0, title: "Several writes are in progress at once",
   steps: [
-    "While that write is pending, the producer puts the next name in the empty slot.",
-    "Another worker takes it and starts a write of its own.",
-    "Repeat that handoff before any write finishes. Now 3 workers each hold a pair of buffers, and the queue is empty."
+    "While that write is still going, the producer that fills the queue sees a free slot and adds the next name.",
+    "A second worker takes it, reads its file and starts a write of its own.",
+    "The same thing happens once more before any write finishes. Now 3 workers each hold a pair of buffers, while the queue sits empty."
   ],
   svg() {
     let s = slotBox() + workerTitle() + writer(0);
@@ -1018,8 +1086,8 @@ scene( {
 scene( {
   cont: true, id: "peak", act : 0, title: "The overlapping writes need 288 MB",
   steps: [
-    "Count the buffers that overlap. Those 3 pairs require 288 megabytes at once.",
-    "If only 256 megabytes are available for these buffers, the last pair won't fit. We're short by 32 megabytes."
+    "Add up the buffers that are alive at the same moment. Those 3 pairs need 288 megabytes at once.",
+    "If the machine can spare only 256 megabytes for them, the last pair doesn't fit, and the job is 32 megabytes short."
   ],
   svg() {
     let s = G(required(), { m: 0, my: -442, mx: -157, md: 0.4 });
@@ -1042,8 +1110,8 @@ scene( {
 scene( {
   cont: true, id: "chunk", act : 1, title: "A smaller piece needs a smaller pair",
   steps: [
-    "To shrink each pair, suppose the same conversion can run in 4 equal, independent chunks.",
-    "Read a chunk directly into 16 megabytes and write its result from 8. That brings each pair down to 24 megabytes."
+    "One way to shrink the pairs is to convert each file in pieces. Suppose the conversion can run on 4 equal chunks, each independent of the others.",
+    "Then a chunk is read into a 16 megabyte buffer and written out from an 8 megabyte one, so each pair drops to 24 megabytes."
   ],
   svg() {
     let s = G(required(), { m: 0, my: 0, mx: -256, md: 0.35 });
@@ -1064,8 +1132,8 @@ scene( {
 scene( {
   cont: true, id: "pool", act : 1, title: "A fixed pool limits how many pairs exist",
   steps: [
-    "Now put 2 of those smaller pairs in a shared pool. A worker must borrow a pair before it can read a chunk.",
-    "The workers handling the first files borrow both pairs. The remaining worker has a name, but it has to wait before reading."
+    "Smaller pairs alone don't cap the total, since more workers could still take more pairs. So keep 2 of them in a shared pool, and make every worker borrow a pair before it reads a chunk.",
+    "The workers on files A and B borrow both pairs. The worker with file C already has its name, but it has to wait for a pair before it can read anything."
   ],
   svg() {
     let s = buffers(460, 433, chunks, { m: 0, md: 0.35, mx: 84 - 460, my: rowY(0) - 433, x: 1, xd: 0.08 });
@@ -1077,10 +1145,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "reuse", act : 1, title: "A completed write makes room for the next read",
+  cont: true, id: "reuse", act : 1, title: "A finished write makes room for the next read",
   steps: [
-    "The waiting worker can proceed once a chunk finishes writing and its pair returns to the pool.",
-    "It reads into that same memory. That's backpressure. Slow writes hold up new reads, and the pool stays at 48 megabytes."
+    "As soon as one chunk finishes writing, its pair goes back to the pool, and the waiting worker can go on.",
+    "It reads into that same memory. So when writes are slow, new reads wait for them, which is called backpressure, and the buffers never grow past 48 megabytes."
   ],
   svg() {
     return poolBase() + workerTags() + inUse(1) + bound() +
@@ -1094,18 +1162,18 @@ scene( {
 });
 
 scene( {
-  id: "answer", act : 2, title: "The queue counts waiting names. Workers still hold memory.",
+  id: "answer", act : 2, title: "Workers hold memory after the queue empties",
   steps: [
-    "A queue of one can still run out of memory because workers keep buffers long after they take a name.",
-    "Count each buffer from allocation through its last use. To cap that total, limit both the size and the number of buffers.",
-    "Our 48 megabyte limit covers only the data buffers in the pool. The rest of the training job needs its own memory budget."
+    "So a queue of one can still run out of memory, because workers keep their buffers long after they take a name.",
+    "What counts is how many buffers are alive at the same time, from when each is allocated until its last use. To cap that, limit both how big each buffer is and how many can exist.",
+    "That 48 megabyte cap covers only the data buffers in the pool. The rest of the machine's memory has to be budgeted separately."
   ],
   svg() {
     let s = "";
     const lines = [
-      ["An empty queue can still have busy workers", "File names leave before writes finish."],
-      ["Count overlapping buffer lifetimes", "Limit the size of each pair and how many can be in use."],
-      [mb(poolMB) + " for the data buffers", "Budget separately for the rest of the host."]
+      ["An empty queue can still have busy workers", "Names leave the queue before writes finish."],
+      ["Count the buffers alive at once", "Limit the size of each pair and how many can be in use."],
+      [mb(poolMB) + " for the data buffers", "The rest of the machine needs its own budget."]
     ];
     lines.forEach(([main, sub], i) => {
       const y = 121 + 156 * i;
@@ -1188,7 +1256,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Before training, a conversion job turns raw documents into training files. Each worker reads a file, converts it and writes the result.", "Its queue holds a single file name at a time, yet the job still runs out of memory."],
+  steps: ["Before training, the workers of a conversion job read raw documents, convert them and write training files.", "The job's queue holds a single file name, yet it still runs out of memory."],
   svg() { return jobMap(WHERE_JOB, ["prep"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1196,8 +1264,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["To cap memory, limit the buffers themselves, not the length of the queue."],
-  svg() { return jobMap(WHERE_JOB, ["prep"], "take", ["To cap memory, limit the buffers themselves, not the", "length of the queue."], "TAKEAWAY"); }
+  steps: ["A queue only counts names, so cap memory by limiting the buffers your workers hold."],
+  svg() { return jobMap(WHERE_JOB, ["prep"], "take", ["A queue only counts names, so cap memory by limiting", "the buffers your workers hold."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1364,18 +1432,18 @@ scene( {
   ],
   svg() {
     return T(78, 216, ["Which training shards need a", "rebuild after a parser change?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · data pipeline  /  simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         '<path d="M104 474v24l20-12z" class="c-paper"/>', { s: 0, d: 0.55, act: "play", c: "cta" });
   }
 });
 
 scene( {
-  id: "input", act : 0, title: "Each source produces a pair of training examples",
+  id: "input", act : 0, title: "Each document gives two training examples",
   steps: [
-    "Imagine a tiny training set built from 6 documents. A through D are plain text. E is a receipt and F is a table.",
-    "Each document yields 2 question and answer pairs. That gives us 12 training examples, each named after its source and row.",
-    "Only the receipt and table use the parser we're updating. It separates questions from answers."
+    "To follow every example by hand, take a tiny training set built from 6 documents. A through D are plain text, E is a receipt, and F is a table.",
+    "Each document yields 2 question and answer pairs, so there are 12 training examples, each named after its document and row.",
+    "The parser being updated splits each question from its answer, and only the receipt and the table go through it."
   ],
   svg() {
     let s = "";
@@ -1393,8 +1461,8 @@ scene( {
 scene( {
   cont: true, id: "compare", act : 0, title: "Both builds pass the same number of checks",
   steps: [
-    "An example passes our check if some answer text still contributes to the training loss. Out of 12 examples, 11 pass with the old parser.",
-    "Out of those 12 examples, the new parser also passes 11. But look at which answer went missing."
+    "A simple check runs on every build. An example passes if some of its answer text still counts toward the training loss, and of the 12 examples, 11 pass with the old parser.",
+    "Built with the new parser, the same 12 examples again give 11 passes. So the total looks fine, but a different answer has gone missing."
   ],
   svg() {
     return papers(107) + mid(70,274,"Old",{s:0,size:20}) +
@@ -1406,9 +1474,9 @@ scene( {
 scene( {
   cont: true, id: "slice", act : 0, title: "A receipt improves while a table gets worse",
   steps: [
-    "Split those totals by source. All 8 plain text examples pass both times.",
-    "The receipt goes from 1 passing example to 2. The table drops from 2 to 1. The changes cancel in the total.",
-    "Follow the failed example back to its table row. The source version and tokenizer are unchanged."
+    "To find it, split the totals by kind of document. All 8 plain text examples pass with both parsers.",
+    "The receipt goes from 1 passing example to 2, but the table drops from 2 to 1, so in the total the two changes cancel out.",
+    "The failed example comes from a table row. Its source file and the tokenizer are the same as before, so the parser is the only thing that changed."
   ],
   svg() {
     return titleN(526,{m:0,my:-434,md:0.15}) + bySource(0,{s:0,d:0.85,fx:"rise"}) +
@@ -1422,9 +1490,9 @@ scene( {
 scene( {
   cont: true, id: "mask", act : 1, title: "The new parser puts the answer inside the prompt",
   steps: [
-    "The failed table row asks for a day. The answer is Tuesday. In this example each field is a single token.",
-    "The old parser marks the answer for training. The loss mask tells training which tokens to score.",
-    "The new parser misses the boundary. It treats the whole row as the prompt, leaving no answer token to learn from."
+    "That table row asks for a day, and the answer is Tuesday. To keep it small, each field here is a single token.",
+    "The loss mask tells training which tokens to score, and the old parser marks Tuesday, so the model learns the answer.",
+    "The new parser misses the boundary between question and answer. It treats the whole row as the prompt, so there's no answer token left to learn from."
   ],
   svg() {
     return B(810,468,292,62,"Table row   "+target,{m:0,mx:-356,my:-413,md:0.08,k:"orange",size:24}) +
@@ -1436,11 +1504,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "trace", act : 1, title: "The parser version belongs to both rows",
+  cont: true, id: "trace", act : 1, title: "Both table rows have to be rebuilt",
   steps: [
-    "Keep the receipt improvement. For tables, switch back to the old parser. The missing answer is marked for training again.",
-    "Even the table row that passed came through the changed parser. Regenerate both rows so the recorded version agrees with how each was built.",
-    "Follow the recorded links from each example to its shard, the file that stores it."
+    "The fix is to keep the new parser for receipts, where it helped, and switch tables back to the old one. Then the missing answer is marked for training again.",
+    "The other table row passed, but it went through the new parser too. So regenerate both rows, and the version recorded with each row will match how it was built.",
+    "Each example also records the shard it lives in, the file that stores it, so you can follow those links to the files that need fixing."
   ],
   svg() {
     let s = B(454,55,292,62,"Table row   "+target,{k:"orange",size:24,x:1}) +
@@ -1458,11 +1526,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "owners", act : 1, title: "A deletion can touch one of the same shards",
+  cont: true, id: "owners", act : 1, title: "A deletion touches one of the same shards",
   steps: [
-    "Those table rows land in shards 2 and 3. Each sample has a fixed slot. Repairing it leaves other slots in place.",
-    "Now a deletion request comes in for document D. Block its use, including access through old builds. Track removal of its copies separately.",
-    "The samples from D occupy shards 3 and 4. That puts one shard on both lists."
+    "The table rows sit in shards 2 and 3. Every sample has a fixed slot in its shard, so repairing one leaves the others where they are.",
+    "Then a request arrives to delete document D. Block any use of it right away, including through old builds, and track the removal of every copy as a task of its own.",
+    "D's samples sit in shards 3 and 4, so one shard is now on both lists."
   ],
   svg() {
     return repairTag() + shelves() + stable() + tableRows() + activeRows({x:1}) +
@@ -1476,9 +1544,9 @@ scene( {
 scene( {
   cont: true, id: "rebuild", act : 2, title: "Rebuild each affected file once",
   steps: [
-    "Start with the repair list. The table affects shards 2 and 3.",
-    "Combine it with the deletion list. Shard 3 is on both, so a single rewrite can handle the repair and the deletion together.",
-    "Rebuild 3 files and reuse shard 1. This works because each shard is independent. Global repacking could move other samples too."
+    "Start with the repair list, where the table touches shards 2 and 3.",
+    "Then add the deletion list. Shard 3 is on both, so one rewrite can do the repair and the deletion together.",
+    "That's 3 files to rebuild, while shard 1 is reused as it is. This only works because each shard is stored on its own. If a rebuild repacked the whole dataset, other samples could move too."
   ],
   svg() {
     return repairTag() + deleteTag() + shelves() + stable() + tableRows({x:2}) + deletedRows({x:2}) +
@@ -1495,9 +1563,9 @@ scene( {
 scene( {
   cont: true, id: "replay", act : 2, title: "Equal counts can hide a stale mask",
   steps: [
-    "The new build has 10 examples. To check this small dataset, start with just the permitted sources and rebuild every shard from scratch.",
-    "Suppose a cache returns the old table mask. The count still matches. Compare the ordered sample identifiers, token values and masks to find the stale row.",
-    "With that row regenerated, all 10 examples match. Check the source and parser versions too, and confirm that no sample from D remains."
+    "The new build has 10 examples. Because this dataset is small, you can check it against a full replay, which rebuilds every shard from scratch out of the sources you're still allowed to use.",
+    "Now suppose a cache hands back the old mask for the table row. The count still matches, so counting can't catch it. Comparing the examples in order, with their IDs, tokens and masks, finds the stale row.",
+    "Once that row is regenerated, all 10 examples match. Then check the recorded source and parser versions as well, and make sure nothing from D is left."
   ],
   svg() {
     return G(shelves()+stable()+layer([tableDoc],"green"),{x:0,xd:0.36}) +
@@ -1516,10 +1584,10 @@ scene( {
 });
 
 scene( {
-  id: "answer", act : 2, title: "Follow source changes to the files that depend on them",
+  id: "answer", act : 2, title: "Rebuild the shards that depend on the change",
   steps: [
-    "Rebuild every shard that depends on a changed or removed input. A stable average can hide a problem in one source, so check each source separately.",
-    "Reuse an unaffected file only after checking its dependencies and permissions. Verify the result against a clean replay."
+    "So rebuild every shard that depends on an input you changed or removed. And because a steady total can hide a problem in one source, check each source on its own.",
+    "A shard you leave alone is safe to reuse only if none of its inputs changed and all of them are still allowed. Then compare the result with a clean rebuild."
   ],
   svg() {
     return G(repairTag()+deleteTag(),{s:0,fx:"rise"}) +
@@ -1592,7 +1660,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Each training example starts as a raw document, goes through a parser, and lands in a shard file.", "When the parser changes, or a document must be deleted, some shards are out of date. Which ones need a rebuild?"],
+  steps: ["Each training example starts as a raw document, goes through a parser, and ends up in a shard file.", "When the parser changes or a document must be deleted, some shards go stale. Which ones need a rebuild?"],
   svg() { return jobMap(WHERE_JOB, ["prep", "shards"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1600,8 +1668,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Rebuild every shard that depends on a changed or removed input, then check against a clean build."],
-  svg() { return jobMap(WHERE_JOB, ["prep", "shards"], "take", ["Rebuild every shard that depends on a changed or", "removed input, then check against a clean build."], "TAKEAWAY"); }
+  steps: ["Rebuild each shard that reads a changed or deleted input, then compare with a clean build, since counts can hide a stale row."],
+  svg() { return jobMap(WHERE_JOB, ["prep", "shards"], "take", ["Rebuild each shard that reads a changed or deleted", "input, then compare with a clean build, since counts", "can hide a stale row."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1699,7 +1767,7 @@ scene( {
   ],
   svg() {
     return T(78,202,["Can two GPUs help isolate", "a loss spike?"],{f:'disp',size:61,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,361,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.3})+
+      T(81,361,"Infra 201 · data pipeline  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.3})+
       G(B(80,443,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 464v24l20-12z" class="c-paper"/>',{s:0,d:.5,act:'play',c:'cta'});
   }
@@ -1708,9 +1776,9 @@ scene( {
 scene( {
   id: "spike", act : 0, title: "Find the inputs behind the spike",
   steps: [
-    "Suppose a training run usually reports a loss near 1.2. One step jumps to 3.8. Then the curve settles again.",
-    "Select that step. The log gives us the batch and the model state just before its update.",
-    "Keep that state for every test. Comparing adjacent steps directly would change the weights as well as the data."
+    "On the loss curve, the run sits near 1.2, jumps to 3.8 for a single step, and settles again right after.",
+    "Pick out that step. The log gives you the batch it used and the model's weights from right before its update.",
+    "Start every test from those same weights. If you compared the spike with the steps around it, the weights would differ as well as the data, and you couldn't tell which one mattered."
   ],
   svg() {
     return plot()+runPin({s:0,d:1.18,fx:'pop'})+
@@ -1723,11 +1791,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "batch", act : 0, title: "Restore the exact examples and their boundaries",
+  cont: true, id: "batch", act : 0, title: "Rebuild the batch exactly as it ran",
   steps: [
-    "The spike batch contains four short prompts, each followed by a single answer token. Replay them in their original order.",
-    "Use two GPUs. Pack the first pair on the left and the second pair on the right. Keep attention within each example.",
-    "Only the answers contribute to loss. Keep the same random choices per example and run without a weight update."
+    "The spike batch holds four short prompts, each followed by a single answer token, and the replay feeds them in their original order.",
+    "Two GPUs are enough to replay it. The first pair of examples goes on the left GPU and the second pair on the right, and attention stays inside each example, as in the original run.",
+    "Only the answers count toward the loss. Each example keeps the random choices it had before, and the replay never updates the weights, so every test starts from the same place."
   ],
   svg() {
     return state({m:0,mx:-168,my:-349,md:.12})+runPin()+
@@ -1742,9 +1810,9 @@ scene( {
 scene( {
   cont: true, id: "match", act : 1, title: "Match the recorded loss before changing anything",
   steps: [
-    "The answer mask gives us 4 scored positions across both GPUs. Add their losses before dividing by that count.",
-    "Their total is 15.2. The mean is 3.8, just as in the original run.",
-    "Check individual scores against the trace as well. Matching averages alone can hide a change in which answers were scored."
+    "Across both GPUs, the answer mask marks 4 positions to score. So add up their losses first, and only then divide by that count.",
+    "The losses add up to 15.2, which gives a mean of 3.8, the same as the original run.",
+    "But a matching mean could still hide a change in which answers were scored. So also check each score against the one the original run recorded."
   ],
   svg() {
     return lane(0)+lane(1)+strip()+masks()+
@@ -1756,11 +1824,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "cross", act : 1, title: "Change the batch and the implementation separately",
+  cont: true, id: "cross", act : 1, title: "Change the batch and the code one at a time",
   steps: [
-    "The new implementation reproduced the spike. On a control batch, the last example changes and the loss drops to 1.2.",
-    "Run the original implementation on both batches with the same weights. It gives 1.2 on the control and 3.8 on the spike batch.",
-    "Both columns change together. Look inside the batch before blaming the new code. A hard but valid example could also do this."
+    "So the new code reproduces the spike. Now make a control batch that swaps only the last example, and on it the loss drops to 1.2.",
+    "Then run the original code on both batches, from the same weights. It also gives 1.2 on the control and 3.8 on the spike batch.",
+    "Both columns move together, so the spike follows the batch, whichever code runs it. Look inside the batch before you blame the new code. A hard example with a correct label could cause this too."
   ],
   svg() {
     return G(means(),{m:0,my:-411,mx:-378,ms:.53,md:.05})+
@@ -1772,11 +1840,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "inspect", act : 1, title: "Which answer contributes most?",
+  cont: true, id: "inspect", act : 1, title: "One answer carries most of the loss",
   steps: [
-    "Open the spike batch. The first three answers each contribute 1.2.",
-    "The last answer contributes 11.6. That one position accounts for most of the total.",
-    "Check its scored token, then read the original question and label together."
+    "Inside the spike batch, the first three answers each contribute 1.2.",
+    "The last answer contributes 11.6, so that one position makes up most of the total.",
+    "First check that the scored token is the answer, then read the original question next to its label."
   ],
   svg() {
     return G(cell(1,1,high),{m:0,mx:13,my:-271,ms:.58})+
@@ -1789,11 +1857,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "label", act : 2, title: "Use the source to check the label",
+  cont: true, id: "label", act : 2, title: "The source shows the label is wrong",
   steps: [
-    "That last question asks for the color of a blue square. The recorded target says red.",
-    "The source confirms a labeling error. In a separate replay, change only the target to blue. Its loss falls to 1.2.",
-    "The batch mean returns to 1.2 as well. Keep the original and the corrected example for future tests."
+    "That last question asks for the color of a blue square, but the recorded target says red.",
+    "The source confirms the label is wrong. So in a separate replay, change only the target to blue, and that answer's loss falls to 1.2.",
+    "The batch mean drops back to 1.2 as well. Keep both the original and the corrected example, so future tests can catch the same mistake."
   ],
   svg() {
     return G(focusBar(),{m:0,mx:-675,my:181,ms:.44,x:1})+
@@ -1807,11 +1875,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "joint", act : 2, title: "What if only the new code spikes?",
+  cont: true, id: "joint", act : 2, title: "When only the new code spikes",
   steps: [
-    "Return to the same four tests. Imagine a different outcome with a valid label on the last question.",
-    "Now only the new code on the spike batch gives 3.8. The old code handles that same input normally.",
-    "That pattern depends on both the example and the code. Compare packed positions, masks and scores to find the first difference."
+    "Now go back to the same four tests and imagine a different result, where the last question's label is correct.",
+    "This time only the new code on the spike batch gives 3.8, while the old code handles the same input normally.",
+    "Then the spike needs both that example and the new code. To find the first place the two runs differ, compare how each packs the examples, which positions it scores, and the scores themselves."
   ],
   svg() {
     return G(prompt(),{m:0,mx:-168,my:-173,ms:.31})+
@@ -1825,9 +1893,9 @@ scene( {
 scene( {
   id: "answer", act : 3, title: "A small replay can narrow the search",
   steps: [
-    "Yes, if the small run reproduces the relevant behavior. Check the selected positions and the loss against the original run.",
-    "Change one factor at a time. Check the source before deciding to change a label.",
-    "If the symptom depends on communication timing or how the work is split, test again on the original layout."
+    "So yes, two GPUs can isolate the spike, as long as the small run reproduces what matters. Before trusting it, check that it scores the same positions and gets the same loss as the original run.",
+    "Then change one thing at a time, the batch or the code, and read the source before you change a label.",
+    "And if the problem depends on communication timing, or on how the work is split across GPUs, test again on the original layout."
   ],
   svg() {
     return conclusion([
@@ -1892,7 +1960,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Each training step runs a batch through the model on the GPUs, computes the loss, and updates the weights.", "Now one step's loss jumps from about 1.2 to 3.8. Is the cause the data or the code?"],
+  steps: ["Each training step runs a batch through the model, works out the loss, and updates the weights.", "Then one step's loss jumps from about 1.2 to 3.8. Was it the data or the code?"],
   svg() { return jobMap(WHERE_JOB, ["step"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1900,8 +1968,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 3, title: "Back to the whole job",
-  steps: ["Hold the weights fixed and change one factor at a time: the data or the code."],
-  svg() { return jobMap(WHERE_JOB, ["step"], "take", ["Hold the weights fixed and change one factor at a", "time: the data or the code."], "TAKEAWAY"); }
+  steps: ["Start from the same weights and change the batch or the code, never both, to see what moved the loss."],
+  svg() { return jobMap(WHERE_JOB, ["step"], "take", ["Start from the same weights and change the batch or", "the code, never both, to see what moved the loss."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -2034,83 +2102,83 @@ scene({
 const JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene({
   id: "q1", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
-  steps: ["A training job reads samples through a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader must continue at exactly the sample training would have seen next."],
+  steps: ["A training job gets its samples from a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader has to pick up at exactly the sample training would have seen next."],
   svg() { return jobMap(JOB, ["loader", "ckpt"], "where"); }
 });
 scene({
   id: "q1-setup", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
-  steps: ["Here the sampler draws images in the order P, Q, P, R, so P comes twice. The checkpoint is saved after Q, two draws.", "But a worker had already read draw 3 ahead of time: three images read, two counted."],
+  steps: ["Here the sampler draws P, Q, P, R, so P comes up twice, and the checkpoint is saved right after Q.", "But a worker had already read draw 3 ahead, so three images were read and two counted."],
   svg() { return atFrame(SRC[0].find(s => s.id === "prefetch").svg(), null); }
 });
 scene({
   id: "q1-answer", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
-  steps: ["Resuming after the last read would skip that P. Instead, save the draw order and the count of two with the checkpoint: the next draw is number 3.", "Read P again, then R. Training sees P, Q, P, R, as if the job had never stopped."],
+  steps: ["Resuming after the last image read would skip that P. So save the draw order and the count of two with the checkpoint, and the next draw is number 3.", "The loader reads P again, then R, as if the job had never stopped."],
   svg() { return atFrame(SRC[0].find(s => s.id === "resume").svg(), null); }
 });
 scene({
   id: "q1-take", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
-  steps: ["Resume from what the checkpoint counted, not from what the loader had read."],
-  svg() { return jobMap(JOB, ["loader", "ckpt"], "take", ["Resume from what the checkpoint counted, not from", "what the loader had read."], "TAKEAWAY"); }
+  steps: ["Resume from the draws the checkpoint counted, because the loader has usually read past them."],
+  svg() { return jobMap(JOB, ["loader", "ckpt"], "take", ["Resume from the draws the checkpoint counted,", "because the loader has usually read past them."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "Why can a queue of one still run out of memory?",
-  steps: ["Before training, a conversion job turns raw documents into training files. Each worker reads a file, converts it and writes the result.", "Its queue holds a single file name at a time, yet the job still runs out of memory."],
+  steps: ["Before training, the workers of a conversion job read raw documents, convert them and write training files.", "The job's queue holds a single file name, yet it still runs out of memory."],
   svg() { return jobMap(JOB, ["prep"], "where"); }
 });
 scene({
   id: "q2-setup", act: 1, title: "Why can a queue of one still run out of memory?",
-  steps: ["A worker takes a name and holds a 64 megabyte input and a 32 megabyte output until its write ends.", "Meanwhile the slot frees up and other workers take names. Three writes overlap: 3 times 96 is 288 megabytes."],
+  steps: ["A worker that takes a name holds 64 megabytes of input and 32 of output until its write is done.", "Meanwhile other workers take names from the freed slot, so three writes overlap. That's 3 times 96, or 288 megabytes."],
   svg() { return atFrame(SRC[1].find(s => s.id === "overlap").svg(), [0, 2]); }
 });
 scene({
   id: "q2-answer", act: 1, title: "Why can a queue of one still run out of memory?",
-  steps: ["The queue counts names, not memory. So split each file into chunks with 16 and 8 megabyte buffers, and lend those from a pool of two pairs.", "A third worker has a name but waits for a free pair, so live buffers stay at 48 megabytes."],
+  steps: ["The queue limits names, but the memory sits in the buffers. So convert each file in chunks, with 16 and 8 megabyte buffers lent from a pool of two pairs.", "A third worker has a name but waits for a pair, so the buffers stay at 48 megabytes."],
   svg() { return atFrame(SRC[1].find(s => s.id === "pool").svg(), null); }
 });
 scene({
   id: "q2-take", act: 1, title: "Why can a queue of one still run out of memory?",
-  steps: ["To cap memory, limit the buffers themselves, not the length of the queue."],
-  svg() { return jobMap(JOB, ["prep"], "take", ["To cap memory, limit the buffers themselves, not the", "length of the queue."], "TAKEAWAY"); }
+  steps: ["A queue only counts names, so cap memory by limiting the buffers your workers hold."],
+  svg() { return jobMap(JOB, ["prep"], "take", ["A queue only counts names, so cap memory by limiting", "the buffers your workers hold."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "Which training shards need a rebuild after a parser change?",
-  steps: ["Each training example starts as a raw document, goes through a parser, and lands in a shard file.", "When the parser changes, or a document must be deleted, some shards are out of date. Which ones need a rebuild?"],
+  steps: ["Each training example starts as a raw document, goes through a parser, and ends up in a shard file.", "When the parser changes or a document must be deleted, some shards go stale. Which ones need a rebuild?"],
   svg() { return jobMap(JOB, ["prep", "shards"], "where"); }
 });
 scene({
   id: "q3-setup", act: 2, title: "Which training shards need a rebuild after a parser change?",
-  steps: ["Here six documents yield two examples each, twelve in all.", "Only the receipt E and the table F go through the parser we are changing."],
+  steps: ["Here six documents yield two examples each, twelve in all.", "Only the receipt E and the table F go through the parser being changed."],
   svg() { return atFrame(SRC[2].find(s => s.id === "input").svg(), [1, 2]); }
 });
 scene({
   id: "q3-answer", act: 2, title: "Which training shards need a rebuild after a parser change?",
-  steps: ["The new parser broke a table row, so document F is repaired. Its examples sit in shards 2 and 3.", "A deletion request for D touches shards 3 and 4. Shard 3 is on both lists, so rebuild it once.", "Shard 1 depends on neither, so reuse it. Then check against a clean build from the allowed sources."],
+  steps: ["The new parser broke a table row, so F is repaired. Its examples sit in shards 2 and 3.", "Deleting D touches shards 3 and 4. Shard 3 is on both lists, so it's rebuilt once.", "Shard 1 depends on neither, so reuse it, then compare with a clean build from the allowed sources."],
   svg() { return atFrame(SRC[2].find(s => s.id === "rebuild").svg(), null); }
 });
 scene({
   id: "q3-take", act: 2, title: "Which training shards need a rebuild after a parser change?",
-  steps: ["Rebuild every shard that depends on a changed or removed input, then check against a clean build."],
-  svg() { return jobMap(JOB, ["prep", "shards"], "take", ["Rebuild every shard that depends on a changed or", "removed input, then check against a clean build."], "TAKEAWAY"); }
+  steps: ["Rebuild each shard that reads a changed or deleted input, then compare with a clean build, since counts can hide a stale row."],
+  svg() { return jobMap(JOB, ["prep", "shards"], "take", ["Rebuild each shard that reads a changed or deleted", "input, then compare with a clean build, since counts", "can hide a stale row."], "TAKEAWAY"); }
 });
 scene({
   id: "q4", act: 3, title: "Can two GPUs help isolate a loss spike?",
-  steps: ["Each training step runs a batch through the model on the GPUs, computes the loss, and updates the weights.", "Now one step's loss jumps from about 1.2 to 3.8. Is the cause the data or the code?"],
+  steps: ["Each training step runs a batch through the model, works out the loss, and updates the weights.", "Then one step's loss jumps from about 1.2 to 3.8. Was it the data or the code?"],
   svg() { return jobMap(JOB, ["step"], "where"); }
 });
 scene({
   id: "q4-setup", act: 3, title: "Can two GPUs help isolate a loss spike?",
-  steps: ["The log tells us which batch that step used, and the weights just before its update.", "Keep those weights for every test, so that only the inputs and the code can change."],
+  steps: ["The log records the batch that step used and the weights from right before its update.", "Every test starts from those weights, so only the inputs and the code can change."],
   svg() { return atFrame(SRC[3].find(s => s.id === "spike").svg(), [1, 2]); }
 });
 scene({
   id: "q4-answer", act: 3, title: "Can two GPUs help isolate a loss spike?",
-  steps: ["Replay the spike batch, and a control batch that swaps only its last example. The new code gives 3.8 and 1.2.", "The original code gives the same two numbers. The spike follows the batch, not the code.", "So inspect that last example. A high loss alone does not prove its label is wrong."],
+  steps: ["Replay the spike batch and a control that swaps only its last example. The new code gives 3.8 and 1.2.", "The original code gives the same numbers, so the spike follows the batch, whichever code runs it.", "Look at that last example next, though a high loss alone doesn't prove a wrong label."],
   svg() { return atFrame(SRC[3].find(s => s.id === "cross").svg(), null); }
 });
 scene({
   id: "q4-take", act: 3, title: "Can two GPUs help isolate a loss spike?",
-  steps: ["Hold the weights fixed and change one factor at a time: the data or the code."],
-  svg() { return jobMap(JOB, ["step"], "take", ["Hold the weights fixed and change one factor at a", "time: the data or the code."], "TAKEAWAY"); }
+  steps: ["Start from the same weights and change the batch or the code, never both, to see what moved the loss."],
+  svg() { return jobMap(JOB, ["step"], "take", ["Start from the same weights and change the batch or", "the code, never both, to see what moved the loss."], "TAKEAWAY"); }
 });
 const ZOOM = {"q1": "../../episodes/sampler-resume/#where", "q1-setup": "../../episodes/sampler-resume/#prefetch", "q1-answer": "../../episodes/sampler-resume/#resume", "q1-take": "../../episodes/sampler-resume/#take", "q2": "../../episodes/bounded-queue-memory/#where", "q2-setup": "../../episodes/bounded-queue-memory/#overlap", "q2-answer": "../../episodes/bounded-queue-memory/#pool", "q2-take": "../../episodes/bounded-queue-memory/#take", "q3": "../../episodes/dataset-rebuild/#where", "q3-setup": "../../episodes/dataset-rebuild/#input", "q3-answer": "../../episodes/dataset-rebuild/#rebuild", "q3-take": "../../episodes/dataset-rebuild/#take", "q4": "../../episodes/loss-replay/#where", "q4-setup": "../../episodes/loss-replay/#spike", "q4-answer": "../../episodes/loss-replay/#cross", "q4-take": "../../episodes/loss-replay/#take"};
 const LVL = {"q1": ["medium", "Medium"], "q1-setup": ["medium", "Medium"], "q1-answer": ["medium", "Medium"], "q1-take": ["medium", "Medium"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"]};

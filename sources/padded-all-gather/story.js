@@ -10,7 +10,7 @@ function startFrame() {
   const btn=B(80,465,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
     '<path d="M104 482v24l20-12z" class="c-paper"/>';
   return T(78,192,["Why can smaller shards", "save zero bytes", "in an all-gather?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
-    T(82,411,"Infra 201 · Parallelism and communication",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
+    T(82,411,"Infra 201 · parallelism and communication",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
     G(btn,{s:0,d:.52,act:"play",c:"cta"});
 }
 
@@ -140,11 +140,11 @@ scene({
 });
 
 scene({
-  id: "raw", act: 0, title: "Count one receiver’s result",
+  id: "raw", act: 0, title: "Each GPU's result holds all three shards",
   steps: [
-    "The shards are slices of one layer's weights, one on each of three GPUs. Each holds only 256 bytes, few enough to count by hand.",
-    "An all-gather gives each GPU all three shards, including its own. That makes 768 bytes per result.",
-    "We’ll count the bytes in that result. Traffic on the links depends on how the collective runs."
+    "Here each of three GPUs holds a slice of one layer's weights, and each slice is only 256 bytes, small enough to count by hand.",
+    "The all-gather gives every GPU all three shards, its own included, so each GPU ends up with a result of 768 bytes.",
+    "So count the bytes in that result. The traffic on the links depends on how the collective runs, but every way of running it has to produce the same result."
   ],
   svg() { return rawFrame(); }
 });
@@ -152,8 +152,8 @@ scene({
 scene({
   cont: true, id: "encode", act: 0, title: "The encoded data adds up to 416 bytes",
   steps: [
-    "To send fewer bytes, encode the same three shards. Including headers, they take 80, 112 and 224 bytes.",
-    "The encoded data totals 416 bytes. Can we pack it that tightly into our result?"
+    "To send fewer bytes, each GPU encodes its shard first. With their headers, the three come to 80, 112 and 224 bytes.",
+    "Together that's 416 bytes. But can the result hold them packed that tightly?"
   ],
   svg() { return encodeFrame(); }
 });
@@ -161,8 +161,8 @@ scene({
 scene({
   cont: true, id: "slots", act: 1, title: "One slot width has to fit all three",
   steps: [
-    "In this example, our all-gather uses equal send sizes. Even the shortest shard needs a slot as wide as the longest.",
-    "We also choose to align each slot to a multiple of 32 bytes. The longest shard, at 224, fits exactly."
+    "Not with this all-gather, because it expects every GPU to send the same size. So even the shortest shard gets a slot as wide as the longest.",
+    "Each slot is also rounded up to a multiple of 32 bytes, a choice made for this example, and the longest shard, at 224, fits exactly."
   ],
   svg() { return slotsFrame(); }
 });
@@ -170,8 +170,8 @@ scene({
 scene({
   cont: true, id: "padding", act: 1, title: "The gaps travel with the data",
   steps: [
-    "Fill the gaps up to that boundary. Those gaps alone take 256 bytes.",
-    "Three slots of 224 bytes give us 672 bytes in all. We save 96 against the original."
+    "The shorter shards are padded up to that boundary, and the padding alone takes 256 bytes.",
+    "Three slots of 224 bytes make 672 bytes in all, which still saves 96 against the original."
   ],
   svg() { return paddingFrame(); }
 });
@@ -179,8 +179,8 @@ scene({
 scene({
   cont: true, id: "one", act: 1, title: "A single byte crosses the boundary",
   steps: [
-    "Keep the first two sizes fixed and let the longest shard grow by just one byte, to 225.",
-    "It is still smaller than the original, but the old slot is too short. The next multiple of 32 is 256."
+    "Now keep the first two sizes and let the longest shard grow by a single byte, to 225.",
+    "It's still smaller than the original shard, but it no longer fits the old slot, and the next multiple of 32 is 256."
   ],
   svg() { return oneFrame(); }
 });
@@ -188,17 +188,17 @@ scene({
 scene({
   cont: true, id: "gather", act: 2, title: "All three slots grow together",
   steps: [
-    "That wider slot applies to every GPU. Each slot grows by 32 bytes.",
-    "Three such increases eat up all 96 bytes of savings. Each result is back to 768 bytes."
+    "Since every GPU sends the same size, all three slots widen, each by 32 bytes.",
+    "Those three increases eat up all 96 bytes of savings, so each result is back to 768 bytes."
   ],
   svg() { return gatherFrame(); }
 });
 
 scene({
-  id: "answer", act: 2, title: "Compare the padded results",
+  id: "answer", act: 2, title: "The widest shard sets every slot",
   steps: [
-    "The widest shard sets the aligned slot size. Multiply that size by the number of shards to see what the receiver gets.",
-    "Here the two paths tie, so sending the raw data would avoid decoding. Compression saves bytes only if the widest shard fits a smaller slot; shrinking the others changes nothing."
+    "So the widest shard sets the slot for every GPU, and what each receiver gets is that slot times the number of shards.",
+    "Here the compressed result ties with the raw one, so sending the raw data would at least skip the decoding. Compression saves bytes only when the widest shard fits a smaller slot, and shrinking the others changes nothing."
   ],
   svg() { return answerFrame(); }
 });

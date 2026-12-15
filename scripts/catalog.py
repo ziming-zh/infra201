@@ -137,10 +137,10 @@ def check():
 
 HOME = {
     "en": {"html_lang": "en", "root": "", "page_title": "Infra 201: AI infrastructure, animated",
-           "description": "Short narrated animations that explain problems in AI infrastructure work, in ten chapters from the data pipeline to serving, plus the GPU fleet, parallelism, kernels and recovery.",
+           "description": "Short narrated animations about the problems you run into when you train and serve AI models, from the data pipeline down to the GPUs.",
            "h1": "Infra 201",
-           "lede": "Short narrated animations on how AI models are trained and served, one infrastructure problem at a time.",
-           "how": "Ten chapters follow a model from its data to serving, then the shared ground under it: the GPU fleet, parallelism, kernels and recovery. Each opens with an overview that answers its questions in about a minute each; zoom in on any of them to watch the full episode.",
+           "lede": "Short narrated animations about how AI models are trained and served, each one built around a single problem an infrastructure engineer runs into.",
+           "how": "The first six chapters follow a model from its training data to the people using it. The last four go down to what it all runs on, the GPU fleet, parallelism, kernels and recovery. Each chapter starts with an overview that answers its questions in about a minute apiece, and from any answer you can jump into the full episode.",
            "chapter": "Chapter {n:02d} · overview", "play": "Watch the overview", "min": "≈ {m} min",
            "count": "{n} episodes · overview ≈ {m} min", "count1": "1 episode · overview ≈ {m} min",
            "zoom": "Zoom in ↗", "interactive": "Interactive version",

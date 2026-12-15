@@ -44,7 +44,7 @@ function tokens(n,v){
   for(let i=1;i<v/300;i++)bar+=L(210+900*i*300/baseline,173+169*n,210+900*i*300/baseline,239+169*n,{sw:3,col:'paper'});
   return bar+mid(149+900*v/baseline,149+169*n,total(v),{size:31,col:n?'green-ink':'blue-ink'});
 }
-const target=()=>mid(600,91,"Retained tokens in one hour",{size:33});
+const target=()=>mid(600,91,"Tokens kept in one hour",{size:33});
 const lineAt=(m)=>L(sx(m),260,sx(m),417,{col:'ink',sw:3,dash:true})+mid(sx(m),243,mins(m),{size:22});
 function quality(){
   return L(210,424,1090,424,{sw:3,col:'ink2'})+AR(210,424,210,117,{col:'ink2',sw:3})+
@@ -59,17 +59,17 @@ scene({
   ],
   svg() {
     return T(78,212,["Why can faster training steps", "finish the job later?"],{f:'disp',size:62,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · state and recovery  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 
 scene({
-  id: "speed", act: 0, title: "A faster step buys more tokens per minute",
+  id: "speed", act: 0, title: "A faster step gets through more tokens a minute",
   steps: [
-    "To measure who falls behind, follow one simulated hour and count only the tokens whose updates reach the final checkpoint. The original loop processes 100 thousand tokens a minute.",
-    "The new loop trains the same model on the same GPUs, with the same tokens per step, at 120 thousand a minute. That's 20% more while it runs. What happens over the full hour?"
+    "Picture one hour of training on the same GPUs. The original loop gets through 100 thousand tokens a minute. What counts, though, is how many of those tokens are still in the checkpoint when the hour is up.",
+    "The new loop trains the same model with the same tokens per step, and gets through 120 thousand a minute, 20% more for as long as it's running. So what happens over the whole hour?"
   ],
   svg() {
     return G(speedTags(false),{s:0,fx:'rise'})+strips(0,baseRate)+G(B(78,342,250,96,"New loop",{k:'green',size:27,sub:rate(trialRate),ss:21}),{s:1,fx:'rise'})+strips(1,trialRate)+mid(600,91,"Same GPUs · same tokens per step",{s:1,size:29})+mid(770,517,'+'+gain+'%',{s:1,d:1,fx:'pop',size:40,col:'green-ink'});
@@ -79,8 +79,8 @@ scene({
 scene({
   cont: true, id: "baseline", act: 0, title: "The baseline keeps 54 minutes of progress",
   steps: [
-    "Take that hour and mark the time the original loop spends starting up and saving state. Together those costs take 6 minutes in our example.",
-    "That leaves 54 minutes of work in the final checkpoint. At the original rate, that's 5.4 million valid tokens."
+    "Even the original loop doesn't train for the whole hour. Starting up and saving its state take 6 minutes here.",
+    "That leaves 54 minutes of training in the final checkpoint, which at the original rate is 5.4 million tokens."
   ],
   svg() {
     return G(speedTags(),{x:0,xd:.34,m:0,ms:.76,mx:-46,my:-28})+G(ruler()+tag(0),{s:0,d:.55})+
@@ -92,8 +92,8 @@ scene({
 scene({
   cont: true, id: "failure", act: 1, title: "An interruption erases unsaved updates",
   steps: [
-    "Now give the faster loop the same hour. It saves a checkpoint at minute 24 and keeps training.",
-    "A failure at minute 32 sends it back to that checkpoint. The last 8 minutes of updates disappear."
+    "Now give the faster loop the same hour. It saves a checkpoint at minute 24 and trains on.",
+    "Then a failure at minute 32 sends it back to that checkpoint, and the 8 minutes of updates since the save are gone."
   ],
   svg() {
     return ruler()+old()+oldNote()+G(leftPart(),{s:0,d:.28,fx:'grow-x'})+
@@ -107,9 +107,9 @@ scene({
 scene({
   cont: true, id: "recovery", act: 1, title: "Time spent restoring adds to the lost work",
   steps: [
-    "Those lost updates are only part of the bill. It takes another 12 minutes to replace the worker and restore state. In this example, saves themselves take negligible time.",
-    "Training resumes at minute 44. The next updates repeat the lost work. Count each update once in the final state.",
-    "The first 24 minutes and the final 16 survive. That's 40 useful minutes, with 20 lost in all."
+    "Those lost updates aren't the whole cost. Replacing the worker and restoring the state takes another 12 minutes. Saving a checkpoint, in this example, takes almost no time.",
+    "Training resumes at minute 44, and its first updates redo the lost work, so they only count once in the final state.",
+    "So only the first 24 minutes and the last 16 survive, which keeps 40 minutes of training and loses 20."
   ],
   svg() {
     return ruler()+old()+oldNote()+interrupted()+
@@ -124,8 +124,8 @@ scene({
 scene({
   cont: true, id: "retained", act: 2, title: "More tokens per minute, fewer per hour",
   steps: [
-    "Multiply those 40 minutes by the new rate. The checkpoint now holds progress from 4.8 million tokens.",
-    "The original loop kept 5.4 million. Even with the faster steps, the new loop keeps 11.1% less progress over this hour."
+    "At the new rate, those 40 minutes hold 4.8 million tokens of progress.",
+    "The original loop kept 5.4 million, so for all its faster steps, the new loop ends the hour with 11.1% less progress."
   ],
   svg() {
     return G(old()+ruler()+oldNote()+interrupted()+rightPart()+pin(resume,"Resume",'green'),{x:0,xd:.6})+
@@ -139,9 +139,9 @@ scene({
 scene({
   cont: true, id: "budget", act: 2, title: "The break-even loss is 15 minutes",
   steps: [
-    "How much time can the faster loop afford to lose? Divide the original 5.4 million tokens by 120 thousand per minute.",
-    "It needs 45 useful minutes to tie. That leaves 15 minutes for all losses combined.",
-    "In the failed run we lost 20. Recover 5 minutes to tie, and more than that to pull ahead."
+    "So how much time can the faster loop afford to lose? Divide the original 5.4 million tokens by its 120 thousand a minute.",
+    "It needs 45 minutes of kept training to tie, which leaves 15 minutes for every loss put together.",
+    "The failed run lost 20, so getting 5 of those minutes back would only make it tie, and it needs more than that to pull ahead."
   ],
   svg() {
     return G(tokens(0,baseline),{x:0,xd:.65,m:0,my:-35})+G(tokens(1,actual),{x:0,xd:.4})+
@@ -150,15 +150,15 @@ scene({
       interval(1,tie,hour,"Loss budget · "+mins(budget),'orange',{s:1,d:.63,fx:'grow-x'})+
       G(lineAt(tie),{s:1,d:.53})+L(sx(kept),319,sx(kept),415,{s:2,col:'red',sw:4})+
       AR(sx(kept),302,sx(tie)-4,302,{s:2,sw:4,col:'green',d:.38})+
-      mid(600,527,"Time to recover · "+mins(deficit),{s:2,d:.65,size:29,col:'green-ink'});
+      mid(600,527,"Time to win back · "+mins(deficit),{s:2,d:.65,size:29,col:'green-ink'});
   }
 });
 
 scene({
   cont: true, id: "quality", act: 2, title: "Count time to the same quality target",
   steps: [
-    "That time budget assumes each retained token buys the same progress. Check the assumption on the same held-out examples, with the same scoring rule.",
-    "If the quality curves differ, compare elapsed time to the same score. Include restarts and repeated work in the clock."
+    "But that budget assumes every kept token is worth the same progress in both loops. If you aren't sure, score both on the same held-out examples with the same rule.",
+    "And if their quality curves differ, compare how long each takes to reach the same score, with restarts and repeated work left on the clock."
   ],
   svg() {
     return G(ruler()+tag(1)+interval(1,0,tie,mins(tie),'green')+interval(1,tie,hour,"Loss budget · "+mins(budget),'orange')+lineAt(tie),{x:0,xd:.42,m:0,my:-45})+
@@ -169,10 +169,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "Recover lost time before buying more step speed",
+  id: "answer", act: 3, title: "Lost time can cancel out faster steps",
   steps: [
-    "Over this hour, the faster loop could lose 15 minutes and still tie. The failure cost it 20.",
-    "Time both runs to the same quality target to be sure. Faster steps finish the job later whenever interruptions erase more progress than the speedup adds."
+    "Over this hour, the faster loop could have lost 15 minutes and still tied, but the failure cost it 20.",
+    "So faster steps finish the job later whenever failures erase more progress than the speedup adds. To be sure which loop wins, time both to the same quality target."
   ],
   svg() {
     return target()+G(tokens(0,baseline)+tokens(1,actual),{s:0,fx:'grow-x'})+

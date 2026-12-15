@@ -45,14 +45,14 @@ scene({
   steps: ["What do batching and scheduling each optimize in LLM serving?"],
   svg() {
 return T(78,209,["What do batching and scheduling", "each optimize in LLM serving?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Serving  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,387,"Infra 201 · serving  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
-  id: "traffic", act: 0, title: "Batching shares a forward pass",
-  steps: ["Batching and scheduling settle that together. Batching groups work into one forward pass, to share its overhead and keep the GPU busy. Scheduling picks who runs in each pass, and how much work each gets.", "Two requests are enough to show the trade. A arrives at zero with two prompt tokens; B arrives four milliseconds later with six, while A is still writing. Each wants three output tokens.", "Use a simple timing model. Each round costs two milliseconds plus one per input token processed. A finishes prefill and emits its first token at four milliseconds."],
+  id: "traffic", act: 0, title: "Batching shares a pass, scheduling divides it",
+  steps: ["Batching and scheduling settle that between them. Batching puts work from several requests into one forward pass, so they share its overhead and the GPU stays busy. Scheduling decides who runs in each pass, and how much of their work goes in.", "Two requests are enough to show the trade-off. A arrives at time zero with two prompt tokens, and B arrives four milliseconds later with six, while A is still writing its answer. Each of them wants three output tokens.", "To keep the timing simple, say each round takes two milliseconds, plus one for every token it processes. A runs its prefill in the first round, so its first token comes out at four milliseconds."],
   svg() {
 return G(tile(364,260,440,74,"Batching  ·  shared work",'blue',28)+tile(862,260,480,74,"Scheduling  ·  who and how much",'orange',27),{s:0,fx:'rise',m:1,my:-160})+
  many(2,i=>reveal(1,tag(i,110,218+i*121)+mid(225,227+i*121,requests[i].t+' ms',26,'ink2')+
@@ -62,8 +62,8 @@ return G(tile(364,260,440,74,"Batching  ·  shared work",'blue',28)+tile(862,260
   }
 });
 scene({
-  cont: true, id: "budget", act: 1, title: "Reserve a slot for the ongoing decode",
-  steps: ["Batching shares a forward pass. The scheduler sets a budget of four tokens per round. A needs one for decode, leaving three for B.", "Chunked prefill splits the six prompt tokens of B into two groups of three. A keeps generating during both rounds.", "With continuous batching, B joins while A runs, then A leaves as soon as it finishes. B uses the next two rounds alone."],
+  cont: true, id: "budget", act: 1, title: "Each round saves a slot for A",
+  steps: ["Say the scheduler allows four tokens per round. A needs one of them to decode its next token, which leaves three for B's prompt.", "So B's six prompt tokens are split into two chunks of three, which is called chunked prefill, and A keeps generating in both rounds.", "B joined while A was still running, and A leaves the batch as soon as it finishes. That's continuous batching, and it gives B the next two rounds to itself."],
   svg() {
 return space(sm,0,0)+space(sm,1,0)+space(sm,2,1)+space(sm,3,2)+space(sm,4,2)+
  reveal(0,mid(786,96,"4 slots",24,'ink2'))+
@@ -72,8 +72,8 @@ return space(sm,0,0)+space(sm,1,0)+space(sm,2,1)+space(sm,3,2)+space(sm,4,2)+
   }
 });
 scene({
-  cont: true, id: "gaps", act: 2, title: "The first wait and the following gaps",
-  steps: ["A emits at 4, 10 and 16 milliseconds. Its first token took four milliseconds. Both inter-token gaps are six.", "B emits at 16, 19 and 22. Subtract its arrival at four. Its time to first token is twelve milliseconds, including any waiting."],
+  cont: true, id: "gaps", act: 2, title: "Each reply has a first wait, then gaps",
+  steps: ["A's tokens come out at 4, 10 and 16 milliseconds. So its first token took four milliseconds, and the two gaps after it are six each.", "B's come out at 16, 19 and 22. Since B arrived at four, its time to first token is twelve milliseconds, and that includes the time it spent waiting."],
   svg() {
 return clock(sm,0,162,0)+clock(sm,1,387,1)+reveal(0,mid(606,263,'ITL = 6, 6     ·     TPOT = '+sm.avg[0]+' ms',28,'blue-ink'))+
  reveal(1,mid(600,506,'TTFT = '+sm.times[1][0]+' − '+requests[1].t+' = '+sm.wait[1]+' ms',28,'orange-ink'));
@@ -81,15 +81,15 @@ return clock(sm,0,162,0)+clock(sm,1,387,1)+reveal(0,mid(606,263,'ITL = 6, 6     
 });
 scene({
   cont: true, id: "trade", act: 2, title: "A bigger budget can lengthen one gap",
-  steps: ["Raise the budget to seven. A shares a round with all six prompt tokens of B. B now waits nine milliseconds for its first token.", "A now emits at 4, 13 and 17. The individual gaps are nine and four. Their average, the time per output token after the first, is six and a half."],
+  steps: ["Now raise the budget to seven tokens. A's next token shares a round with all six of B's prompt tokens, so B waits only nine milliseconds for its first token.", "But that long round holds A up. Its tokens now come out at 4, 13 and 17, with gaps of nine and four, and their average, the time per output token, is six and a half."],
   svg() {
 return reveal(0,mid(600,72,"Budget"+'   '+sm.b+'  →  '+lg.b,29,'ink2'))+
  clock(lg,1,201,0)+clock(lg,0,393,1)+reveal(1,mid(604,516,'TPOT = (9 + 4) ÷ 2 = '+lg.avg[0]+' ms',32,'blue-ink'),.47);
   }
 });
 scene({
-  cont: true, id: "score", act: 2, title: "Count requests passing both targets",
-  steps: ["Require a first token within twelve milliseconds and a mean gap at most six. Both requests pass at budget four. At seven, A fails the second target.", "Six output tokens in twenty milliseconds give three hundred tokens per second. Two completions give a hundred requests per second. Only one passes, so goodput is fifty per second.", "The smaller batch budget delivered about ninety-one qualifying requests per second. Choose the scheduling policy against the latency targets at the same traffic load."],
+  cont: true, id: "score", act: 2, title: "Count the requests that pass both targets",
+  steps: ["Say the targets are a first token within twelve milliseconds and an average gap of at most six. With a budget of four, both requests pass, but with seven, A misses the second target.", "On raw numbers, the bigger budget looks better. It finishes six output tokens in twenty milliseconds, which is three hundred tokens a second, or a hundred requests a second. But only one of the two requests passes, so its goodput is fifty a second.", "The smaller budget delivered about ninety-one passing requests a second. So when you compare scheduling policies, replay the same traffic and count the requests that meet both latency targets."],
   svg() {
 const row=(m,y)=>mid(141,y+10,m.b,30)+many(2,i=>tile(377+264*i,y,238,82,m.wait[i]+'  /  '+m.avg[i],m.avg[i]>6?'red':'green',30))+
  mid(959,y+9,m.pass+' ÷ '+m.t+' ms',28,'ink2');

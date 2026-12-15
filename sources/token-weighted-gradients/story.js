@@ -10,7 +10,7 @@ function startFrame() {
   const btn=B(80,465,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
     '<path d="M104 482v24l20-12z" class="c-paper"/>';
   return T(78,192,["Do two local averages", "give the right gradient?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
-    T(82,411,"Infra 201 · Training systems",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
+    T(82,411,"Infra 201 · model training",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
     G(btn,{s:0,d:.52,act:"play",c:"cta"});
 }
 
@@ -133,7 +133,7 @@ function answerFrame() {
 scene({
   id: "start", act: 0, title: "Do two local averages give the right gradient?",
   steps: [
-    "If we average the mean gradients from two GPUs, do we get the gradient of the whole batch?"
+    "Each GPU averages the gradient over its own tokens. If you then average those two means, do you get the gradient of the whole batch?"
   ],
   svg() { return startFrame(); }
 });
@@ -141,17 +141,17 @@ scene({
 scene({
   id: "tokens", act: 0, title: "One gradient component, six tokens",
   steps: [
-    "The right result is the mean over every valid token in the batch, each counting equally. Six tokens are enough to test it.",
-    "Follow just one component of the gradient. The six contributions are 9, 5, 4, 3, 2 and 1."
+    "The gradient you want is a mean over every valid token in the batch, with each token counting the same. To check that by hand, six tokens are enough.",
+    "Follow a single component of the gradient, one number. The six tokens contribute 9, 5, 4, 3, 2 and 1 to it."
   ],
   svg() { return tokensFrame(); }
 });
 
 scene({
-  cont: true, id: "target", act: 0, title: "The full batch gives 4",
+  cont: true, id: "target", act: 0, title: "The whole batch averages to 4",
   steps: [
-    "Add the six contributions and the sum is 24.",
-    "Divide by 6 to get 4. Keep this value in view as we split the work."
+    "Added up, the six contributions come to 24.",
+    "Divided by 6, that gives a batch mean of 4, the number any split of the work has to get back."
   ],
   svg() { return targetFrame(); }
 });
@@ -159,19 +159,19 @@ scene({
 scene({
   cont: true, id: "even", act: 0, title: "Equal counts give the right answer",
   steps: [
-    "Can we recover that 4 on two GPUs? Give each one three tokens.",
-    "The first three average 6. The last three average 2.",
-    "Average those two results and we get 4, just as we hoped."
+    "Can two GPUs get that 4 back? Start by giving each of them three tokens.",
+    "GPU A's three tokens average 6, and GPU B's average 2.",
+    "Average those two means and you get 4, the batch mean, so this split works."
   ],
   svg() { return evenFrame(); }
 });
 
 scene({
-  cont: true, id: "shift", act: 1, title: "Move only the boundary",
+  cont: true, id: "shift", act: 1, title: "Moving the boundary changes the answer",
   steps: [
-    "Slide the split past two tokens. Keep every contribution fixed.",
-    "One GPU is left with just the 9. The five tokens on the other GPU average 3.",
-    "Averaging the two means now gives 6. What changed?"
+    "Now move the boundary two tokens to the left, and leave every contribution as it was.",
+    "GPU A is left holding only the 9, while GPU B's five tokens average 3.",
+    "Averaging the two means now gives 6, even though no token changed. So what did?"
   ],
   svg() { return shiftFrame(); }
 });
@@ -179,38 +179,38 @@ scene({
 scene({
   cont: true, id: "weights", act: 1, title: "Half the weight goes to one token",
   steps: [
-    "That 6 gives each GPU half the vote, so the lone token gets a half all to itself.",
-    "On the right, five tokens share the other half. Each gets just one tenth.",
-    "The target was one sixth for every token, regardless of where it landed."
+    "That 6 comes from giving each GPU half the weight, so the lone token on A gets a whole half to itself.",
+    "The five tokens on B share the other half, which leaves each of them only one tenth.",
+    "But the batch mean gives every token one sixth, no matter which GPU it landed on."
   ],
   svg() { return weightsFrame(); }
 });
 
 scene({
-  cont: true, id: "combine", act: 2, title: "Reduce the sums and counts separately",
+  cont: true, id: "combine", act: 2, title: "Add the sums and counts, then divide once",
   steps: [
-    "To give each token that same share, add up the contributions on each GPU. The sums are 9 and 15.",
-    "Keep their counts too. One plus five gives six valid tokens.",
-    "Now divide once. The total of 24 divided by 6 takes us back to 4."
+    "To give every token that same share, each GPU adds up its contributions instead of averaging them. That gives sums of 9 and 15.",
+    "Each GPU also counts its valid tokens, one and five, which makes six in all.",
+    "Then divide, once, at the end. The total of 24 over 6 brings us back to 4."
   ],
   svg() { return combineFrame(); }
 });
 
 scene({
-  cont: true, id: "empty", act: 2, title: "An empty GPU can still participate",
+  cont: true, id: "empty", act: 2, title: "An empty GPU can still take part",
   steps: [
-    "The same rule works if all six valid tokens move to the right.",
-    "The empty GPU contributes zero to the sum and zero to the count. It never has to divide by zero.",
-    "If neither GPU has valid tokens, there is no mean. Handle the empty batch separately."
+    "The same rule holds up when one GPU ends up with no valid tokens, say when all six move over to B.",
+    "GPU A sends zero for its sum and zero for its count, so it never has to work out zero divided by zero.",
+    "But if no GPU has a valid token, the batch has no mean at all, and your code has to handle that case on its own."
   ],
   svg() { return emptyFrame(); }
 });
 
 scene({
-  id: "answer", act: 2, title: "Weight each mean by its valid token count",
+  id: "answer", act: 2, title: "Dividing once gives the batch mean for any split",
   steps: [
-    "A plain average of local means can give the wrong gradient when the counts differ.",
-    "For equal weight per token, add the local sums and divide by the global count. Both splits now give 4."
+    "So a plain average of the local means can give the wrong gradient whenever the GPUs hold different numbers of tokens.",
+    "If every token should count the same, add up the local sums and divide by the total count, and both splits give 4."
   ],
   svg() { return answerFrame(); }
 });

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NVFP4 的全局缩放与 batch 不变性</title>
-<meta name="description" content="激活的 FP32 全局缩放如果按整个 batch 现算，同一个请求放进不同的 batch，量化出的 bit 就会不同。">
+<title>Can the batch change how NVFP4 quantizes a request? · Infra 201</title>
+<meta name="description" content="If an activation's FP32 tensor scale is computed from the whole batch, the same request quantizes to different bits in different batches.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
 <link rel="stylesheet" href="../../assets/infra201.css">
 <style>
@@ -20,11 +20,11 @@
 <body>
 <main class="ep">
 <a class="back" href="../../">← Infra 201</a>
-<h1>NVFP4 的全局缩放为什么会破坏 batch 不变性</h1>
-<p class="lede">只需要知道浮点数是“尾数 × 2 的指数”。动画从 4 bit 的格点讲起，一层层加上块缩放、FP8 缩放和全局缩放，最后用一组具体的数说明：同一个请求，只因为 batch 里的邻居不同，量化出的 bit 就不同。</p>
+<h1>Can the batch change how NVFP4 quantizes a request?</h1>
+<p class="lede">Can the other requests in a batch change the bits NVFP4 stores for yours? These nine frames build NVFP4 up from its four-bit grid, adding a block scale, an FP8 scale and a tensor scale in turn. Then they follow one set of numbers to show a request stored differently only because its neighbours changed. All you need to know is that a float is a mantissa times a power of two. The frames advance on their own, and the buttons under them pause the animation or step through it one frame at a time.</p>
 
 <div class="widget">
-<h2 class="sr-only">A nine-frame animation explaining NVFP4 quantization from the 4-bit grid up through block and per-tensor scales, and showing how a per-tensor activation scale computed from the whole batch changes the bits of one request depending on its batch neighbors.</h2>
+<h2 class="sr-only">A nine-frame animation that builds NVFP4 quantization up from the four-bit grid through the block and tensor scales, then shows how an activation's tensor scale, computed from the whole batch, changes the bits of one request depending on its neighbours in the batch.</h2>
 <div id="nq" style="padding:0.25rem 0">
 <div style="font-size:15px;font-weight:500;margin-bottom:4px" id="ttl"></div>
 <div id="stage" style="min-height:250px"></div>
@@ -39,23 +39,23 @@
 </div>
 
 <section class="notes">
-<h2>格式固定的是解码，不是编码</h2>
-<p>NVFP4 的存储格式是固定的：每个元素 4 bit（E2M1），每 16 个元素一个 E4M3 缩放，每个张量一个 FP32 缩放，读回来怎么算完全确定。但规范只固定了“这些 bit 代表哪个数”，没有完全固定“一个 bf16 数该变成哪些 bit”。缩放怎么选、元素怎么舍入、全局缩放从哪里来，都可以有不同的合法选择。</p>
+<h2>The format fixes decoding and leaves encoding open</h2>
+<p>How NVFP4 is stored is fixed. Every value takes four bits as E2M1, every 16 values share an E4M3 scale and every tensor has one FP32 scale, so turning the bits back into a number is fully determined. What the format doesn't fully fix is which bits a given bf16 number should become. How the scales are chosen, how each value is rounded and where the tensor scale comes from all leave room for different choices that are equally valid.</p>
 
-<h2>全局缩放依赖整个 batch</h2>
-<p>第二级的 FP32 缩放 g 常按整个张量的 amax 来定，例如 g = amax / (6 × 448)，让最大的块缩放正好用到 E4M3 的上限 448。对权重，张量是固定的，g 也是固定的。对激活，如果 g 在每次前向时按当前张量现算，而当前张量包含 batch 里所有请求的 token，那么一个请求的量化结果就取决于和它同在一个 batch 的其他请求。</p>
-<p>动画里的数是在页面里实时算出来的：请求 A 某个块的理想缩放是 5/6。A 单独跑时，s/g 正好是 448，E4M3 能精确存下。A 和一个含 300 的请求 B 一起跑时，g 变大，s/g 变成 7.467，被 E4M3 舍入到 7.5，A 的实际缩放从 0.8333 变成 0.8371。A 的元素 2.0875 除以这个缩放后，从 2 和 3 的中点 2.5 的一边跑到了另一边：编号从 3 变成 2，读回值从 2.5 变成 1.674。</p>
+<h2>The tensor scale can depend on the whole batch</h2>
+<p>The FP32 scale g is often set from the whole tensor's amax, for example g = amax / (6 × 448), so that the largest block scale lands on 448, the top of E4M3. For a weight the tensor never changes, so neither does g. But if an activation's g is recomputed on every forward pass from the current tensor, and that tensor holds the tokens of every request in the batch, then how one request is quantized depends on whatever else shares its batch.</p>
+<p>The numbers in the frames are computed live on this page. One block of request A has an ideal scale of 5/6. When A runs alone, its s/g is exactly 448, which E4M3 stores exactly. When A runs next to a request B that holds a 300, g grows and s/g becomes 7.467, which E4M3 rounds to 7.5, so A's real scale moves from 0.8333 to 0.8371. Divided by that scale, A's value 2.0875 crosses 2.5, the midpoint between 2 and 3. Its grid point changes from 3 to 2, and it reads back as 1.674 instead of 2.5.</p>
 
-<blockquote>只要激活的全局缩放跟着 batch 走，量化就不是 batch 不变的：同一个请求，邻居不同，bit 就不同。</blockquote>
+<blockquote>As long as an activation's tensor scale follows the batch, quantization isn't batch-invariant, and the same request gets different bits next to different neighbours.</blockquote>
 
-<h2>怎么避免</h2>
+<h2>How to avoid it</h2>
 <ul>
-<li>激活的 g 用离线校准得到的固定值。</li>
-<li>或者按行（每个 token）算 g，只看自己这一行。</li>
-<li>权重的 g 本来就是常数，不受影响。MXFP4 没有这一层全局缩放，块缩放只看本行自己的 32 个值，这一处天然没有问题。</li>
+<li>Give activations a fixed g, calibrated offline.</li>
+<li>Or compute g for each row, one token at a time, from that row alone.</li>
+<li>A weight's g is a constant already, so weights aren't affected. MXFP4 has no tensor-level scale, and its block scale looks only at 32 values of the row itself, so this problem can't arise there.</li>
 </ul>
-<p>g = amax / (6 × 448) 是常见的取法。具体某个推理或训练框架里，激活的 g 是在线按 batch 计算，还是用校准好的常数，要看那个框架的实现。</p>
-<p><a href="../mxfp4-vs-nvfp4/">← 上一集：MXFP4 与 NVFP4，同样 4 bit，精度差在哪</a></p>
+<p>g = amax / (6 × 448) is a common choice. Whether a particular inference or training framework computes an activation's g online from the batch or uses a calibrated constant depends on how that framework is implemented.</p>
+<p><a href="../mxfp4-vs-nvfp4/">← Same four bits: why is NVFP4 more precise than MXFP4?</a></p>
 </section>
 </main>
 <script>
@@ -74,27 +74,27 @@ const T=300,g2=T/2688,r2=sI/g2,b2=e4m3(r2),s2=b2*g2,c2=q2(v/s2),d2=c2*s2;
 let timers=[];const later=(f,ms)=>timers.push(setTimeout(f,ms));const $=id=>document.getElementById(id);
 const line=(y,lo,hi,ticks,lab)=>{const px=x=>60+(x-lo)/(hi-lo)*560;let b=`<line x1="60" y1="${y}" x2="620" y2="${y}" stroke="var(--b)"/>`;ticks.forEach(t=>b+=`<line x1="${px(t)}" y1="${y-5}" x2="${px(t)}" y2="${y+5}" stroke="var(--b)"/>`+tx(px(t),y+18,lab?lab(t):t,'ts'));return b};
 const F=[
-{t:'起点：4 bit 只能表示 8 个大小',s:'E2M1 就是一个极小的浮点数：1 位符号、2 位指数、1 位尾数。和 fp32 同样是“1.尾数 × 2^指数”，只是尾数只剩 1 位，所以每个指数段里只有 2 个值。全部正值只有 0、0.5、1、1.5、2、3、4、6 这 8 个，而且越往大越稀：4 和 6 之间什么都没有。',
-d:()=>{let b=box(170,20,60,40,'c-gray','符号')+box(236,20,120,40,'c-purple','指数 ×2')+box(362,20,60,40,'c-teal','尾数 ×1')+tx(470,40,'= 4 bit','th','start');const px=x=>60+x/6*560;b+=line(150,0,6,[]);G.forEach((g,k)=>b+=fb(.4+k*.2,`<circle cx="${px(g)}" cy="150" r="7" fill="${PUR}"/>`+tx(px(g),176,g,'th')));b+=fb(2.4,tx(px(5),120,'4 到 6 之间是空的','ts'));return S(200,b)}},
-{t:'真实数据范围大得多：先除以一个缩放 s',s:'一层的激活可能全在 0.01 附近，也可能有几百的值。直接塞进 0…6 的格子，要么全变 0，要么全被截断。所以把一组数先除以缩放 s，让这组里绝对值最大的那个（amax）正好落在 6 上：s = amax / 6。存的是“格点编号”和 s，读回时乘回 s。',
-d:()=>{const vals=[.4,1.1,1.9,2.4,3.3,4.2,5];const px=x=>60+x/8*560;let b=line(70,0,8,[0,2,4,6,8])+tx(40,70,'原值','ts','start');vals.forEach((x,k)=>b+=`<circle cx="${px(x)}" cy="70" r="6" fill="${AMB}"/>`);b+=tx(px(5),46,'amax = 5','ts');b+=line(170,0,8,[0,2,4,6,8])+tx(40,170,'÷ s','ts','start');vals.forEach((x,k)=>b+=`<circle class="mv" id="vv${k}" cx="${px(x)}" cy="170" r="6" fill="${AMB}"/>`);G.forEach(g=>b+=`<circle cx="${px(g)}" cy="170" r="3" fill="${PUR}"/>`);b+=fb(1.2,tx(px(6),146,'s = 5/6，amax 正好落在 6','ts'));return S(200,b)},
+{t:'Four bits hold only eight magnitudes',s:'E2M1 is a tiny floating-point number with one sign bit, two exponent bits and one mantissa bit. Like FP32, it stores 1.mantissa × 2^exponent, but with a single mantissa bit there are only two values for each exponent. So the positive values are 0, 0.5, 1, 1.5, 2, 3, 4 and 6, and they thin out as they grow, with nothing at all between 4 and 6.',
+d:()=>{let b=box(130,20,60,40,'c-gray','sign')+box(196,20,130,40,'c-purple','exponent ×2')+box(332,20,110,40,'c-teal','mantissa ×1')+tx(456,40,'= 4 bits','th','start');const px=x=>60+x/6*560;b+=line(150,0,6,[]);G.forEach((g,k)=>b+=fb(.4+k*.2,`<circle cx="${px(g)}" cy="150" r="7" fill="${PUR}"/>`+tx(px(g),176,g,'th')));b+=fb(2.4,tx(px(5),120,'nothing between 4 and 6','ts'));return S(200,b)}},
+{t:'Real values span far more, so divide by a scale s',s:'One layer’s activations may all sit near 0.01, while another’s reach into the hundreds. Pushed straight onto a grid from 0 to 6, they would all round to 0 or all be clipped. So a group of values is first divided by a scale s, chosen so that the largest magnitude in the group, its amax, lands exactly on 6, which makes s = amax / 6. What’s stored is each value’s grid point and s, and reading a value back multiplies by s again.',
+d:()=>{const vals=[.4,1.1,1.9,2.4,3.3,4.2,5];const px=x=>60+x/8*560;let b=line(70,0,8,[0,2,4,6,8])+tx(10,70,'values','ts','start');vals.forEach((x,k)=>b+=`<circle cx="${px(x)}" cy="70" r="6" fill="${AMB}"/>`);b+=tx(px(5),46,'amax = 5','ts');b+=line(170,0,8,[0,2,4,6,8])+tx(40,170,'÷ s','ts','start');vals.forEach((x,k)=>b+=`<circle class="mv" id="vv${k}" cx="${px(x)}" cy="170" r="6" fill="${AMB}"/>`);G.forEach(g=>b+=`<circle cx="${px(g)}" cy="170" r="3" fill="${PUR}"/>`);b+=fb(1.2,tx(px(6),146,'s = 5/6 puts amax on 6','ts'));return S(200,b)},
 after:()=>later(()=>{const vals=[.4,1.1,1.9,2.4,3.3,4.2,5];vals.forEach((x,k)=>{const e=$('vv'+k);if(e)e.style.transform=`translateX(${(x/(5/6)-x)/8*560}px)`})},900)},
-{t:'NVFP4：每 16 个值共用一个 s',s:'一整行用一个 s 太粗：一个大值会让整行的小值都变成 0。所以每 16 个相邻值（沿矩阵乘的 K 维）各有自己的 s。每个元素读回来 = 格点值 × 本块的 s。',
-d:()=>{let b='';for(let k=0;k<32;k++){const blk=k<16;b+=fb(k*.03,`<rect x="${40+k*18.5}" y="60" width="15" height="40" rx="2" fill="${blk?PUR:TEAL}" opacity=".75"/>`)}b+=fb(1,box(40,130,290,44,'c-purple','块 1：自己的 s₁'))+fb(1.2,box(350,130,290,44,'c-teal','块 2：自己的 s₂'))+tx(340,40,'一行的 32 个激活','ts');return S(200,b)}},
-{t:'s 本身也要省空间：存成 FP8 E4M3，也会被舍入',s:'s 存成 8 bit 的 E4M3：4 位指数、3 位尾数。3 位尾数意味着在每个 2 的幂区间里只有 8 个格点，例如 4 到 8 之间只能取 4, 4.5, 5, …, 7.5。所以 s 也被舍入到最近的格点。它最大只能到 448，最小也就 2⁻⁹ 左右，范围有限。',
-d:()=>{let b=box(150,16,60,36,'c-gray','符号')+box(216,16,160,36,'c-purple','指数 ×4')+box(382,16,120,36,'c-teal','尾数 ×3');const lo=4,hi=8,px=x=>60+(x-lo)/(hi-lo)*560;b+=line(140,4,8,[4,5,6,7,8]);for(let x=4;x<8.01;x+=.5)b+=fb(.5+(x-4)*.3,`<circle cx="${px(x)}" cy="140" r="6" fill="${PUR}"/>`);b+=fb(3,tx(340,196,'4 到 8 之间只有 8 个可选值，间隔 0.5','th'));return S(216,b)}},
-{t:'第二级：整个张量再乘一个 FP32 全局缩放 g',s:'不同张量的 s 可能是 1e-6，也可能是 1e4，E4M3 装不下。NVFP4 的做法是再加一层：整个张量一个 FP32 的 g，块里只存 s / g。读回的值 = 格点值 × E4M3(s/g) × g。常见取法是 g = 张量 amax / (6 × 448)，让最大的那个块正好用到 E4M3 的上限 448。',
-d:()=>{let b=fb(0,box(40,50,170,56,'c-amber','格点值','E2M1，4 bit'))+tx(225,78,'×','th')+fb(.5,box(240,50,190,56,'c-purple','E4M3(s / g)','每 16 个一个'))+tx(445,78,'×','th')+fb(1,box(460,50,180,56,'c-teal','g','FP32，整个张量一个'));b+=fb(1.8,tx(340,150,'g = 张量 amax ÷ (6 × 448)','th'));b+=fb(2.4,tx(340,184,'权重：张量固定，g 固定。激活：每次前向现算','ts'));return S(206,b)}},
-{t:'关键：激活的“整个张量”就是整个 batch',s:'激活张量的形状是 [batch 里所有 token, hidden]。如果 g 在线按这个张量的 amax 计算，它取决于 batch 里所有请求，而不只是你自己这一行。请求 A 的值都不大（amax = 5）；请求 B 里有一个 300。',
-d:()=>{let b='';b+=box(60,40,560,40,'c-gray','请求 A 的 token：amax = 5');b+=fb(1,box(60,90,560,40,'c-coral','请求 B 的 token：有一个 300'));b+=fb(1.6,`<rect x="50" y="32" width="580" height="106" rx="10" fill="none" stroke="var(--t)" stroke-dasharray="5 4"/>`+tx(340,160,'同一个激活张量 → 只有一个 g','th'));b+=fb(2.2,tx(340,192,`单独跑：g = 5 / 2688 ≈ ${g1.toExponential(2)}　　一起跑：g = 300 / 2688 ≈ ${g2.toFixed(3)}`,'ts'));return S(212,b)}},
-{t:'同一个块，存进 E4M3 的 s/g 变了，舍入也变了',s:`A 某个块的理想缩放是 s = 5/6 ≈ ${sI.toFixed(4)}。单独跑时 s/g = ${r1.toFixed(0)}，正好是 E4M3 的格点，实际 s = ${s1.toFixed(4)}。和 B 一起跑时 s/g = ${r2.toFixed(3)}，被舍入到 ${b2}，实际 s = ${b2} × g = ${s2.toFixed(4)}。A 的数据一点没变，它的块缩放却变了。`,
-d:()=>{const lo=7,hi=8,px=x=>60+(x-lo)/(hi-lo)*560;let b=tx(340,24,'和 B 同 batch 时，E4M3 在 7 到 8 之间的格点','ts')+line(90,7,8,[7,7.5,8]);[7,7.5,8].forEach(x=>b+=`<circle cx="${px(x)}" cy="90" r="6" fill="${PUR}"/>`);b+=`<circle id="sd" class="mv" cx="${px(r2)}" cy="90" r="8" fill="${AMB}"/>`+`<text id="sdt" class="th" x="${px(r2)}" y="60" text-anchor="middle" dominant-baseline="central">s/g = ${r2.toFixed(3)}</text>`;b+=fb(2.4,box(60,150,260,50,'c-gray','单独跑',`实际 s = ${s1.toFixed(4)}`)+box(360,150,260,50,'c-amber','一起跑',`实际 s = ${s2.toFixed(4)}`));return S(216,b)},
-after:()=>later(()=>{const e=$('sd'),t=$('sdt');if(!e)return;const d=(b2-r2)*560;e.style.transform=`translateX(${d}px)`;t.textContent=`舍入到 ${b2}`;t.style.transition='transform 1.4s';t.style.transform=`translateX(${d}px)`},1000)},
-{t:'于是同一个元素落到了中点的另一边',s:`A 的一个元素 x = ${v}。单独跑：x / s = ${(v/s1).toFixed(3)}，略大于 2 和 3 的中点 2.5，舍入到 3，读回 ${d1.toFixed(3)}。一起跑：x / s = ${(v/s2).toFixed(3)}，略小于 2.5，舍入到 2，读回 ${d2.toFixed(3)}。存下的 4 bit 不同了。即使编号相同的元素，读回值也会变，因为乘的 s 不同。`,
-d:()=>{const lo=2.45,hi=2.55,px=x=>60+(x-lo)/(hi-lo)*560;let b=line(110,2.45,2.55,[2.45,2.5,2.55],t=>t.toFixed(2));b+=`<line x1="${px(2.5)}" y1="70" x2="${px(2.5)}" y2="150" stroke="${RED}" stroke-dasharray="4 4"/>`+tx(px(2.5),60,'中点 2.5','ts');b+=tx(90,170,'← 舍入到 2','th','start')+tx(590,170,'舍入到 3 →','th','end');b+=`<circle cx="${px(v/s1)}" cy="110" r="8" fill="${GRY}"/>`+tx(px(v/s1),136,'单独','ts');b+=`<circle id="ed" class="mv" cx="${px(v/s1)}" cy="110" r="8" fill="${AMB}"/>`;b+=fb(3,tx(340,206,`单独：编号 3 → 读回 ${d1.toFixed(3)}　　一起：编号 2 → 读回 ${d2.toFixed(3)}`,'th'));return S(222,b)},
+{t:'NVFP4 gives every 16 values their own s',s:'One s for a whole row is too coarse, because a single large value would round every small value in the row to 0. So every 16 neighbouring values, along the K dimension of the matrix multiply, get an s of their own, and each value reads back as its grid point times its block’s s.',
+d:()=>{let b='';for(let k=0;k<32;k++){const blk=k<16;b+=fb(k*.03,`<rect x="${40+k*18.5}" y="60" width="15" height="40" rx="2" fill="${blk?PUR:TEAL}" opacity=".75"/>`)}b+=fb(1,box(40,130,290,44,'c-purple','block 1, its own s₁'))+fb(1.2,box(350,130,290,44,'c-teal','block 2, its own s₂'))+tx(340,40,'one row of 32 activations','ts');return S(200,b)}},
+{t:'s is stored in FP8 E4M3, so it gets rounded too',s:'To save space, s itself is stored in eight bits as E4M3, with four exponent bits and three mantissa bits. Three mantissa bits leave only eight points between one power of two and the next, so between 4 and 8, s can only be 4, 4.5, 5 and so on up to 7.5, and it rounds to the nearest of them. Its range is limited too, from about 2⁻⁹ up to 448.',
+d:()=>{let b=box(150,16,60,36,'c-gray','sign')+box(216,16,160,36,'c-purple','exponent ×4')+box(382,16,120,36,'c-teal','mantissa ×3');const lo=4,hi=8,px=x=>60+(x-lo)/(hi-lo)*560;b+=line(140,4,8,[4,5,6,7,8]);for(let x=4;x<8.01;x+=.5)b+=fb(.5+(x-4)*.3,`<circle cx="${px(x)}" cy="140" r="6" fill="${PUR}"/>`);b+=fb(3,tx(340,196,'only 8 choices between 4 and 8, 0.5 apart','th'));return S(216,b)}},
+{t:'A second level, one FP32 scale g for the whole tensor',s:'Across tensors, s can be anything from 10⁻⁶ to 10⁴, more than E4M3 can hold. So NVFP4 adds another level, one FP32 scale g for the whole tensor, and each block stores only s / g. A value then reads back as its grid point × E4M3(s / g) × g. A common choice is g = the tensor’s amax / (6 × 448), which puts the largest block scale on 448, the top of E4M3.',
+d:()=>{let b=fb(0,box(40,50,170,56,'c-amber','grid value','E2M1, 4 bits'))+tx(225,78,'×','th')+fb(.5,box(240,50,190,56,'c-purple','E4M3(s / g)','one per 16 values'))+tx(445,78,'×','th')+fb(1,box(460,50,180,56,'c-teal','g','FP32, one per tensor'));b+=fb(1.8,tx(340,150,'g = tensor amax ÷ (6 × 448)','th'));b+=fb(2.4,tx(340,184,'a weight’s g never changes, but an activation’s may be computed on every forward pass','ts'));return S(206,b)}},
+{t:'For activations, the whole tensor is the whole batch',s:'An activation tensor holds one row for every token in the batch. If g is computed online from this tensor’s amax, it depends on every request in the batch, and not only on your own rows. Here request A’s values are all small, with an amax of 5, while request B holds a 300.',
+d:()=>{let b='';b+=box(60,40,560,40,'c-gray','request A’s tokens, amax = 5');b+=fb(1,box(60,90,560,40,'c-coral','request B’s tokens, one of them 300'));b+=fb(1.6,`<rect x="50" y="32" width="580" height="106" rx="10" fill="none" stroke="var(--t)" stroke-dasharray="5 4"/>`+tx(340,160,'one activation tensor, so one g','th'));b+=fb(2.2,tx(340,192,`alone: g = 5 / 2688 ≈ ${g1.toExponential(2)} · with B: g = 300 / 2688 ≈ ${g2.toFixed(3)}`,'ts'));return S(212,b)}},
+{t:'The same block stores a different s/g, which rounds differently',s:`One block of A has an ideal scale of s = 5/6 ≈ ${sI.toFixed(4)}. When A runs alone, s/g = ${r1.toFixed(0)}, exactly a point of E4M3, so the stored s is ${s1.toFixed(4)}. When it runs with B, s/g = ${r2.toFixed(3)}, which rounds to ${b2}, so the stored s becomes ${b2} × g = ${s2.toFixed(4)}. Nothing in A’s data changed, yet its block scale did.`,
+d:()=>{const lo=7,hi=8,px=x=>60+(x-lo)/(hi-lo)*560;let b=tx(340,24,'the E4M3 points between 7 and 8, with B in the batch','ts')+line(90,7,8,[7,7.5,8]);[7,7.5,8].forEach(x=>b+=`<circle cx="${px(x)}" cy="90" r="6" fill="${PUR}"/>`);b+=`<circle id="sd" class="mv" cx="${px(r2)}" cy="90" r="8" fill="${AMB}"/>`+`<text id="sdt" class="th" x="${px(r2)}" y="60" text-anchor="middle" dominant-baseline="central">s/g = ${r2.toFixed(3)}</text>`;b+=fb(2.4,box(60,150,260,50,'c-gray','alone',`stored s = ${s1.toFixed(4)}`)+box(360,150,260,50,'c-amber','with B',`stored s = ${s2.toFixed(4)}`));return S(216,b)},
+after:()=>later(()=>{const e=$('sd'),t=$('sdt');if(!e)return;const d=(b2-r2)*560;e.style.transform=`translateX(${d}px)`;t.textContent=`rounds to ${b2}`;t.style.transition='transform 1.4s';t.style.transform=`translateX(${d}px)`},1000)},
+{t:'So the same value lands on the other side of a midpoint',s:`One of A’s values is x = ${v}. Alone, x / s = ${(v/s1).toFixed(3)}, just above 2.5, the midpoint between 2 and 3, so it rounds to 3 and reads back as ${d1.toFixed(3)}. With B, x / s = ${(v/s2).toFixed(3)}, just below 2.5, so it rounds to 2 and reads back as ${d2.toFixed(3)}. The four stored bits differ, and even values that keep their grid point read back differently, because they’re multiplied by a different s.`,
+d:()=>{const lo=2.45,hi=2.55,px=x=>60+(x-lo)/(hi-lo)*560;let b=line(110,2.45,2.55,[2.45,2.5,2.55],t=>t.toFixed(2));b+=`<line x1="${px(2.5)}" y1="70" x2="${px(2.5)}" y2="150" stroke="${RED}" stroke-dasharray="4 4"/>`+tx(px(2.5),60,'midpoint 2.5','ts');b+=tx(90,170,'← rounds to 2','th','start')+tx(590,170,'rounds to 3 →','th','end');b+=`<circle cx="${px(v/s1)}" cy="110" r="8" fill="${GRY}"/>`+tx(px(v/s1),136,'alone','ts');b+=`<circle id="ed" class="mv" cx="${px(v/s1)}" cy="110" r="8" fill="${AMB}"/>`;b+=fb(3,tx(340,206,`alone: grid point 3, reads back ${d1.toFixed(3)} · with B: grid point 2, reads back ${d2.toFixed(3)}`,'th'));return S(222,b)},
 after:()=>later(()=>{const e=$('ed');if(e)e.style.transform=`translateX(${(v/s2-v/s1)/0.1*560}px)`},900)},
-{t:'结论：只要 g 跟着 batch 走，就不是 batch 不变的',s:'同一个请求，只因为邻居不同，量化后的 bit 就不同，后面的 GEMM、logits 和 logprob 都跟着变。这破坏的是 batch 不变性。修法：激活的 g 用离线校准的固定值，或者按行（每个 token）算，而不是按整个 batch 算。权重的 g 本来就是固定的，没有这个问题。MXFP4 没有这一层全局缩放，块缩放只看本行自己的 32 个值，所以这一处天然没有问题。',
-d:()=>S(220,box(40,20,600,46,'c-red','g 按整个 batch 的 amax 在线计算 → 同一请求的 bit 随邻居变化')+fb(.8,box(40,90,190,56,'c-teal','离线校准','固定的激活 g'))+fb(1,box(245,90,190,56,'c-teal','按 token 计算','g 只看自己这一行'))+fb(1.2,box(450,90,190,56,'c-gray','MXFP4','没有全局缩放'))+fb(1.8,tx(340,180,'权重的 g 是常数：不受影响','ts')))}
+{t:'If g follows the batch, quantization isn’t batch-invariant',s:'The same request, next to different neighbours, is stored in different bits, and the GEMM, the logits and the logprobs after it change with them. That breaks batch invariance. To avoid it, give activations a fixed g calibrated offline, or compute g for each row, one token at a time, so it never looks at the rest of the batch. A weight’s g is a constant already, so weights aren’t affected. MXFP4 has no tensor-level scale, and its block scale looks only at 32 values of the row itself, so this problem can’t arise there.',
+d:()=>S(220,box(40,20,600,46,'c-red','g computed online from the batch → a request’s bits follow its neighbours')+fb(.8,box(40,90,190,56,'c-teal','calibrated offline','a fixed activation g'))+fb(1,box(245,90,190,56,'c-teal','computed per token','g sees only its own row'))+fb(1.2,box(450,90,190,56,'c-gray','MXFP4','no tensor scale'))+fb(1.8,tx(340,180,'a weight’s g is a constant, so weights are unaffected','ts')))}
 ];
 let fi=0,play=true,tm=null;const dots=$('dots');
 F.forEach((_,k)=>{const b=document.createElement('button');b.className='dot';b.textContent=k+1;b.setAttribute('aria-label','Frame '+(k+1));b.onclick=()=>{go(k);stop()};dots.appendChild(b)});

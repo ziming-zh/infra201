@@ -107,7 +107,7 @@ scene({
   ],
   svg() {
     return T(77,210,["Why can 20% less time per step", "mean a longer wait for quality?"],{f:'disp',size:59,w:760,lh:1.15,s:0,fx:'rise'})+
-      T(80,392,"Infra 201 · simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
+      T(80,392,"Infra 201 · evaluation and release  /  simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
       G(B(80,452,242,62,"Play the story",{k:'solid-blue',r:31,size:21,a:'start',pad:60})+
       '<path d="M105 470v25l20-12.5z" class="c-paper"/>',{s:0,d:.6,act:'play',c:'cta'});
   }
@@ -116,9 +116,9 @@ scene({
 scene({
   id: "speed", act: 0, title: "The new run saves time on every step",
   steps: [
-    "A fair comparison trains the same candidate twice, on the same hardware and with the same useful tokens per step. Keep both runs short, so every step and every check can be followed. The baseline takes 1 second per step.",
-    "The new number format brings that down to 0.8 seconds. Each step takes 20 percent less time.",
-    "Changing arithmetic can also change the updates. We need a way to compare what both runs learn."
+    "To compare the two formats fairly, train the same candidate twice, on the same hardware and with the same useful tokens in every step. Both runs are kept short here, so you can follow every step and every check. The baseline takes 1 second per step.",
+    "The new number format brings that down to 0.8 seconds, which is 20 percent less time for every step.",
+    "But different arithmetic can also change the updates, so the new run might need more of them. Before timing anything, decide how to compare what the two runs have learned."
   ],
   svg() {
     return mid(600,98,"Time for one training step",{size:32,s:0,fx:'rise'})+
@@ -131,8 +131,8 @@ scene({
 scene({
   cont: true, id: "rule", act: 0, title: "Decide what counts as reaching the target",
   steps: [
-    "For both runs, score the same held-out examples with the same evaluator. Set a target of 80 points.",
-    "Check every 10 steps. For now, stop at the first passing check. Assume the checks add no time."
+    "Both runs are scored on the same held-out examples by the same evaluator, and the target is 80 points.",
+    "The score is checked every 10 steps, and for now a run counts as finished at its first passing check. To keep the arithmetic simple, the checks themselves take no time."
   ],
   svg() {
     return bench(0,{x:1})+bench(1,{x:1})+target({s:0,fx:'rise'})+
@@ -143,11 +143,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "early", act: 0, title: "A short trial cannot measure time to target",
+  cont: true, id: "early", act: 0, title: "A short trial can't measure time to target",
   steps: [
-    "Follow those checks for the first 50 steps. Both scores climb together.",
-    "The new run finishes that trial in 40 seconds. The baseline takes 50 seconds.",
-    "Neither score has reached the target. We can compare step times, but we still lack a finish time for either run."
+    "Over the first 50 steps, the two scores climb together.",
+    "The new run gets through those steps in 40 seconds, while the baseline takes 50.",
+    "But neither score has reached the target yet. So this trial shows which steps are faster, and says nothing about which run finishes first."
   ],
   svg() {
     return board()+trace(0,0,early,checkEvery,{s:0})+trace(1,0,early,checkEvery,{s:0,d:.45})+
@@ -159,11 +159,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "later", act: 1, title: "The scores diverge later in training",
+  cont: true, id: "later", act: 1, title: "The scores pull apart later in training",
   steps: [
-    "Keep the same test and extend the runs. The baseline first reaches 80 points at step 100.",
-    "At that step the new run scores 74. It needs more updates.",
-    "It first passes at step 130. That is 30 extra steps."
+    "So keep the same test and let both runs go on. The baseline first reaches 80 points at step 100.",
+    "At that step the new run scores only 74, so it needs more updates.",
+    "It first passes at step 130, which is 30 steps more than the baseline needed."
   ],
   svg() {
     return board()+shortTrace()+
@@ -176,11 +176,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "clock", act: 1, title: "Count the steps each run actually needs",
+  cont: true, id: "clock", act: 1, title: "Turn each run's steps into seconds",
   steps: [
-    "Turn the baseline steps into time. At 1 second each, 100 steps take 100 seconds.",
-    "The new run takes 0.8 seconds per step. Multiply by 130 steps to get 104 seconds.",
-    "The shorter steps still leave the new model 4 seconds behind at the same target."
+    "Now turn steps into time. At 1 second each, the baseline's 100 steps take 100 seconds.",
+    "The new run's steps take 0.8 seconds each, and 130 of them add up to 104 seconds.",
+    "So even with shorter steps, the new run reaches the same target 4 seconds later."
   ],
   svg() {
     return target()+clockRow(0,{s:0,d:.2})+clockRow(1,{s:1,d:.2})+
@@ -189,11 +189,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "budget", act: 1, title: "The time budget leaves room for only so many extra steps",
+  cont: true, id: "budget", act: 1, title: "The saved time covers 25 extra steps",
   steps: [
-    "Take the original budget of 100 seconds. Divide by the new step time of 0.8 seconds.",
-    "That buys 125 steps. The new run would break even if we could verify a pass right there.",
-    "Our checks fall on steps 120 and 130. The first fails and the second passes. We cannot see the exact crossing in between."
+    "How many steps could the new run afford? Divide the baseline's 100 seconds by the new step time of 0.8 seconds.",
+    "That gives 125 steps, so the new run would break even if a check confirmed a pass right there.",
+    "But the checks fall on steps 120 and 130. The first fails and the second passes, so the exact step where the score crossed the target is never seen."
   ],
   svg() {
     return clockRow(0,{x:1})+clockRow(1,{x:1})+finishLine({x:1})+
@@ -204,11 +204,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "cadence", act: 2, title: "The checking schedule can change the recorded finish",
+  cont: true, id: "cadence", act: 2, title: "Checking less often moves the recorded finish",
   steps: [
-    "Keep the same score history. Suppose we had checked only every 20 steps.",
-    "The baseline still passes at step 100. We miss the new run's first passing check and see it pass at step 140.",
-    "That moves its recorded finish to 112 seconds. A different schedule changed what we observed."
+    "Now keep the same scores, but suppose the runs had been checked only every 20 steps.",
+    "The baseline still passes at step 100. But the new run's first passing check is gone, and its pass only shows up at step 140.",
+    "That moves its recorded finish to 112 seconds, even though the run itself didn't change, only how often it was checked."
   ],
   svg() {
     return ruler({x:1})+checkPair(checkEvery,{x:1})+budgetPin({x:1,m:0,my:-25,md:.18})+
@@ -222,11 +222,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Extra updates can outweigh the time saved on each step",
+  id: "answer", act: 2, title: "Extra steps can eat the time saved per step",
   steps: [
     "Each step was 20 percent shorter, but the new run needed 30 more steps, so it reached the target at 104 seconds, after the baseline's 100.",
-    "Measure both runs the same way: one checking schedule and stopping rule, paired random seeds, and evaluation time inside the clock.",
-    "So a faster step is a speedup only if the run reaches the fixed target sooner. Compare time to that target, not time per step."
+    "And since the checking schedule alone can move a finish, measure both runs the same way. Use one schedule and one stopping rule, pair the random seeds, and count evaluation time on the clock.",
+    "So a faster step only counts as a speedup if the run reaches the same target sooner, and that's the time to compare."
   ],
   svg() {
     return G(target()+pair(),{s:0})+

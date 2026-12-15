@@ -77,7 +77,7 @@ scene({
   ],
   svg() {
     return T(78, 216, ["When does a faster kernel", "leave the step time unchanged?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · training systems", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · parallelism and communication", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         `<path d="M104 474v24l20-12z" class="c-paper"/>`, { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -86,8 +86,8 @@ scene({
 scene({
   id: "fork", act: 0, title: "Independent work can start together",
   steps: [
-    "Reduce that overlap to its two parts: one kernel for the backward compute, and one transfer for the gradient all-reduce. The gradients it sends are already computed, so the transfer has its input.",
-    "Start both together. Assume they can run concurrently without slowing each other down."
+    "Strip that overlap down to two pieces of work. One kernel stands for the backward compute, and one transfer stands for the all-reduce of the gradients. The transfer sends gradients that are already finished, so it doesn't have to wait for the kernel.",
+    "That means both can start at the same moment. For now, assume they run side by side without slowing each other down."
   ],
   svg() {
     let s = G(legend(), { s: 0, fx: "rise" });
@@ -105,8 +105,8 @@ scene({
 scene({
   cont: true, id: "join", act: 0, title: "The step waits for both results",
   steps: [
-    "Give these branches some example times. The kernel takes 12 milliseconds and the transfer takes 18.",
-    "The step ends as soon as both finish. That's the join. It happens at 18 milliseconds, when the transfer finishes."
+    "Now give the two branches some made-up times. Say the kernel takes 12 milliseconds and the transfer takes 18.",
+    "The step can't end until both are done, and the moment they meet is called the join. Here it comes at 18 milliseconds, when the transfer finishes."
   ],
   svg() {
     return legend() + G(scale(), { s: 0, d: 0.3 }) +
@@ -119,8 +119,8 @@ scene({
 scene({
   cont: true, id: "slack", act: 0, title: "The later finish sets the step time",
   steps: [
-    "Trace back from that join. The transfer is the longest chain of work the step depends on. That's the critical path.",
-    "The kernel finishes 6 milliseconds early. That's its slack, the amount it could slip without delaying the step."
+    "Walk back from the join and ask what the step was waiting for. The longest chain of work behind it is the transfer, and that chain is called the critical path.",
+    "The kernel finishes 6 milliseconds early. That margin is its slack, how much later it could finish without delaying the step."
   ],
   svg() {
     return legend() + scale() + bar(0, 0, kernel) + bar(1, 0, transfer) + joinLine(initial.end) +
@@ -131,10 +131,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "faster", act: 1, title: "Halving the kernel adds slack",
+  cont: true, id: "faster", act: 1, title: "Halving the kernel only adds slack",
   steps: [
-    "Keep that transfer fixed and make the kernel twice as fast. It now finishes in 6 milliseconds.",
-    "The gap grows to 12 milliseconds. The join stays at 18, so the step saves 0 milliseconds."
+    "Now leave the transfer alone and make the kernel twice as fast, so it finishes in 6 milliseconds.",
+    "All the kernel gains is a longer wait, with 12 milliseconds of slack. The join is still at 18, so the step is exactly 0 milliseconds faster."
   ],
   svg() {
     return legend() + scale() + bar(1, 0, transfer) + joinLine(fast.end) + critical(1, fast) +
@@ -146,10 +146,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "switch", act: 1, title: "The critical path can change",
+  cont: true, id: "switch", act: 1, title: "The critical path can switch branches",
   steps: [
-    "Keep the faster kernel and shorten the transfer to 4 milliseconds. Which branch finishes last now?",
-    "The kernel does. The step takes 6 milliseconds, so cutting 14 milliseconds from the transfer saves only 12 on the step."
+    "Keep the faster kernel, and this time shorten the transfer to 4 milliseconds. Which branch finishes last now?",
+    "The kernel does, so the step now takes 6 milliseconds. The transfer got 14 milliseconds shorter, but the step saves only 12, because once the transfer is quicker the kernel sets the finish."
   ],
   svg() {
     return legend() + scale() + bar(0, 0, quick) +
@@ -164,11 +164,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "serial", act: 1, title: "A dependency puts both operations on the path",
+  cont: true, id: "serial", act: 1, title: "A dependency puts both on the critical path",
   steps: [
-    "Return to the original timings. What if the transfer needs the kernel's output?",
-    "Now the transfer starts only after the kernel finishes. The step takes 12 plus 18, or 30 milliseconds.",
-    "Halve the kernel again. The transfer starts earlier, so the step now takes 24 milliseconds. All 6 milliseconds saved reach the finish."
+    "Now go back to the original times. What if the transfer has to send the kernel's output?",
+    "Then the transfer can't start until the kernel finishes. The two run one after the other, and the step takes 12 plus 18, or 30 milliseconds.",
+    "Halve the kernel again. This time the transfer starts earlier too, so the step drops to 24 milliseconds, and every one of the 6 milliseconds saved reaches the finish."
   ],
   svg() {
     const unit = 26;
@@ -203,10 +203,10 @@ function simLine(t,i,test=false){
 
 
 scene({
-  id: "calibrate", act: 1, title: "A simulator needs new timings on a new device",
+  id: "calibrate", act: 1, title: "On a new machine the simulator needs new times",
   steps: [
-    "Return to our independent branches. A simulator using the original device timings predicts 18 milliseconds on the new machine. We measure 15. Which input was wrong?",
-    "Time both branches on the new machine while they overlap. Computation takes 15 milliseconds and transfer takes 9. The slower branch has switched."
+    "Back to the two independent branches, now on a new machine. A simulator that still uses the old machine's times predicts a step of 18 milliseconds, but say we measure 15. Which of its inputs is wrong?",
+    "To find out, time each branch on the new machine while the two overlap. The compute takes 15 milliseconds and the transfer only 9, so here the compute is the slower branch, and it sets the step."
   ],
   svg() {
     return simHeading()+simLine(initial,0)+
@@ -217,10 +217,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "holdout", act: 1, title: "A second workload tests the prediction",
+  cont: true, id: "holdout", act: 1, title: "A second input tests the prediction",
   steps: [
-    "Matching that step only fits the example we used. Keep the new timings per unit of work. Double the transfer size, and assume transfer time scales with bytes.",
-    "The model predicts 18 milliseconds. Suppose we measure 20. Investigate the missing 2 milliseconds in the trace, including startup and contention, before trusting that scaling rule."
+    "But matching one step only shows that the simulator fits the case it was tuned on. So keep the new times per unit of work, double the bytes to send, and assume the transfer time grows with the bytes.",
+    "The simulator now predicts 18 milliseconds, and suppose we measure 20. Before you trust that rule about bytes, find the missing 2 milliseconds in the trace. Startup costs and contention between the branches are the first places to look."
   ],
   svg() {
     return simHeading()+simLine(targetDevice,1)+
@@ -232,9 +232,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "An independent transfer can still set the finish time",
   steps: [
-    "A faster kernel leaves the step time unchanged when another path still sets the same finish time.",
-    "When the transfer depends on the kernel, the same speedup moves the finish earlier.",
-    "On a real trace, follow the dependencies back from the end of the step. Only work on that chain moves the finish when it gets faster."
+    "So a faster kernel leaves the step time unchanged whenever another chain of work, here the transfer, still finishes at the same moment.",
+    "But when the transfer has to wait for the kernel, the kernel is on the critical path, and the same speedup brings the finish forward.",
+    "In a real trace, start at the end of the step and follow the dependencies backward. Speeding up work on that chain moves the finish, and speeding up anything else only adds slack."
   ],
   svg() {
     let s = "";

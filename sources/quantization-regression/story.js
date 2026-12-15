@@ -92,8 +92,8 @@ scene({
 scene({
   id: "pair", act: 0, title: "The same prompt gets a different answer",
   steps: [
-    "Quantization stores the model’s numbers in fewer bits: its weights, the intermediate values it computes, and its cached keys and values. Rounding moves each one a little. A simulated model that answers one yes-or-no question has few enough numbers to follow each move. The store’s policy allows this return, and at full precision the reference model says yes.",
-    "Replay the exact same tokens through the quantized model and again pick the higher scoring answer. Now it says no."
+    "Quantization stores the model's weights, the intermediate values it computes and its cached keys and values in fewer bits, and rounding moves each of them a little. A simulated model that answers one yes-or-no question is small enough to follow every move. The store's policy allows this return, and the full-precision reference model says yes.",
+    "Send the exact same tokens through the quantized model and pick whichever answer scores higher, as before. This time it says no."
   ],
   svg() {
     let z=G(promptCard(),up())+mid(600,505,"Simulated case",22,'ink3',up());
@@ -109,9 +109,9 @@ scene({
 scene({
   cont: true, id: "isolate", act: 1, title: "Only restoring the activations fixes this answer",
   steps: [
-    "Run that question again, restoring just the weights to their original precision. The answer stays wrong.",
-    "Start from the quantized model again. Restore just the cached keys and values. It still says no.",
-    "Restore just the activations, the intermediate values inside the model. Yes comes back. That tells us where to look on this example."
+    "To find which numbers broke it, restore one kind at a time. With the weights back at full precision, the answer is still no.",
+    "Go back to the quantized model and restore only the cached keys and values instead. It still says no.",
+    "Now restore only the activations, the intermediate values inside the model, and yes comes back. So for this example, the error starts in the activations."
   ],
   svg() {
     return promptCard()+G(settings(),up())+replay(257,0,0,.3)+replay(351,2,1,.2)+replay(445,1,2,.2);
@@ -121,8 +121,8 @@ scene({
 scene({
   cont: true, id: "clip", act: 1, title: "Clipping pushes a value below the decision threshold",
   steps: [
-    "Trace one activation in a group of channels we’ll call B. Our toy model says yes when this value exceeds 4. Originally it was 5.6.",
-    "Our toy quantizer has just 4 levels. The largest is 3, so it clips 5.6 to 3. The answer flips to no."
+    "Follow one activation, in a group of channels we'll call B. The toy model says yes when this value is above 4, and at full precision it's 5.6.",
+    "But the toy quantizer has only 4 levels, and the highest is 3. So 5.6 gets clipped to 3, and the answer flips to no."
   ],
   svg() {
     return G(settings()+replay(445,1,null,0),{x:1})+
@@ -136,9 +136,9 @@ scene({
 scene({
   cont: true, id: "range", act: 2, title: "A wider range can lose small values",
   steps: [
-    "Why did the scale stop at 3? We set it using only short prompts. That process of setting the range from examples is calibration.",
-    "Include representative long prompts. The maximum rises to 6. Now 5.6 rounds to 6, and this question passes.",
-    "The same 4 levels are farther apart. A different question needs a value above 0.8. Its activation of 0.9 rounds to zero, so we lose a correct answer."
+    "Why did the range stop at 3? The scale was set by running only short prompts and taking the largest value they produced. Setting the range from examples like that is called calibration.",
+    "Add long prompts like the ones users send, and the maximum rises to 6. Now 5.6 rounds to 6, and this question passes.",
+    "But the same 4 levels now sit farther apart. Another question needs a value above 0.8, and its activation of 0.9 rounds down to zero, so that answer goes wrong instead."
   ],
   svg() {
     return G(row(large,0,249),{x:1})+line(80,"Short prompts only",{s:0,x:1,fx:'rise'})+
@@ -150,11 +150,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "split", act: 2, title: "Two activation groups can use different scales",
+  cont: true, id: "split", act: 2, title: "Each group of channels gets its own scale",
   steps: [
-    "The values come from different groups of channels in the same layer. Calibration puts group B’s maximum at 6.",
-    "Group A only reaches 3. Give each group its own spacing. Now 0.9 rounds to 1 and both answers are right.",
-    "Use separate scales if the kernel supports them, or keep this layer’s activations at higher precision. Test both on fresh prompts."
+    "The two values come from different groups of channels in the same layer, and calibration puts group B's maximum at 6.",
+    "Group A only reaches 3, so give each group its own spacing. Then 0.9 rounds to 1, and both answers come out right.",
+    "If your kernel supports separate scales, use them. If it doesn't, keep this layer's activations at higher precision. Either way, test the fix on prompts it hasn't seen."
   ],
   svg() {
     return G(tag(),{s:0,x:2,fx:'rise'})+row(large,1,249)+
@@ -164,11 +164,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "compare", act: 3, title: "Test new prompts by length",
+  cont: true, id: "compare", act: 3, title: "Separate scales pass every new prompt",
   steps: [
-    "Freeze the scales and take 8 new questions that played no part in calibration. With the narrow range, only 2 of the 4 long prompts pass.",
-    "The wide range fixes the long ones, but it loses a short one.",
-    "Separate scales recover all 8 in this simulation. Real evaluations need many more examples, especially on the tasks where mistakes matter most."
+    "Now freeze the scales and ask 8 new questions that calibration never saw. With the narrow range, only 2 of the 4 long prompts pass.",
+    "The wide range fixes the long ones, but it gets one of the short ones wrong.",
+    "Separate scales get all 8 right in this simulation. A real evaluation needs far more questions than that, most of all on the tasks where a wrong answer costs the most."
   ],
   svg() {
     return line(80,"Held-out prompts")+
@@ -177,10 +177,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "budget", act: 3, title: "Keep the fix that passes both quality and cost checks",
+  cont: true, id: "budget", act: 3, title: "Separate scales also fit the cost limits",
   steps: [
-    "Restoring high precision to the activations also recovers all 8 answers. Under the same load, that option exceeds our simulated latency and memory limits.",
-    "Separate scales meet both limits here. Trace the failed answer, correct the range where the error starts, then recheck quality and cost together."
+    "Keeping the activations at high precision also gets all 8 right. But under the same load, it goes over the simulated limits for latency and memory.",
+    "Separate scales stay within both limits here. So to recover accuracy, trace the wrong answer back to where the error starts, fix the range there, and check quality and cost together on new prompts."
   ],
   svg() {
     const headers=[["P95 latency",665,' ms'],["Peak memory",945,' GiB']];

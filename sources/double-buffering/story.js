@@ -102,12 +102,12 @@ const perTileBoxes = (y, f = () => ({})) => PTB.map(([t, sub, k], i) => B(150 + 
 scene({
   id: "start", act: 0, title: "When does double buffering hide memory latency, and when doesn't it?",
   steps: [
-    "Double buffering is a common way to hide memory latency in a GPU kernel. When does it actually hide it, and when doesn't it?"
+    "Double buffering is a common way to hide memory latency in a GPU kernel. So when does it hide the wait, and when doesn't it?"
   ],
   svg() {
     let s = "";
     s += T(80, 190, ["When does double buffering", "hide memory latency,", "and when doesn't it?"], { f: "disp", size: 58, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -117,11 +117,11 @@ scene({
 
 /* 1 · the serial loop */
 scene({
-  id: "serial", act: 0, title: "Load, then compute: each tile costs L + C",
+  id: "serial", act: 0, title: "With one buffer, each tile costs L plus C",
   steps: [
-    "Follow one such block in the matrix multiply of a linear layer; any kernel that works through its data tile by tile behaves the same way. Its share of the inputs is eight tiles here, few enough to count by hand. Call the time to load one tile from global memory L, and the time to compute on it C.",
-    "Say a load takes 4 units of time and a compute takes 3. Done one after the other, each tile costs 7, and while one side works, the other sits idle.",
-    "With 8 tiles, the loop takes 8 times 7: 56 units."
+    "Take one such block in the matrix multiply of a linear layer, though any kernel that walks through its data tile by tile behaves the same way. Here its share of the inputs is eight tiles, few enough to count by hand. Let L be the time to load one tile from global memory, and C the time to compute on it.",
+    "Say a load takes 4 units of time and a compute takes 3. With one buffer the two take turns, so each tile costs 7, and whichever side isn't working sits idle.",
+    "So 8 tiles take 8 times 7, which is 56 units."
   ],
   svg() {
     let s = diagram(false, { s: 0, d: 0.2, fx: "rise" });
@@ -139,9 +139,9 @@ scene({
 scene({
   cont: true, id: "overlap", act: 0, title: "Two buffers overlap the next load with this compute",
   steps: [
-    "Now give shared memory a second buffer. While the math units compute on the tile in buffer A, the next tile loads into buffer B. Then the two swap.",
-    "Each load now runs under the previous tile's compute. After the first load, a tile finishes every 4 units: the larger of L and C.",
-    "In total: the first load, seven steps of 4, and the last compute. That is 35 units instead of 56, 1.6 times faster. In general: L, plus n minus 1 times the larger of L and C, plus C."
+    "Now give shared memory a second buffer. While the math units work on the tile in buffer A, the next tile loads into buffer B, and then the two swap roles.",
+    "Each load now runs while the previous tile computes. So after the first load, a tile finishes every 4 units, because the slower of the two, here the load, sets the pace.",
+    "Adding it up, the first load, seven steps of 4 and the last compute come to 35 units instead of 56, which is 1.6 times faster. In general, the loop takes L, plus n minus 1 times the larger of L and C, plus C."
   ],
   svg() {
     let s = diagram(true) + laneNames(225) + timeline(SER, 225);
@@ -164,10 +164,10 @@ scene({
 scene({
   cont: true, id: "async", act: 0, title: "The load must be issued early and waited on late",
   steps: [
-    "That overlap only happens if the load keeps running while the warps compute. In the simple loop, each thread loads a value and stores it into shared memory right away, so the warp stalls until the data arrives. The load and the compute still take turns.",
-    "The double-buffered loop issues the load for the next tile first, computes on the current buffer, and only then waits. Issued early, waited on late: that is what lets the two overlap.",
-    "GPUs offer three ways to do this. A plain load into registers stalls the warp only when the register is read, so the next tile can wait in registers until the compute ends. cp.async, on Ampere and newer, copies from global into shared memory without passing through registers. And TMA, on Hopper and newer, copies a whole tile, issued by a single thread.",
-    "The same pattern works between host and GPU: a copy engine moves the next batch from pinned memory in its own stream, while a kernel works on the current one."
+    "That overlap only happens if the load keeps running while the warps compute. In the simple loop it can't, because each thread loads a value and stores it into shared memory right away, so the warp stalls until the data arrives. The load and the compute still take turns.",
+    "The double-buffered loop starts the load for the next tile first, then computes on the current buffer, and only waits for the load after that. Because the load is issued early and waited on late, the two overlap.",
+    "GPUs give you three ways to do that. A plain load into registers stalls the warp only when the register is read, so the next tile can sit in registers until the compute ends. cp.async, on Ampere and newer, copies from global into shared memory without going through registers. And TMA, on Hopper and newer, lets a single thread start the copy of a whole tile.",
+    "The same pattern works between the host and the GPU. While a kernel works on the current batch, a copy engine moves the next one from pinned memory, in a stream of its own."
   ],
   svg() {
     let s = G(laneNames(365) + timeline(DBL, 365, () => ({}), 0, true), { m: 0, md: 0.2, my: -275 });
@@ -193,10 +193,10 @@ scene({
 scene({
   cont: true, id: "ratio", act: 1, title: "Only the shorter of L and C is hidden",
   steps: [
-    "Now look at the middle term of that formula. Each tile costs the larger of L and C, so double buffering hides only the smaller of the two. With L at 4 and C at 3, a tile goes from 7 units to 4.",
-    "The best case is L equal to C: the time per tile halves. That is the most two buffers can give: two times.",
-    "When loads dominate, there is little to hide. With L at 6 and C at 1, a tile goes from 7 units to only 6, and the loop still waits on memory most of the time.",
-    "What helps then depends on why the load is slow. If it is mostly latency, keeping more loads in flight helps. If the memory bus is already full, no schedule helps: only moving fewer bytes does."
+    "Look at the middle term of the formula. Each tile now costs the larger of L and C, which means double buffering hides only the smaller one. With L at 4 and C at 3, a tile drops from 7 units to 4.",
+    "The best case is when L equals C, because then the time per tile halves. Two times is the most that two buffers can ever give.",
+    "When loads take most of the time, there's little left to hide. With L at 6 and C at 1, a tile only drops from 7 units to 6, and the loop still spends most of its time waiting on memory.",
+    "What helps then depends on why the load is slow. If it's mostly latency, keeping more loads in flight will help. But if the memory bus is already full, no schedule can help, and only moving fewer bytes will."
   ],
   svg() {
     let s = laneNames(90) + timeline(DBL, 90, () => ({}), 0, true);
@@ -224,9 +224,9 @@ scene({
 scene({
   cont: true, id: "fill", act: 1, title: "With few tiles, filling and draining the pipeline dominates",
   steps: [
-    "Next, the two ends of the formula. The first load has no compute to hide under, and the last compute has no load. With only 2 tiles, the loop drops from 14 units to 11.",
-    "The gain grows with the number of tiles: 1.27 times at 2 tiles, 1.6 at 8, 1.73 at 64. It approaches, but never reaches, L plus C over the larger of the two: 1.75.",
-    "A matrix multiply with a short K, or a split-K kernel that gives each block only a few tiles, sits at the left of this curve."
+    "The two ends of the formula matter too. The first load has no compute to hide under, and the last compute has no load to cover, so with only 2 tiles, the loop drops from 14 units to 11.",
+    "The more tiles a block has, the larger the gain. It's 1.27 times at 2 tiles, 1.6 at 8 and 1.73 at 64. It creeps toward L plus C over the larger of the two, which is 1.75, but never reaches it.",
+    "So a matrix multiply with a short K, or a split-K kernel that gives each block only a few tiles, sits at the left of this curve, where the gain is smallest."
   ],
   svg() {
     let s = G(formula(215), { m: 0, md: 0.2, my: -145 });
@@ -261,12 +261,12 @@ scene({
 
 /* 6 · a load that depends on the result */
 scene({
-  cont: true, id: "depend", act: 1, title: "If the next address comes from this tile, the load can't start early",
+  cont: true, id: "depend", act: 1, title: "A load that depends on this tile can't start early",
   steps: [
-    "Everything so far assumed the next load can be issued before the current compute starts. That needs the next tile's address.",
-    "Say each tile holds the address of the next one, like a linked list of blocks, or a search that picks its next node from what it just read. The address is known only when the compute ends.",
-    "So each load waits for the previous compute. The loads slide back, and the loop is serial again: 56 units, as if there were one buffer.",
-    "If the addresses come from a list of indices instead, load the list first. Then the tiles can be issued early again."
+    "Everything so far assumed the next load could be issued before the current compute starts, and that means knowing the next tile's address.",
+    "But say each tile holds the address of the next one, as in a linked list of blocks, or a search that picks its next node from what it has read. Then the address is known only when the compute ends.",
+    "So each load has to wait for the previous compute. The loads slide back, and the loop is serial again, taking 56 units as if there were only one buffer.",
+    "If the addresses come from a list of indices instead, load the list first, and the tile loads can be issued early again."
   ],
   svg() {
     let s = formula(70);
@@ -288,9 +288,9 @@ scene({
 scene({
   cont: true, id: "warps", act: 1, title: "Other blocks on the SM may already hide the wait",
   steps: [
-    "The serial loop was our baseline, but it assumed one block alone on the SM. An SM usually runs several. Here is a second block, started at the same time: it waits for the math units once, then falls into step.",
-    "The two share the SM's math units, so while block 1 loads, block 2 computes. As long as the memory system has bandwidth to spare, the math units are now busy 6 of every 7 units: two tiles every 7, or 3.5 per tile. That already beats the 4 per tile of one double-buffered block.",
-    "A third block would fill the remaining gaps: 3 per tile, which is C, the fastest the math units allow. With enough resident blocks or warps, the latency is already hidden, and double buffering has nothing left to hide."
+    "The serial loop was our baseline, but it assumed one block alone on the SM, and an SM usually runs several. Here's a second block that starts at the same time. It waits for the math units once, then falls into step.",
+    "The two blocks share the SM's math units, so while block 1 loads, block 2 computes. As long as memory has bandwidth to spare, the math units are now busy 6 of every 7 units. That's two tiles every 7, or 3.5 per tile, which already beats the 4 per tile of one double-buffered block.",
+    "A third block would fill the remaining gaps and bring it down to 3 per tile, which is C, as fast as the math units allow. So with enough blocks or warps resident on the SM, the latency is already hidden, and double buffering has nothing left to hide."
   ],
   svg() {
     let s = laneNames(170) + timeline(SER, 170);
@@ -307,11 +307,11 @@ scene({
 
 /* 8 · the cost of the second buffer */
 scene({
-  cont: true, id: "occupancy", act: 1, title: "A second buffer can cost the blocks that were hiding the wait",
+  cont: true, id: "occupancy", act: 1, title: "The second buffer can crowd out other blocks",
   steps: [
-    "And double buffering isn't free: two buffers need twice the shared memory per block. Say a tile buffer is 48 KiB and the SM has 160 KiB of shared memory; the exact size depends on the GPU. With one buffer, three blocks fit. With two, only one does.",
-    "So the real choice here is three single-buffered blocks at 3 per tile, or one double-buffered block at 4 per tile. The second buffer makes this loop a third slower.",
-    "Each tile also adds a wait for the copy and a barrier, so even when occupancy doesn't change, the gain has to pay for those."
+    "And double buffering isn't free, because two buffers take twice the shared memory per block. Say a tile buffer is 48 KiB, and each SM on this GPU has 160 KiB of shared memory. With one buffer, three blocks fit, but with two, only one does.",
+    "So the real choice here is between three single-buffered blocks at 3 per tile and one double-buffered block at 4 per tile. The second buffer makes this loop a third slower.",
+    "Every tile also adds a wait for the copy and a barrier, so even when occupancy stays the same, the gain has to cover those."
   ],
   svg() {
     let s = G(perTileBoxes(485), { m: 0, md: 0.2, my: -405 });
@@ -324,7 +324,7 @@ scene({
     s += B(x0 + 2 * BUF * K, 300, (SMEM - 2 * BUF) * K, 50, `${SMEM - 2 * BUF} KiB left: no room`, { k: "ghost", r: 6, size: 15, s: 0, d: 2.3 });
     s += T(1015, 241, `${FIT1} blocks fit`, { size: 18, w: 700, col: "green-ink", s: 0, d: 1.5 }) + T(1015, 331, `${FIT2} block fits`, { size: 18, w: 700, col: "red", s: 0, d: 2.5 });
     s += B(144, 74, 312, 72, "", { k: "ring-red", r: 14, s: 1, d: 0.2 }) + roundRing(784, 74, 312, 72, { col: "green", sw: 3, s: 1, d: 0.4 });
-    s += T(600, 440, `here, the second buffer: ${SLOWER}% slower`, { f: "disp", size: 32, w: 750, a: "middle", col: "red", s: 1, d: 0.9, fx: "rise" });
+    s += T(600, 440, `here, a second buffer makes it ${SLOWER}% slower`, { f: "disp", size: 32, w: 750, a: "middle", col: "red", s: 1, d: 0.9, fx: "rise" });
     s += T(600, 500, "+ a wait and a barrier on every tile", { size: 20, a: "middle", col: "ink2", s: 2 });
     return s;
   }
@@ -332,18 +332,18 @@ scene({
 
 /* 9 · the answer */
 scene({
-  id: "takeaways", act: 2, title: "It hides the shorter of L and C, when nothing else already does",
+  id: "takeaways", act: 2, title: "It hides the shorter step, if nothing else does",
   steps: [
-    "So, back to the question. Double buffering turns L plus C per tile into the larger of L and C, but only when the next load can be issued a tile early: from a known address, with an asynchronous copy or a register prefetch.",
-    "Before expecting a gain, check three numbers. The ratio of L to C: the best case is two times, at L equal to C. The tile count: with few tiles, filling and draining is most of the time. And the occupancy: enough resident warps already hide the latency, and a second buffer may cost some of them.",
-    "Deeper pipelines, with three or more stages, follow the same logic. They keep more loads in flight, which helps when one load takes longer than one compute, and each stage costs another buffer. None of them gets past the memory bandwidth."
+    "So when does double buffering hide the wait? It turns L plus C per tile into the larger of L and C, but only when the next load can be issued a tile early. That takes a known address, and an asynchronous copy or a prefetch into registers.",
+    "Even then, how much it gains depends on three things. The closer L and C are, the bigger the gain, up to two times when they're equal. With few tiles, filling and draining the pipeline takes most of the time. And if enough warps are resident, they already hide the latency, and a second buffer may cost you some of them.",
+    "Deeper pipelines, with three or more stages, follow the same logic. They keep more loads in flight, which helps when a load takes longer than a compute, but each stage costs another buffer, and no number of stages gets past the memory bandwidth."
   ],
   svg() {
     let s = "";
     [
       ["Two buffers turn L + C per tile into max(L, C).", "Only if the next load can be issued a tile early.", "orange"],
-      ["Check L : C, the tile count and the occupancy.", "At most 2×, at L = C; resident warps may already hide the wait.", "blue"],
-      ["More stages: more loads in flight, more buffers.", "They help when L > C; none gets past the bandwidth.", "green"]
+      ["Check L : C, the tile count and the occupancy.", "At most 2×, at L = C, and resident warps may already hide the wait.", "blue"],
+      ["More stages: more loads in flight, more buffers.", "They help when L > C, but none gets past the bandwidth.", "green"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });

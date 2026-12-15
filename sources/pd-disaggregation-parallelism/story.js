@@ -194,7 +194,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 180, ["Prefill and decode on separate GPUs:", "how do you choose tensor, data", "and expert parallel sizes for each?"], { f: "disp", size: 50, w: 750, lh: 1.16, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 400, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 400, "Infra 201 · serving", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 460, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 477v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -206,10 +206,10 @@ scene({
 scene({
   id: "pools", act: 0, title: "One model, served by two pools of GPUs",
   steps: [
-    "Take one model, served by two such pools. Prefill also builds the KV cache, the keys and values of every prompt token, and produces the first output token. The decode pool takes that cache over and writes the rest of the answer.",
-    "Each pool has its own latency target. Prefill sets the time to first token. Decode sets the time per output token after that. Because the pools are separate, each one can be split across GPUs in its own way.",
-    "Round, illustrative numbers keep the arithmetic easy to follow. The model has 70 billion parameters in BF16, so 140 GB of weights, and its KV cache takes 0.25 MB per token. Each request has a 3,000-token prompt and a 1,000-token answer.",
-    "Each GPU has 80 GB of memory, reads it at 3 TB/s and computes 1,000 TFLOP/s, roughly a recent data-centre GPU. Eight GPUs share a node, joined by fast links of 400 GB/s per GPU."
+    "Take one model served by two such pools. While prefill reads the prompt, it also builds the KV cache, the keys and values of every prompt token, and it produces the first token of the answer. Then the decode pool takes that cache over and writes the rest.",
+    "Each pool answers to its own latency target. Prefill decides how long the user waits for the first token, and decode decides how quickly each token after it follows. Because the pools are separate, each one can split the model across GPUs in its own way.",
+    "To keep the arithmetic easy to follow, the numbers here are round and made up. The model has 70 billion parameters in BF16, which comes to 140 GB of weights, and its KV cache takes 0.25 MB per token. Every request brings a 3,000-token prompt and gets a 1,000-token answer.",
+    "Each GPU is roughly a recent data-centre part. It has 80 GB of memory that it reads at 3 TB/s, and it computes 1,000 TFLOP/s. Eight of them share a node, where fast links give each GPU 400 GB/s."
   ],
   svg() {
     let s = poolsPic({ s: 0 });
@@ -232,9 +232,9 @@ scene({
 scene({
   cont: true, id: "bound", act: 0, title: "Prefill is limited by compute, decode by memory bandwidth",
   steps: [
-    "The two pools read the same weights, but do very different amounts of work with them. A BF16 weight is 2 bytes and does 2 FLOPs per token, so each byte read does one FLOP for every token that uses it. The GPU can do 333 FLOPs in the time it reads one byte.",
-    "Prefill uses each weight for all 3,000 prompt tokens: 3,000 FLOPs per byte, far past that balance point. So compute sets its time: 0.42 GPU-seconds per prompt, at full speed.",
-    "Decode makes one token per sequence per step, and every step reads all 140 GB of weights. For one sequence that is one FLOP per byte, so the GPU waits on memory: reading 140 GB at 3 TB/s takes 47 ms, for a single token."
+    "Both pools read the same weights, but they do very different amounts of work with them. A BF16 weight takes 2 bytes and costs 2 FLOPs for each token that uses it, so every byte you read does one FLOP per token. And in the time it takes to read one byte, this GPU could do 333 FLOPs. That's its balance point.",
+    "Prefill uses each weight for all 3,000 prompt tokens at once, which makes 3,000 FLOPs per byte, far past the balance point. So prefill spends its time computing, and even at full speed a prompt costs 0.42 GPU-seconds.",
+    "Decode is the opposite. Each step makes one token per sequence, yet it reads all 140 GB of weights. With one sequence that's one FLOP per byte, so the GPU mostly waits on memory. Reading 140 GB at 3 TB/s takes 47 ms, and all it yields is a single token."
   ],
   svg() {
     let s = G(poolsPic() + latLabels(), { m: 0, md: 0.2, ...POOL_UP });
@@ -253,11 +253,11 @@ scene({
 
 /* 3 · decode needs a batch, and the KV cache caps it */
 scene({
-  cont: true, id: "batch", act: 0, title: "Decode needs a large batch, and the KV cache caps it",
+  cont: true, id: "batch", act: 0, title: "The KV cache caps the batch decode needs",
   steps: [
-    "So decode runs many sequences in one batch. One read of the weights then serves them all: each sequence added is one more token per step, without reading the weights again. Up to about 333 sequences, the compute keeps up.",
-    "But each sequence brings its own KV cache. It stays in memory, and every step reads it again. At its full length of 4,000 tokens, that is 1 GB per sequence.",
-    "So the batch can only grow into the memory left after the weights. And on one 80 GB GPU nothing is left: the 140 GB of weights alone do not fit."
+    "That's why decode runs many sequences in one batch. One read of the weights then serves all of them, so every sequence you add makes one more token per step without reading the weights again. The compute keeps up until the batch reaches about 333 sequences.",
+    "But each sequence brings its own KV cache, which stays in memory and gets read again at every step. At its full length of 4,000 tokens, that's 1 GB per sequence.",
+    "So the batch can only grow into whatever memory the weights leave free. On a single 80 GB GPU nothing is left, because the 140 GB of weights don't even fit on their own."
   ],
   svg() {
     let g = gaugeAxis() + gaugeBal() + dotP();
@@ -273,11 +273,11 @@ scene({
 
 /* 4 · fit first: tensor parallelism */
 scene({
-  cont: true, id: "fit", act: 1, title: "Fit first: tensor parallelism splits the weights and the KV cache",
+  cont: true, id: "fit", act: 1, title: "First make it fit with tensor parallelism",
   steps: [
-    "So for both pools, the first step is to make the model fit. Tensor parallelism splits every weight matrix across a group of GPUs. At TP4, each GPU holds a quarter of every matrix, and a quarter of every sequence's KV cache: its share of the attention heads.",
-    "Here is the memory per GPU, leaving aside the few GB that activations and the runtime need. At TP2, each GPU holds 70 GB of weights and has 10 GB left. At TP4, 35 GB of weights leave 45 GB, and at TP8, 17.5 GB leave 62.5.",
-    "The price is communication. Tensor parallelism all-reduces the activations twice in every layer, and every GPU waits for it. So it stays inside one node's fast links: here, at most eight GPUs."
+    "In both pools, then, the first job is to make the model fit. Tensor parallelism splits every weight matrix across a group of GPUs. At TP4, each GPU holds a quarter of every matrix, and because it also owns a quarter of the attention heads, it keeps a quarter of every sequence's KV cache too.",
+    "Here's what that does to each GPU's memory, leaving aside the few GB that activations and the runtime need. At TP2, each GPU holds 70 GB of weights and has 10 GB to spare. At TP4, 35 GB of weights leave 45 free, and at TP8, 17.5 GB leave 62.5.",
+    "What it costs is communication. Twice in every layer, the GPUs all-reduce their activations, and none of them can go on until that's done. That's why tensor parallelism stays on one node's fast links, which here means eight GPUs at most."
   ],
   svg() {
     let s = G(memRow(MB_Y, 1), { m: 0, my: RY[1] - MB_Y, md: 0.2 });
@@ -304,11 +304,11 @@ scene({
 
 /* 5 · prefill: the smallest TP that meets the target */
 scene({
-  cont: true, id: "prefill", act: 2, title: "Prefill: the smallest TP that meets the first-token target",
+  cont: true, id: "prefill", act: 2, title: "Prefill takes the smallest TP that meets its target",
   steps: [
-    "Now the prefill pool. Every size from TP2 up fits, since a prompt's KV cache is small, so the choice is about speed. More GPUs split the compute: a 3,000-token prompt takes 210 ms at TP2, 105 at TP4 and 53 at TP8, at full speed.",
-    "But TP splits the compute, not the all-reduce: each GPU still exchanges at least the whole activation, twice per layer. Unless that is overlapped with compute, it adds 20, 29 and 34 ms. So each step up in TP buys less time and costs more GPU time per prompt: 0.46, 0.54, then 0.70 GPU-seconds.",
-    "Say the target for the first token is 500 ms. TP2 meets it with room to spare for queueing, at the lowest GPU time per prompt. So this prefill pool runs TP2, and more traffic gets more TP2 copies: data parallelism."
+    "Start with the prefill pool. A prompt's KV cache is small, so every size from TP2 up fits, and the choice comes down to speed. More GPUs share the compute, so at full speed a 3,000-token prompt takes 210 ms at TP2, 105 at TP4 and 53 at TP8.",
+    "The all-reduce doesn't shrink that way, though. However many GPUs share the work, each one still exchanges at least the whole activation twice per layer, and unless that overlaps with compute it adds 20, 29 and 34 ms. So each step up in TP saves less time while the GPU time per prompt grows, from 0.46 to 0.54, then 0.70 GPU-seconds.",
+    "Say the first token has to arrive within 500 ms. TP2 meets that with room left over for queueing, and it spends the least GPU time per prompt. So this prefill pool runs TP2, and when traffic grows it adds more TP2 copies, which is data parallelism."
   ],
   svg() {
     let s = G(memRows(), { m: 0, md: 0.2, ...TO_THUMB });
@@ -324,10 +324,10 @@ scene({
 
 /* 6 · long prompts */
 scene({
-  cont: true, id: "longprompt", act: 2, title: "Long prompts push prefill TP up, then context parallelism",
+  cont: true, id: "longprompt", act: 2, title: "Long prompts push prefill onto more GPUs",
   steps: [
-    "Long prompts change that. A 30,000-token prompt needs at least ten times the compute: 2.1 seconds at TP2, and 0.53 even at TP8, over the 500 ms target before any all-reduce. And attention's cost grows with the square of the length.",
-    "So the longest prompts you must serve set the prefill TP, up to the eight GPUs of a node. Past that, context parallelism splits the prompt's tokens across GPUs, even across nodes. Each GPU works on its own chunk of tokens, and for attention only keys and values pass around a ring: little traffic next to the compute of a long prompt."
+    "Long prompts change that. A 30,000-token prompt needs at least ten times the compute, so it takes 2.1 seconds at TP2, and even TP8 needs 0.53, which misses the 500 ms target before any all-reduce. On top of that, attention's cost grows with the square of the prompt's length.",
+    "So the longest prompts you have to serve decide the prefill TP, up to the eight GPUs in a node. Beyond that, context parallelism splits the prompt's tokens across GPUs, even across nodes. Each GPU works on its own chunk, and for attention only the keys and values travel around a ring, which is little traffic next to the compute a long prompt needs."
   ],
   svg() {
     let s = placed(memRows(), MEMF, TO_THUMB);
@@ -361,12 +361,12 @@ scene({
 
 /* 7 · decode: room for the batch */
 scene({
-  cont: true, id: "decode", act: 3, title: "Decode: a TP that leaves room for a large batch",
+  cont: true, id: "decode", act: 3, title: "Decode picks a TP that leaves room to batch",
   steps: [
-    "Now the decode pool, where memory decides. Back to the memory per GPU: what is left after the weights holds the batch's KV cache, 1 GB per sequence.",
-    "TP2 leaves room for only 20 sequences per instance, 10 per GPU. TP4 holds 180 sequences, 45 per GPU, and TP8 holds 500, 62.5 per GPU.",
-    "With the cache full, each step reads nearly all 80 GB of each GPU: about 27 ms, inside a 50 ms target for the time per token. So the tokens each GPU makes per second grow with its sequences: TP4 makes about four times as many as TP2.",
-    "TP8 holds 39% more per GPU than TP4, but its all-reduces span eight GPUs, in every layer of every step. So decode takes TP8 here, as long as its all-reduces stay cheap, with TP4 as the candidate to measure it against. More traffic gets more TP8 copies: data parallelism."
+    "Now the decode pool, where memory decides. Go back to the memory on each GPU. Whatever the weights leave free holds the batch's KV cache, at 1 GB per sequence.",
+    "A copy of the model at TP2 has room for only 20 sequences, which is 10 per GPU. At TP4 a copy holds 180, or 45 per GPU, and at TP8 it holds 500, or 62.5 per GPU.",
+    "When the cache is full, each step reads nearly all 80 GB on every GPU, which takes about 27 ms, well inside a 50 ms target per token. So the tokens a GPU makes each second grow with the sequences it holds, and at TP4 a GPU makes about four times as many as at TP2.",
+    "TP8 holds 39% more sequences per GPU than TP4, but now its all-reduces span eight GPUs, in every layer of every step. So decode takes TP8 here, as long as those all-reduces stay cheap, and keeps TP4 as the candidate to measure it against. When traffic grows, the pool adds more TP8 copies."
   ],
   svg() {
     let s = G(placed(memRows(), MEMF, TO_THUMB), { m: 0, md: 0.2, ...FROM_THUMB });
@@ -390,10 +390,10 @@ scene({
 scene({
   cont: true, id: "experts", act: 3, title: "With experts, decode spreads them across many GPUs",
   steps: [
-    "Now take that decode instance of 500 sequences to a mixture-of-experts model. Say each feed-forward layer were 256 experts, with 8 used per token. Then each expert sees one token in 32: only about 16 tokens per step.",
-    "An expert's weights are used well only near the balance point of 333 tokens per read. That takes about 10,700 tokens in every step: at TP8's 62.5 sequences per GPU, about 170 GPUs' worth. So attention runs data-parallel, each GPU with its own sequences and KV cache, and the experts are spread across all of them: expert parallelism.",
-    "An all-to-all sends each token to the GPUs of its 8 experts, and back. Unlike TP's all-reduce, it often crosses nodes: each GPU sends only its own tokens, and the exchange can overlap with another micro-batch's compute.",
-    "Prefill needs much less: one 3,000-token prompt already gives each expert about 94 tokens, and 4 prompts in a step pass the balance point. So prefill pools can use a modest expert-parallel size, and decode pools use a larger one, often several times larger."
+    "Now suppose the model is a mixture of experts, and take that decode copy with its 500 sequences. If each feed-forward layer had 256 experts and each token used 8 of them, every expert would see one token in 32, which is only about 16 tokens per step.",
+    "An expert's weights are only used well near the balance point of 333 tokens per read. Getting every expert there takes about 10,700 tokens per step, and at TP8's 62.5 sequences per GPU, that's about 170 GPUs' worth. So attention runs data-parallel, with each GPU keeping its own sequences and KV cache, while the experts are spread across all of those GPUs. That's expert parallelism.",
+    "In every layer, an all-to-all sends each token to the GPUs that hold its 8 experts, and back again. Unlike TP's all-reduce, this exchange often crosses nodes, which it can afford because each GPU sends only its own tokens, and the transfer can overlap with another micro-batch's compute.",
+    "Prefill needs much less of this. A single 3,000-token prompt already gives each expert about 94 tokens, and 4 prompts in one step pass the balance point. So a prefill pool gets by with a modest expert-parallel size, while a decode pool uses one that's often several times larger."
   ],
   svg() {
     let s = G(decGlyph(DI[0], DI[1]) + frameR(DIF), { m: 0, md: 0.2, mx: DI_UP[0] - DI[0], my: DI_UP[1] - DI[1] });
@@ -430,12 +430,12 @@ scene({
 
 /* 9 · how many of each */
 scene({
-  cont: true, id: "ratio", act: 4, title: "The pool sizes follow the lengths and the request rate",
+  cont: true, id: "ratio", act: 4, title: "Pool sizes follow the lengths and request rate",
   steps: [
-    "Back to our dense model, and one last question: how many instances of each? A TP2 prefill instance takes 230 ms per prompt: about 4.4 prompts per second. A TP8 decode instance holds 500 sequences for 1,000 steps of 32 ms: about 15 requests per second.",
-    "Say 50 requests arrive per second. At full load that is 23 GPUs of prefill and 26 of decode, plus headroom, since prompts that wait in a queue add to the time to first token. Longer prompts shift GPUs toward prefill, longer answers toward decode.",
-    "Each request's KV cache, 0.75 GB, then crosses the network between the pools: 37.5 GB per second at this rate. It leaves prefill split two ways and must arrive split eight ways, so the transfer re-splits it.",
-    "These estimates assume full speed and leave out queueing and uneven lengths, so they only narrow the candidates: prefill at TP2 or TP4, decode at TP4 or TP8, and a range of pool sizes. Run each with real traffic, and keep the one that serves the most requests per GPU while both latency targets hold."
+    "Back to the dense model. The last thing to settle is how many copies each pool needs. A TP2 prefill copy spends 230 ms per prompt, so it handles about 4.4 prompts a second. A TP8 decode copy holds 500 sequences through 1,000 steps of 32 ms, so it finishes about 15 requests a second.",
+    "Say 50 requests arrive every second. Running flat out, that takes 23 GPUs of prefill and 26 of decode, and you'd add headroom on top, because a prompt that waits in a queue adds to the time to first token. Longer prompts shift GPUs toward prefill, and longer answers shift them toward decode.",
+    "Then each request's KV cache, 0.75 GB of it, has to cross the network from one pool to the other, which adds up to 37.5 GB per second at this rate. It leaves prefill split two ways but has to arrive split eight ways, so the transfer also re-splits it.",
+    "These estimates assume full speed and ignore queueing and uneven lengths, so all they do is narrow the candidates to prefill at TP2 or TP4, decode at TP4 or TP8, and a range of pool sizes. Run each candidate on real traffic, and keep the one that serves the most requests per GPU while both latency targets hold."
   ],
   svg() {
     const D0 = [672, 186];
@@ -458,25 +458,25 @@ scene({
     [["prefill TP2", "blue"], ["prefill TP4", "blue"], ["decode TP4", "orange"], ["decode TP8", "orange"], ["pool sizes", "card"]].forEach(([l, k], i) => {
       s += B(70 + i * 214, 448, 196, 44, l, { k, r: 22, size: 17, s: 3, d: 0.1 + i * 0.1, fx: "pop" });
     });
-    s += T(600, 530, "keep: most requests per GPU with both targets met", { size: 18, w: 600, a: "middle", col: "green-ink", s: 3, d: 0.9 });
+    s += T(600, 530, "keep the one serving the most requests per GPU within both targets", { size: 18, w: 600, a: "middle", col: "green-ink", s: 3, d: 0.9 });
     return s;
   }
 });
 
 /* 10 · the answer */
 scene({
-  id: "takeaways", act: 5, title: "Choose each pool from its own bottleneck and its own target",
+  id: "takeaways", act: 5, title: "Size each pool from its own bottleneck and target",
   steps: [
-    "So, back to the question. Decide each pool separately, from its own bottleneck and its own latency target. First make it fit: weights plus KV cache set the smallest tensor- or expert-parallel size, and tensor parallelism stays inside a node.",
-    "Then prefill, limited by compute, takes the smallest TP that meets the time to first token, more for long prompts, and context parallelism past a node. Decode, limited by memory, takes a TP that leaves room for a large batch, and for experts, a wide expert-parallel group with data-parallel attention.",
-    "Last, data-parallel copies and the size of each pool follow the lengths and the request rate. Then benchmark the candidates, and keep the one that serves the most requests per GPU within both targets."
+    "So, back to the question. Prefill and decode hit different limits, so decide each pool on its own, from its own bottleneck and its own latency target. Start by making the model fit. The weights plus the KV cache set the smallest tensor- or expert-parallel size, and tensor parallelism stays inside one node.",
+    "Prefill is limited by compute, so it takes the smallest TP that meets the first-token target, a larger one for long prompts, and context parallelism once a node isn't enough. Decode is limited by memory, so it takes a TP that leaves room for a large batch, and with experts, a wide expert-parallel group behind data-parallel attention.",
+    "After that, the number of copies and the size of each pool follow from the request rate and the lengths. Estimates only narrow the field, so benchmark the candidates and keep the one that serves the most requests per GPU within both targets."
   ],
   svg() {
     let s = "";
     [
-      ["Make it fit first.", "Weights plus KV cache set the smallest TP or EP; TP stays inside a node.", "blue"],
-      ["Size each pool from its own bottleneck.", "Prefill: smallest TP meeting the first-token target. Decode: room for a big batch; wide EP.", "orange"],
-      ["Then add copies, size the pools, measure.", "DP and pool sizes follow the traffic; keep the most requests per GPU.", "green"]
+      ["Make it fit first.", "Weights plus KV cache set the smallest TP or EP, and TP stays inside a node.", "blue"],
+      ["Size each pool from its own bottleneck.", "Prefill: the smallest TP that meets its target. Decode: room for a big batch, wide EP.", "orange"],
+      ["Then add copies, size the pools, measure.", "Copies and pool sizes follow the traffic. Keep what serves the most per GPU.", "green"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });

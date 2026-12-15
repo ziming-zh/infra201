@@ -388,7 +388,75 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -783,10 +851,10 @@ scene({
 });
 
 scene({
-  id: "ratio", act: 0, title: "A ratio compares the same token at the same prefix",
+  id: "ratio", act: 0, title: "The ratio compares one token under two policies",
   steps: [
-    "A ratio is needed because each batch is reused for several updates, so the policy being trained drifts from the one that sampled it. Clipping acts token by token, so follow one sampled token. The old policy gave it probability 0.2. At that same prefix, the current policy gives it 0.3.",
-    "Divide current by old. The ratio is 1.5. A ratio above 1 means this token has become more likely."
+    "Each batch gets reused for several updates, so the policy being trained drifts away from the one that sampled it, and the ratio keeps track of how far. Clipping works token by token, so follow a single sampled token. The old policy gave it probability 0.2, and at the same prefix the current policy gives it 0.3.",
+    "Current divided by old gives a ratio of 1.5. Anything above 1 means the token has become more likely since it was sampled."
   ],
   svg() { return ratioFrame(); }
 });
@@ -794,8 +862,8 @@ scene({
 scene({
   cont: true, id: "raw", act: 0, title: "A large ratio can amplify a noisy advantage",
   steps: [
-    "Start with that ratio times the advantage. We maximize this term. A positive advantage favors raising the probability, a negative one favors lowering it.",
-    "Set the advantage to 1. The derivative with respect to log probability is the ratio itself, here 1.5. A large ratio can give a noisy estimate too much influence."
+    "Before any clipping, the objective is the ratio times the advantage, and training tries to make it larger. With a positive advantage that means raising the token's probability, and with a negative one, lowering it.",
+    "Set the advantage to 1. Then the gradient with respect to the log probability is the ratio itself, 1.5. So the further a token has already moved, the harder it gets pushed, and a noisy advantage can end up with too much say."
   ],
   svg() { return rawFrame(); }
 });
@@ -803,35 +871,35 @@ scene({
 scene({
   cont: true, id: "minimum", act: 1, title: "PPO takes the smaller of two products",
   steps: [
-    "To limit that incentive, PPO compares two products. One uses the raw ratio. The other clips the ratio first, here to the interval from 0.8 to 1.2.",
-    "Multiply both by the same advantage, then take the smaller product. Here 1.2 wins over 1.5. The order matters when the sign flips."
+    "To rein that in, PPO computes the product twice, once with the raw ratio and once with the ratio clipped to a range, here from 0.8 to 1.2.",
+    "Both use the same advantage, and PPO keeps the smaller of the two. Here that's 1.2 rather than 1.5. Which one is smaller depends on the advantage's sign, so the two signs behave differently."
   ],
   svg() { return minimumFrame(); }
 });
 
 scene({
-  cont: true, id: "positive", act: 1, title: "Positive advantage flattens only the upper side",
+  cont: true, id: "positive", act: 1, title: "A positive advantage flattens only the top",
   steps: [
-    "Keep that positive advantage and trace the objective as the ratio rises. Beyond 1.2 the curve is flat. At 1.5 this token’s policy term gives zero gradient.",
-    "Now lower the probability to 0.1. The ratio falls to 0.5. The raw product is smaller here, so the gradient still pushes the probability up."
+    "Keep the positive advantage and trace the objective as the ratio grows. Past 1.2 the curve goes flat, so at 1.5 this token's term gives no gradient at all.",
+    "Now say the current probability had dropped to 0.1 instead, a ratio of 0.5. Here the raw product is the smaller one, so the gradient is still there, and it pushes the probability back up."
   ],
   svg() { return positiveFrame(); }
 });
 
 scene({
-  cont: true, id: "negative", act: 1, title: "Negative advantage flattens only the lower side",
+  cont: true, id: "negative", act: 1, title: "A negative advantage flattens only the bottom",
   steps: [
-    "At that same low ratio, switch the advantage to minus 1. Minus 0.8 is smaller than minus 0.5. The curve is flat below the lower bound.",
-    "Return to a ratio of 1.5. The raw product now wins. The log probability derivative is minus 1.5, pushing the probability down."
+    "Keep that low ratio and flip the advantage to minus 1. Now the clipped product, minus 0.8, is smaller than the raw minus 0.5, so PPO takes it, and the curve goes flat below the lower bound.",
+    "Go back to a ratio of 1.5. This time the raw product is the smaller one, so the gradient with respect to the log probability is minus 1.5, and it pushes the probability down."
   ],
   svg() { return negativeFrame(); }
 });
 
 scene({
-  cont: true, id: "limit", act: 1, title: "Clipping removes an incentive without enforcing a bound",
+  cont: true, id: "limit", act: 1, title: "Clipping removes the push but sets no limit",
   steps: [
-    "So either sign can still give a gradient outside the interval if the probability moved in the wrong direction.",
-    "Even on a flat branch, other tokens update shared parameters. This token’s ratio can keep moving past the threshold."
+    "So outside the range, either sign can still get a gradient, as long as the probability moved the wrong way for its advantage.",
+    "And a flat branch doesn't hold the token in place. Other tokens still update the parameters it shares with them, so its ratio can keep drifting past the bound."
   ],
   svg() { return limitFrame(); }
 });
@@ -839,8 +907,8 @@ scene({
 scene({
   cont: true, id: "weight", act: 2, title: "CISPO clips the importance weight",
   steps: [
-    "Can we keep a gradient on that flat branch? CISPO uses the ratio as an importance weight. Its general formula allows both a floor and a ceiling.",
-    "The MiniMax experiments disabled the floor and tuned only the ceiling. For this example, choose a ceiling of 1.2. A ratio of 0.5 stays unchanged."
+    "What if a token kept its gradient past the bound? CISPO does that by treating the ratio as an importance weight and clipping the weight instead. Its general formula allows both a floor and a ceiling.",
+    "In the MiniMax experiments the floor was switched off and only the ceiling was tuned. Here we set the ceiling to 1.2, so a ratio of 0.5 passes through unchanged."
   ],
   svg() { return weightFrame(); }
 });
@@ -848,8 +916,8 @@ scene({
 scene({
   cont: true, id: "gradient", act: 2, title: "The gradient passes through the log probability",
   steps: [
-    "At a ratio of 1.5, the weight stops at 1.2. Stop gradient holds that weight fixed during backpropagation.",
-    "Multiply that fixed weight by the advantage and the current log probability. With advantage 1, the log probability derivative is 1.2. PPO gave zero here."
+    "At a ratio of 1.5, the weight is capped at 1.2. A stop-gradient then treats that weight as a constant during backpropagation.",
+    "The gradient flows through the log probability instead, scaled by the weight and the advantage. With an advantage of 1 it comes out at 1.2, where PPO gave zero."
   ],
   svg() { return gradientFrame(); }
 });
@@ -857,8 +925,8 @@ scene({
 scene({
   id: "answer", act: 2, title: "PPO flattens the objective where CISPO caps a weight",
   steps: [
-    "PPO cuts off this token’s gradient when positive advantage meets a ratio above the ceiling, or negative advantage meets a ratio below the floor.",
-    "With a nonzero advantage, CISPO keeps a gradient in both cases, though capping the weight can bias the estimate. Both PPO cases are one rule: a token’s gradient stops only once its ratio is past the bound its advantage pushes toward."
+    "So PPO silences a token in two cases, a positive advantage with the ratio above the ceiling, or a negative advantage with the ratio below the floor. Both are one rule. The gradient stops only once the ratio has moved past the bound its advantage was pushing it toward.",
+    "CISPO keeps a gradient in both cases, as long as the advantage isn't zero. The price is that a capped weight can bias the gradient estimate."
   ],
   svg() { return answerFrame(); }
 });
@@ -923,7 +991,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["The policy loss weights each token by its advantage and by a ratio: how much likelier the trained policy makes it than the sampler did.", "PPO clips that ratio to keep updates small, and sometimes a token's gradient drops to zero. When?"],
+  steps: ["The policy loss weights each token by its advantage and by its probability ratio between the trained policy and the sampler.", "PPO clips that ratio to keep updates small, and sometimes a token's gradient drops to zero. When does that happen?"],
   svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -931,8 +999,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Clipping silences a token only after it has moved past the bound in the direction its advantage wants."],
-  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["Clipping silences a token only after it has moved", "past the bound in the direction its advantage wants."], "TAKEAWAY"); }
+  steps: ["PPO silences a token only once it overshoots in the direction its advantage wants, so one moving the wrong way still gets corrected."],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["PPO silences a token only once it overshoots in the", "direction its advantage wants, so one moving the", "wrong way still gets corrected."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

@@ -19,14 +19,14 @@ scene({
   steps: ["What does linear attention keep between prefill and decode?"],
   svg() {
 return T(78,209,["What does linear attention keep", "between prefill and decode?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Serving  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,387,"Infra 201 · serving  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
-  id: "layers", act: 0, title: "Look at each layer separately",
-  steps: ["Models with linear attention are often hybrids that keep some full attention layers too. Feed one layer of each kind the same four tokens, few enough to follow every number.", "On those four tokens, the full layer has cached four key and value pairs. The linear layer has folded them into one state matrix, S, whose shape stays fixed."],
+  id: "layers", act: 0, title: "Each kind of layer keeps the past differently",
+  steps: ["Models with linear attention are often hybrids that keep some full attention layers too. So give one layer of each kind the same four tokens, which is few enough to follow every number.", "After those four tokens, the full layer has cached four key and value pairs. The linear layer has folded them all into one state matrix, S, whose shape never changes."],
   svg() {
 return reveal(0,vals())+reveal(0,mid(164,272,"Full attention",27)+mid(167,426,"Linear attention",27))+
  many(4,i=>arr(nx(i),157,nx(i),214,0,i*.14+.32))+
@@ -37,7 +37,7 @@ return reveal(0,vals())+reveal(0,mid(164,272,"Full attention",27)+mid(167,426,"L
 });
 scene({
   cont: true, id: "rule", act: 0, title: "One small recurrence makes the state visible",
-  steps: ["Take an unnormalized linear attention head. Add the outer product of each key and value to the state matrix. The query reads that matrix after the update.", "Use one dimension and set every key and query to one. With values 1, 2, 3 and 4, this reduces to a running sum.", "Other variants can decay the state with a gate or keep an extra normalizer. Their updates differ."],
+  steps: ["Take an unnormalized linear attention head. Each token adds the outer product of its key and value to the state matrix, and then the token's query reads that matrix.", "To follow the numbers, shrink it to one dimension and set every key and query to one. Then, with values 1, 2, 3 and 4, the state becomes a running sum.", "Other variants decay the state with a gate or keep an extra normalizer, so their updates differ from this one."],
   svg() {
 return reveal(0,mid(600,88,"Unnormalized linear attention",27,'ink2'))+
  reveal(0,tile(413,208,538,104,'Sₜ = Sₜ₋₁ + kₜ vₜᵀ','green',36))+
@@ -49,7 +49,7 @@ return reveal(0,mid(600,88,"Unnormalized linear attention",27,'ink2'))+
 });
 scene({
   cont: true, id: "chunks", act: 1, title: "Local prefixes can run in parallel",
-  steps: ["Split the prompt in half for prefill. Within each chunk, a causal matrix operation can evaluate both local prefixes together.", "With zero incoming state the first chunk gives 1 and 3. The second gives 3 and 7. That second pair is still missing the past.", "Carry the first chunk’s final state of 3 into the second. Its outputs become 6 and 10. Dropping the carry would end at 7."],
+  steps: ["Prefill doesn't have to go one token at a time. Split the prompt into two chunks, and inside each chunk, one causal matrix operation can compute both local prefixes at once.", "Starting each chunk from an empty state, the first chunk gives 1 and 3, and the second gives 3 and 7. But that second pair is still missing everything before its chunk.", "So carry the first chunk’s final state, 3, into the second, and its outputs become 6 and 10. Without the carry, it would have ended at 7."],
   svg() {
 return vals()+reveal(0,L(611,51,611,451,{dash:true,sw:2})+
  many(2,i=>mid(442+338*i,56,'Chunk '+(i+1),23,'ink2')))+
@@ -62,7 +62,7 @@ return vals()+reveal(0,L(611,51,611,451,{dash:true,sw:2})+
 });
 scene({
   cont: true, id: "stream", act: 2, title: "Prefill hands its last state to decode",
-  steps: ["A chunked linear attention prefill computes local contributions in parallel and propagates state between chunks. Here the last state is 10.", "Decode streams one token at a time. With unit key and query, the next value of 5 updates the state to 15 and the query returns 15.", "The linear layer still holds one state. In a hybrid model, the full attention layer now holds five KV pairs."],
+  steps: ["That's how a chunked prefill works for linear attention. It computes each chunk's part in parallel and passes the state from one chunk to the next, which here ends at 10.", "Decode then goes one token at a time. With the key and query still at one, the next value, 5, brings the state to 15, and the query reads back 15.", "The linear layer still holds a single state, while in a hybrid model, the full attention layer beside it now holds five KV pairs."],
   svg() {
 return reveal(0,mid(364,92,'Prefill',27,'ink2')+tile(220,241,214,80,'1, 2   →   '+p[1],'blue',29))+
  arr(338,241,404,241,0,.23)+reveal(0,state(523,242,p[3])+mid(513,164,p[1]+' + '+v[2]+' + '+v[3],27,'ink2'),.4)+
@@ -73,7 +73,7 @@ return reveal(0,mid(364,92,'Prefill',27,'ink2')+tile(220,241,214,80,'1, 2   → 
 });
 scene({
   id: "profile", act: 2, title: "A fixed shape still costs bandwidth",
-  steps: ["A real state can be a large matrix per head. If it lives in high bandwidth memory, measure bytes read and written per update.", "Check reductions and, for exponential gates, special function unit use. With small batches, kernel launches may also dominate.", "Profile the two phases separately. What prefill hands decode does not change: the last state of each linear layer, the same size for any prompt, and the cache of each full attention layer, which grows with the prompt."],
+  steps: ["A fixed size doesn't make the state small, though. In a real model it can be a large matrix per head, and if it lives in high bandwidth memory, every update reads and writes it, so measure those bytes.", "The reductions inside each update can cost time too, and so can exponential gates, which run on the special function units. With small batches, kernel launches may take most of the time.", "Prefill works in chunks and decode one token at a time, so profile the two phases separately. Whatever the profiles show, prefill hands decode the same things. Each linear layer passes on its last state, the same size for any prompt, and each full attention layer passes on its cache, which grows with the prompt."],
   svg() {
 return reveal(0,mid(600,80,"Decode   /   one head",28,'ink2'))+
  reveal(0,tile(200,212,214,102,'HBM','blue',33)+tile(1000,212,214,102,'HBM','blue',33))+

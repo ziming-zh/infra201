@@ -8,12 +8,12 @@ story = open(os.path.join(HERE, "story.js"), encoding="utf-8").read()
 s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
-TITLE="A step is slow and one GPU is behind: is it tensor or expert parallelism?"
+TITLE="One GPU is behind. Is it tensor or expert parallelism?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Four GPUs over four steps: a tensor-parallel straggler is slow at equal work, while expert-parallel imbalance follows the tokens the router sends, so time per token tells them apart. A narrated, animated story."'),
- ('content="ONE SENTENCE: what the talk shows."','content="How to tell a slow GPU from unbalanced expert routing: record compute, wait and tokens per GPU and step, and compare time per token."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Over four steps on four GPUs, a slow GPU under tensor parallelism takes longer for the same work, while expert-parallel imbalance follows the tokens the router sends, so time per token tells them apart. A narrated, animated story."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="To tell a slow GPU from unbalanced expert routing, record the compute, wait and tokens of every GPU at every step, and compare time per token."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

@@ -13,8 +13,8 @@ TITLE="How do three GPU kernels compute one very long 1D softmax?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Reduce local maxima and scaled sums, merge them in one block, then reread the input to write every probability. Test a wrong merge and inspect CUDA code."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Reduce local maxima and scaled sums, merge them in one block, then reread the input to write every probability. Test a wrong merge and inspect CUDA code."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Each block finds its maximum and a scaled sum, one block rescales those sums to a common maximum before adding them, and a third kernel rereads the input to write every probability."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="Each block finds its maximum and a scaled sum, one block rescales those sums to a common maximum before adding them, and a third kernel rereads the input to write every probability."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 14, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

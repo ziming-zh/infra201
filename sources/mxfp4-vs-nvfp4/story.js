@@ -100,7 +100,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 200, ["Same four bits:", "why is NVFP4 more", "precise than MXFP4?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · quantization", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -110,10 +110,10 @@ scene({
 
 /* 1 · the four bits */
 scene({
-  id: "fp4", act: 0, title: "Both formats store each value as E2M1: eight magnitudes",
+  id: "fp4", act: 0, title: "Four bits hold only eight magnitudes",
   steps: [
-    "Each weight or activation, in either format, becomes a tiny floating-point number. Its layout, called E2M1, is one sign bit, two exponent bits and one mantissa bit.",
-    "That gives only eight magnitudes: zero, a half, one, one and a half, two, three, four and six. The steps grow as the values grow, and six is the largest."
+    "In either format, each weight or activation becomes a tiny floating-point number. Its layout is called E2M1, with one sign bit, two exponent bits and one mantissa bit.",
+    "That leaves room for only eight magnitudes, zero, a half, one, one and a half, two, three, four and six. The gaps between them grow as the values grow, and six is the largest."
   ],
   svg() {
     let s = "";
@@ -134,11 +134,11 @@ scene({
 
 /* 2 · a block and its scale */
 scene({
-  cont: true, id: "scale", act: 0, title: "Divide a block by a scale so its largest value lands on 6",
+  cont: true, id: "scale", act: 0, title: "A shared scale puts the largest value on 6",
   steps: [
-    "Real values have to be fitted onto these eight points. Take a few values from one block, including its largest, 7.",
-    "Divide the block by a scale chosen so that the largest value lands exactly on 6. Here that ideal scale is 7 over 6, about 1.17.",
-    "Each value then rounds to the nearest grid point. What's stored is one grid point per value, plus one scale for the block. Both formats work this way. They differ in how the scale is stored, and in how many values share it."
+    "Real values have to be fitted onto these eight points. Here are a few values from one block, including its largest, 7.",
+    "To use the whole grid, the block is divided by a scale chosen so that its largest value lands exactly on 6. Here that ideal scale is 7 over 6, about 1.17.",
+    "Each value then rounds to the nearest grid point, so what's stored is one grid point per value, plus one scale for the block. Both formats work this way, and they differ only in how the scale is stored and how many values share it."
   ],
   svg() {
     let s = gridLine();
@@ -148,7 +148,7 @@ scene({
       s += circ(px(v), 200, 11, { col: "amber", s: 0, d: 0.5 + k * 0.08, fx: "pop", m: 1, mx: px(v / IDEAL) - px(v), my: 130, md: k * 0.06 });
     });
     s += T(px(AMAX), 160, "largest = " + AMAX, { size: 19, a: "middle", col: "ink2", s: 0, x: 1, d: 1.1 });
-    s += T(600, 266, `÷ scale ${AMAX}/6 = ${r2(IDEAL)}: the largest lands on 6`, { size: 21, a: "middle", col: "blue-ink", s: 1, x: 2, d: 0.9 });
+    s += T(600, 266, `÷ scale ${AMAX}/6 = ${r2(IDEAL)}, so the largest lands on 6`, { size: 21, a: "middle", col: "blue-ink", s: 1, x: 2, d: 0.9 });
     V.forEach((v, k) => { s += ring(px(q4(v / IDEAL)), 380, 19, { s: 2, d: 0.2 + k * 0.08, fx: "draw" }); });
     s += T(600, 505, "stored: a grid point per value, plus one scale per block", { size: 21, a: "middle", col: "ink2", s: 2, d: 0.9 });
     return s;
@@ -159,8 +159,8 @@ scene({
 scene({
   cont: true, id: "e8m0", act: 1, title: "MXFP4's scale can only be a power of two",
   steps: [
-    "First, how the scale is stored. MXFP4 gives it eight bits, in a format called E8M0: all eight are exponent bits, with no mantissa, and one scale is shared by 32 values. So the scale can only be a power of two: a half, one, two, and so on.",
-    "The ideal scale, 1.17, falls between 1 and 2. MXFP4 has to pick one of the two, and either choice costs precision."
+    "Start with how the scale is stored. MXFP4 gives it eight bits in a format called E8M0, where all eight are exponent bits and there's no mantissa, and one scale is shared by 32 values. So the scale can only be a power of two, like a half, one or two.",
+    "The ideal scale, 1.17, falls between 1 and 2, so MXFP4 has to pick one of them, and either choice costs precision."
   ],
   svg() {
     let s = gridLine() + dots(IDEAL);
@@ -176,8 +176,8 @@ scene({
 scene({
   cont: true, id: "clip", act: 1, title: "Rounding the scale down clips the largest value",
   steps: [
-    "The conversion in the OCP MX specification rounds down. It takes the largest power of two at or below 7, which is 4, and divides by 4, the largest power of two on the grid. That gives a scale of 1.",
-    "With a scale of 1, the largest value lands at 7, past the end of the grid. It's clipped to 6, so it reads back as 6 instead of 7."
+    "The conversion in the OCP MX specification rounds down. It takes the largest power of two at or below 7, which is 4, and divides it by 4, the largest power of two on the grid, which gives a scale of 1.",
+    "With a scale of 1, the largest value lands at 7, past the end of the grid, so it's clipped and reads back as 6 instead of 7."
   ],
   svg() {
     let s = gridLine() + mxBits() + scaleAxis() + idealDot() + idealLabel();
@@ -198,7 +198,7 @@ scene({
   cont: true, id: "roundup", act: 1, title: "Rounding the scale up leaves the top of the grid unused",
   steps: [
     "To avoid clipping, an implementation can round the scale up instead, to 2. Now the largest value lands at 3.5.",
-    "Nothing is clipped, but the top grid point, 6, is never used, and every value rounds on a grid twice as coarse as with a scale of 1."
+    "Nothing is clipped, but the top grid point, 6, is never used, and every value now rounds on a grid twice as coarse as with a scale of 1."
   ],
   svg() {
     let s = gridLine() + mxBits() + scaleAxis() + idealDot() + idealLabel();
@@ -218,9 +218,9 @@ scene({
 scene({
   cont: true, id: "e4m3", act: 1, title: "NVFP4's FP8 scale puts the largest value close to 6",
   steps: [
-    "NVFP4 gives its scale a mantissa. It stores the scale as FP8 E4M3, with four exponent bits and three mantissa bits, and shares it among 16 values. Between one power of two and the next, E4M3 has eight steps.",
-    "So the ideal 1.17 rounds to the nearest of them, 1.125. The largest value lands at 6.22, just past 6. It's clipped a little, and reads back as 6.75.",
-    "This holds for every block, not just this one. Rounded down, a power-of-two scale lands a block's largest value anywhere from 4 to 8; rounded up, anywhere from 3 to 6. An E4M3 scale lands it between about 5.6 and 6.4."
+    "NVFP4 gives its scale a mantissa. It stores the scale as FP8 E4M3, with four exponent bits and three mantissa bits, and shares it among 16 values. The three mantissa bits give it eight steps between one power of two and the next.",
+    "So the ideal 1.17 rounds to the nearest of those steps, 1.125, and the largest value lands at 6.22, just past 6. It's clipped a little and reads back as 6.75.",
+    "The same holds for every block. A power-of-two scale, rounded down, lands a block's largest value anywhere from 4 to 8, and rounded up, anywhere from 3 to 6. An E4M3 scale always lands it between about 5.6 and 6.4."
   ],
   svg() {
     let s = gridLine() + mxBits() + scaleAxis({ x: 2 }) + idealLabel({ x: 2 });
@@ -248,17 +248,17 @@ scene({
 
 /* 7 · the block size */
 scene({
-  cont: true, id: "outlier", act: 2, title: "In a block of 16, an outlier coarsens only its own 16 values",
+  cont: true, id: "outlier", act: 2, title: "Smaller blocks keep an outlier's damage local",
   steps: [
-    "The second difference is how many values share one scale. Take a row of 32 small values with one outlier, 12. In MXFP4 all 32 share one scale, and the outlier sets it: 2.",
-    "With a scale of 2, the smallest value it can store besides zero is 1, so every value below 0.5 rounds to zero. Here that's 16 of the 31 small values.",
-    "NVFP4 splits the row into two blocks of 16. The outlier's block gets the same scale, 2, but the other block gets its own scale of 0.203, and none of its values round to zero. That's 8 zeros instead of 16."
+    "The second difference is how many values share one scale. Here's a row of 32 small values with one outlier, 12. In MXFP4 all 32 share one scale, so the outlier sets it, at 2.",
+    "With a scale of 2, the smallest value it can store besides zero is 1, so anything below 0.5 rounds to zero. Here that wipes out 16 of the 31 small values.",
+    "NVFP4 splits the row into two blocks of 16. The outlier's block still gets a scale of 2, but the other block gets its own, 0.203, and none of its values round to zero. That leaves 8 zeros instead of 16."
   ],
   svg() {
     let s = mxBits() + nvBits();
     s += rowBars({ s: 0, d: 0.3, fx: "grow-y" });
     s += L(120, 215, 1074, 215, { col: "ink3", sw: 2, s: 0, x: 2, d: 1 });
-    s += T(597, 188, `MXFP4: one scale for all 32, set by the outlier: ${SMX}`, { size: 21, a: "middle", s: 0, x: 2, d: 1.1 });
+    s += T(597, 188, `MXFP4: one scale for all 32, set by the outlier to ${SMX}`, { size: 21, a: "middle", s: 0, x: 2, d: 1.1 });
     ROW.forEach((v, i) => {
       if (ZMX[i] && ZNV[i]) s += zeroDot(i, { s: 1, d: 0.2 + i * 0.03, fx: "pop" });
       else if (ZMX[i]) s += zeroDot(i, { s: 1, x: 2, d: 0.2 + i * 0.03, fx: "pop" });
@@ -273,11 +273,11 @@ scene({
 
 /* 8 · the cost */
 scene({
-  cont: true, id: "cost", act: 2, title: "NVFP4 pays a quarter bit more per value, plus a per-tensor scale",
+  cont: true, id: "cost", act: 2, title: "NVFP4 pays a quarter bit and a tensor scale",
   steps: [
-    "That precision costs storage. Each value takes its 4 bits plus a share of the 8-bit scale: 8 bits over 32 values is 4.25 bits per value for MXFP4, and 8 bits over 16 is 4.5 for NVFP4.",
-    "And E4M3 covers a far narrower range than E8M0: about 2 to the minus 9 up to 448, against 2 to the minus 127 up to 2 to the 127. So NVFP4 adds one FP32 scale per tensor, and each block's E4M3 scale is stored relative to it.",
-    "MXFP4's power-of-two scale is also cheaper to apply: multiplying by it only adds to the exponent."
+    "That precision costs storage. Each value takes its 4 bits plus a share of the 8-bit scale, so spreading 8 bits over 32 values gives MXFP4 4.25 bits per value, and spreading them over 16 gives NVFP4 4.5.",
+    "E4M3 also covers a far narrower range than E8M0, from about 2 to the minus 9 up to 448, where E8M0 reaches from 2 to the minus 127 up to 2 to the 127. So NVFP4 adds one FP32 scale per tensor and stores each block's E4M3 scale relative to it.",
+    "MXFP4's power-of-two scale is also cheaper to apply, because multiplying by it only adds to the exponent."
   ],
   svg() {
     let s = mxBits() + nvBits();
@@ -301,16 +301,16 @@ scene({
 scene({
   id: "takeaways", act: 3, title: "NVFP4's scale is finer and covers fewer values",
   steps: [
-    "So, back to the question. Both formats store the same four bits, but NVFP4's block scale has three mantissa bits, so a block's largest value lands close to 6. MXFP4's power-of-two scale either clips it or leaves the top of the grid unused.",
-    "And NVFP4's blocks are half as long, so an outlier coarsens only the 16 values in its block, not 32.",
-    "The price is a quarter of a bit per value, plus one FP32 scale per tensor. The four bits of each value are the same in both formats; all the difference is in the scale."
+    "So why is NVFP4 more precise? Both formats store the same four bits, but NVFP4's block scale has three mantissa bits, so a block's largest value lands close to 6. MXFP4's power-of-two scale either clips that value or leaves the top of the grid unused.",
+    "And NVFP4's blocks are half as long, so an outlier coarsens only the 16 values in its own block, where in MXFP4 it would coarsen 32.",
+    "The price is a quarter of a bit per value, plus one FP32 scale per tensor. Since the four bits of each value are identical in both formats, all of the difference lies in the scale."
   ],
   svg() {
     let s = "";
     [
       ["An FP8 scale lands a block's largest value near 6.", "A power-of-two scale clips it or leaves the top of the grid unused.", "blue"],
       ["Blocks of 16 keep an outlier's damage local.", "One outlier coarsens 16 values, not 32.", "green"],
-      [`The price: ${BNV} bits per value instead of ${BMX}.`, "And E4M3's narrow range needs one FP32 scale per tensor.", "orange"]
+      [`The price is ${BNV} bits per value instead of ${BMX}.`, "And E4M3's narrow range needs one FP32 scale per tensor.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });

@@ -2,41 +2,72 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GPU 上的 kernel 快了，首个 token 能早到多久？ · Infra 201</title>
+<title>GPU 上的 kernel 快了，首个 token 能早到多久？ · 实时模拟 · Infra 201</title>
+<meta name="description" content="从请求日志追到 GPU，解释为什么 kernel 省了 10 毫秒，用户却只少等 8 毫秒。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.lab{display:grid;grid-template-columns:290px 1fr;border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+form{padding:20px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:15px;align-content:start}
+.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
+.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
+select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
+input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.check{justify-content:flex-start!important;align-items:flex-start;cursor:pointer}.check input{width:17px;height:17px;accent-color:var(--blue);margin:2px 0 0;flex:none}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
+.btns{display:flex;gap:8px}.btns button{flex:1;cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:8px}
+.btns button:hover{border-color:var(--blue)}
+.view{padding:18px 20px 20px;min-width:0;background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+#verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+#vhead{font:750 clamp(20px,2.2vw,27px)/1.2 system-ui,sans-serif;letter-spacing:-.02em}
+#vtext{color:var(--ink-2);font-size:14.5px}
+.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
+canvas{display:block;width:100%}
+.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:14px 0 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:3px;width:16px;border-radius:2px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.m{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
+.m span{display:block;font-size:12px;color:var(--ink-3);font-weight:600}
+.m b{font:700 19px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m small{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#formula{font:600 13px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fill);white-space:pre-line}
+#formula:empty{display:none}
+#log{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px;color:var(--ink-2);max-height:150px;overflow:auto}
+#log li{display:grid;grid-template-columns:22px 52px 1fr;align-items:baseline;gap:4px}
+#log li i{font:700 11px/18px ui-monospace,Menlo,monospace;font-style:normal;width:18px;height:18px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink-3)}
+#log li.you i{background:var(--ink)}#log li.bad i{background:var(--red)}#log li.warn i{background:var(--amber)}#log li.good i{background:var(--green)}
+#log li time{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}#log li.you span{color:var(--ink);font-weight:600}
+#log:empty::before{content:"还没有标记。改一个设置，曲线上就会出现。";color:var(--ink-3);font-size:13px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+@media(max-width:900px){.lab{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.qs{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.btns{grid-column:1/-1}}
+@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:14px 12px}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,94 +112,690 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>GPU 上的 kernel 快了，首个 token 能早到多久？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">实时模拟　/　在线推理</div>
+<h1>GPU 上的 kernel 快了，首个 token 能早到多久？</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="lab">
+<form id="form" autocomplete="off">
+ <div id="controls" style="display:contents"></div>
+ <div class="field"><span class="lbl">播放速度</span><div class="seg" id="speeds"></div></div>
+ <div class="btns"><button type="button" id="pause"></button><button type="button" id="restart">↺ 重新开始</button></div>
+</form>
+<div class="view">
+ <div id="verdict" aria-live="polite"><span id="vhead"></span><span id="vtext"></span></div>
+ <div class="cap"><span id="flowcap"></span><span id="clock"></span></div>
+ <canvas id="flow" data-h="165" aria-label="整个任务的实时状态"></canvas>
+ <div class="cap"><span id="zoomcap"></span><span id="zoomnote"></span></div>
+ <canvas id="zoom" aria-label="一个环节的放大图"></canvas>
+ <div class="legend" id="zoomlegend"></div>
+ <div class="metrics" id="metrics"></div>
+ <div id="formula"></div>
+ <div class="cap"><span id="chartcap"></span><span>你的改动和随后发生的变化都标在曲线上</span></div>
+ <canvas id="chart" data-h="170" aria-label="随时间变化的记录"></canvas>
+ <div class="legend" id="chartlegend"></div>
+ <ol id="log"></ol>
+</div>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<h2>从头到尾，它是怎么运转的</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#join">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/batch-token-budget/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#join">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "ctx", "label": "上下文组装"}, {"id": "sched", "label": "排队与组批"}, {"id": "prefill", "label": "Prefill"}, {"id": "kv", "label": "KV cache"}, {"id": "decode", "label": "Decode"}, {"id": "out", "label": "模型输出"}], HERE = ["sched", "prefill"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
-}
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='重放 100 条请求。带宽固定为 1.8 TB/s，先把 36 GB 的显存流量减半，再把并行的 CPU 工作调到 20 毫秒。什么时候 GPU 再快也帮不上忙？';
-slider('bytes','新版显存读写量',9,36,18,' GB');
-slider('cpu','两版共同的 CPU 分支',0,30,12,' ms');
-slider('extra','新版额外排队时间',0,15,0,' ms');
-slider('tpot','新版 P95 吐字间隔',8,18,12,' ms');
-check('bad','输出误差超出容许范围');
-function run(){
- const bytes=read('bytes'),cpu=read('cpu'),extra=read('extra'),tpot=read('tpot'),gpu=bytes/1.8;
- const queues=Array.from({length:100},(_,i)=>i===99?70:i<94?10:30);
- const replay=(g,delay)=>queues.map(q=>q+delay+50+Math.max(cpu,g)).sort((a,b)=>a-b);
- const old=replay(20,0),next=replay(gpu,extra),a=old[94],b=next[94],gain=a-b,fmt=v=>+v.toFixed(2),ms=v=>fmt(v)+' ms';
- const ok=gain>0&&tpot<=12&&!read('bad'),lim=Math.max(cpu,20);
- const reason=read('bad')?'输出未通过':tpot>12?'后续 token 变慢':gain===0?'持平':gain>0?'首 token 提前':'首 token 变慢';
- status(ms(a)+' → '+ms(b),reason,ok);
- const line=(name,v,c)=>bar(name,ms(v),[[v,'',c],[lim-v,'','']]);
- const stat=arr=>[arr[49],arr[94],arr[99]].map(fmt).join(' / ');
- show(cap('并行分支 · 等较晚结束的一条')+
- line('GPU · 优化前',20,'orange')+line('GPU · 优化后',gpu,'green')+line('CPU',cpu,'blue')+
- cap('客户端 TTFT · P50 / P95 / 最大值（毫秒）')+
- steps([['优化前',stat(old),''],['优化后',stat(next),gain>0?'green':'orange'],
- ['每条请求平均吐字间隔的 P95','12 → '+ms(tpot),tpot<=12?'blue':'red']])+
- '<div class="rule"></div>',
- '第 95 位的 TTFT = '+(30+extra)+' + 50 + max('+fmt(gpu)+', '+cpu+') = '+ms(b)+'. '+
- 'GPU 节省 '+ms(20-gpu)+'，并行重叠抵消 '+ms(20-gpu-(Math.max(20,cpu)-Math.max(gpu,cpu)))+
- '，额外排队占用 '+ms(extra)+'. '+
- '本例要求首 token 的 P95 下降、后续间隔的 P95 不增加，且输出合格。吞吐量另行压测。');
-}
-// The CSV exposes every synthetic row used by the example, with a shared ±1 ms queue offset by round.
-const download=document.createElement('button');
-download.type='button';
-download.style.cssText='margin:12px 0 0 6px';
-download.textContent='导出模拟 CSV ↓';
-document.querySelector('form').append(download);
-download.addEventListener('click',()=>{
- const rows=['simulated,round,request_id,variant,queue_ms,other_ms,gpu_ms,cpu_ms,dram_GB,ttft_ms,tpot_ms,output_in_tolerance'];
- const cpu=read('cpu');
- for(let j=0;j<3;j++)for(let i=0;i<100;i++)for(let alt of [0,1]){
-  const q=(i===99?70:i<94?10:30)+j-1+(alt?read('extra'):0);
-  const gb=alt?read('bytes'):36,g=gb/1.8;
-  rows.push([1,j+1,i+1,alt?'after':'before',q,50,+g.toFixed(6),cpu,gb,+(q+50+Math.max(g,cpu)).toFixed(6),alt?read('tpot'):12,+(!alt||!read('bad'))].join(','));
- }
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));a.download='simulated-inference-latency.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-});
-const notes=document.createElement('details');
-notes.style.cssText='line-height:1.7;border-top:1px solid var(--line-2);margin-top:24px;padding-top:14px';
-notes.innerHTML='<summary style="font-weight:670;cursor:pointer">如何复核这些数字</summary><ol>'+
-'<li>面板显示三轮里的第二轮。前 94 条请求、接下来 5 条和最后 1 条分别排队 10、30、70 毫秒。第一轮统一少等 1 毫秒，第三轮统一多等 1 毫秒。</li>'+
-'<li>导出的 CSV 按 round 和 variant 分组，组内按 ttft_ms 升序排列，取第 95 个值。对每条请求的平均吐字间隔 tpot_ms 再做一遍。各阶段的 P95 不能直接相加。</li>'+
-'<li>换成实测时，固定硬件、模型、精度、并发策略、到达时间和输入输出长度。预热后交替安排两版的执行顺序，报告轮次波动和失败数。客户端计时阶段关闭分析器，另采时间线按请求 ID 追踪慢样本。</li></ol>';
-document.querySelector('main').append(notes);
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 10 || n === Math.round(n) ? String(Math.round(n)) : n.toFixed(1);
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* ---------- /lab helpers ---------- */
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
+/* ---------- this episode's lab: sources/inference-latency/lab.js ---------- */
+/* First-token latency: one inference server, live, beside a copy of the build the run started with that gets the same
+   requests. Built by scripts/lab.py into episodes/inference-latency/interactive.html; checked headless by
+   scripts/lab_check.py. The request's parts take the episode's simulated times: 10 ms to receive and tokenize, 35 ms of
+   other prefill work on the GPU, then one memory-bound kernel (its traffic at 1.8 TB/s, 90% of a 2 TB/s GPU) while the
+   CPU prepares the response, then 5 ms to send the first token. Decode steps take 10 ms plus 0.04 ms per request. */
+const IN = 0.010, OTHER = 0.035, SEND = 0.005, BW = 1.8e12, DBASE = 0.010, DPER = 4e-5, MAXB = 256, QCAP = 3000;
+const RESTART = 15, DRAIN = 10, KEEP = 120, MIN = 8;   // RESTART: load the new build and warm up; DRAIN: longest wait for running requests
+const kt = gb => gb * 1e9 / BW;   // memory-bound, so the kernel's time follows its traffic
+const msn = s => Math.round(s * 1000);
+const T = s => fmtT(s);
+const med = a => pct(a, .5);
+
+/* one copy of the server: a queue in front of one GPU that runs one prefill or one decode step at a time, prefill first */
+function engine(build) {
+  const E = { build, pending: null, mode: "up", t: 0, epoch: 0, upAt: 0, downEnd: 0, drainEnd: 0, ctx: [], queue: [], job: null,
+    fork: [], dec: [], recs: [], tpots: [], map: new Map(), rows: [], recent: [], busyP: 0, busyD: 0, away: 0, cut: 0, rej: 0 };
+  E.push = s => {
+    if (E.mode !== "up") { E.away++; return; }   // the load balancer sends it to another replica
+    const r = { id: s.id, arr: s.arr, rq: s.arr + IN * s.jin, f: s.f, jc: s.jc, O: s.O, q0: null, s: null, join: null, first: null, gen: 0 };
+    let i = E.ctx.length; while (i > 0 && E.ctx[i - 1].rq > r.rq) i--; E.ctx.splice(i, 0, r);
+    E.rows.push(r); if (E.rows.length > 24) E.rows.shift();
+  };
+  function start() {
+    if (E.queue.length && E.dec.length + E.fork.length < MAXB) {
+      const r = E.queue.shift(), b = E.build;
+      r.s = E.t; r.fk = E.t + OTHER * r.f; r.K = kt(b.kernel) * r.f; r.C = b.cpu / 1000 * r.jc; r.kEnd = r.fk + r.K; r.cEnd = r.fk + r.C;
+      E.job = { pre: true, r, t0: E.t, end: r.kEnd };   // the GPU is free again once the kernel ends, whatever the CPU is doing
+    } else if (E.dec.length) E.job = { pre: false, batch: E.dec.slice(), t0: E.t, end: E.t + DBASE + DPER * E.dec.length };
+  }
+  function finish(r, t) {
+    r.end = t; if (r.O > 1) E.tpots.push([t, (r.last - r.join) / (r.O - 1), E.epoch]);
+    E.recent.push(r); if (E.recent.length > 6) E.recent.shift();
+  }
+  function join(r, t) {   // both branches are done: the first token leaves, and the request joins the decode batch
+    r.join = t; r.first = t + SEND; r.gen = 1; r.last = t;
+    const rec = { id: r.id, first: r.first, ttft: r.first - r.arr, q: r.s - r.q0, cpu: r.cEnd > r.kEnd, K: r.K, C: r.C, ep: E.epoch };
+    E.recs.push(rec); E.map.set(r.id, rec);
+    if (r.O > 1) E.dec.push(r); else finish(r, t);
+  }
+  function down() { E.mode = "down"; E.downEnd = E.t + RESTART; }
+  E.change = b => {   // a new build: stop taking requests, let the running ones finish, restart, warm up
+    E.pending = b;
+    if (E.mode === "up") { E.mode = "drain"; E.away += E.queue.length + E.ctx.length; for (const r of E.queue.concat(E.ctx)) r.gone = true; E.queue = []; E.ctx = []; E.drainEnd = E.t + DRAIN; }
+    else if (E.mode === "down") E.downEnd = E.t + RESTART;
+  };
+  E.run = until => {
+    for (let k = 0; k < 20000; k++) {
+      if (E.mode === "drain" && !E.job && !E.fork.length && !E.dec.length) down();
+      if (!E.job && E.mode !== "down") start();
+      let next = Infinity, kind = 0, fi = -1;
+      if (E.ctx.length) { next = E.ctx[0].rq; kind = 1; }
+      if (E.job && E.job.end < next) { next = E.job.end; kind = 2; }
+      for (let i = 0; i < E.fork.length; i++) if (E.fork[i].cEnd < next) { next = E.fork[i].cEnd; kind = 3; fi = i; }
+      if (E.mode === "drain" && E.drainEnd < next) { next = E.drainEnd; kind = 4; }
+      if (E.mode === "down" && E.downEnd < next) { next = E.downEnd; kind = 5; }
+      if (next > until) { E.t = Math.max(E.t, until); return; }
+      E.t = next;
+      if (kind === 1) { const r = E.ctx.shift(); r.q0 = E.t; if (E.queue.length >= QCAP) { E.rej++; r.gone = true; } else E.queue.push(r); }
+      else if (kind === 2) {
+        const j = E.job; E.job = null;
+        if (j.pre) { E.busyP += j.end - j.t0; const r = j.r; if (r.cEnd <= r.kEnd) join(r, r.kEnd); else E.fork.push(r); }
+        else {
+          E.busyD += j.end - j.t0; let fin = false;
+          for (const r of j.batch) { r.gen++; r.last = E.t; if (r.gen >= r.O) fin = true; }
+          if (fin) { const keep = []; for (const r of E.dec) { if (r.gen >= r.O) finish(r, E.t); else keep.push(r); } E.dec = keep; }
+        }
+      } else if (kind === 3) { const r = E.fork.splice(fi, 1)[0]; join(r, r.cEnd); }
+      else if (kind === 4) {   // the drain ran out of time: what's still running is cut off
+        const cut = E.dec.concat(E.fork); if (E.job && E.job.pre) cut.push(E.job.r);
+        for (const r of cut) r.gone = true; E.cut += cut.length; E.dec = []; E.fork = []; E.job = null; down();
+      } else if (kind === 5) { E.mode = "up"; E.build = E.pending || E.build; E.pending = null; E.epoch++; E.upAt = E.t; }
+    }
+  };
+  E.prune = () => {
+    while (E.recs.length && (E.recs[0].first < E.t - KEEP || E.recs.length > 8000)) { const r = E.recs.shift(); if (E.map.get(r.id) === r) E.map.delete(r.id); }
+    while (E.tpots.length && (E.tpots[0][0] < E.t - KEEP || E.tpots.length > 8000)) E.tpots.shift();
+  };
+  return E;
 }
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+
+/* the last W seconds of first tokens served by the current build */
+function stats(E, t, W) {
+  const rs = [], tp = [];
+  for (let i = E.recs.length - 1; i >= 0; i--) { const r = E.recs[i]; if (r.first < t - W) break; if (r.ep === E.epoch) rs.push(r); }
+  for (let i = E.tpots.length - 1; i >= 0; i--) { const x = E.tpots[i]; if (x[0] < t - W) break; if (x[2] === E.epoch) tp.push(x[1]); }
+  const n = rs.length, ok = E.mode === "up" && n >= MIN;
+  let cpu = 0; for (const r of rs) if (r.cpu) cpu++;
+  return { rs, n, ok, p95: ok ? pct(rs.map(r => r.ttft), .95) : NaN, p50: ok ? med(rs.map(r => r.ttft)) : NaN, q95: ok ? pct(rs.map(r => r.q), .95) : NaN,
+    cpuShare: n ? cpu / n : 0, K: n ? med(rs.map(r => r.K)) : kt(E.build.kernel), C: n ? med(rs.map(r => r.C)) : E.build.cpu / 1000, tpot: tp.length >= 5 ? pct(tp, .95) : NaN };
+}
+
+function makeSim(p0) {
+  const R = makeRng(p0.seed), build = p => ({ kernel: p.kernel, cpu: p.cpu });
+  const S = { t: 0, goal: 0, p: p0, A: engine(build(p0)), B: engine(build(p0)), next: 0, id: 0, qh: [], bh: [[0, 0, 0]], cache: null };
+  const spec = () => ({ id: S.id++, arr: S.next, jin: 0.8 + 0.4 * R(), f: 0.85 + 0.3 * R(), jc: 0.85 + 0.3 * R(), O: Math.max(2, Math.round(S.p.out * (0.5 + R()))) });
+  S.next = expo(R, p0.rate);
+  return {
+    get t() { return S.t; },
+    advance(sec) {   // both copies see every arrival at the same moment; between arrivals each runs its own events
+      S.goal += sec; const target = S.goal; let k = 0;
+      while (S.next <= target && k++ < 4000) { S.A.run(S.next); S.B.run(S.next); const s = spec(); S.A.push(s); S.B.push(s); S.next += expo(R, S.p.rate); }
+      S.A.run(target); S.B.run(target); S.t = target; S.A.prune(); S.B.prune();
+      const B = S.B;
+      S.qh.push([S.t, B.queue.length, B.epoch]); while (S.qh.length && (S.qh[0][0] < S.t - 60 || S.qh[0][2] !== B.epoch)) S.qh.shift();
+      S.bh.push([S.t, B.busyP, B.busyD]); while (S.bh.length > 2 && S.bh[1][0] <= S.t - 10) S.bh.shift();
+      S.cache = null;
+    },
+    set(p, id) {
+      S.p = p;
+      if (id === "kernel" || id === "cpu") S.B.change(build(p));   // a new build: the server redeploys
+      else if (id === "rate") S.next = S.t + expo(R, p.rate);      // arrivals are memoryless, so the next one is drawn afresh
+    },
+    view() {
+      if (S.cache) return S.cache;
+      const W = Math.max(20, 40 / S.p.rate), A = stats(S.A, S.t, W), B = stats(S.B, S.t, W);
+      /* the same requests on both copies: how much sooner each one's own work ended, after its wait for the GPU */
+      const g = []; for (const r of B.rs) { const a = S.A.map.get(r.id); if (a) g.push((a.ttft - a.q) - (r.ttft - r.q)); }
+      const h0 = S.bh[0], h1 = S.bh[S.bh.length - 1], span = h1[0] - h0[0];
+      const busyP = span > 1 ? clamp((h1[1] - h0[1]) / span, 0, 1) : 0, busy = span > 1 ? clamp((h1[1] + h1[2] - h0[1] - h0[2]) / span, 0, 1) : 0;
+      const q = S.B.queue.length, qh = S.qh, known = qh.length && S.t - qh[0][0] >= 20;
+      const growing = S.B.mode === "up" && (q >= QCAP * .9 || (q > 10 && known && q > qh[0][1] + 5));
+      const differs = S.B.epoch > 0 || S.B.mode !== "up";
+      return (S.cache = { S, A, B, W, gain: B.ok && g.length >= MIN ? med(g) : NaN, busy, busyP, growing, differs, down: S.B.mode !== "up" });
+    }
+  };
+}
+
+const KOPT = [[36, L("36 GB · 20 ms", "36 GB · 20 ms")], [18, L("18 GB · 10 ms", "18 GB · 10 ms")], [9, L("9 GB · 5 ms", "9 GB · 5 ms")]];
+
+const LAB = {
+  makeSim,
+  lede: L("Did a faster GPU kernel get the first token out sooner? One inference server runs each request’s prefill, and near its end a memory-bound kernel runs on the GPU while the CPU prepares the response, so the first token leaves only when both are done. A copy of the build you started with gets the same requests, which makes the dashed line on the curve what your changes bought. Pick a question below or change anything on the left, and every change is marked on the curve.",
+    "更快的 GPU kernel，让首 token 早到了吗？一台推理服务器给每条请求跑 prefill，快结束时 GPU 上跑一个受显存带宽限制的 kernel，CPU 同时准备响应，两边都做完，首 token 才发出去。另有一份起始版本的副本处理同样的请求，曲线上的虚线就是它，和它比，就知道你的改动换来了什么。选下面一个问题，或者随意改左边的设置，每次改动都会标在曲线上。"),
+  start: L("<b>Start anywhere.</b> Pick a question above, or switch the kernel on the left and watch which bar ends last in the close-up.", "<b>从哪里开始都行。</b>选上面一个问题，或者在左边换一个 kernel，看放大图里哪条分支最后结束。"),
+  flowTitle: L("THE WHOLE JOB · ONE INFERENCE SERVER", "整个任务 · 一台推理服务器"),
+  enter: "ctx",
+  speed: 4,
+  settle: 8,
+  controls: [
+    { id: "kernel", type: "seg", label: L("The kernel’s memory traffic", "kernel 的显存读写量"), short: L("the kernel", "kernel"), value: 36, options: KOPT, heavy: 36,
+      hint: () => L("It moves data at 1.8 TB/s, so its time follows its traffic, and reusing tiles on chip halves that traffic. A new kernel means a redeploy.", "它按 1.8 TB/s 读写显存，时间跟着读写量走；把数据块留在片上复用，读写量就减半。换 kernel 要重新部署。") },
+    { id: "cpu", type: "range", label: L("CPU work beside the kernel", "与 kernel 并行的 CPU 工作"), short: L("the CPU work", "CPU 工作"), value: 12, steps: [0, 2, 4, 6, 8, 10, 12, 15, 20, 25, 30, 40], fmt: v => v + " ms",
+      hint: () => L("The CPU prepares the response while the kernel runs. It’s code too, so changing it redeploys the server.", "kernel 运行时 CPU 在准备响应。这也是代码，改它同样要重新部署。") },
+    { id: "rate", type: "range", label: L("Arrivals", "到达速率"), short: L("arrivals", "到达速率"), value: 2, steps: [0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15, 16, 18, 20], fmt: v => v + L(" req/s", " 条/秒"),
+      hint: () => L("New arrivals follow the new rate at once, with no redeploy.", "新的到达速率立即生效，不用重新部署。") },
+    { id: "out", type: "range", label: L("Output length", "输出长度"), short: L("the output length", "输出长度"), value: 100, steps: [20, 50, 100, 200, 400, 800], fmt: v => v + " tok",
+      hint: () => L("Each reply varies by up to half either way. Longer replies keep the GPU busy with decode.", "每条回答的长度在这个值上下浮动一半以内。回答越长，decode 占用 GPU 越多。") }],
+  questions: [
+    { k: L("HALF THE TRAFFIC", "读写量减半"), q: L("The kernel got twice as fast. How much sooner does the first token arrive?", "kernel 快了一倍，首 token 能早到多久？"),
+      set: { kernel: 36, cpu: 12, rate: 2, out: 100 }, speed: 4,
+      try: L("In the close-up each request’s kernel, in orange, ends after the CPU’s work in blue, so the GPU decides when the first token leaves. Switch the kernel to 18 GB and wait for the redeploy. Then compare the blue line with the dashed one, which is the build you started with on the same requests, and see which bar ends last now. Then try the 9 GB kernel, twice as fast again.",
+        "放大图里，每条请求的 kernel（橙色）都比 CPU 的工作（蓝色）结束得晚，所以首 token 什么时候发出由 GPU 决定。把 kernel 换成 18 GB，等重新部署完，对比蓝线和虚线（虚线是起始版本处理同一批请求的结果），再看现在哪条分支最后结束。然后试试 9 GB 的 kernel，再快一倍。"),
+      ans: (p, v) => { const c = p.cpu, g = x => Math.max(20, c) - Math.max(x, c), s1 = g(10), s2 = g(5) - g(10), live = v && v.differs && isFinite(v.gain) && isFinite(v.B.p95) && isFinite(v.A.p95);
+        const en1 = c > 10 ? `But the CPU still needs about ${c} to prepare the response, and the first token can’t leave until both are done, so now the CPU finishes last and a request gets only ${s1} of the 10 milliseconds back.` : `The CPU needs only ${c} to prepare the response, so the kernel still finishes last and a request gets all 10 milliseconds back.`;
+        const zh1 = c > 10 ? `可 CPU 准备响应还要 ${c} 毫秒左右，首 token 要等两边都做完才能发，所以现在是 CPU 最后结束，一条请求只拿回 10 毫秒里的 ${s1} 毫秒。` : `CPU 准备响应只要 ${c} 毫秒，kernel 仍是最后结束的，一条请求拿回了全部 10 毫秒。`;
+        const en2 = s2 <= 0 ? "and the user sees none of it, because the CPU was already the longer branch" : s2 < 5 ? `and the user sees only ${s2} of it, because now the CPU finishes last` : "and the user sees all of it, because the kernel is still the longer branch";
+        const zh2 = s2 <= 0 ? "用户一点也感觉不到，因为 CPU 早已是更长的那条分支" : s2 < 5 ? `用户只多拿回 ${s2} 毫秒，因为现在是 CPU 最后结束` : "用户全都拿到了，因为 kernel 仍是更长的那条分支";
+        return L(`Halving the traffic takes the kernel from 20 to 10 milliseconds. ${en1} The 9 GB kernel saves another 5 milliseconds on the GPU, ${en2}. The p95 falls a little more than a single request’s saving, since the slowest requests are the ones that waited behind another request’s prefill, and that prefill now holds the GPU for less time.${live ? ` Here the median request’s own work ended ${T(v.gain)} sooner, and the p95 went from ${T(v.A.p95)} to ${T(v.B.p95)}.` : ""} So before you count a kernel’s saving as the user’s, time the whole request at the client, because only the branch that finishes last decides when the first token leaves.`,
+          `读写量减半，kernel 从 20 毫秒降到 10 毫秒。${zh1}9 GB 的 kernel 在 GPU 上又省 5 毫秒，${zh2}。p95 降得比单条请求省下的稍多一些，因为最慢的请求是排在别人 prefill 后面等过的，而那次 prefill 占用 GPU 的时间也短了。${live ? `这里中位数请求自身的工作早结束了 ${T(v.gain)}，p95 从 ${T(v.A.p95)} 降到 ${T(v.B.p95)}。` : ""}所以别把 kernel 省下的时间直接算成用户的，要在客户端给整条请求计时，因为只有最后结束的那条分支决定首 token 何时发出。`); },
+      checks: [{ run: 60, expect: v => v.B.ok && v.B.cpuShare < 0.2, says: "with the 36 GB kernel the GPU finishes last in most requests",
+        then: { set: { kernel: 18 }, run: 90, expect: v => v.B.ok && v.B.cpuShare > 0.75 && v.gain > 0.0065 && v.gain < 0.0095 && v.A.p95 - v.B.p95 > Math.max(0.005, v.gain),
+          says: "with the 18 GB kernel the CPU finishes last, a request saves about 8 ms and the p95 falls a little more",
+          then: { set: { kernel: 9 }, run: 90, expect: v => v.B.ok && v.B.cpuShare > 0.95 && v.gain > 0.0065 && v.gain < 0.0095, says: "the 9 GB kernel saves no more than the 18 GB one" } } }] },
+    { k: L("THE OTHER BRANCH", "另一条分支"), q: L("The CPU work takes as long as the kernel. Which one should you speed up?", "CPU 那边和 kernel 一样久，该先给哪边提速？"),
+      set: { kernel: 36, cpu: 20, rate: 2, out: 100 }, speed: 4,
+      try: L("Here the CPU spends about 20 ms preparing each response, as long as the kernel runs, so each branch finishes last about half the time. Switch the kernel to 18 GB and see how far the blue line falls below the dashed one. Then cut the CPU work to 8 ms.",
+        "这里 CPU 为每条请求准备响应要 20 毫秒左右，和 kernel 一样久，两条分支各有一半时候最后结束。先把 kernel 换成 18 GB，看蓝线比虚线低了多少。再把 CPU 的工作降到 8 毫秒。"),
+      ans: (p, v) => L("When both branches take about 20 milliseconds, halving the kernel changes almost nothing the user sees, because the CPU still ends at 20 and the first token waits for it. A request gains only when its kernel happened to run longer than its CPU work, so the typical request gains nothing at all. Cutting the CPU work to 8 milliseconds makes the 10 millisecond kernel the longer branch again, so the two changes together bring each request’s first token about 10 milliseconds sooner than the build you started with. So when two branches run side by side, measure both, and speed up the one that finishes last.",
+        "两条分支都要 20 毫秒左右时，kernel 快一倍，用户几乎看不出区别，因为 CPU 还是在第 20 毫秒才结束，首 token 得等它。只有 kernel 恰好比 CPU 跑得久的那些请求能省一点，典型的请求一点也没省下。把 CPU 的工作降到 8 毫秒，10 毫秒的 kernel 又成了更长的那条分支，两个改动加起来，每条请求的首 token 比起始版本早到约 10 毫秒。所以两条分支并行时，两边都要量，先给最后结束的那条提速。"),
+      checks: [{ run: 60, expect: v => v.B.ok && v.B.cpuShare > 0.3 && v.B.cpuShare < 0.7, says: "with 20 ms of CPU work each branch finishes last about half the time",
+        then: { set: { kernel: 18 }, run: 90, expect: v => v.B.ok && v.B.cpuShare > 0.95 && v.gain < 0.0025, says: "the 18 GB kernel leaves the CPU last every time and saves a request under 2.5 ms",
+          then: { set: { cpu: 8 }, run: 90, expect: v => v.B.ok && v.B.cpuShare < 0.3 && v.gain > 0.0085 && v.gain < 0.013, says: "with 8 ms of CPU work the kernel finishes last again and a request saves about 10 ms" } } }] },
+    { k: L("UNDER LOAD", "满负载时"), q: L("Does the faster kernel save more when the server is busy?", "服务忙的时候，更快的 kernel 能省得更多吗？"),
+      set: { kernel: 36, cpu: 12, rate: 12, out: 100 }, speed: 4,
+      try: L("At 12 requests a second the GPU is busy most of the time, so a large part of each first-token time goes to waiting for it, the orange line. Switch the kernel to 18 GB and watch both lines against the dashed one.",
+        "每秒 12 条请求时，GPU 大部分时间都在忙，首 token 延迟里有一大块花在等 GPU 上，也就是橙线。把 kernel 换成 18 GB，看两条线和虚线比怎么变。"),
+      ans: (p, v) => { const a = (OTHER + kt(36)) * 1000, b = (OTHER + kt(18)) * 1000, ua = Math.round(p.rate * a / 10), ub = Math.round(p.rate * b / 10), live = v && v.differs && isFinite(v.B.p95) && isFinite(v.A.p95);
+        return L(`Each request holds the GPU for its whole prefill, 35 milliseconds of other work plus the kernel, so the 18 GB kernel cuts that from ${msn(a / 1000)} to ${msn(b / 1000)} milliseconds. At ${p.rate} requests a second, prefill alone then keeps the GPU busy ${ub}% of the time instead of ${ua}%, and a queue’s wait grows steeply as a server gets busier, so every request behind a prefill waits much less. The CPU still hides 2 of each request’s own 10 milliseconds, but it doesn’t hold the GPU, so the queue gets the whole saving.${live ? ` Here the p95 went from ${T(v.A.p95)} to ${T(v.B.p95)}${isFinite(v.A.tpot) && isFinite(v.B.tpot) ? `, and since decode now gets the GPU more often, the gap between later tokens went from ${T(v.A.tpot)} to ${T(v.B.tpot)}` : ""}.` : ""} A replay at light load would have reported 8 milliseconds, so measure at the client, under the traffic you expect.`,
+          `每条请求在整个 prefill 期间都占着 GPU：35 毫秒的其他工作加上 kernel，所以 18 GB 的 kernel 把它从 ${msn(a / 1000)} 毫秒降到 ${msn(b / 1000)} 毫秒。每秒 ${p.rate} 条请求时，单是 prefill 就让 GPU 忙 ${ub}% 的时间，而不是 ${ua}%。服务越忙，排队等待涨得越陡，所以排在 prefill 后面的每条请求都少等很多。CPU 仍然盖住每条请求自身 10 毫秒里的 2 毫秒，但它不占 GPU，排队省下的是全部 10 毫秒。${live ? `这里 p95 从 ${T(v.A.p95)} 降到了 ${T(v.B.p95)}${isFinite(v.A.tpot) && isFinite(v.B.tpot) ? `；decode 分到 GPU 的机会也多了，后续 token 的间隔从 ${T(v.A.tpot)} 缩到 ${T(v.B.tpot)}` : ""}。` : ""}在低负载下重放，只会得出 8 毫秒，所以要在客户端、按预期的流量来量。`); },
+      checks: [{ run: 90, expect: v => v.B.ok && v.B.q95 > 0.5 * v.B.p95, says: "at 12 req/s most of the p95 is the wait for the GPU",
+        then: { set: { kernel: 18 }, run: 120, expect: v => v.B.ok && v.A.p95 - v.B.p95 > 0.04 && v.B.q95 < 0.7 * v.A.q95 && v.B.tpot < v.A.tpot && v.gain > 0.0065 && v.gain < 0.0095,
+          says: "with the 18 GB kernel the p95 falls by over 40 ms and later tokens come faster, while each request’s own work saves about 8" } }] }],
+
+  probe: (v, p) => ({ p95: msn(v.B.p95), before: v.differs ? msn(v.A.p95) : "-", q95: msn(v.B.q95), q95before: v.differs ? msn(v.A.q95) : "-", gain: isFinite(v.gain) ? +(v.gain * 1000).toFixed(1) : "-", cpuLast: Math.round(v.B.cpuShare * 100) + "%",
+    busy: Math.round(v.busy * 100) + "%", prefill: Math.round(v.busyP * 100) + "%", tpot: msn(v.B.tpot), tpotBefore: v.differs ? msn(v.A.tpot) : "-", n: v.B.n, queue: v.S.B.queue.length }),   // what lab_check prints
+  flow(v, p) {
+    const B = v.S.B, col = r => [r.id, r.id % 5], pre = B.job && B.job.pre ? [B.job.r] : [], up = B.mode === "up";
+    const hold = B.dec.length + B.fork.length + pre.length;
+    return {
+      ctx: { text: up ? p.rate + L(" req/s", " 条/秒") : L("sent to other\nreplicas", "转给\n其他副本") },
+      sched: { dots: B.queue.slice(0, 40).map(col), count: B.queue.length },
+      prefill: B.mode === "down" ? { text: L("loading the\nnew build", "加载\n新版本") }
+        : { dots: pre.concat(B.fork).slice(0, 40).map(col), text: "\n\n" + L(`GPU ${msn(kt(B.build.kernel))} ms\nCPU ${B.build.cpu} ms`, `GPU ${msn(kt(B.build.kernel))} ms\nCPU ${B.build.cpu} ms`) },
+      kv: { text: L(`${hold} request${hold === 1 ? "" : "s"}\nhold KV`, `${hold} 条请求\n占着 KV`) },
+      decode: { dots: B.dec.slice(0, 40).map(col), count: B.dec.length },
+      out: { dots: B.recent.map(col), text: "\n\n" + L(`first token\np95 ${isFinite(v.B.p95) ? msn(v.B.p95) + " ms" : "—"}`, `首 token\np95 ${isFinite(v.B.p95) ? msn(v.B.p95) + " ms" : "—"}`) }
+    };
+  },
+  verdict(v, p) {
+    const B = v.S.B, st = v.B;
+    if (B.mode !== "up") return { head: L("Redeploying", "重新部署中"), cls: "warn", hot: "prefill",
+      text: B.mode === "drain" ? L("The server has stopped taking requests and is finishing the ones it has, while other replicas take its traffic.", "服务器不再接新请求，正在做完手上的请求，这期间流量由其他副本接走。")
+        : L(`It’s loading the new build and warming up, ${fmtT(B.downEnd - v.S.t)} left, while other replicas take its traffic.`, `正在加载新版本并预热，还剩 ${fmtT(B.downEnd - v.S.t)}，这期间流量由其他副本接走。`) };
+    if (v.growing) return { head: L("Falling behind", "跟不上了"), cls: "bad", hot: "sched",
+      text: L("Requests arrive faster than prefill and decode can serve them, so the queue keeps growing and every first token comes later.", "请求来得比 prefill 和 decode 处理得快，队列越排越长，每个首 token 都越来越晚。") };
+    if (!st.ok) return { head: L("Collecting first tokens", "正在收集首 token"), cls: "warn", text: L("The p95 needs a few first tokens from this build before it means anything.", "要先收到这个版本的一些首 token，p95 才有意义。") };
+    if (st.q95 > 0.5 * st.p95) return { head: L("Most of the wait is the queue", "等待主要花在排队上"), cls: "warn", hot: "sched",
+      text: L(`At p95 a request waits ${T(st.q95)} for the GPU, so anything that frees the GPU sooner helps more than the branch arithmetic says.`, `p95 的请求要等 GPU ${T(st.q95)}，所以凡是能让 GPU 早点空出来的改动，效果都比分支算出来的大。`) };
+    if (st.cpuShare > 0.6) return { head: L("The CPU finishes last", "CPU 最后结束"), cls: "warn", hot: "prefill",
+      text: L(`In ${Math.round(st.cpuShare * 100)}% of requests the CPU’s work ends after the kernel, so a faster kernel won’t bring their first token sooner.`, `${Math.round(st.cpuShare * 100)}% 的请求里，CPU 的工作比 kernel 结束得晚，所以 kernel 再快，这些请求的首 token 也不会早到。`) };
+    if (st.cpuShare < 0.4) return { head: L("The GPU kernel finishes last", "GPU kernel 最后结束"), cls: "good",
+      text: L("The kernel ends after the CPU’s work in most requests, so every millisecond cut from it reaches the user.", "大多数请求里 kernel 都比 CPU 结束得晚，所以从它身上省下的每一毫秒都能传到用户那里。") };
+    return { head: L("The branches finish together", "两条分支差不多同时结束"), cls: "good",
+      text: L("The kernel and the CPU’s work take about as long, so cutting just one of them helps only a little.", "kernel 和 CPU 的工作差不多一样久，只缩短其中一条，效果很有限。") };
+  },
+  metrics(v, p) {
+    const st = v.B, NA = "—";
+    return [
+      [L("First token, p95", "首 token 延迟 p95"), isFinite(st.p95) ? T(st.p95) : NA, v.differs ? L(`started at ${isFinite(v.A.p95) ? T(v.A.p95) : NA}, same requests`, `起始版本同批请求 ${isFinite(v.A.p95) ? T(v.A.p95) : NA}`) : L(`median ${isFinite(st.p50) ? T(st.p50) : NA}`, `中位数 ${isFinite(st.p50) ? T(st.p50) : NA}`)],
+      [L("Saved per request", "每条请求省下"), v.differs && isFinite(v.gain) ? T(v.gain) : NA, v.differs ? L("its own work, vs. your starting build", "自身工作，对比起始版本") : L("change the build to compare", "换个版本才有对比")],
+      [L("Finishes last", "最后结束的分支"), st.n ? (st.cpuShare > .5 ? "CPU · " + Math.round(st.cpuShare * 100) : "GPU · " + Math.round((1 - st.cpuShare) * 100)) + "%" : NA, L(`median kernel ${T(st.K)} · CPU ${T(st.C)}`, `中位数 kernel ${T(st.K)} · CPU ${T(st.C)}`)],
+      [L("Waiting for the GPU, p95", "等 GPU 的时间 p95"), isFinite(st.q95) ? T(st.q95) : NA, L(`later tokens ${isFinite(st.tpot) ? T(st.tpot) : NA} apart, p95`, `后续 token 间隔 p95 ${isFinite(st.tpot) ? T(st.tpot) : NA}`)]];
+  },
+  formula(p, v) {
+    const K = msn(kt(p.kernel)), c = p.cpu, last = K >= c ? L("the GPU finishes last", "GPU 最后结束") : L("the CPU finishes last", "CPU 最后结束"), hold = 35 + K;
+    return L(`first token = in 10 + queue + other prefill 35 + max(kernel, CPU) + send 5 ms
+kernel = ${p.kernel} GB ÷ 1.8 TB/s = ${K} ms · CPU = ${c} ms → ${last}
+with no queue = 10 + 35 + ${Math.max(K, c)} + 5 = ${50 + Math.max(K, c)} ms
+the GPU is held ${hold} ms per prefill → ${p.rate} req/s keeps it ${Math.round(p.rate * hold / 10)}% busy before decode`,
+      `首 token = 接收 10 + 排队 + 其他 prefill 35 + max(kernel, CPU) + 发送 5 ms
+kernel = ${p.kernel} GB ÷ 1.8 TB/s = ${K} ms · CPU = ${c} ms → ${last}
+不排队时 = 10 + 35 + ${Math.max(K, c)} + 5 = ${50 + Math.max(K, c)} ms
+每次 prefill 占 GPU ${hold} ms → 每秒 ${p.rate} 条，decode 之外 GPU 忙 ${Math.round(p.rate * hold / 10)}%`);
+  },
+  chart: {
+    title: L("FIRST-TOKEN TIME AT THE CLIENT AND THE WAIT FOR THE GPU, P95, IN MILLISECONDS", "客户端首 token 延迟与等 GPU 的时间，P95（毫秒）"), every: 0.5, span: 120, min: 100,
+    series: [
+      { key: "ttft", label: L("your build", "你的版本"), color: "blue" },
+      { key: "base", label: L("the build you started with, same requests", "起始版本，同一批请求"), color: "ink-3", dash: true },
+      { key: "queue", label: L("waiting for the GPU", "等 GPU 的时间"), color: "orange" }],
+    sample: (v, p) => ({ ttft: v.B.ok ? v.B.p95 * 1000 : undefined, base: v.differs && v.A.ok ? v.A.p95 * 1000 : undefined, queue: v.B.ok ? v.B.q95 * 1000 : undefined })
+  },
+  zoom: {
+    height: 220,
+    caption: () => L("ZOOM INTO PREFILL · THE LAST FEW REQUESTS, FROM SENT TO FIRST TOKEN", "放大 prefill · 最近几条请求，从发出到首 token"),
+    note: (p, v) => L("each row is one request", "每行一条请求"),
+    legend: [["line-2", L("receive and send", "接收与发送")], ["amber", L("waiting for the GPU", "等 GPU")], ["ink-3", L("the rest of prefill", "prefill 的其他工作")], ["orange", L("the kernel", "kernel")],
+      ["blue", L("CPU work beside it", "并行的 CPU 工作")], ["ink-3", L("same request, build you started with", "同一条请求在起始版本"), "line dash"]],
+    draw(g, w, h, C, v, p, K) {
+      const S = v.S, B = S.B, t = S.t, small = w < 500, fs = small ? 9.5 : 10.5, padL = 4, padR = small ? 46 : 58, top = 20, rowH = small ? 21 : 23;
+      const W = w - padL - padR, nRows = Math.max(1, Math.floor((h - top - 4) / rowH));
+      const rows = B.rows.filter(r => !r.gone).slice(-nRows);
+      const guide = Math.max(isFinite(v.B.p95) ? v.B.p95 : 0, v.differs && isFinite(v.A.p95) ? v.A.p95 : 0) * 1.15;
+      let ext = 0; if (!guide) for (const r of rows) ext = Math.max(ext, (r.first != null ? r.first : t) - r.arr);
+      const xmax = [0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3, 5, 8, 10, 20, 30, 60, 120].find(x => x >= Math.max(guide, ext * 1.08, 0.1)) || 120;
+      const X = s => padL + W * clamp(s / xmax, 0, 1);
+      const tick = [0.01, 0.02, 0.025, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 30].find(x => xmax / x <= 5.5) || 30;
+      g.font = `500 ${fs}px ui-monospace,Menlo,monospace`; g.textAlign = "center"; g.lineWidth = 1;
+      for (let k = 0; k * tick <= xmax + 1e-9; k++) {
+        const x = X(k * tick); g.strokeStyle = C.line; g.beginPath(); g.moveTo(x, top - 4); g.lineTo(x, top + nRows * rowH); g.stroke();
+        g.fillStyle = C.ink3; g.fillText(k ? fmtT(k * tick) : "0", clamp(x, padL + 12, padL + W - 18), top - 8);
+      }
+      const bar = (a, b, y, hh, c) => { if (b <= a) return; const x0 = X(a), x1 = X(b); if (x1 - x0 < 0.3) return; g.fillStyle = c; g.fillRect(x0, y, Math.max(1, x1 - x0), hh); };
+      rows.forEach((r, i) => {
+        const y = top + i * rowH + 2, bh = rowH - 6, a = r.arr, now = t, half = bh / 2 - 0.5;
+        bar(0, Math.min(r.rq, now) - a, y, bh, C.line2);
+        if (now > r.rq) bar(r.rq - a, (r.s != null ? r.s : now) - a, y, bh, C.amber);
+        if (r.s != null) {
+          bar(r.s - a, Math.min(r.fk, now) - a, y, bh, C.ink3);
+          if (now > r.fk) { bar(r.fk - a, Math.min(r.kEnd, now) - a, y, half, C.orange); bar(r.fk - a, Math.min(r.cEnd, now) - a, y + half + 1, half, C.blue); }
+        }
+        if (r.join != null && now > r.join) bar(r.join - a, Math.min(r.first, now) - a, y, bh, C.line2);
+        const ref = v.differs ? S.A.map.get(r.id) : null;
+        if (ref) { const x = X(ref.ttft); g.strokeStyle = C.ink3; g.lineWidth = 1.3; g.setLineDash([3, 2]); g.beginPath(); g.moveTo(x, y - 2); g.lineTo(x, y + bh + 2); g.stroke(); g.setLineDash([]); }
+        g.font = `600 ${fs}px ui-monospace,Menlo,monospace`; g.textAlign = "left";
+        if (r.first != null && now >= r.first) {
+          const x = X(r.first - a); g.strokeStyle = C.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 2); g.lineTo(x, y + bh + 2); g.stroke();
+          g.fillStyle = C.ink; g.fillText(K.clip(g, fmtT(r.first - a), padR - 8), padL + W + 6, y + bh / 2 + 4);
+        } else { g.fillStyle = C.ink3; g.fillText("…", padL + W + 6, y + bh / 2 + 4); }
+        if ((r.first != null && now >= r.first ? r.first : now) - a > xmax) { g.fillStyle = C.ink; g.fillText("›", padL + W - 6, y + bh / 2 + 4); }
+      });
+      if (!rows.length) { g.fillStyle = C.ink3; g.font = `600 ${fs + 1}px Inter,system-ui,sans-serif`; g.textAlign = "center"; g.fillText(L("Waiting for requests", "等请求进来"), w / 2, h / 2); }
+      if (B.mode !== "up") {
+        const txt = B.mode === "drain" ? L("Finishing running requests before the redeploy", "重新部署前，先做完手上的请求") : L(`Redeploying · loading the new build and warming up · ${fmtT(B.downEnd - t)} left`, `重新部署 · 加载新版本并预热 · 还剩 ${fmtT(B.downEnd - t)}`);
+        g.fillStyle = C.paper; g.globalAlpha = .9; g.fillRect(0, h / 2 - 20, w, 40); g.globalAlpha = 1;
+        g.fillStyle = C.ink; g.font = `700 ${small ? 12 : 14}px Inter,system-ui,sans-serif`; g.textAlign = "center"; g.fillText(K.clip(g, txt, w - 20), w / 2, h / 2 + 5);
+      }
+    }
+  },
+  how: [
+    [L("A request arrives", "请求到达"), L("Requests come in at random times, on average at the rate you set. The server takes about 10 ms to receive each one and turn its prompt into tokens, and the client’s clock is already running.", "请求在随机的时刻到来，平均速率就是你设的值。服务器收下每条请求、把提示切成 token 要 10 毫秒左右，客户端的计时这时已经开始了。")],
+    [L("It waits for the GPU", "它等 GPU"), L("The GPU runs one thing at a time, either one request’s prefill or one decode step for every running request, and a waiting prefill goes first. So a new request waits for whatever the GPU is doing now and for the prefills ahead of it.", "GPU 一次只做一件事：要么给一条请求跑 prefill，要么给所有在跑的请求做一步 decode，有 prefill 在等就先做 prefill。所以新请求要等 GPU 手上这件事做完，再等排在它前面的 prefill。")],
+    [L("Prefill splits into two branches", "Prefill 分成两条分支"), L("Prefill spends about 35 ms on its other work. Then the kernel runs on the GPU while the CPU prepares the response, and the first token can leave only when both are done. The GPU moves on as soon as the kernel ends, though, even if the CPU is still busy.", "prefill 先花 35 毫秒左右做其他工作。接着 GPU 跑 kernel，CPU 同时准备响应，两边都做完，首 token 才能发出。不过 kernel 一结束 GPU 就去做下一件事，不管 CPU 有没有忙完。")],
+    [L("Decode streams the rest", "Decode 送出其余 token"), L("The first token takes 5 ms to reach the client, and the request joins the decode batch. Each decode step gives every running request one more token, so the gap between later tokens is a step plus any prefill that cuts in.", "首 token 再过 5 毫秒到达客户端，请求随后加入 decode 批次。每一步 decode 给每条在跑的请求各添一个 token，所以后续 token 的间隔就是一步的时间，再加上中途插进来的 prefill。")],
+    [L("Two builds, the same requests", "两个版本，同一批请求"), L("A copy of the build you started with gets every request at the same moment, with the same lengths. When you change the kernel or the CPU work, your server stops taking requests, finishes the ones it has, then spends 15 s loading the new build and warming up, while other replicas take its traffic.", "起始版本的一份副本在同一时刻收到同样的请求，长度也一样。你一改 kernel 或 CPU 的工作，你的服务器就不再接新请求，做完手上的，再花 15 秒加载新版本并预热，这期间流量交给其他副本。")],
+    [L("Reading the curve", "怎么读曲线"), L("The blue line is the p95 of the first-token time at the client for your build, over the last 20 seconds, and the orange line is the p95 of the wait for the GPU. The dashed line is the build you started with, on the same requests, so the gap between blue and dashed is what your changes bought. Each change you make is marked with a solid line, and the moments the state changes with dashed ones.", "蓝线是你的版本在客户端测得的首 token 延迟 p95，统计最近 20 秒；橙线是等 GPU 时间的 p95。虚线是起始版本处理同一批请求的结果，所以蓝线和虚线之间的差，就是你的改动换来的。你的每次改动用实线标出，系统状态发生变化的时刻用虚线标出。")]],
+  fine: L("This is an approximate model that runs live in your browser. Its times are the episode’s simulated case, so they describe a made-up service rather than a particular model or GPU. Receiving and tokenizing take 10 ms, the rest of prefill takes 35 ms on the GPU, and the first token takes 5 ms to reach the client. The kernel is memory-bound and runs at 1.8 TB/s, 90% of a GPU whose memory moves 2 TB/s, about what an A100 80GB offers at 2.04 TB/s in NVIDIA’s datasheet. Prompts vary by up to 15% either way, which scales the prefill work and the kernel, and the CPU work varies by as much. The GPU runs one request’s prefill at a time, before any decode step, and at most 256 requests decode together. A decode step takes 10 ms plus 0.04 ms per request. A redeploy waits up to 10 s for running requests, then takes 15 s to load and warm up, and the requests it turns away go to other replicas, which aren’t shown. The p95s cover the last 20 seconds, or the last 40 arrivals when traffic is light. Real engines batch several prefills together, split long prompts into chunks that share steps with decode, and overlap the CPU’s scheduling with the GPU, so their numbers differ, but the reply still leaves only when its last branch is done.",
+    "这是一个近似模型，在浏览器里实时运行。各段时间沿用讲解里的模拟案例，描述的是一个虚构的服务，不对应某个具体的模型或 GPU。接收和切 token 用 10 毫秒，prefill 的其他工作在 GPU 上用 35 毫秒，首 token 传到客户端再用 5 毫秒。kernel 受显存带宽限制，按 1.8 TB/s 读写，也就是显存带宽 2 TB/s 的 GPU 的 90%，和 NVIDIA 数据手册里 A100 80GB 的 2.04 TB/s 相近。提示长度在设定值上下浮动 15% 以内，prefill 的其他工作和 kernel 随之伸缩，CPU 的工作也浮动同样的幅度。GPU 一次只给一条请求跑 prefill，优先于 decode，最多 256 条请求一起 decode。每步 decode 用 10 毫秒，每多一条请求再加 0.04 毫秒。重新部署时最多等 10 秒让在跑的请求做完，再用 15 秒加载和预热，这期间被拒的请求交给其他副本，图里不画。p95 统计最近 20 秒，流量小时改为最近 40 条请求。真实的推理引擎会把几条 prefill 合成一批，把长提示切块和 decode 共用一步，还会让 CPU 的调度和 GPU 重叠，所以数字各不相同，但回答仍然要等最后一条分支做完才能发出。")
+};
+
+/* ---------- /lab ---------- */
+/* ---------- lab runtime: templates/lab-kit.js ----------
+   Everything with the DOM lives here: the controls, the questions, the whole-job flow on the chapter's map,
+   the close-up, the record over time with your changes marked on it, and the loop. The episode's lab.js
+   supplies LAB (see sources/BRIEF-labs.md); it never touches the page itself. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const CTL = LAB.controls, SPEEDS = LAB.speeds || [1, 4, 16];
+  let P = {}, SIM = null, VIEW = null, paused = false, C = {}, hot = null;
+  let H = [], hStep = LAB.chart.every || 0.5, hLast = -Infinity, M = [], lastHead = null, pend = null, pendAt = 0;
+  const dots = new Map();
+
+  /* ---------- controls ---------- */
+  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
+  function idx(c, v) {
+    const a = values(c); let k = a.findIndex(x => x === v);
+    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
+    return Math.max(0, k);
+  }
+  function html(c) {
+    const hint = `<div class="hint" id="h-${c.id}"></div>`;
+    if (c.type === "select") return `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
+    if (c.type === "seg") return `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
+    if (c.type === "range") return `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
+    if (c.type === "check") return `<div class="field"><label class="check"><input type="checkbox" id="c-${c.id}">${c.label}</label>${hint}</div>`;
+    throw new Error("control type " + c.type);
+  }
+  function write(c, v) {
+    const i = idx(c, v);
+    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
+    else if (c.type === "check") $("c-" + c.id).checked = !!v;
+    else $("c-" + c.id).value = i;
+  }
+  function read(c) {
+    if (c.type === "check") return $("c-" + c.id).checked;
+    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
+    return values(c)[i];
+  }
+  function shown(c, v) {
+    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
+    if (c.type === "check") return v ? L("on", "开") : L("off", "关");
+    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
+  }
+  function labels() {
+    for (const c of CTL) {
+      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
+      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
+    }
+  }
+
+  /* ---------- runs, questions, changes ---------- */
+  function restart() {
+    P.seed = (Math.random() * 2 ** 31) | 0;
+    SIM = LAB.makeSim(Object.assign({}, P)); VIEW = SIM.view();
+    H = []; hStep = LAB.chart.every || 0.5; hLast = -Infinity; M = []; lastHead = null; pend = null; dots.clear();
+    labels(); log(); ui();
+  }
+  function change(c) {
+    const v = read(c); if (v === P[c.id]) return;
+    P[c.id] = v; SIM.set(Object.assign({}, P), c.id); VIEW = SIM.view();
+    const what = c.short || c.label;   // Chinese puts a space between a Chinese character and a Latin word
+    mark("you", L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v), SIM.t);
+    labels(); ui();
+  }
+  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
+  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
+  function choose(i) {
+    const q = LAB.questions[i];
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
+    setAll(q.set); setSpeed(q.speed || LAB.speed || SPEEDS[1]);
+    $("scenario").innerHTML = `<b>${q.q}</b> ${q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
+    $("scenario").querySelector("details").ontoggle = e => { e.target.querySelector("p").textContent = q.ans(P, SIM.view()); };
+    restart();
+  }
+  function mark(kind, text, t) { M.push({ kind, text, t, n: M.length + 1 }); log(); }
+  function log() {
+    $("log").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.t)}</time><span>${m.text}</span></li>`).join("");
+    $("log").scrollTop = 1e9;
+  }
+
+  /* ---------- reading the state ---------- */
+  function ui() {
+    const v = VIEW, d = LAB.verdict(v, P);
+    hot = d.cls === "warn" || d.cls === "bad" ? d.hot || null : null;   // a stage turns red only while something is wrong
+    $("vhead").textContent = d.head; $("vhead").className = d.cls || ""; $("vtext").textContent = d.text || "";
+    /* the moments the state changes go on the curve, once a new state has held for `settle` simulated seconds */
+    if (lastHead === null) lastHead = d.head;
+    else if (d.head === lastHead) pend = null;
+    else if (!pend || pend.head !== d.head) pend = { head: d.head, cls: d.cls, at: SIM.t };
+    else if (SIM.t - pend.at >= (typeof LAB.settle === "function" ? LAB.settle(P) : LAB.settle || 3)) { mark(pend.cls || "", pend.head, pend.at); lastHead = pend.head; pend = null; }
+    $("clock").textContent = L("simulated time ", "模拟时间 ") + fmtClock(SIM.t) + (paused ? L(" · paused", " · 已暂停") : "");
+    $("metrics").innerHTML = LAB.metrics(v, P).map(([a, b, c]) => `<div class="m"><span>${a}</span><b>${b}</b><small>${c || ""}</small></div>`).join("");
+    $("formula").textContent = LAB.formula ? LAB.formula(P, v) : "";
+    $("zoomcap").textContent = LAB.zoom.caption(P, v); $("zoomnote").textContent = LAB.zoom.note ? LAB.zoom.note(P, v) : "";
+  }
+
+  /* ---------- drawing ---------- */
+  function colors() {
+    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim();
+    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
+    C.req = [C.blue, C.orange, C.green, C.red, C.amber];
+  }
+  function fit(cv, h) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // cv.height holds device pixels
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
+  }
+  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
+  function lines(g, s, w) {   // at most two lines; Chinese breaks between characters
+    if (g.measureText(s).width <= w) return [s];
+    const sp = s.includes(" ") ? " " : "", ws = sp ? s.split(" ") : [...s]; let a = ws[0], i = 1;
+    while (i < ws.length && g.measureText(a + sp + ws[i]).width <= w) a += sp + ws[i++];
+    return [clip(g, a, w), clip(g, ws.slice(i).join(sp), w)].filter(Boolean);
+  }
+  const col = n => C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;   // a palette name such as "ink-3"
+  const K = { round, clip, lines, col };
+
+  function drawFlow() {
+    const [g, w, h] = fit($("flow")), F = LAB.flow(VIEW, P), n = MAP.length, small = w < 600;
+    const gap = small ? 6 : 12, bw = (w - gap * (n - 1)) / n, top = 6, bh = h - 12, r = small ? 3 : 4;
+    const seen = new Set(), enter = MAP.findIndex(m => m.id === (LAB.enter || MAP[0].id));
+    const box = i => ({ x: i * (bw + gap), y: top, w: bw, h: bh });
+    MAP.forEach((node, i) => {
+      const b = box(i), s = F[node.id] || {}, isHot = hot === node.id, here = HERE.includes(node.id);
+      g.fillStyle = isHot ? C.redSoft : here ? C.blueSoft : C.paper; g.strokeStyle = isHot ? C.red : here ? C.blue : C.line2; g.lineWidth = isHot || here ? 2 : 1;
+      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
+      g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 12}px Inter,system-ui,sans-serif`; g.textAlign = "center";
+      lines(g, node.label, b.w - 10).forEach((t, k) => g.fillText(t, b.x + b.w / 2, b.y + 16 + k * 14));
+      if (i < n - 1) { g.fillStyle = C.line2; const ax = b.x + b.w + 1, ay = b.y + b.h / 2; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax + gap - 2, ay); g.lineTo(ax, ay + 4); g.fill(); }
+      if (s.text != null) {
+        g.fillStyle = C.ink3; g.font = `600 ${small ? 10 : 12}px ui-monospace,Menlo,monospace`;
+        String(s.text).split("\n").forEach((t, k, a) => g.fillText(clip(g, t, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 8 + (k - (a.length - 1) / 2) * 14));
+      }
+      if (s.gauge != null) {
+        const gx = b.x + 8, gw = b.w - 16, gy = b.y + b.h - 22, f = clamp(s.gauge, 0, 1);
+        g.fillStyle = C.fill; round(g, gx, gy, gw, 11, 5); g.fill();
+        g.fillStyle = f > .95 ? C.red : here ? C.blue : C.ink3; round(g, gx, gy, Math.max(0, gw * f), 11, 5); g.fill();
+        g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 13}px ui-monospace,Menlo,monospace`;
+        const gl = s.gaugeLabel != null ? String(s.gaugeLabel) : Math.round(f * 100) + "%";
+        if (s.count != null) {   // both: the gauge's label on the left above it, the count on the right
+          const c = fmtN(s.count); g.textAlign = "right"; g.fillText(c, b.x + b.w - 7, gy - 6);
+          g.textAlign = "left"; g.fillText(clip(g, gl, b.w - 20 - g.measureText(c).width), b.x + 7, gy - 6);
+        } else g.fillText(clip(g, gl, b.w - 8), b.x + b.w / 2, gy - 7);
+      } else if (s.count != null) { g.fillStyle = C.ink; g.font = `700 ${small ? 13 : 16}px ui-monospace,Menlo,monospace`; g.textAlign = "right"; g.fillText(clip(g, fmtN(s.count), b.w - 10), b.x + b.w - 7, b.y + b.h - 8); }
+      if (s.dots) {
+        const cap = small ? 18 : 40, cols = Math.max(1, Math.floor((b.w - 14) / (r * 2 + 4)));
+        s.dots.slice(0, cap).forEach(([id, c, from], k) => {   // from: the stage a new dot starts at, if not LAB.enter
+          const tx = b.x + 7 + r + (k % cols) * (r * 2 + 4), ty = b.y + 40 + r + Math.floor(k / cols) * (r * 2 + 4);
+          let p = dots.get(id); if (!p) { const fi = from ? MAP.findIndex(m => m.id === from) : -1, e = box(fi >= 0 ? fi : enter < 0 ? 0 : enter); p = { x: e.x + e.w / 2, y: e.y + e.h / 2 }; dots.set(id, p); }
+          p.x += (tx - p.x) * .18; p.y += (ty - p.y) * .18; seen.add(id);
+          g.fillStyle = C.req[((c % 5) + 5) % 5]; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+        });
+      }
+    });
+    for (const k of dots.keys()) if (!seen.has(k)) dots.delete(k);
+  }
+  function drawZoom() { const [g, w, h] = fit($("zoom"), LAB.zoom.height || 190); LAB.zoom.draw(g, w, h, C, VIEW, P, K); }
+
+  function nice(x) { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; }   // a round step, so every tick is a round number
+  function sample() {
+    if (SIM.t - hLast < hStep) return;
+    H.push({ t: SIM.t, v: LAB.chart.sample(VIEW, P) }); hLast = SIM.t;
+    if (H.length > 600) {   // keep the whole run: halve the resolution instead of dropping the start
+      const out = []; for (let i = 0; i + 1 < H.length; i += 2) { const a = H[i], b = H[i + 1], v = {}; for (const k in b.v) v[k] = (a.v[k] + b.v[k]) / 2; out.push({ t: b.t, v }); }
+      H = out; hStep *= 2;
+    }
+  }
+  function drawChart() {
+    const [g, w, h] = fit($("chart")), CH = LAB.chart, S = CH.series, small = w < 600;
+    const right = S.some(s => s.axis === "right"), L0 = small ? 36 : 46, R0 = right ? (small ? 34 : 44) : 10, T0 = 22, B0 = 18;
+    const W = w - L0 - R0, Hh = h - T0 - B0, tmax = Math.max(CH.span || 60, SIM.t), x = t => L0 + W * t / tmax;
+    const top = axis => {   // four steps from 0; a series of whole numbers (a count) gets whole-number ticks
+      let m = 0, whole = true;
+      for (const p of H) for (const s of S) if ((s.axis === "right") === (axis === "right")) { const y = p.v[s.key]; if (isFinite(y)) { if (y > m) m = y; if (y !== Math.round(y)) whole = false; } }
+      const st = nice(Math.max(m * 1.1, axis === "right" ? (CH.rightMin || 1) : (CH.min || 1)) / 4);
+      return 4 * (whole ? Math.max(1, Math.ceil(st)) : st);
+    };
+    /* chart.base (a number or p => number) starts the left axis above 0, for a quantity that only moves near its top */
+    const b0 = typeof CH.base === "function" ? CH.base(P) : CH.base || 0;
+    const yl = b0 ? (() => { let m = b0; for (const p of H) for (const s of S) if (s.axis !== "right") { const v = p.v[s.key]; if (isFinite(v) && v > m) m = v; } return b0 + 4 * nice(Math.max((m - b0) * 1.1, CH.min || 1) / 4); })() : top("left");
+    const yr = right ? top("right") : 1, y = (val, ax) => ax === "right" ? T0 + Hh * (1 - val / yr) : T0 + Hh * (1 - (val - b0) / (yl - b0));
+    g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) {
+      const yy = T0 + Hh * k / 4; g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(L0 + W, yy); g.stroke();
+      g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(fmtN(b0 + (yl - b0) * (1 - k / 4)), L0 - 5, yy + 4);
+      if (right) { g.textAlign = "left"; g.fillText(fmtN(yr * (1 - k / 4)), L0 + W + 5, yy + 4); }
+    }
+    g.textAlign = "center"; g.fillStyle = C.ink3;
+    [0, .5, 1].forEach(f => g.fillText(fmtClock(tmax * f), clamp(x(tmax * f), L0 + 14, L0 + W - 14), h - 4));
+    for (const s of S) {
+      g.strokeStyle = col(s.color); g.lineWidth = s.dash ? 1.5 : 2.2; g.setLineDash(s.dash ? [5, 4] : []);
+      g.beginPath(); let on = false;
+      for (const p of H) { const val = p.v[s.key]; if (!isFinite(val)) { on = false; continue; } const X = x(p.t), Y = y(val, s.axis); on ? g.lineTo(X, Y) : g.moveTo(X, Y); on = true; }
+      g.stroke();
+    }
+    g.setLineDash([]);
+    if (CH.ticks) for (const [t, c] of CH.ticks(VIEW, P)) {   // one-off events (a failure, a retry): a small mark on the time axis, not a state
+      const X = x(t); if (X < L0 || X > L0 + W) continue;
+      g.fillStyle = col(c || "red"); g.beginPath(); g.moveTo(X, T0 + Hh - 7); g.lineTo(X - 4, T0 + Hh); g.lineTo(X + 4, T0 + Hh); g.fill();
+    }
+    let last = -Infinity;   // numbered circles never overlap: one that would is nudged right, with a short leader to its line
+    for (const m of M) {
+      const X = x(m.t), cx = Math.min(L0 + W, Math.max(X, last + 18)), col = m.kind === "you" ? C.ink : m.kind === "bad" ? C.red : m.kind === "warn" ? C.amber : m.kind === "good" ? C.green : C.ink3;
+      last = cx;
+      g.strokeStyle = col; g.lineWidth = m.kind === "you" ? 1.6 : 1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
+      g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
+      if (cx !== X) { g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(cx, T0 - 3); g.stroke(); }
+      g.fillStyle = col; g.beginPath(); g.arc(cx, T0 - 10, 8, 0, 7); g.fill();
+      g.fillStyle = C.paper; g.font = "700 10px ui-monospace,Menlo,monospace"; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 6.5);
+    }
+  }
+
+  /* ---------- the loop ---------- */
+  let prev = performance.now(), lastUI = 0, themeAt = 0;
+  function frame(now) {
+    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    if (now - themeAt > 800) { colors(); themeAt = now; }
+    if (!paused) { SIM.advance(dt * P.speed); VIEW = SIM.view(); sample(); }
+    drawFlow(); drawZoom(); drawChart();
+    if (now - lastUI > 250) { ui(); lastUI = now; }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- page ---------- */
+  $("lede").innerHTML = LAB.lede;
+  $("how").innerHTML = LAB.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  $("fine").textContent = LAB.fine;
+  $("flowcap").textContent = LAB.flowTitle;
+  $("chartcap").textContent = LAB.chart.title;
+  $("zoom").dataset.h = LAB.zoom.height || 190;
+  const sw = (c, kind) => `<i class="${kind || ""}" style="${kind === "hatch" ? `background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px);border:1px solid var(--line-2)` : /dash/.test(kind || "") ? `color:var(--${c})` : `background:var(--${c})`}"></i>`;
+  $("zoomlegend").innerHTML = LAB.zoom.legend.map(([c, t, kind]) => `<span>${sw(c, kind)}${t}</span>`).join("");
+  $("chartlegend").innerHTML = LAB.chart.series.map(s => `<span>${sw(s.color, s.dash ? "line dash" : "line")}${s.label}${s.axis === "right" ? L(" (right axis)", "（右轴）") : ""}</span>`).join("")
+    + (LAB.chart.ticks ? `<span><i style="background:var(--${LAB.chart.tickColor || "red"});width:8px;height:8px;clip-path:polygon(50% 0,0 100%,100% 100%)"></i>${LAB.chart.tickLabel || L("an event", "事件")}</span>` : "")
+    + `<span><i style="background:var(--ink);width:3px"></i>${L("your change", "你的改动")}</span><span><i style="background:var(--red);width:3px"></i>${L("the state changed", "状态变化")}</span>`;
+  $("controls").innerHTML = CTL.map(html).join("");
+  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
+  $("qs").innerHTML = LAB.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
+  $("form").addEventListener("change", e => {
+    if (e.target.name === "speed") { P.speed = SPEEDS[+e.target.value]; return; }
+    const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c);
+  });
+  const pauseText = () => { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); };
+  $("pause").onclick = () => { paused = !paused; pauseText(); ui(); }; pauseText();
+  $("restart").onclick = restart;
+  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && LAB.questions[+rq]) choose(+rq);
+  else { setAll(null); setSpeed(LAB.speed || SPEEDS[1]); $("scenario").innerHTML = LAB.start; restart(); }
+  requestAnimationFrame(frame);
+})();
+/* ---------- /lab runtime ---------- */
+
 </script></body></html>

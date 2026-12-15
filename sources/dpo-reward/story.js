@@ -75,10 +75,10 @@ scene({
 });
 
 scene({
-  id: "pair", act: 0, title: "A preference tells us which answer won",
+  id: "pair", act: 0, title: "A preference only says which answer won",
   steps: [
-    "Standard DPO samples no rollouts and trains no reward model: a fixed set of recorded answer pairs stands in for both. Take one pair whose right answer anyone can check. What's 8 plus 7? One answer explains the sum and gets 15. The other just says 16.",
-    "A reviewer prefers the explanation. The pair is stored as A over B, and nothing else."
+    "Standard DPO samples no rollouts and trains no reward model, because a fixed set of recorded answer pairs stands in for both. Take one pair whose right answer anyone can check. Asked what 8 plus 7 is, one answer works through the sum and gets 15, and the other says 16 with no working.",
+    "A reviewer prefers the worked answer, and the record says only that A beat B. There's no score attached."
   ],
   svg() {
     let s=G(promptLine(),reveal(0,.1));
@@ -90,8 +90,8 @@ scene({
 scene({
   cont: true, id: "reference", act: 0, title: "Compare each answer to a fixed reference",
   steps: [
-    "To learn from that pair, score each complete answer under a frozen reference model. Suppose it gives the winner 20% probability and the loser 40%.",
-    "Now score the same answers under the policy we're training. Suppose it gives the winner 40% and the loser 20%. Other answers take the rest."
+    "To learn from the pair, DPO asks a frozen reference model how likely each complete answer is. Say it gives the winner 20% and the loser 40%.",
+    "Then it asks the same of the policy being trained, which gives the winner 40% and the loser 20%. Every other possible answer shares the rest."
   ],
   svg() {
     let s=G(verdict(),lift(-368));
@@ -107,8 +107,8 @@ scene({
 scene({
   cont: true, id: "ratio", act: 1, title: "The policy shifts probability relative to the reference",
   steps: [
-    "Divide each policy probability by its reference probability. The winner is twice as likely, and the loser is half as likely.",
-    "Take the natural log of each ratio. Multiplying the ratio by a factor now adds a fixed amount to the score."
+    "Divide each policy probability by the reference's. Compared with the reference, the policy makes the winner twice as likely and the loser half as likely.",
+    "Taking the natural log turns those ratios into amounts you can add, so doubling and halving become equal steps up and down."
   ],
   svg() {
     let s="";
@@ -123,8 +123,8 @@ scene({
 scene({
   cont: true, id: "reward", act: 1, title: "A scaled log ratio acts as a reward",
   steps: [
-    "DPO scales that log ratio by a positive coefficient called beta. This gives an implicit reward, up to an offset that depends only on the prompt.",
-    "Set beta to 0.5 and take the offset to be zero. The rewards are about plus 0.35 and minus 0.35."
+    "DPO scales that log ratio by a positive coefficient called beta, and treats the result as the answer's reward, up to an offset that depends only on the prompt. This reward is never trained or stored on its own, which is why it's called implicit.",
+    "With beta at 0.5 and the offset at zero, the winner's reward is about plus 0.35 and the loser's about minus 0.35."
   ],
   svg() {
     let s=G(logCards(),lift(-360))+G(rewardFn(),reveal(0,.7));
@@ -136,8 +136,8 @@ scene({
 scene({
   cont: true, id: "gap", act: 1, title: "Subtracting cancels the shared offset",
   steps: [
-    "Subtract the loser's reward from the winner's. Both answers share a prompt, so the offset cancels. Using unrounded values, the gap is about 0.69.",
-    "That gap is the logit. A sigmoid turns it into a predicted preference probability of about 67%. This predicts which answer wins a comparison."
+    "Now subtract the loser's reward from the winner's. Both answers come from the same prompt, so the offset cancels, and the gap, worked out before rounding, is about 0.69.",
+    "A sigmoid turns that gap into the probability that a reviewer prefers the winner, here about 67%. So the policy's own probabilities now predict the label."
   ],
   svg() {
     let s=G(rewardCards(),lift(-351));
@@ -149,10 +149,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "loss", act: 1, title: "The pair supplies a training loss",
+  cont: true, id: "loss", act: 1, title: "Each pair gives a training loss",
   steps: [
-    "Take the negative log of that predicted probability. Minimizing this loss pushes the policy to favor the winner more strongly relative to the reference.",
-    "Standard DPO can train offline on recorded pairs. The reference stays fixed, and we don't have to train a separate reward model."
+    "The loss is the negative log of that probability. Lowering it pushes the policy to favor the winner even more, compared with the reference.",
+    "All this needs is the recorded pairs and a reference that stays fixed, so standard DPO trains offline, without a separate reward model."
   ],
   svg() {
     let s=G(pred(),{m:0,mx:-235,my:-275});
@@ -166,10 +166,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "shortcut", act: 2, title: "Both correctness and length predict this label",
+  cont: true, id: "shortcut", act: 2, title: "Correctness and length both explain this label",
   steps: [
-    "But look back at the winning answer. It's both correct and longer. This pair alone can't tell us which feature mattered.",
-    "If long answers keep winning in the data, the model may learn to add words even when its arithmetic is wrong. That's one way to game the preference signal."
+    "Look again at the winning answer, though. It's correct, and it's also longer, and this pair alone can't tell which of the two won it.",
+    "If longer answers keep winning across the data, the policy may learn to pad its answers even when the arithmetic is wrong. That's one way to game a preference signal."
   ],
   svg() {
     let s=G(update(),lift(-350));
@@ -184,8 +184,8 @@ scene({
 scene({
   cont: true, id: "test", act: 2, title: "Change the length and keep the math fixed",
   steps: [
-    "To test for that shortcut, give both answers the same format and length. Check whether the policy still favors the correct result relative to the reference.",
-    "Then make the wrong answer longer. On held-out problems, track how often the preference flips and check arithmetic accuracy separately."
+    "To test for that shortcut, give both answers the same format and length. If the policy still favors the correct one more than the reference does, length wasn't the whole story.",
+    "Then give the wrong answer the longer working. On held-out problems, count how often the preference flips to it, and measure arithmetic accuracy on its own."
   ],
   svg() {
     let s=G(pair(0),{m:0,my:-69,x:1});
@@ -199,10 +199,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "The reward is implicit in the policy comparison",
+  id: "answer", act: 2, title: "The reward is the policy's shift from the reference",
   steps: [
-    "DPO gets its training signal from labeled comparisons. The policy's scaled log probability ratio against a reference acts as the reward, and only the difference matters for each pair.",
-    "That lets us skip a separate reward model. Test the skill independently, though: a bias in the comparisons becomes a bias in the reward."
+    "So DPO's reward is hidden in the policy itself. It's how far the policy has moved an answer's probability away from the reference, on a log scale and times beta, and only the difference between the two answers in a pair matters.",
+    "That's why there's no separate reward model to train. But it also means a bias in the comparisons becomes a bias in the reward, so test the skill itself separately."
   ],
   svg() {
     let s=label(600,99,"DPO",29,"blue-ink",reveal(0,.1));

@@ -13,7 +13,7 @@ const hint=(text,s,d=.25,col='blue-ink',o={})=>tx(600,515,text,30,col,{...entry(
 const stamp=(x,y,k,s,d)=>badge(x,y,22,k,{...entry(s,d,'pop')});
 function cover(lines){
  return T(78,202,lines,{size:58,lh:1.23,w:760,f:'disp',...entry()})+
-  T(82,373,"Infra 201 · Agent Infra",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
+  T(82,373,"Infra 201 · serving",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
   G(B(80,438,260,72,"Play the story",{k:'solid-blue',r:36,size:23,a:'start',pad:67})+
    '<path d="M110 462v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
 }
@@ -50,8 +50,8 @@ scene({
 scene({
   id: "patch", act: 0, title: "The passing result belongs to patch A",
   steps: [
-    "Every tool call the model makes runs through its harness, the software around the model that carries out the call. Whether a write is safe depends on what the harness checks first. A coding agent is fixing a mean that counted padding: patch A passes the test, and the test runner records exactly which revision it checked.",
-    "Then the agent edits the code again. The working copy is now B, and the only passing result still says A."
+    "Every tool call the model makes goes through its harness, the software around the model that carries the call out. So whether a write is safe depends on what the harness checks first. Here a coding agent is fixing a mean that counted padding. Its patch A passes the test, and the test runner records exactly which revision it checked.",
+    "Then the agent edits the code again. The working copy is now B, but the only passing result still says A."
   ],
   svg() {
     return G(patch(230,272,revs[0])+cap(230,140,"Tested patch"),{...entry(0,1.5),x:1})+
@@ -66,9 +66,9 @@ scene({
 scene({
   cont: true, id: "protocol", act: 0, title: "MCP lets the client discover and call tools",
   steps: [
-    "To submit B for review, the agent needs a tool on a remote server. The client and server speak the Model Context Protocol, or MCP.",
-    "The client asks for the list of tools. The server describes the submit tool and the inputs it accepts, including a revision.",
-    "MCP also defines how to call that tool. Discovering it tells us how to ask. The server still has to authorize the write."
+    "To submit B for review, the agent needs a tool that lives on a remote server, and the client talks to that server through the Model Context Protocol, or MCP.",
+    "First the client asks for the list of tools. The server answers by describing the submit tool and the inputs it takes, one of which is a revision.",
+    "MCP also defines how to call that tool. But knowing how to ask doesn't mean you're allowed to, so the server still has to authorize the write."
   ],
   svg() {
     return target()+titleB()+cap(951,140,"MCP server",entry(0,.25))+
@@ -86,9 +86,9 @@ scene({
 scene({
   cont: true, id: "skill", act: 1, title: "A skill explains when to use the tool",
   steps: [
-    "That tool description leaves a question open. Which revision should we test before asking for review?",
-    "A review skill can package a checklist, scripts and examples. Here its instructions say to test the exact patch and get approval before submitting it.",
-    "The model can still propose submitting B with the result for A. Put the check on the path every submission has to take."
+    "The tool description says how to submit, but not which revision you should test before asking for review.",
+    "That's what a review skill is for. It can bundle a checklist, scripts and examples, and here its instructions say to test the exact patch and get approval before submitting it.",
+    "But instructions can be skipped. The model can still propose submitting B with the result for A, so the check has to sit on the path that every submission takes."
   ],
   svg() {
     return submit()+target()+titleB()+
@@ -101,12 +101,12 @@ scene({
 });
 
 scene({
-  cont: true, id: "gate", act: 2, title: "The harness checks evidence against the proposed action",
+  cont: true, id: "gate", act: 2, title: "The harness checks the records before a write",
   steps: [
-    "Besides running tools, the harness prepares context and records outcomes. Here it checks trusted test records before allowing a write.",
-    "B is waiting. The record says A. The harness blocks the call and sends the mismatch back to the model.",
-    "Run the test on B. It passes, but approval for this exact change is still missing.",
-    "Once the reviewer approves B, the harness forwards the request for B. The service checks access and returns a receipt."
+    "Besides running tools, the harness assembles the model's context and records what happens. Here it also checks trusted test records before it lets a write through.",
+    "The call wants to submit B, but the record says A. So the harness holds the call and tells the model why.",
+    "The agent runs the test on B, and it passes. But no one has approved this exact change yet, so the call keeps waiting.",
+    "Once a reviewer approves B, the harness forwards the request. The service checks access and sends back a receipt for B."
   ],
   svg() {
     return target()+titleB()+G(B(355,78,468,381,'',{k:'panel',r:21})+
@@ -126,8 +126,8 @@ scene({
 scene({
   cont: true, id: "change", act: 2, title: "A new revision needs new evidence",
   steps: [
-    "Suppose the working copy changes to C while approval is pending. An instruction to submit the latest copy would now pick up untested code.",
-    "Bind the tool call, the test and the approval to one immutable revision. If the target changes, stop and check it again."
+    "Now suppose the working copy changes to C while the approval is still pending. A call that says submit the latest copy would send code nobody has tested.",
+    "So the agent can submit only when the call, the passing test and the approval all name the same revision, one that can't change. If the target changes, the call stops until the new revision is tested and approved too."
   ],
   svg() {
     return checks(revs[1],true)+grant(revs[1],true,entry(0,1.1))+

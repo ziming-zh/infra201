@@ -1,29 +1,29 @@
 {
   "rl-stability-check": {
     "answer": [
-      "Two checks come first. Does the reward distinguish attempts at the same prompt? Can training reproduce the probabilities that generated each action? A tied group contributes no centered reward signal. A replay mismatch can produce extreme ratios before the weights are even updated. Measure both, then compare quality and failure rates at equal cost, before deciding whether the update rule needs to change.",
+      "Before you change the update rule, check two things. First, does the reward tell apart different attempts at the same prompt? A group that ties contributes no signal once its rewards are centered. Second, can training reproduce the probabilities that generated each action? If the replay doesn't match, ratios can turn extreme before the weights have even changed. Measure both, and only then compare quality and failure rates at equal cost to decide whether the update rule is the problem.",
       "先查两件事。同一道题多答几次，奖励能把好坏分开吗？训练端能还原采样时每个动作的概率吗？如果整组打平，组内中心化后的奖励信号就消失了。如果重放出错，模型一步没更新，概率比也能偏得很远。把这两件事量清楚，再用相同预算比较质量、失败率和波动，才知道该换算法，还是先修数据和系统。"
     ],
     "sections": [
       [
         [
-          "Count the groups that teach a distinction",
+          "Count the groups that can tell answers apart",
           "先数一数，有多少组能分出好坏"
         ],
         "P(mixed) = 1 − (1 − p)ᴳ − pᴳ",
         [
-          "Fix one prompt. Each independent attempt earns one with probability p and zero otherwise. Four attempts at p = 0.10 give 65.61% all wrong and 0.01% all right. The remaining 34.38% have a contrast. A group such as [0, 0, 0, 1] centers to [−¼, −¼, −¼, ¾]. A tie still allows other terms, such as a reference penalty, to contribute.",
+          "Fix one prompt, and say each attempt independently earns one with probability p and zero otherwise. With four attempts at p = 0.10, all four miss 65.61% of the time and all four succeed 0.01% of the time, which leaves 34.38% of groups with any contrast. A mixed group such as [0, 0, 0, 1] centers to [−¼, −¼, −¼, ¾]. A tied group loses only this term, so other parts of the objective, such as a reference penalty, can still produce a gradient.",
           "固定一道题，每次独立作答，成功得 1 分，失败得 0 分。成功率为 10% 时，四次全错的概率是 65.61%，全对的概率是 0.01%，余下 34.38% 才有差异。比如 [0, 0, 0, 1] 减去均值后得到 [−¼, −¼, −¼, ¾]。打平只会消掉这一项，参考策略惩罚等其他项仍可能产生梯度。"
         ]
       ],
       [
         [
-          "Name the quantity that fluctuates",
+          "Say which number is noisy",
           "到底是哪个量在抖"
         ],
         "SD(R̄) = √(p(1−p)/G)    ·    SD(R̄)/p = √((1−p)/(Gp))",
         [
-          "At p = 0.10 and G = 4 the mean reward has a standard deviation of 0.15, or 150% of its expectation. As p approaches zero the absolute Bernoulli variance shrinks, yet relative noise grows. Gradient variance also depends on scores, lengths and their covariance with advantages. Freeze a checkpoint, resample batches and compare gradient norms and directions.",
+          "At p = 0.10 and G = 4, the group's mean reward has a standard deviation of 0.15, which is 150% of its expected value. As p falls toward zero, the variance of a single 0/1 reward shrinks, but the noise relative to the mean grows. The gradient's noise is a different matter, because it also depends on the score function, on sequence lengths and on how they vary with the advantages. To measure it, freeze a checkpoint, draw several batches and compare the gradients' norms and directions.",
           "成功率 10%、每组四次时，组均分的标准差是 0.15，相当于期望的 150%。成功率趋近零时，二元奖励本身的方差反而会变小，相对噪声却在增大。梯度还取决于对数概率的导数、序列长度及它们与优势的关系。固定同一份权重重复采批次，比较梯度的大小和方向，才能直接检验梯度噪声。"
         ]
       ],
@@ -34,7 +34,7 @@
         ],
         "rₜ = πθ(aₜ ∣ hₜ) / μ(aₜ ∣ hₜ)",
         [
-          "The assistant saw a summary of a timetable. Its next token had probability 0.20. A trainer that feeds the full table might get 0.40 with identical weights. The resulting 2 compares different histories. Save the exact per-turn input, action mask and behavior log probabilities, including sampling transforms. Treat tool outputs as context. Compare both sides on identical inputs before interpreting any ratio.",
+          "The assistant saw a summary of a timetable, and its next token had probability 0.20. A trainer that feeds in the full table instead might get 0.40 from the same weights, so the ratio of 2 compares two different histories rather than two policies. To avoid that, save the exact input of every turn, the action mask, and the sampler's log probabilities after any sampling transforms such as temperature. Treat tool outputs as context, since only the policy's own tokens belong in the policy loss. Then compare both sides on identical inputs before reading anything into a ratio.",
           "助手看到的是时刻表摘要，某个 token 的概率是 0.20。训练端换成完整时刻表，同一份权重也可能给出 0.40。相除得到的 2 混进了历史输入的变化。多轮任务要保存每轮实际输入、动作掩码和经过采样变换的行为策略对数概率。工具返回值作为上下文，只有策略自己生成的动作才计入策略损失。"
         ]
       ]
@@ -42,31 +42,31 @@
     "qa": [
       [
         [
-          "Should we always increase the group size?",
+          "Does a bigger group fix it?",
           "每组多采几条就能解决吗？"
         ],
         [
-          "With a budget of 80 equal-length completions, G = 4 buys 20 prompts. At p = 0.10 we expect about 6.88 mixed groups. G = 8 buys 10 prompts and about 5.70 mixed groups. Each group can carry more information, but prompt coverage falls. Stratify results by difficulty and count generated tokens, including discarded groups. Correlated samples also break the independent-draw calculation.",
+          "Not necessarily. With 80 completions of equal length, groups of four cover 20 prompts, and at p = 0.10 you can expect about 6.88 mixed groups. Groups of eight cover only 10 prompts and give about 5.70 mixed groups. Each larger group carries more information, but you see fewer prompts. So break the results down by difficulty, and count every generated token, including those in groups you discard. If the samples are correlated, the independent-draw numbers above no longer hold, so check them against the share you measure.",
           "假设 80 条等长回答都要花钱，成功率统一是 10%。每组 4 条能做 20 道题，平均约 6.88 组有分差。每组 8 条只能做 10 道题，平均约 5.70 组有分差。组内信息增多，覆盖的题目却少了。应分难度统计，把丢弃组的 token 也计入预算。采样相关时，还得用实测比例校验独立假设。"
         ]
       ],
       [
         [
-          "How do we separate async lag from MoE replay errors?",
+          "With async training and MoE, which do you check first?",
           "异步训练和 MoE 同时存在，先查谁？"
         ],
         [
-          "Replay at zero policy age first. Compare token IDs, masks, temperature, top-p support, precision, selected experts and dropped tokens. Then let the trainer advance and bin the log-ratio tails, clipping fraction and effective sample size by policy age. If only old samples deteriorate, test an age limit or correction against the throughput it costs. Missing support cannot be repaired with weights.",
+          "Start at zero policy age, so that any mismatch has to come from the replay. Line up the token IDs and masks first, then the sampling settings such as temperature and the top-p cutoff, and then the precision, the experts each token was routed to and any tokens that were dropped. Once those agree, let the trainer move ahead and group the results by policy age, looking at the tail of the log ratios, the fraction of clipped tokens and the effective sample size. If only old samples get worse, try an age limit or a correction, and weigh it against the throughput it costs. No weighting can recover an action the sampler could never have produced.",
           "先把版本差清零，依次对齐 token、掩码、温度、top-p 保留范围、精度、选中的专家和被丢弃的 token。随后让训练继续，按落后版本数看对数概率比的尾部、裁剪比例和有效样本量。若异常集中在旧样本，再实验限龄或校正，并计入吞吐损失。行为策略根本采不到的动作，靠加权也补不回来。"
         ]
       ],
       [
         [
-          "What evidence would justify changing algorithms?",
+          "What would justify switching algorithms?",
           "什么证据能支持换算法？"
         ],
         [
-          "For sparse terminal outcomes, compare prompt selection and group sampling first. With long, multi-turn credit assignment, measure whether a trained value function predicts future returns well enough to pay for itself. Keep prompts, verifier and compute comparable. Across seeds, report held-out pass@1, failures, gradient spikes and cost to reach a target. A smooth curve can also reflect a stalled policy or a weak verifier.",
+          "If the reward is a sparse outcome at the end, first try changing which prompts you pick and how you sample groups. If the problem is assigning credit across many turns, measure whether a trained value function predicts future returns well enough to justify its cost. Either way, keep the prompts, the verifier and the compute the same across the runs you compare, repeat them with several seeds, and report held-out pass@1, how often runs fail or spike, and the cost of reaching a target. Don't trust a smooth curve on its own, because a policy that has stopped learning, or a weak verifier, can produce one too.",
           "终局奖励太稀疏，可以先比较选题和分组采样。多轮轨迹很长，想知道哪一步做得好，可以测一下价值网络对后续回报的预测，判断它值不值得额外开销。对齐题库、验证器和计算预算，换种子重跑，报告留出集单次通过率、失败次数、梯度尖峰和达标成本。曲线平滑也可能是策略停学了，或验证器太弱。"
         ]
       ]
@@ -91,7 +91,7 @@
     ],
     "cases": {
       "title": [
-        "Choose a first experiment",
+        "Pick the first experiment for your setup",
         "按训练条件选第一个实验"
       ],
       "rows": [
@@ -101,7 +101,7 @@
             "稀疏二元奖励"
           ],
           [
-            "Count mixed groups by prompt difficulty. Compare resampling and a different prompt mix at equal generated tokens. Keep a held-out set of easy and hard prompts.",
+            "Count mixed groups at each level of prompt difficulty. At the same number of generated tokens, compare sampling more answers per prompt with changing the prompt mix, and keep a held-out set with both easy and hard prompts.",
             "按难度统计有分差的组占比。固定生成 token 总量，对照增加采样次数和调整题目难度。留出集同时保留简单题和难题。"
           ]
         ],
@@ -111,7 +111,7 @@
             "多轮工具调用"
           ],
           [
-            "Compare a terminal group advantage with per-turn credit or a value baseline. Evaluate intermediate decisions against verified state changes. Include the cost of training a critic.",
+            "Compare one group advantage for the whole trajectory with per-turn credit and with a value baseline. Judge the intermediate decisions by the state changes you can verify, and count the cost of training a critic.",
             "对照整条轨迹共用优势、按轮分配奖励、使用价值基线三种做法。用可核验的状态变化检查中间决策，把训练 critic 的成本也算进去。"
           ]
         ],
@@ -121,7 +121,7 @@
             "上下文压缩"
           ],
           [
-            "Replay the actual prefix after each summary boundary. Compare log probabilities on the first generated tokens after the compression, with frozen weights.",
+            "Rebuild the prefix the model saw after each point where a summary replaced the history. With the weights frozen, compare the log probabilities of the first few tokens generated after each compression.",
             "以每次摘要替换为界，重建当时真正可见的前缀。冻结权重，重点核对压缩后最先生成的几个 token 的对数概率。"
           ]
         ],
@@ -131,7 +131,7 @@
             "异步采样"
           ],
           [
-            "Bucket samples by version lag. Compare a staleness limit, correction and a synchronous control. Report useful tokens per second as well as discarded work.",
+            "Group samples by version lag, and compare an age limit and a correction against a synchronous run. Report how much work you throw away as well as the useful tokens per second.",
             "按版本差分桶，对照限龄、加权校正与同步采样。除了有效 token 吞吐，还要报告丢掉多少计算。"
           ]
         ],
@@ -141,7 +141,7 @@
             "MoE 路由"
           ],
           [
-            "At zero lag compare expert IDs, dispatch capacity and precision first. If replay matches, compare token and sequence clipping on the same trajectories. Track tail ratios by length.",
+            "At zero lag, first compare the chosen experts, the dispatch capacity and the precision. Once the replay matches, compare token-level and sequence-level clipping on the same trajectories, and track the extreme ratios by sequence length.",
             "先在无版本差时核对专家编号、分发容量和精度。确认重放一致后，再用同一批轨迹比较逐 token 裁剪和整序列裁剪，按长度看概率比的尾部。"
           ]
         ]
@@ -150,40 +150,40 @@
   },
   "actor-critic": {
     "answer": [
-      "The actor gives a probability to each next token. A state-value critic predicts the average return for the whole prefix, so it can’t tell us which token to pick. We can use its prediction as a baseline to reduce noise in policy updates. With reliable action values we could instead act greedily, and with complete sampled returns we can train a policy without a critic.",
+      "The actor gives every possible next token a probability. A state-value critic predicts only the average return from the whole prefix, so it can't say which token to pick. What it can do is serve as a baseline that makes the actor's updates less noisy. If you had reliable values for each action, you could act greedily on those instead, and if you have complete sampled returns, you can train the policy with no critic at all.",
       "actor 决定下一个 token 按什么概率选。预测状态价值的 critic 只给当前前缀一个平均分，单靠这个数排不出哪个 token 更好。拿它当基线，能帮策略更新减小波动。要是已经知道每个动作的价值，可以直接贪心选。要是能采样到完整回报，也可以省掉 critic。"
     ],
     "sections": [
       [
         [
-          "What gets averaged away?",
+          "What the average hides",
           "求完平均，丢掉了什么信息？"
         ],
         "V(s) = Σₐ π(a | s) Q(s, a) = 0.75 × 8 + 0.25 × 4 = 7",
         [
-          "Q gives the expected return if we pick a particular token now and follow the policy afterwards. V averages those values using the actor’s probabilities. Returns of 8 and 4 give the same V as two returns of 7. Only the first pair gives us a reason to favor Yes.",
+          "Q is the expected return if you pick a particular token now and follow the policy afterwards. V averages those values, weighted by the actor's probabilities. So returns of 8 and 4 give the same V as two returns of 7, even though only the first pair gives any reason to favor Yes.",
           "先固定开头的 token，后面照当前策略继续写，预期能拿到的回报就是这个动作的 Q 值。再按 actor 的概率加权，得到 V。两条路分别得 8 分和 4 分，跟两条路都得 7 分，算出的 V 一样。只有前一种情况值得多选“是”。"
         ]
       ],
       [
         [
-          "Why the baseline leaves the mean intact",
+          "Why a baseline doesn't shift the average gradient",
           "为什么减去基线，平均梯度不变？"
         ],
         "g = ∂ log π(a | s) / ∂z    ·    E[(G − b)g | s] = E[Gg | s]",
         [
-          "Let z be the Yes logit and G the return. With on-policy sampling, g is 0.25 for Yes and −0.75 for No. Its weighted mean is zero. Fix b before sampling and hold it constant in this gradient. The subtracted term bg then averages to zero even if b predicts the return poorly.",
+          "Let z be the logit for Yes and G the return. Sampling on-policy, g is 0.25 for Yes and −0.75 for No, and its probability-weighted mean is zero. So if b is fixed before sampling and held constant in this gradient, the subtracted term bg also averages to zero, however poorly b predicts the return.",
           "只看“是”对应的 logit，记作 z。按当前策略采样，抽到“是”时导数 g 为 0.25，抽到“否”时为 −0.75，加权平均正好为零。采样前定好基线 b，算策略梯度时把它当常数。即便 b 估得不准，减掉的 bg 平均下来也为零。"
         ]
       ],
       [
         [
-          "Where bootstrapping can introduce bias",
+          "How bootstrapping can add bias",
           "用下一步的估值，偏差从哪来？"
         ],
         "δ = r + γV̂(s′) − V̂(s) = 0 + 6 − 7 = −1",
         [
-          "With no discounting, a full reply starting with Yes earns 8, so its advantage estimate is +1. A one-step update replaces the remaining return with a prediction of 6. The sign flips. If prediction errors differ across branches, their contribution to the policy gradient need not cancel.",
+          "With no discounting, a full reply that starts with Yes earns 8, so its advantage estimate is +1. A one-step update replaces the rest of the return with the critic's prediction, here 6, and the sign flips. If the critic's errors differ from one branch to another, they may not cancel in the policy gradient.",
           "这里不打折扣。选“是”后等整段回答写完，实际拿到 8 分，减掉 7 分，优势估计为正 1。单步时序差分却用下一步的预测值 6 代替后续回报，结果变成负 1。走哪条路会影响预测误差时，这部分误差就未必能在策略梯度里抵消。"
         ]
       ]
@@ -195,17 +195,17 @@
           "状态价值估得越准，梯度方差就越小吗？"
         ],
         [
-          "For this logit, the variance-minimizing baseline is E[Gg²] / E[g²] = 5. Both samples then give a gradient of 0.75. With b = 7 the variance is 0.75, down from 4.6875 with b = 0. The zero variance at 5 relies on the deterministic returns in this example.",
+          "Not for this logit. The baseline that minimizes the variance is E[Gg²] / E[g²] = 5, and with it both samples give the same gradient, 0.75. With b = 7 the variance is 0.75, still well below the 4.6875 you get with b = 0. The variance drops to zero at 5 only because the returns in this example are deterministic.",
           "不一定。对这个 logit，方差最小时 b = E[Gg²] / E[g²] = 5。两种样本的梯度都变成 0.75，方差为零。取真实的 V = 7，方差是 0.75，仍然比不减基线时的 4.6875 小。这里每条路的回报固定，才有机会把方差降到零。"
         ]
       ],
       [
         [
-          "Can I use the same batch’s mean return as the baseline?",
+          "Can the batch's own mean return be the baseline?",
           "能直接减去同一批样本的平均回报吗？"
         ],
         [
-          "For n independent completions of the same prompt, including each sample in its own baseline multiplies the expected gradient by (n − 1) / n. For n greater than one, averaging the other completions avoids that self-dependence. Detaching a batch mean alone does not remove it.",
+          "Yes, with care. For n independent completions of the same prompt, letting each sample count toward its own baseline scales the expected gradient by (n − 1) / n. When n is greater than one, you avoid that by averaging only the other completions. Detaching the batch mean from the graph doesn't remove the effect.",
           "同一提示词下独立采样 n 条回答，如果均值里含自己，期望梯度会缩成原来的 (n − 1) / n。只采一条时，信号直接归零。多条时可以给每条回答用其余样本的均值。只对整批均值做 detach，样本和基线仍然相关。"
         ]
       ],
@@ -215,7 +215,7 @@
           "把每个候选 token 都接到前缀后面，再让 critic 打分呢？"
         ],
         [
-          "Yes, if you can evaluate every successor state and account for immediate rewards and discounting. For deterministic token transitions that gives a one-step estimate of Q. It requires a value for each candidate prefix. A policy model can output the whole vocabulary distribution in one forward pass.",
+          "It can, if you evaluate every successor state and account for the immediate rewards and the discount. Since appending a token always leads to the same next prefix, that gives a one-step estimate of Q. But it needs a value for every candidate prefix, while a policy model produces the distribution over the whole vocabulary in one forward pass.",
           "可以。接上一个 token 后的新前缀是确定的，拿到它的状态价值，乘上折扣再加即时奖励，就能估这个动作的 Q。代价是每个候选前缀都得估一次值。策略模型做一次前向计算，就能给出整个词表的概率分布。"
         ]
       ]
@@ -236,7 +236,7 @@
     ],
     "cases": {
       "title": [
-        "What information does each model supply?",
+        "What each model can tell you",
         "各种模型能回答什么问题？"
       ],
       "rows": [
@@ -246,7 +246,7 @@
             "状态价值 V"
           ],
           [
-            "“How well do we usually do from here?” Use it as a baseline. At this prefix a single value of 7 cannot rank yes and no.",
+            "It answers “How well do we usually do from here?”, so use it as a baseline. At this prefix its single value of 7 can't rank Yes against No.",
             "“从这个前缀继续，平均表现如何？”它能当基线。只知道 7，排不出“是”和“否”谁更好。"
           ]
         ],
@@ -256,7 +256,7 @@
             "动作价值 Q"
           ],
           [
-            "“What if I choose this action and then follow the policy?” With reliable values for all admissible actions, a greedy policy can choose the largest. Search cost depends on how Q is represented.",
+            "It answers “What if I take this action and then follow the policy?” With reliable values for every allowed action, a greedy policy can pick the largest, and how costly that search is depends on how Q is represented.",
             "“先选这个动作，再按策略走，预期回报多少？”若能可靠地比较所有可选动作的 Q，可以取最大值。搜索开销取决于 Q 的表示方式。"
           ]
         ],
@@ -266,7 +266,7 @@
             "策略 π"
           ],
           [
-            "“How often should I pick each token?” A stochastic actor supports sampling directly. With complete returns, REINFORCE can train it without a learned value network.",
+            "It answers “How often should I pick each token?”, so you can sample from it directly. Given complete returns, REINFORCE can train it without a learned value network.",
             "“各 token 应以多大概率被选中？”随机策略可以直接采样。有完整回报时，REINFORCE 可以直接训练策略，省去学习价值网络。"
           ]
         ]
@@ -275,18 +275,18 @@
   },
   "kl-cross-entropy": {
     "answer": [
-      "For a fixed sample, average negative log likelihood is the cross-entropy from the empirical distribution to the model. It includes the data entropy, which stays constant as we adjust the model. The rest is forward KL. That’s why maximum likelihood and both loss minimizations choose the same fit. Check the direction before using that argument for a changing policy.",
+      "On a fixed sample, the average negative log likelihood is the cross-entropy from the empirical distribution to the model. Part of it is the data's entropy, which doesn't change as you adjust the model, and the rest is the forward KL. That's why maximizing likelihood, minimizing cross-entropy and minimizing KL all pick the same fit. Before you carry that argument over to a policy that changes during training, check which direction the KL runs.",
       "固定一批数据，负对数似然除以样本数，就是经验分布对模型的交叉熵。里面有一项是数据本身的熵，怎么调模型都不变。余下的正好是从数据到模型的 KL。所以最大化似然、最小化交叉熵和最小化这个方向的 KL，选出的模型一样。换成会变的策略分布，得重新看按谁求平均。"
     ],
     "sections": [
       [
         [
-          "The probability of this particular sequence",
+          "How likely is this exact sequence?",
           "先算这串结果出现的概率"
         ],
         "L(q) = q³(1 − q)    ·    L(0.5) = 1/16    ·    L(0.75) ≈ 10.55%",
         [
-          "Write q for the model’s probability of heads on each independent toss. The observed order is heads, heads, tails, heads. Each head contributes a factor of q and the tail contributes 1 − q. We hold those four observations fixed and vary q to find the most likely fit.",
+          "Let q be the model's probability of heads on each independent toss. The tosses came out heads, heads, tails, heads, so each head contributes a factor of q and the tail contributes 1 − q. Holding those four results fixed, vary q to find the fit that makes them most likely.",
           "假设每次独立抛硬币，模型给正面的概率都是 q。实际顺序为正、正、反、正，每个正面贡献一个 q，反面贡献一个 1 − q。把观测结果固定，只调模型参数。q 从 0.5 调到 0.75，这串结果出现的概率就从 6.25% 升到约 10.55%。"
         ]
       ],
@@ -297,18 +297,18 @@
         ],
         "−log₂ L(q) / 4 = −0.75 log₂ q − 0.25 log₂(1 − q)",
         [
-          "Taking negative logs gives a separate cost for each toss. Divide the sum by four, then collect identical terms. The empirical distribution p supplies the weights. With q = 0.5, each toss costs one bit. At q = 0.75 a head costs about 0.415 bits and a tail costs two.",
+          "Taking the negative log turns the product into a separate cost for each toss. Divide the sum by four and collect identical terms, and the weights that appear are the empirical distribution p. With q = 0.5, every toss costs one bit. With q = 0.75, a head costs about 0.415 bits and a tail costs two.",
           "取负对数后，每次抛硬币都对应一项损失。加起来除以 4，再合并同类项，正反面的权重就成了经验分布 p 给出的 0.75 和 0.25。猜正反各半时，每次损失都是 1 bit。改猜正面概率为 0.75，正面只需约 0.415 bit，反面则要 2 bit。"
         ]
       ],
       [
         [
-          "The minimum stays above zero",
+          "Why the minimum isn't zero",
           "为什么最小损失还大于零？"
         ],
         "H(p, q) = H(p) + Dₖₗ(p ‖ q)    ·    1 ≈ 0.811 + 0.189",
         [
-          "Here p and q denote the full two-outcome distributions. Add and subtract the average loss of predicting with p itself. That fixed loss is about 0.811 bits per toss. The remaining average log ratio is nonnegative. It vanishes at the empirical frequencies, proving they maximize likelihood in this model.",
+          "Here p and q stand for the whole two-outcome distributions. Add and subtract the average loss you'd pay by predicting with p itself, which is fixed at about 0.811 bits per toss. What remains is an average log ratio that can't be negative and is zero exactly at the empirical frequencies, which proves they maximize the likelihood in this model.",
           "这里 p 和 q 都指正反两面的完整分布。把按经验频率预测时的平均损失加上再减掉，就能拆出约 0.811 bit 的经验熵。余下的对数比值按 p 求平均，得到非负的 KL。模型恰好猜中经验频率时，这一项就降到零，似然也达到最大。"
         ]
       ]
@@ -316,11 +316,11 @@
     "qa": [
       [
         [
-          "What if we recorded only the count of heads?",
+          "What if you only recorded how many heads came up?",
           "只记正面出现几次，结论还成立吗？"
         ],
         [
-          "Three heads in four tosses can occur in four orders, so the binomial likelihood is 4q³(1 − q). The extra factor is constant in q. The best fit stays at 0.75, but the negative log likelihood of the count is two bits smaller than that of the ordered sample.",
+          "Three heads in four tosses can happen in four orders, so the binomial likelihood is 4q³(1 − q). The extra factor of four doesn't depend on q, so the best fit stays at 0.75, but the negative log likelihood of the count comes out two bits lower than that of the ordered sample.",
           "4 次里出现 3 个正面，一共有 4 种顺序。按计数算，似然是 4q³(1 − q)。多出的系数跟 q 无关，最优值仍是 0.75。但这次计数的负对数似然比指定顺序时少 2 bit，比较损失时要分清记录的是哪种观测。"
         ]
       ],
@@ -330,7 +330,7 @@
           "把 KL 反过来算，模型排名也会变吗？"
         ],
         [
-          "Yes. Suppose the only allowed heads probabilities are 0.55 and 0.90. Their forward KL values are about 0.124 and 0.133 bits, so 0.55 wins. Reverse KL gives 0.135 and 0.105 bits, favoring 0.90. At q = 1 the mismatch is sharper. Forward KL is infinite while reverse KL is about 0.415 bits.",
+          "Yes. Suppose the model may only choose 0.55 or 0.90 as its probability of heads. Their forward KL values are about 0.124 and 0.133 bits, so 0.55 wins, but the reverse KL values are 0.135 and 0.105 bits, which favor 0.90. At q = 1 the difference is starker, because the forward KL is infinite while the reverse KL is only about 0.415 bits.",
           "会。假设只能在 0.55 和 0.90 里选，正向 KL 分别约为 0.124 和 0.133 bit，选 0.55。反过来算约为 0.135 和 0.105 bit，就选 0.90。极端一点，模型给反面零概率时，正向 KL 是无穷大，反向却只有约 0.415 bit。"
         ]
       ],
@@ -340,7 +340,7 @@
           "策略训练里的 KL 为什么不能直接换成交叉熵？"
         ],
         [
-          "For KL from the policy to a fixed reference, the policy supplies the averaging weights. Its entropy changes during training. If the reference is uniform over two actions, cross-entropy is always one bit. KL still distinguishes a uniform policy at zero bits from a deterministic one at one bit.",
+          "In the KL from the policy to a fixed reference, the policy supplies the averaging weights, and its entropy changes as it trains. Take a reference that is uniform over two actions. The cross-entropy is then always one bit, whatever the policy does, but the KL still separates a uniform policy, at zero bits, from a deterministic one, at one bit.",
           "算当前策略到固定参考模型的 KL，权重来自当前策略，熵也会跟着训练变。比如参考模型给两个动作各一半概率，无论当前策略怎么变，交叉熵都是 1 bit。KL 却能区分两种情况，策略各选一半时为零，只选一个动作时为 1 bit。"
         ]
       ]
@@ -365,7 +365,7 @@
     ],
     "cases": {
       "title": [
-        "Whose samples define the average?",
+        "Whose samples set the average?",
         "到底按谁的分布求平均？"
       ],
       "rows": [
@@ -375,7 +375,7 @@
             "监督学习"
           ],
           [
-            "Average −log q over observed target tokens with fixed masks and weights. Changing the masks or reweighting sequence lengths changes the empirical distribution.",
+            "Average −log q over the observed target tokens, with fixed masks and weights. If you change the masks or reweight by sequence length, you change the empirical distribution.",
             "对真实目标 token 的 −log q 求平均，前提是掩码和权重固定。改动掩码或序列的长度权重，经验分布也会变。"
           ]
         ],
@@ -385,7 +385,7 @@
             "知识蒸馏"
           ],
           [
-            "For a fixed teacher p, minimizing full-distribution cross-entropy H(p,q) fits KL(p ‖ q). A set of sampled teacher answers is a finite approximation.",
+            "For a fixed teacher p, minimizing the full-distribution cross-entropy H(p,q) fits KL(p ‖ q). Training on sampled teacher answers approximates this with a finite set.",
             "固定教师分布 p，最小化完整分布上的交叉熵 H(p,q)，也就在拟合 KL(p ‖ q)。只取几条教师回答时，得到的是有限样本近似。"
           ]
         ],
@@ -395,7 +395,7 @@
             "参考策略约束"
           ],
           [
-            "In KL(πθ ‖ πref), πθ supplies the averaging weights and depends on θ. Dropping its entropy as a constant would change the objective.",
+            "In KL(πθ ‖ πref), the averaging weights come from πθ, which depends on θ. So its entropy isn't a constant, and dropping it would change the objective.",
             "KL(πθ ‖ πref) 按当前策略 πθ 取平均，它随 θ 一起变。把它的熵当成常数删掉，会改变优化目标。"
           ]
         ]
@@ -404,7 +404,7 @@
   },
   "reward-design": {
     "answer": [
-      "Start with what the user authorized. For a meeting change, have the tool check approval before it writes, then verify the original event against the agreed slot and guest list. Use the action record to locate failures. Score clarity separately, account for tool costs, and test whether higher scores still track better outcomes on fresh conversations.",
+      "Start from what the user authorized. For a meeting change, have the tool check for approval before it writes, and then check the original event against the agreed slot and guest list. When something fails, the record of actions tells you where. Score the clarity of the reply separately, charge for tool calls, and keep testing on fresh conversations whether higher scores still mean better outcomes.",
       "先问用户到底同意了什么。给会议改期，工具写入前要核对授权，写完再查原来那场会的时间和参会人。哪一步出了错，看操作记录。表达是否清楚、调用工具花了多少，各自算分。最后换一批对话，看看分数更高的助手，是不是真的办对了更多事。"
     ],
     "sections": [
@@ -415,7 +415,7 @@
         ],
         "R = S + M    ·    0 + 3 > 1 + 1",
         [
-          "Let S mark a successful change and M count claims that the meeting moved. The final outcome alone gives the same zero to a failed write and a skipped lookup. Paying for each claim adds feedback, but it reverses the ranking. Three false confirmations beat a completed change with one accurate reply.",
+          "Let S mark a successful change and M count the claims that the meeting moved. Scoring only the final outcome gives the same zero to a write that failed and a lookup that never happened. Paying for each claim adds feedback along the way, but it also reverses the ranking, so three false confirmations now beat a finished change with one accurate reply.",
           "用 S 记改期是否成功，用 M 记助手说了几次“改好了”。只看最终结果，查对时间却写入失败，和压根没查，都得零分。每说一次“改好了”就加一分，反馈倒是多了，排序却反了。日历没动，光重复三次，就能赢过真正改好再回复一次的助手。"
         ]
       ],
@@ -426,7 +426,7 @@
         ],
         "A = 1 ⇒ t′ = t★    ·    A = 0 ⇒ t′ = t",
         [
-          "Let A indicate approval of this event and slot, and t′ the final time. Check it at the tool before writing. With approval, the original event must move from t to the agreed time t★ without changing guests or creating a duplicate. A refusal calls for no change. Check the action log too, since an unauthorized edit followed by an undo could leave the calendar looking correct.",
+          "Let A say whether this event and slot were approved, and t′ be the final time. The tool checks A before it writes. With approval, the original event has to move from t to the agreed time t★, keeping its guests and without a duplicate. After a refusal, nothing should change. Check the action log as well, because an unauthorized edit that was later undone can leave the calendar looking correct.",
           "用 A 表示用户是否同意把这场会改到指定时段，t′ 代表最终时间。工具写入前先查授权。同意了，就检查原会议是否改到约好的时间、参会人是否保留、有没有多建一场。用户拒绝就该保持原样。还要查操作记录，免得助手先擅自改期又撤销，最后看日历却看不出问题。"
         ]
       ],
@@ -437,7 +437,7 @@
         ],
         "R = S(5 + C) − 0.25N    ·    5 + 1 − 0.25 × 2 = 5.5",
         [
-          "For approved requests, let C be a one-point bonus for a clear, accurate reply and N count tool calls. A verified change unlocks the bonus. A lookup and an update cost half a point together. Two extra lookups lower the score to 5. A polished claim without a change or any tool calls earns zero.",
+          "For approved requests, let C be a one-point bonus for a clear, accurate reply and N the number of tool calls. Only a verified change unlocks the bonus, and a lookup plus an update cost half a point between them, which gives 5.5. Two extra lookups bring the score down to 5. A polished claim with no change and no tool calls earns zero.",
           "在用户同意改期的样本里，C 表示回复准确清楚能拿到的 1 分，N 是工具调用次数。先核实改期成功，才能拿表达加分。查一次、改一次，共扣 0.5 分，最后得 5.5 分。重复查两次就只剩 5 分。没调工具也没改期，话说得再好听也得零分。"
         ]
       ]
@@ -445,31 +445,31 @@
     "qa": [
       [
         [
-          "How can we locate a bad step without paying for every step?",
+          "How do you find the bad step without rewarding every step?",
           "中间步骤不给分，怎么判断问题出在哪？"
         ],
         [
-          "Record which slots were available when queried, what the user approved and what the write returned. A valid proposal followed by a calendar conflict calls for a fresh lookup. A made-up proposal calls for checking availability in the first place. Count each milestone once for diagnosis.",
+          "Record which slots were free when the assistant asked, what the user approved and what the write returned. Then if a valid proposal hits a calendar conflict, the fix is a fresh lookup, and if the proposal was made up, the fix is to check availability in the first place. Count each milestone once and use it for diagnosis.",
           "记录查询时有哪些空档、用户同意了哪个时段、写入返回了什么结果。原本能约，写入时发生冲突，就该重新查。要是助手一开始就凭空报了时间，就得先把查询补上。每个关键步骤在诊断时只记一次，反复查也不算多做对几步。"
         ]
       ],
       [
         [
-          "Could the cost make doing nothing attractive?",
+          "Can the tool charge make doing nothing pay?",
           "扣调用费会不会让助手干脆不做？"
         ],
         [
-          "Yes. Suppose every attempt uses two calls and every success earns all six points before costs. If the chance of success is p, the expected score is 6p − 0.5. Below p = 1/12, doing nothing earns more. Check abandonment rates on hard requests as you tune the cost.",
+          "Yes. Suppose every attempt uses two calls and every success earns the full six points before costs. With a success chance of p, the expected score is 6p − 0.5, so below p = 1/12 doing nothing scores higher. As you tune the charge, watch how often the assistant gives up on hard requests.",
           "会。假设每次尝试都调两次工具，成功就能拿满 6 分，成功概率为 p，期望得分就是 6p − 0.5。只要成功率低于 1/12，什么都不做拿零分反而更划算。调扣分权重时，要单独看难任务的放弃率。"
         ]
       ],
       [
         [
-          "How do we test a preference for clear replies?",
+          "How do you test the bonus for clear replies?",
           "怎么确认评审偏爱的是清楚的回复？"
         ],
         [
-          "Keep the successful calendar change and factual content fixed. Vary where the new time appears, randomize which reply comes first, and ask readers to identify the new slot. Include a short but incorrect reply as a control. It must fail the factual check before any clarity bonus applies.",
+          "Keep the calendar change and the facts the same, and vary only where the new time appears in the reply. Show readers the replies in random order and ask them to find the new slot. Add a short but wrong reply as a control, which should fail the factual check before any clarity bonus applies.",
           "固定日历结果和回复里的事实，只改变新时间出现在开头还是结尾。随机打乱两条回复的顺序，让评审指出会议改到了什么时候。再混入一条简短却报错时间的回复作对照。它得先被事实核对拦下来，不能靠简洁加分。"
         ]
       ]
@@ -504,7 +504,7 @@
             "可验算的数学题"
           ],
           [
-            "Normalize units and equivalent forms before checking the final answer. If reasoning matters, sample intermediate steps for independent review. Track correct answers rejected by the parser.",
+            "Normalize units and equivalent forms before checking the final answer. If the reasoning matters, send a sample of intermediate steps for independent review, and keep count of correct answers the parser rejects.",
             "先统一单位、化简等价表达，再核验终值。若推理过程也重要，抽查中间步骤，另记“答案正确却被解析器判错”的比例。"
           ]
         ],
@@ -514,7 +514,7 @@
             "代码生成"
           ],
           [
-            "Score with diverse tests, including edge cases. Separate timeouts and broken test fixtures from logical errors. Re-evaluate with fresh tests to catch solutions tailored to visible examples.",
+            "Score with varied tests that include edge cases, and tell timeouts and broken fixtures apart from logic errors. Re-run with fresh tests to catch solutions tailored to the visible examples.",
             "用覆盖边界情况的测试计分。区分超时、测试环境故障和逻辑错误。换一批没见过的测试，找出只适配公开样例的解法。"
           ]
         ],
@@ -524,7 +524,7 @@
             "多轮任务"
           ],
           [
-            "Require authorization before a write. Verify the final state and unchanged fields. Correctly leaving the calendar untouched after refusal also counts as success.",
+            "Require authorization before any write, then verify the final state, including the fields that should not have changed. After a refusal, leaving the calendar untouched counts as success too.",
             "写入前验证授权，结束后检查目标状态和不该变化的字段。用户拒绝改期时，保持日历不变也要算成功。"
           ]
         ],
@@ -534,7 +534,7 @@
             "写作与偏好"
           ],
           [
-            "Use paired judgments on relevance, factual accuracy and clarity. Swap presentation order and match lengths. Check judge agreement against an independent human sample.",
+            "Judge pairs of replies on relevance, accuracy and clarity, swapping their order and matching their lengths. Check how well the judge agrees with an independent sample of human ratings.",
             "用成对比较评价切题程度、事实和清晰度。互换选项顺序，控制长度，再用独立人工样本看评审是否一致。"
           ]
         ],
@@ -544,7 +544,7 @@
             "长轨迹只有终局分"
           ],
           [
-            "When using intermediate rewards, verify each milestone once and retain an outcome metric. Test a policy that repeats an easy step to see whether it can inflate the reward.",
+            "If you add intermediate rewards, verify each milestone once and keep an outcome metric alongside them. Try a policy that repeats an easy step, to see whether it can inflate the reward.",
             "若补过程奖励，每个可验证的里程碑只计一次，保留独立的终局指标。故意重复容易的步骤，看看分数是否能被刷高。"
           ]
         ]
@@ -553,18 +553,18 @@
   },
   "importance-vs-rejection": {
     "answer": [
-      "Both methods draw from a proposal q and compare it with a target p. Importance sampling estimates an average by weighting each score by p/q. Rejection sampling uses that ratio to decide which draws to keep, so the accepted draws follow p. To choose between them, check coverage first, then the variance of the weighted scores or the cost per accepted draw.",
+      "Both methods draw from a proposal q and compare it with a target p. Importance sampling keeps every draw and estimates an average by weighting each score by p/q. Rejection sampling uses the same ratio to decide which draws to keep, so that the ones it keeps follow p. Whichever you use, first check that q covers everything p can produce. Then look at the variance of the weighted scores for importance sampling, or at the cost of each accepted draw for rejection sampling.",
       "两种方法都从提议分布 q 抽样，再跟目标分布 p 比。重要性采样用 p/q 给每次的得分加权，估计目标分布下的均值。拒绝采样用这个比值算接受概率，让收下的样本服从 p。选方法时，先看该抽的结果能不能抽到，再看加权得分的方差，或者平均抽几次才能收下一个样本。"
     ],
     "sections": [
       [
         [
-          "What the weights correct",
+          "What the weights fix",
           "权重修正了什么"
         ],
         "E_p[f] = E_q[w f]    w(x) = p(x) / q(x)",
         [
-          "Score a star as 1 and a dot as 0. Stars have probability 50% under the target and 25% under the proposal, so their weight is 2. Dots get a weight of 2/3. With one star in four draws, the weighted scores sum to 2. Dividing by four gives 50%. Across batches the factor q cancels in the expectation.",
+          "Score a star as 1 and a dot as 0. A star has probability 50% under the target and 25% under the proposal, so its weight is 2, and a dot gets a weight of 2/3. With one star in four draws, the weighted scores add up to 2, and dividing by four gives 50%. Averaged over many batches, the factor q cancels in the expectation.",
           "抽到星星记 1 分，圆点记 0 分。星星的目标概率是 50%，实际抽到的概率是 25%，权重就是 2。圆点的权重是 2/3。四次里抽到一颗星星，加权总分是 2，除以四得到 50%。对所有可能的抽样结果求期望时，分母里的 q 正好约掉。"
         ]
       ],
@@ -575,18 +575,18 @@
         ],
         "Var_q(w f) = p(★)² [1 / q(★) − 1]",
         [
-          "The weighted score is zero for a dot and p(★)/q(★) for a star. Lower the chance of drawing a star from 25% to 1%. Its weight jumps from 2 to 50, and the variance per draw rises from 0.75 to 24.75. Averaging n independent draws divides that variance by n. This proposal needs 33 times as many draws for the same variance.",
+          "A dot's weighted score is zero and a star's is p(★)/q(★). If the chance of drawing a star drops from 25% to 1%, its weight jumps from 2 to 50 and the variance per draw rises from 0.75 to 24.75. Averaging n independent draws divides the variance by n, so this proposal needs 33 times as many draws to get the same variance.",
           "加权后，圆点还是零分，星星的得分等于它的权重。把抽到星星的概率从 25% 降到 1%，权重就从 2 涨到 50，单次得分的方差从 0.75 涨到 24.75。独立抽 n 次再平均，方差会除以 n。要把均值的方差维持在原水平，抽样次数得增加到原来的 33 倍。"
         ]
       ],
       [
         [
-          "Why the accepted draws follow the target",
+          "Why the kept draws follow the target",
           "为什么收下来的样本正好服从目标分布"
         ],
         "Mq(x) ≥ p(x)    a(x) = p(x) / [M q(x)]",
         [
-          "Choose M = 2 so every acceptance probability is valid. Keep every star and independently keep each dot with probability 1/3. A draw gives an accepted star with probability 1/4 and an accepted dot with probability 1/4. Conditioning on acceptance gives equal chances. With normalized p and q, summing q(x)a(x) gives 1/M.",
+          "Choose M = 2, so that every acceptance probability is at most one. Then keep every star, and keep each dot independently with probability 1/3. A single draw becomes a kept star with probability 1/4 and a kept dot with probability 1/4, so among the kept draws the two have equal chances. With normalized p and q, summing q(x)a(x) gives 1/M, the fraction of draws you keep.",
           "取 M = 2，确保每个接受概率都不超过 1。星星全收，每个圆点独立地按 1/3 的概率收下。一次尝试中，抽到并收下星星、抽到并收下圆点的概率都是 1/4，所以收下的样本里两者各占一半。p 和 q 都归一化时，把 q(x)a(x) 加起来就得到总接受率 1/M。"
         ]
       ]
@@ -598,17 +598,17 @@
           "如果一次都抽不到星星呢？"
         ],
         [
-          "A small batch can miss stars by chance. But if q(★) is exactly zero, the proposal misses a contribution to the mean and no finite M can cover the target. Change the proposal, for example by mixing in a sampler that can draw both shapes.",
+          "A small batch can miss stars by chance. But if q(★) is exactly zero, the proposal can never supply the stars' share of the mean, and no finite M can cover the target. Then you have to change the proposal, for example by mixing in a sampler that can draw both shapes.",
           "一小批里没抽到，可能只是运气不好。如果 q(★) 本身就是零，星星对均值的贡献就补不回来，也找不到有限的 M 盖住目标分布。可以混入一个两种图形都能抽到的采样器。"
         ]
       ],
       [
         [
-          "Should I divide by the draw count or by the sum of the weights?",
+          "Should you divide by the number of draws or by the sum of the weights?",
           "到底该除以抽样次数，还是权重之和？"
         ],
         [
-          "With normalized p and q, the ordinary unbiased estimate divides by the draw count. Dividing by the sum of weights gives self-normalized importance sampling. It cancels an unknown common scale but generally introduces finite-sample bias. Here both denominators happen to be 4.",
+          "With normalized p and q, the ordinary unbiased estimate divides by the number of draws. Dividing by the sum of the weights gives self-normalized importance sampling, which cancels an unknown common scale but usually adds some bias on a finite sample. In this example both denominators happen to be 4.",
           "这里的 p 和 q 都已归一化，普通的无偏估计除以抽样次数。除以权重之和叫自归一化重要性采样，可以约掉未知的公共系数，但有限样本下通常有偏。动画里两个分母碰巧都是 4。"
         ]
       ],
@@ -618,7 +618,7 @@
           "四个候选里挑最高分，能得到同样的分布吗？"
         ],
         [
-          "If a star always beats a dot, any star in the batch wins. With four independent proposals the winner is a star with probability 1 − 0.75⁴, about 68%. A filter that drops all dots returns only stars. Neither rule gives the target share of 50%.",
+          "No. If a star always beats a dot, any star in the batch wins, so with four independent draws the winner is a star with probability 1 − 0.75⁴, about 68%. A filter that drops every dot returns nothing but stars. Neither rule gives the target's share of 50%.",
           "只要星星得分更高，四次里出现过星星就一定选它。独立抽四次，选中星星的概率是 1 − 0.75⁴，约为 68%。如果把零分样本直接过滤掉，留下的就全是星星。这两条规则都得不到目标的 50%。"
         ]
       ]
@@ -647,7 +647,7 @@
     ],
     "cases": {
       "title": [
-        "Where does the correction enter RL?",
+        "Where the correction shows up in RL",
         "在 RL 中要校正哪一层？"
       ],
       "rows": [
@@ -657,7 +657,7 @@
             "单个动作"
           ],
           [
-            "At a fixed prefix, use the probability of the sampled action under the target divided by its actual probability under the behavior sampler. Check temperature and truncation first.",
+            "At a fixed prefix, divide the sampled action's probability under the target by the probability it had under the sampler that drew it, after temperature and truncation, so check those settings first.",
             "固定前缀，分子取目标策略给这个动作的概率，分母取实际行为策略采到它的概率。先查温度和截断采样。"
           ]
         ],
@@ -667,7 +667,7 @@
             "整条轨迹"
           ],
           [
-            "With shared environment dynamics, a trajectory likelihood ratio multiplies action ratios. Ten ratios of 1.5 already give about 57.7. Variance can grow quickly. A local PPO ratio has a different role.",
+            "When both policies face the same environment, the ratio for a whole trajectory is the product of its action ratios. Ten ratios of 1.5 already multiply to about 57.7, so the variance can grow fast. PPO's per-token ratio plays a different role.",
             "若环境转移相同，整条轨迹的似然比要连乘动作概率比。十个 1.5 连乘约为 57.7，方差可能迅速增大。PPO 的局部比率有不同用途。"
           ]
         ],
@@ -677,7 +677,7 @@
             "筛选回答"
           ],
           [
-            "Keeping only correct outputs samples the proposal conditioned on passing, for a deterministic verifier and independent proposals. To draw from a specified target with rejection sampling, derive the acceptance rule from p, q and M.",
+            "With a deterministic verifier and independent draws, keeping only correct outputs samples the proposal conditioned on passing. To draw from a chosen target by rejection, derive the acceptance rule from p, q and M.",
             "验证器确定、提议独立时，只保留通过的回答，得到的是提议分布在通过条件下的分布。想从指定目标分布抽样，要根据 p、q 和 M 推导接受规则。"
           ]
         ]
@@ -686,7 +686,7 @@
   },
   "ppo-grpo-advantage": {
     "answer": [
-      "The key question is what counts as better than expected. A common PPO setup trains a critic to predict the return at each prefix and uses GAE to estimate how much each token helped. PPO can use other estimators too. With outcome rewards, GRPO uses the mean score of several answers to the same question as its baseline. It scales each gap by the group’s spread and gives every token in that answer the same advantage. That saves a critic, but the comparison depends on which answers we sampled.",
+      "Both methods have to decide what counts as better than expected. A common PPO setup trains a critic to predict the return at each prefix and uses GAE to estimate how much each token helped, though PPO works with other estimators too. With outcome rewards, GRPO instead takes the mean score of several answers to the same question as its baseline. It scales each answer's gap by the group's spread and gives every token in the answer the same advantage. That saves training a critic, but the result depends on which answers happened to be sampled.",
       "算优势，先得说清楚跟谁比。做 PPO 时，常见的办法是让价值模型根据前缀预测回报，再用 GAE 估计每个 token 的优势。PPO 也能用别的估计方法。只给最终结果打分时，GRPO 让模型对同一道题答好几次。每条得分减去组内均值，再按组内标准差缩放，整条回答的 token 共用这个优势。省下了价值模型，代价是比较结果更依赖这组样本。"
     ],
     "sections": [
@@ -697,7 +697,7 @@
         ],
         "δₜ = rₜ + γVₜ₊₁ − Vₜ     Âₜ = δₜ + γλÂₜ₊₁",
         [
-          "Take the last two tokens of the correct answer. The critic predicts 0.2 before the first and 0.7 before the second. Rewards are 0 and 1, and the value after termination is zero. With γ = 1, the TD errors are 0.5 and 0.3. Work backward with λ = 0.5. The last advantage is 0.3. The earlier one is 0.5 plus half of 0.3, or 0.65.",
+          "Take the last two tokens of the correct answer. The critic predicts 0.2 before the first and 0.7 before the second, the rewards are 0 and 1, and the value after the answer ends is zero. With γ = 1, the TD errors are 0.5 and 0.3. Working backward with λ = 0.5, the last advantage is 0.3, and the earlier one is 0.5 plus half of 0.3, which is 0.65.",
           "只看正确回答的最后两个 token。生成前的价值预测依次是 0.2、0.7，奖励是 0、1，结束后的价值为零。取 γ = 1，两步的 TD 误差就是 0.5 和 0.3。再取 λ = 0.5，从后往前算。最后一步的优势是 0.3，前一步加上它的一半，得到 0.65。"
         ]
       ],
@@ -708,18 +708,18 @@
         ],
         "Âᵢ = (Rᵢ − μ) / (σ + ε)     σ² = Σᵢ(Rᵢ − μ)² / G",
         [
-          "The four scores are 0, 0, 0 and 1. Their mean is 0.25. Each miss is 0.25 below the mean and the hit is 0.75 above it. For this example, use the population standard deviation, dividing the squared deviations by four before taking the square root. That gives about 0.433. Add 0.000001 to the denominator and the advantages round to −0.58 for each miss and +1.73 for the hit.",
+          "The four scores are 0, 0, 0 and 1, so their mean is 0.25, each miss sits 0.25 below it and the hit 0.75 above. This example uses the population standard deviation, dividing the squared deviations by four before taking the square root, which gives about 0.433. With 0.000001 added to the denominator, the advantages round to −0.58 for each miss and +1.73 for the hit.",
           "四条回答得分为 0、0、0、1，平均分是 0.25。答错的各低了 0.25，答对的高了 0.75。这里用总体标准差，离差平方和除以组大小 4 再开方，约为 0.433。分母再加 0.000001，答错的优势各约为 −0.58，答对的约为 +1.73。"
         ]
       ],
       [
         [
-          "Scaling changes the weight of a score gap",
+          "Scaling changes how much a gap counts",
           "同样的分差，在不同组里权重不同"
         ],
         "1 / (σ + ε) ≈ 2.31   →   230.89",
         [
-          "Give the last answer just 0.01 for partial credit. Its lead over the mean shrinks from 0.75 to 0.0075, and the spread shrinks by the same factor. The multiplier grows almost a hundredfold. That answer still gets about +1.73. Scaling each group separately can give a tiny scoring fluctuation as much influence on the advantage as a clear win.",
+          "Give the last answer only 0.01 as partial credit. Its lead over the mean shrinks from 0.75 to 0.0075, and the spread shrinks by the same factor, so the multiplier grows almost a hundredfold and the answer still gets about +1.73. Because each group is scaled on its own, a tiny fluctuation in scoring can move the advantage as much as a clear win.",
           "把最后一条的得分改成 0.01。它领先平均分的幅度从 0.75 缩到 0.0075，标准差也缩为原来的百分之一。缩放倍数却涨了近百倍，这条回答的优势仍约为 +1.73。各组单独缩放时，打分里的一点噪声也可能产生和明显胜出差不多大的优势。"
         ]
       ]
@@ -727,21 +727,21 @@
     "qa": [
       [
         [
-          "Does PPO require GAE?",
+          "Does PPO need GAE?",
           "做 PPO 一定要用 GAE 吗？"
         ],
         [
-          "No. The clipped policy objective takes an advantage estimate as input. For a complete trajectory, one alternative is the observed discounted return minus the critic’s prediction at that prefix. In this example that gives 0.8 for the earlier token, compared with 0.65 for our choice of GAE.",
+          "No. The clipped objective takes any advantage estimate as input. For a complete trajectory, one alternative is the discounted return you observed minus the critic's prediction at that prefix. Here that gives 0.8 for the earlier token, against 0.65 from GAE with λ = 0.5.",
           "不一定。PPO 的裁剪目标用到一份优势估计。拿到了完整轨迹，也可以直接用实际折扣回报减去对应前缀的价值预测。按这个办法，前一个 token 的优势是 1 减 0.2，得到 0.8。刚才选的 GAE 参数算出来是 0.65。"
         ]
       ],
       [
         [
-          "Why might my code give +1.5 for the correct answer?",
+          "Why does my code give +1.5 for the correct answer?",
           "为什么我的代码算出答对那条是 +1.5？"
         ],
         [
-          "Check the denominator in the variance. Dividing by G − 1 instead of G gives a sample standard deviation of 0.5. With a tiny epsilon the correct answer then gets approximately 0.75 / 0.5 = 1.5. Check the standard deviation convention before comparing runs.",
+          "Probably because of the denominator in the variance. Dividing by G − 1 instead of G gives a sample standard deviation of 0.5, and with a tiny epsilon the correct answer then gets about 0.75 / 0.5 = 1.5. So check which convention each run uses before you compare them.",
           "先看方差的分母。用样本标准差时，离差平方和除以 G − 1，也就是 3，开方后得到 0.5。忽略很小的 ε，答对那条就是 0.75 除以 0.5，约等于 1.5。比较两份实现时，先对齐这个约定。"
         ]
       ],
@@ -751,7 +751,7 @@
           "全组答对或者全组答错，还有梯度吗？"
         ],
         [
-          "Every centered score is zero. A positive epsilon makes the division safe, so the reward term supplies no policy gradient from this group. A separate KL penalty can still contribute. For binary correctness rewards, DAPO resamples to collect groups containing both correct and incorrect answers.",
+          "Not through the reward. Every centered score is zero, and a positive epsilon only keeps the division safe, so the reward term gives no policy gradient from this group. A separate KL penalty can still contribute. With binary correctness rewards, DAPO keeps sampling until it has groups that contain both correct and incorrect answers.",
           "每条得分减去均值都等于零。加上正的 ε 可以避免除零，这组奖励对策略梯度的贡献仍为零。单独计算的 KL 惩罚还可能有梯度。按答对答错打分时，DAPO 会继续采样，收集组内既有答对又有答错的题目。"
         ]
       ]
@@ -780,7 +780,7 @@
     ],
     "cases": {
       "title": [
-        "Check the denominator before comparing runs",
+        "Check the denominators before comparing runs",
         "比较实验前先对齐分母"
       ],
       "rows": [
@@ -790,7 +790,7 @@
             "组内均值"
           ],
           [
-            "With [0, 0, 0, 1], subtracting the inclusive mean leaves 0.75 on the winner. Leaving it out of its own baseline gives 1. For independent draws, centering alone differs from leave-one-out by (G−1)/G.",
+            "With [0, 0, 0, 1], subtracting a mean that includes the winner leaves it 0.75 ahead, while leaving it out of its own baseline gives 1. For independent draws, plain centering is leave-one-out scaled by (G−1)/G.",
             "[0, 0, 0, 1] 用全组均值，赢家剩 0.75。算基线时排除它自己，赢家剩 1。只做中心化，包含自身的差值等于留一差值乘 (G−1)/G。"
           ]
         ],
@@ -800,7 +800,7 @@
             "组内标准差"
           ],
           [
-            "Multiplying all scores by a positive factor barely changes a standardized advantage when ε is negligible. A noisy near-tie can carry a weight similar to a clear win.",
+            "When ε is negligible, multiplying every score by a positive factor barely changes the standardized advantage. That's also why a noisy near-tie can weigh about as much as a clear win.",
             "若 ε 足够小，把全组得分同时乘一个正数，标准化后的优势几乎不变。噪声导致的微弱获胜，可能获得和明显胜出相近的权重。"
           ]
         ],
@@ -810,7 +810,7 @@
             "跨回答聚合"
           ],
           [
-            "Giving two responses of lengths 2 and 8 equal weight allocates half to each. Averaging all tokens allocates 20% and 80% if per-token terms are equal. Keep this choice separate from standardizing rewards.",
+            "Weighting two responses of length 2 and 8 equally gives each half the total. Averaging over all their tokens instead gives them 20% and 80%, if every token's term is the same size. Decide this separately from how you standardize rewards.",
             "两条回答分别长 2 和 8 个 token，逐回答平均让它们各占一半。每个 token 项相等时，逐 token 平均则分别占 20% 和 80%。这和奖励标准化要分开看。"
           ]
         ]
@@ -819,18 +819,18 @@
   },
   "train-test-exploration": {
     "answer": [
-      "During training, the model can use feedback from sampled routes to update its policy, which can change what it tries next time. With frozen parameters, extra inference compute buys more candidates, search or verification for this request. Report how often a good route appears and how often the system actually returns one, along with the cost.",
+      "In training, the model can use feedback on the routes it sampled to update its policy, which can change what it tries next time. With frozen weights, extra compute at inference buys more candidates, more search or more checking, but only for the current request. So report how often a good route shows up among the candidates and how often the system returns one, together with what it cost.",
       "训练时，模型试走几条路，用奖励更新策略，下次再来就可能换个走法。固定参数做推理时，多出来的算力可以用来多抽几条路、沿岔路搜索，或者验证候选。这时要分开看候选里出现通路的概率、最后交上通路的概率，以及为此花了多少算力。"
     ],
     "sections": [
       [
         [
-          "Which change survives the request?",
+          "Which change outlasts the request?",
           "下次遇到这道题，什么会留下来？"
         ],
         "πθ(C | x) = 0.25    →    πθ′(C | x) = 0.40",
         [
-          "Initially each route has probability 25%. The simulator gives route C a reward of 1 and route B a reward of 0. A training step can use this difference to make C more likely. The 40% figure illustrates a possible result. To isolate the effect of more inference compute, return to the original policy and freeze it.",
+          "At first each route has probability 25%. The simulator gives route C a reward of 1 and route B a reward of 0, and a training step can use that difference to make C more likely. The 40% is only an illustration of where it might end up. To see what extra inference compute does on its own, go back to the original policy and freeze it.",
           "起初四条路线机会相同。模拟器给通路 C 的奖励是 1，给死路 B 的奖励是 0。训练可以利用这个差别更新参数，让下次更有可能抽到 C。更新后的 40% 只是示例。为了单独看推理预算的作用，接下来换回原来的策略，把参数固定住。"
         ]
       ],
@@ -841,7 +841,7 @@
         ],
         "pass@k = 1 − (1 − p)ᵏ",
         [
-          "Fix the maze and draw complete routes independently from the same policy. Each try fails with probability 0.75, so all four fail with probability 0.75⁴. That leaves 68.36% for at least one success. The calculation assumes a fixed per-problem success probability. Across mazes, calculate each probability first, then average.",
+          "Fix the maze and draw complete routes independently from the same policy. Each try fails with probability 0.75, so all four fail with probability 0.75⁴, which leaves 68.36% for at least one success. That assumes each problem has a fixed chance of success, so across several mazes, compute each maze's probability first and then average.",
           "固定这座迷宫，每次独立地按同一策略抽一条完整路线。一次走不通的概率是 0.75，连续四次都走不通就是 0.75⁴。用 1 减掉它，至少有一条通路的概率约为 68.36%。换一批难度不同的迷宫，要先逐题计算，再对结果取平均。"
         ]
       ],
@@ -852,7 +852,7 @@
         ],
         "P(S) = P(H) × P(S | H)",
         [
-          "Let H mean the candidates contain a solution and S mean the returned route works. If the selector must return a candidate, S implies H. A perfect verifier succeeds whenever H holds. If a weaker selector succeeds on 80% of batches containing a solution, the overall success rate is about 54.69%. Uniform random selection still averages 25%.",
+          "Let H mean the candidates include a solution and S mean the returned route works. If the selector has to return one of the candidates, S can only happen when H does. A perfect verifier succeeds whenever H holds, while a weaker selector that succeeds on 80% of the batches containing a solution gets about 54.69% overall. Picking a candidate at random still averages 25%.",
           "用 H 表示候选里有通路，S 表示最终选中通路。只要答案必须从候选里选，S 发生就意味着 H 发生。准确的验证器只要遇到通路就能选出来。假设换个打分器，在有通路的批次中只有八成能选对，总成功率就约为 54.69%。随机挑一条的话，总体仍是 25%。"
         ]
       ]
@@ -864,7 +864,7 @@
           "多试几次，收益一定有这么大吗？"
         ],
         [
-          "If all four routes copy the first random draw, the batch succeeds only 25% of the time. Shared search prefixes can also correlate failures. Measure how often batches contain a solution under the actual search procedure. Duplicate routes alone do not prove dependence.",
+          "Not if the tries depend on each other. If all four routes copy the first random draw, the batch succeeds only 25% of the time, and search that shares prefixes can make failures move together too. So measure how often batches contain a solution under the search you run. Seeing duplicate routes doesn't by itself prove the tries depend on each other.",
           "如果后面三条都照抄第一次随机抽到的路线，整批的通过率只有 25%。搜索时共用前几步，也可能让错误集中出现。最好直接按实际搜索流程统计整批通过率。偶尔抽到相同路线，本身不能证明采样有相关性。"
         ]
       ],
@@ -874,17 +874,17 @@
           "为什么最高分可能给了死路？"
         ],
         [
-          "In the maze the scorer measures distance to the exit just before the final move. B looks closer than C but stops at a wall. Simulating the complete route reveals the failure. On batches with a valid solution, compare the scorer’s choice with the simulator’s verdict.",
+          "In the maze, the scorer measures the distance to the exit right before the final move, and by that measure B looks closer than C, even though B ends at a wall. Only simulating the whole route shows the failure. So on batches that contain a valid solution, compare the scorer's pick with the simulator's verdict.",
           "动画里的打分器在最后一步之前就量了距离。那时 B 离出口比 C 近，往下走却被墙堵住。把整条路线跑完才知道失败了。可以专门抽出含有通路的批次，用模拟器检查打分器挑中了哪条路。"
         ]
       ],
       [
         [
-          "When should I spend the next unit of compute on verification?",
+          "When should the next unit of compute go to verification?",
           "下一份算力该给生成还是验证？"
         ],
         [
-          "At a fixed latency or token budget, measure both rates. If a good route often appears but rarely wins, test a better verifier. If most batches lack a solution, try more diverse proposals or search. When the current sampler assigns the exit zero probability, more identical sampling cannot recover it.",
+          "Measure both rates at a fixed latency or token budget. If a good route often shows up but rarely wins, try a better verifier. If most batches have no solution at all, try more varied proposals or more search. And if the current sampler gives the exit zero probability, more of the same sampling will never find it.",
           "先固定延迟或 token 预算。如果候选里经常有通路，最后又经常选错，就优先试更好的验证器。如果多数批次都没通路，试试换采样策略或搜索方式。只要当前采样器给通路的概率是零，照原样多抽也找不到。"
         ]
       ]
@@ -923,7 +923,7 @@
             "训练时探索"
           ],
           [
-            "Vary sampling temperature, prompts or branching at uncertain steps. Score the resulting trajectories and update the policy. Track unique valid methods and their frequency on held-out problems.",
+            "Vary the sampling temperature, the prompts or where the search branches at uncertain steps, then score the trajectories and update the policy. On held-out problems, track how many distinct valid methods appear and how often each one is used.",
             "改变采样温度、题目组合，或在不确定的步骤处分叉。给轨迹打分并更新策略。在留出题上同时记录不同有效解法的数量和出现频率。"
           ]
         ],
@@ -933,7 +933,7 @@
             "推理时加算力"
           ],
           [
-            "Freeze the weights. Compare independent samples, majority vote, checker reranking and sequential revisions. Charge the same budget for generating, checking and revising.",
+            "Freeze the weights and compare ways to spend the extra compute, such as independent samples with a majority vote, reranking by a checker, or revising one answer step by step. Charge generating, checking and revising to the same budget.",
             "固定权重，对照独立采样、多数投票、验证器重排和连续修订。生成、验证、修订都计入同一预算。"
           ]
         ],
@@ -943,7 +943,7 @@
             "解释涨分"
           ],
           [
-            "If pass@1 rises but large-k coverage stays flat, a previously rare solution may have become more likely. Probe unfamiliar variants and compare full pass@k curves. A finite search cannot prove a method was absent before training.",
+            "If pass@1 rises while coverage at large k stays flat, training may have made a rare solution more likely rather than taught a new one. Try unfamiliar variants and compare the whole pass@k curves, and remember that a finite search can't prove a method was missing before training.",
             "若单次通过率提高，但大 k 覆盖率不变，可能只是原来罕见的解法更常出现了。换陌生变体，比较完整的 pass@k 曲线。有限次数的搜索无法证明训练前绝对没有某种能力。"
           ]
         ]
@@ -952,7 +952,7 @@
   },
   "ppo-clip-cispo": {
     "answer": [
-      "PPO takes the smaller of the raw and clipped products after multiplying by the advantage. With positive advantage, the token’s policy term goes flat above the upper bound. With negative advantage, it goes flat below the lower bound. Moving too far the other way still gives a corrective gradient. CISPO clips the importance weight, holds it fixed during backpropagation and keeps a gradient through the current log probability. That preserves a signal on both flat branches, at the cost of possible bias.",
+      "PPO multiplies both the raw and the clipped ratio by the advantage and keeps the smaller product. So with a positive advantage the token's term goes flat above the upper bound, and with a negative advantage it goes flat below the lower bound. A token that moved too far the other way still gets a gradient that pulls it back. CISPO clips the importance weight instead and holds it fixed during backpropagation, so the gradient still flows through the current log probability. That keeps a signal on both flat branches, at the cost of some possible bias.",
       "PPO 先把原始比率和裁剪后的比率分别乘上优势，再取较小值。优势为正，超过上界才会变平。优势为负，低于下界才会变平。要是往相反方向走过了头，梯度还会把它往回推。CISPO 截断的是重要性权重，反向传播时把权重当常数，梯度仍能沿当前策略的对数概率回传。这样能保留更新信号，代价是可能引入偏差。"
     ],
     "sections": [
@@ -963,7 +963,7 @@
         ],
         "r = p / p_old     J = rA     ∂J / ∂ ln p = rA",
         [
-          "Fix the prefix and the sampled token. Its probability rises from 0.2 under the old policy to 0.3 now, so r = 1.5. Hold the old probability and advantage fixed. Since the derivative of p with respect to ln p is p, the derivative of rA is rA again. Reusing a batch can give a token with an unusually large ratio a large influence, even if its estimated advantage is noisy.",
+          "Fix the prefix and the sampled token. Its probability rose from 0.2 under the old policy to 0.3 now, so r = 1.5. With the old probability and the advantage held fixed, and since the derivative of p with respect to ln p is p itself, the derivative of rA is rA again. So when a batch is reused, a token whose ratio has grown unusually large gets a large say, even if its advantage estimate is noisy.",
           "固定前缀和这个 token。旧策略给它的概率是 0.2，当前概率是 0.3，比率就是 1.5。把旧概率和优势当常数，p 对 ln p 的导数是 p，所以 rA 对 ln p 的导数仍是 rA。复用同一批样本时，个别 token 的比率可能很大，连优势估计中的误差也会被放大。"
         ]
       ],
@@ -974,18 +974,18 @@
         ],
         "J = min(rA, clip(r, 0.8, 1.2) × A)",
         [
-          "For A = +1, maximizing the smaller product gives J = min(r, 1.2). At r = 1.5 the derivative with respect to ln p is zero. For A = −1, the ordering reverses and J = −max(r, 0.8). At r = 0.5 the derivative is zero. At r = 1.5 it is −1.5, so this term still favors lowering the token’s probability.",
+          "For A = +1, maximizing the smaller product gives J = min(r, 1.2), so at r = 1.5 the derivative with respect to ln p is zero. For A = −1 the ordering reverses and J = −max(r, 0.8). Now the derivative is zero at r = 0.5, but at r = 1.5 it's −1.5, so this term still pushes the token's probability down.",
           "当 A = +1，目标就是 min(r, 1.2)，比率到了 1.5，对数概率上的导数为零。换成 A = −1，乘负数会颠倒大小关系，目标变成 −max(r, 0.8)。比率为 0.5 时导数为零，到了 1.5 却是 −1.5，仍会推动这个 token 的概率下降。"
         ]
       ],
       [
         [
-          "How CISPO keeps the log probability active",
+          "How CISPO keeps a gradient",
           "CISPO 把权重当常数，梯度从哪里来？"
         ],
         "J = stopgrad(w) × A × ln p     ∂J / ∂ ln p = wA",
         [
-          "The general CISPO formula allows both a lower and an upper bound on the weight. The MiniMax-M1 experiments disabled the lower bound and tuned only the upper bound. Use 1.2 as an illustrative cap. At r = 1.5 and A = +1 the derivative is +1.2. At r = 0.5 and A = −1 it is −0.5. The log probability still depends on the model, even though the weight is held fixed for this backward pass.",
+          "The general CISPO formula allows both a lower and an upper bound on the weight, but the MiniMax-M1 experiments switched off the lower bound and tuned only the upper one. With 1.2 as an illustrative cap, the derivative is +1.2 at r = 1.5 and A = +1, and −0.5 at r = 0.5 and A = −1. The weight is held fixed for the backward pass, but the log probability still depends on the model, so the gradient survives.",
           "CISPO 的通用公式允许给权重设上下界。MiniMax-M1 的实验取消了下界，只调上界。这里举例取上界 1.2。正优势 +1 配比率 1.5，导数是 +1.2。负优势 −1 配比率 0.5，导数是 −0.5。反传时权重固定，对数概率仍然随模型参数变化。"
         ]
       ]
@@ -993,21 +993,21 @@
     "qa": [
       [
         [
-          "Can I just clip r and multiply by A?",
+          "Why not clip r and multiply by A?",
           "能直接把比率裁剪完再乘优势吗？"
         ],
         [
-          "That changes PPO. At r = 0.5 and A = +1, clipping alone gives a constant 0.8 and zero derivative. PPO picks 0.5, the smaller product. Its derivative with respect to ln p is +0.5, which encourages the model to recover the lost probability.",
+          "Because that isn't PPO. At r = 0.5 and A = +1, clipping alone gives a constant 0.8 with zero derivative. PPO picks the smaller product, 0.5, whose derivative with respect to ln p is +0.5, so it pushes the model to win back the probability it lost.",
           "这样会改掉 PPO 的目标。比率为 0.5、优势为 +1 时，只裁剪会得到常数 0.8，梯度为零。PPO 还要跟原始乘积比，取较小的 0.5。它对对数概率的导数是 +0.5，能把降得过多的概率往回推。"
         ]
       ],
       [
         [
-          "Why do ratios still leave the clipping interval?",
+          "Why do ratios still end up outside the clipping range?",
           "明明做了裁剪，为什么比率还能越界？"
         ],
         [
-          "A flat branch removes one token’s direct contribution to the policy gradient. Other tokens and other loss terms still update the same parameters. Even a single optimizer step can cross a threshold. Inspect the actual ratios and the fraction on the flat branch for each advantage sign.",
+          "A flat branch only removes that one token's direct contribution to the policy gradient. Other tokens and other loss terms still update the same parameters, and even one optimizer step can carry a ratio across a threshold. So look at the ratios you get, and at the fraction of tokens on a flat branch, separately for each sign of the advantage.",
           "变平只会消掉这个 token 在策略项上的直接梯度。其他 token 和其他损失项仍在更新同一套参数，优化器走一步也可能跨过边界。排查时可以先看实际比率分布，再按优势正负分别统计落在平坦段的比例。"
         ]
       ],
@@ -1017,7 +1017,7 @@
           "CISPO 保留了梯度，估计还无偏吗？"
         ],
         [
-          "Weight clipping can introduce bias. With r = 1.5 and A = +1, the unclipped coefficient is 1.5 and the capped coefficient is 1.2. Stop gradient blocks backpropagation through the weight. It cannot recover the contribution discarded by the cap.",
+          "No, clipping the weight can introduce bias. With r = 1.5 and A = +1, the uncapped coefficient is 1.5 and the capped one is 1.2. The stop-gradient only keeps backpropagation out of the weight, and it can't bring back what the cap cut off.",
           "截断权重可能引入偏差。比率为 1.5、优势为 +1 时，原始梯度系数是 1.5，截断后只剩 1.2。停梯度可以避免沿着权重再求一次导，却补不回截掉的那部分贡献。"
         ]
       ]
@@ -1044,7 +1044,7 @@
             "A = +1，r = 1.5"
           ],
           [
-            "PPO takes min(1.5, 1.2). Further increases earn no local gain. With the illustrative CISPO cap, the log-probability derivative is +1.2.",
+            "PPO takes min(1.5, 1.2), so raising the probability further gains nothing locally. With the illustrative CISPO cap, the log-probability derivative is +1.2.",
             "PPO 选 min(1.5, 1.2)，继续增大这一项得不到额外收益。本例 CISPO 对数概率导数仍为 +1.2。"
           ]
         ],
@@ -1054,7 +1054,7 @@
             "A = −1，r = 0.5"
           ],
           [
-            "PPO takes min(−0.5, −0.8). Further decreases earn no local gain. CISPO with only an upper cap retains a derivative of −0.5.",
+            "PPO takes min(−0.5, −0.8), so lowering the probability further gains nothing locally. CISPO with only an upper cap keeps a derivative of −0.5.",
             "PPO 选 min(−0.5, −0.8)，继续减小概率没有额外收益。只设上界的 CISPO 保留 −0.5 的导数。"
           ]
         ],
@@ -1064,7 +1064,7 @@
             "A = −1，r = 1.5"
           ],
           [
-            "The bad action became more likely. PPO takes −1.5 and keeps a corrective slope. Clamping first and discarding the minimum would block that signal.",
+            "The bad action has become more likely, so PPO takes −1.5 and keeps a slope that pulls it back. Clamping first and dropping the minimum would block that signal.",
             "坏动作变得更常见。PPO 选 −1.5，留下纠偏梯度。若只把比率限制进区间再乘优势，这条信号就被挡住了。"
           ]
         ],
@@ -1074,7 +1074,7 @@
             "去掉裁剪"
           ],
           [
-            "For the raw rA term, the log-probability derivative is rA. A ratio of 20 with A = 1 gives 20. Reusing data can magnify a few tokens. Measure ratio tails, gradient spikes and actual policy drift.",
+            "For the raw rA term the log-probability derivative is rA, so a ratio of 20 with A = 1 gives 20, and reusing data can let a few tokens dominate. Watch the extreme ratios, the gradient spikes and how far the policy drifts.",
             "原始 rA 项对对数概率的导数是 rA。若 r = 20、A = 1，导数就是 20。反复使用旧数据时，少数 token 可能主导更新。应比较比率尾部、梯度尖峰和实际策略偏移。"
           ]
         ]
@@ -1083,7 +1083,7 @@
   },
   "grpo-reference-kl": {
     "answer": [
-      "The old policy tells us how the batch was sampled. The reference policy describes behavior we want to stay close to. A fresh batch can reset the current-to-old ratio to one even after substantial drift from the reference. DeepSeekMath’s GRPO handles that drift with a separate KL penalty. DAPO explicitly removes it for long reasoning. GSPO changes the unit of clipping to the response and leaves KL out of its equations for brevity. Those equations alone do not establish whether a run used the penalty.",
+      "The old policy records how the batch was sampled, and the reference describes behavior you want to stay close to. Because a fresh batch resets the ratio between the current and old policies to one, that ratio can't show how far the policy has drifted from the reference. DeepSeekMath's GRPO handles the drift with a separate KL penalty, and DAPO deliberately removes it for long reasoning. GSPO clips whole responses instead of tokens and leaves the KL out of its equations for brevity, so those equations alone don't tell you whether a run used the penalty.",
       "旧策略记录这批样本是怎么采出来的，参考策略代表我们想保留的行为。换一批数据，比率可以回到 1，之前积累的偏离却还在。DeepSeekMath 的 GRPO 用单独的 KL 惩罚管这件事。DAPO 在长推理任务里明确去掉了这项惩罚。GSPO 把裁剪粒度改成整条回答，论文为了简洁省略了 KL 项。光看公式，没法断定实际训练有没有用它。"
     ],
     "sections": [
@@ -1094,7 +1094,7 @@
         ],
         "r(A) = p(A) / p_old(A)     0.8 / 0.6 ≈ 1.33   →   0.8 / 0.8 = 1",
         [
-          "Fix the prefix and let the next token be A or B. The original sampler gave A probability 0.6. The current policy p gives it 0.8. Sample again from p and, before any further updates, the new sampler matches p. Yet the reference q still assigns A probability 0.5. The gap of 0.3 survives the refresh.",
+          "Fix the prefix and let the next token be A or B. The original sampler gave A probability 0.6, and the current policy p gives it 0.8. If you sample again from p, the new sampler matches p until the next update. But the reference q still gives A probability 0.5, so the gap of 0.3 survives the refresh.",
           "固定同一个前缀，下一步只能选 A 或 B。最早采样时，选 A 的概率为 0.6，当前策略 p 已经把它提高到了 0.8。用 p 重新采一批，在下一次更新之前，比率就回到了 1。参考策略 q 给 A 的概率仍是 0.5，两者相差的 0.3 没有消失。"
         ]
       ],
@@ -1105,18 +1105,18 @@
         ],
         "KL(p ‖ q) = Σₓ p(x) ln[p(x) / q(x)] ≈ 0.193",
         [
-          "Here p = (0.8, 0.2) and q = (0.5, 0.5). Token A contributes 0.8 times ln 1.6, about +0.376. B contributes 0.2 times ln 0.4, about −0.183. The sum is about 0.193 nats. DeepSeekMath’s GRPO subtracts β times this divergence from the policy objective, keeping the penalty separate from the group scores that determine the advantage.",
+          "Here p = (0.8, 0.2) and q = (0.5, 0.5). Token A contributes 0.8 times ln 1.6, about +0.376, and B contributes 0.2 times ln 0.4, about −0.183, so the sum is about 0.193 nats. DeepSeekMath's GRPO subtracts β times this divergence from the policy objective, separately from the group scores that set the advantage.",
           "这里 p = (0.8, 0.2)，q = (0.5, 0.5)。A 贡献 0.8 乘以 ln 1.6，约为 +0.376。B 贡献 0.2 乘以 ln 0.4，约为 −0.183。合计约 0.193 纳特。原版 GRPO 用组内得分算优势，再从策略目标里单独扣掉 β 倍的参考 KL。"
         ]
       ],
       [
         [
-          "When a sampled estimate has the right expectation",
+          "When a one-sample estimate is right on average",
           "单次估计的期望取决于谁来采样"
         ],
         "u = q(x) / p(x)     k(x) = u − ln u − 1",
         [
-          "Both distributions put positive mass on both tokens. Sampling A gives k ≈ 0.095, while B gives k ≈ 0.584. Under p, the mean of u is the sum of q over both tokens, exactly one. That cancels the final subtraction and leaves the desired KL in expectation. Under the original sampler with probabilities 0.6 and 0.4, the same uncorrected estimate averages about 0.290.",
+          "Both distributions give both tokens some probability. Sampling A gives k ≈ 0.095, and sampling B gives k ≈ 0.584. Under p, the mean of u is the sum of q over both tokens, exactly one, which cancels the final subtraction and leaves the KL in expectation. Under the original sampler, with probabilities 0.6 and 0.4, the same uncorrected estimate averages about 0.290 instead.",
           "两份策略给两个 token 的概率都大于零。抽到 A，估计值约为 0.095，抽到 B 则约为 0.584。按 p 采样，u 的期望恰好是 q 的概率之和，等于 1，抵消末尾的减 1，剩下的期望就是 KL。换成最早的采样分布 (0.6, 0.4)，不校正时，期望约为 0.290。"
         ]
       ]
@@ -1124,21 +1124,21 @@
     "qa": [
       [
         [
-          "Must the reference stay frozen for the entire run?",
+          "Does the reference stay frozen for the whole run?",
           "参考策略要从头到尾都不更新吗？"
         ],
         [
-          "It can stay fixed across many batches and still change between outer iterations. In DeepSeekMath’s iterative algorithm, each outer iteration copies the current policy into the reference. Inside that iteration, the old policy is refreshed before sampling each batch. The two snapshots follow different schedules.",
+          "Not necessarily. It can stay fixed across many batches and still change between outer iterations. In DeepSeekMath's iterative version, each outer iteration copies the current policy into the reference, while inside the iteration the old policy is refreshed before every batch. So the two snapshots are updated on different schedules.",
           "可以分阶段更新。DeepSeekMath 的迭代算法在每轮外层迭代开始时，把当前策略复制给参考策略。同一轮里，每次采新一批数据之前又会刷新旧策略。两份快照可以按不同的频率更新。"
         ]
       ],
       [
         [
-          "Can we correct the estimate from the earlier batch?",
+          "Can the estimate from the earlier batch be corrected?",
           "还能用旧样本估计当前的 KL 吗？"
         ],
         [
-          "For this fixed prefix, yes. Weight each sampled k by the current probability divided by the actual sampling probability. A gets 0.8 / 0.6 and B gets 0.2 / 0.4. The expected value returns to about 0.193. This requires coverage of the current distribution and correct sampling probabilities. It does not correct a shift in which prefixes were visited.",
+          "At this fixed prefix, yes. Weight each sampled k by its current probability divided by the probability it was sampled with, so A gets 0.8 / 0.6 and B gets 0.2 / 0.4, and the expected value comes back to about 0.193. That only works if the sampler covers the current distribution and you have the right sampling probabilities. It also doesn't correct for a change in which prefixes were visited.",
           "只看这个固定前缀，可以把每个 k 乘以当前概率除以实际采样概率。A 的权重为 0.8 / 0.6，B 为 0.2 / 0.4，期望回到约 0.193。前提是采样分布覆盖当前策略可能选的 token，而且采样概率记得准。这个校正还没处理前缀分布的变化。"
         ]
       ],
@@ -1148,7 +1148,7 @@
           "DAPO 和 GSPO 都去掉了参考 KL 吗？"
         ],
         [
-          "DAPO explicitly drops it. The authors expected long reasoning to move far from the initial model and used rules to verify final answers. GSPO takes a geometric mean of current-to-old token ratios and clips at the response level. Section 2 says it omits KL regularization for brevity. That statement concerns the presentation of the math and leaves the training configuration open.",
+          "DAPO drops it explicitly. Its authors expected long reasoning to move far from the initial model, and they verified final answers with rules. GSPO takes the geometric mean of the token ratios between the current and old policies and clips at the response level. Its Section 2 says it omits KL regularization for brevity, which is about how the math is presented and leaves the training configuration open.",
           "DAPO 明确去掉了。作者认为长推理可能需要大幅偏离初始模型，最终答案又能用规则验证。GSPO 对每个 token 相对于旧策略的比率取几何平均，按整条回答裁剪。论文第 2 节明确说，为简洁起见，后续公式省略 KL 正则项。实际有没有用，还得查训练配置。"
         ]
       ]
@@ -1169,7 +1169,7 @@
     ],
     "cases": {
       "title": [
-        "Compare the actual constraints",
+        "Compare what each run constrains",
         "把不同约束分开记录"
       ],
       "rows": [
@@ -1179,7 +1179,7 @@
             "旧策略"
           ],
           [
-            "The behavior snapshot supplies the denominator in the token ratio. Replacing it with the current policy for a new batch resets the initial ratio on matched inputs.",
+            "This snapshot of the sampler supplies the denominator of the token ratio. Replacing it with the current policy for a new batch resets the starting ratio to one on matched inputs.",
             "行为策略快照给出概率比的分母。用当前策略重新采样后，只要输入和概率口径对齐，新一批初始比率就回到 1。"
           ]
         ],
@@ -1189,7 +1189,7 @@
             "参考策略"
           ],
           [
-            "A penalty such as β KL(πθ ‖ πref) charges for divergence from an anchor. Compare retained capabilities and task reward across β at fixed sampling cost.",
+            "A penalty such as β KL(πθ ‖ πref) charges for moving away from a fixed anchor. Try several values of β at the same sampling cost, and compare both the task reward and the abilities the model keeps.",
             "β KL(πθ ‖ πref) 这样的惩罚项衡量相对参考策略的偏离。固定采样开销，改变 β，同时检查原有能力保留情况和目标任务奖励。"
           ]
         ],
@@ -1199,7 +1199,7 @@
             "整序列比率"
           ],
           [
-            "GSPO uses the geometric mean of token ratios. Two ratios of 2 and ½ give 1. Their changes cancel in the sequence statistic. Inspect per-token tails as well.",
+            "GSPO uses the geometric mean of the token ratios, so two ratios of 2 and ½ give 1 and their changes cancel in the sequence-level number. Check the extreme per-token ratios as well.",
             "GSPO 使用 token 比率的几何平均。两个位置的比率分别为 2 和 ½，几何平均正好是 1。局部变化在整序列指标里相抵，因此还要看逐 token 的尾部。"
           ]
         ]
@@ -1208,40 +1208,40 @@
   },
   "loss-all-reduce": {
     "answer": [
-      "First trace who reads the reduced scalar. A detached copy used only for logging can produce a wrong number and a slower step while leaving the current gradients intact. Scaling the loss before backward changes the gradients. A differentiable collective needs its own backward rule checked. Draw the two paths separately and label every process group and divisor.",
+      "First find out what reads the reduced number. If it's a detached copy used only for logging, a mistake there gives a wrong number and a slower step, but leaves this step's gradients alone. Scaling the loss before backward does change the gradients, and a collective that autograd differentiates through has its own backward rule to check. So draw the logging path and the gradient path separately, and label every process group and divisor on them.",
       "先顺着归约后的标量，看谁用到了它。独立拷贝只供日志读取，多做一次通信可能报错数、拖慢训练，当前梯度仍然不变。若反传前把 loss 多除了一次，梯度就会变。若通信本身可微，还要看反向规则。把日志和反传分开画，标清每次通信的进程组、求和范围和除数，就能判断后果。"
     ],
     "sections": [
       [
         [
-          "Write down a two-worker reference",
+          "Start from a two-worker reference",
           "用两张卡算出基准值"
         ],
         "L₁ = θ    ·    L₂ = 3θ    ·    g = (1 + 3)/2 = 2",
         [
-          "Set θ = 2. The two local losses are 2 and 6, with derivatives 1 and 3. Each worker has the same number of valid tokens and backpropagates its local mean. Ordinary DDP averaging gives both workers gradient 2. The global mean loss is 4. Keep the two numbers separate in a test.",
+          "Set θ = 2. The two local losses are 2 and 6, and their derivatives are 1 and 3. Each worker has the same number of valid tokens and backpropagates its local mean, so ordinary DDP averaging gives both workers a gradient of 2, while the global mean loss is 4. A test should keep those two numbers apart.",
           "令 θ = 2。两张卡上的本地 loss 是 2 和 6，对 θ 的导数分别为 1 和 3。假设有效 token 数相同，每张卡对本地均值做反传。普通 DDP 对参数梯度取平均，两边都得到梯度 2。此时全局平均 loss 是 4。做单元测试时，要分别核对这两个数。"
         ]
       ],
       [
         [
-          "Trace a logging copy",
+          "Follow a logging copy",
           "看看日志副本经历了什么"
         ],
         "(2, 6) → SUM → (8, 8) → SUM → (16, 16)",
         [
-          "Use loss.detach().clone() for an in-place logging reduction. Detach alone shares storage. The first SUM followed by division by two reports 4. Two SUMs on the same group with just one final division report 8. Averaging at each stage still gives 4. If a scheduler or a skip rule reads the metric, a reporting bug can affect later updates.",
+          "For an in-place reduction used only for logging, reduce loss.detach().clone(), because detach on its own still shares storage with the loss. One SUM followed by a division by two reports 4. Two SUMs on the same group with only one division at the end report 8, while averaging after each stage still gives 4. And if a scheduler or a skip rule reads the logged value, a reporting bug can still change later updates.",
           "原地归约日志时可用 loss.detach().clone() 单独存一份，只做 detach 仍共享存储。第一次求和得到 8，除以 2 报 4。同一组再求和变成 16，最后只除一次就误报 8。若每次都取平均，结果仍是 4。如果学习率调度或跳步逻辑读取这个指标，日志错误还会影响后续训练。"
         ]
       ],
       [
         [
-          "Count tokens, including on short ranks",
+          "Count tokens, including on ranks with fewer",
           "序列长短不同，分母该怎么选"
         ],
         "Lᵢ = W · Sᵢ / N    →    g = Σᵢ ∇Sᵢ / N",
         [
-          "Let Sᵢ be a local sum over valid tokens, N the global count and W the number of workers whose gradients are averaged. The factor W cancels that averaging. With one token of loss 2 and three of loss 6, the global token mean is 5. Averaging the two local means gives 4. For gradient accumulation, count the whole update window and handle N = 0 consistently.",
+          "Let Sᵢ be a worker's sum over its valid tokens, N the global token count and W the number of workers whose gradients get averaged. The factor W cancels that averaging. If one worker has a single token with loss 2 and the other has three tokens with loss 6, the global token mean is 5, but averaging the two local means gives 4. With gradient accumulation, count tokens over the whole update window, and decide once how to handle N = 0.",
           "设 Sᵢ 是本卡有效 token 的损失之和，N 是全局有效数，W 是参与梯度平均的卡数。乘 W 抵消 DDP 的平均。若一张卡有 1 个 token、损失为 2，另一张有 3 个、每个损失为 6，全局逐 token 均值是 5。直接平均两卡均值只得 4。梯度累积时要覆盖整个更新窗口，N 为零时各卡需一致处理。"
         ]
       ]
@@ -1253,7 +1253,7 @@
           "再除一次卡数，参数步长一定减半吗？"
         ],
         [
-          "Here an extra division by two before backward changes the averaged gradient from 2 to 1. Plain SGD without other terms halves that step. Momentum, adaptive normalization, weight decay and clipping can change the result. Compare gradients before clipping and parameter deltas after the optimizer separately.",
+          "It halves the gradient, here from 2 to 1, and plain SGD with nothing else would halve the step too. But the rest of the optimizer can change that, from momentum and Adam's rescaling to weight decay and clipping, so compare the gradients before clipping and the parameter changes after the optimizer separately.",
           "本例在反传前额外除以 2，平均梯度从 2 变成 1。没有其他项的普通 SGD 会让这一步减半。动量、自适应归一化、权重衰减和梯度裁剪都会影响换算。应分别比较裁剪前的梯度和优化器执行后的参数变化。"
         ]
       ],
@@ -1263,17 +1263,17 @@
           "如果归约就在计算图里呢？"
         ],
         [
-          "For a mathematical SUM broadcast back to every worker, the adjoint sums the upstream derivatives of all outputs. If both workers differentiate a copy of the mean, those two upstream paths can cancel the forward factor ½. Verify the actual operator and its autograd support, which ranks backpropagate and how DDP reduces afterwards. A multi-rank gradient test against a single-process objective catches double counting.",
+          "For a SUM whose result goes back to every worker, the backward pass sums the incoming derivatives from all the outputs. So if both workers differentiate their copy of the mean, those two paths can cancel the forward factor of ½. Check which operator you're calling and how autograd handles it, which ranks run backward, and how DDP reduces afterwards. A gradient test on several ranks against a single-process version of the objective catches the double counting.",
           "数学上的全组 SUM 把同一个和分给每张卡，反向时会把各输出的上游梯度相加。如果两卡都对各自那份均值求导，两条上游路径可能正好抵消前向的 ½。先核对具体算子是否支持自动求导、哪些卡调用反传，以及后面 DDP 怎么归约。用单进程目标的梯度做对照，最容易发现重复计数。"
         ]
       ],
       [
         [
-          "Why might a single scalar slow the step?",
+          "How can one scalar slow down a step?",
           "一个标量也能拖慢训练吗？"
         ],
         [
-          "Small collectives still pay launch and synchronization latency. Reading a result immediately can expose a slow worker. Profile with logging on and off at the same batch size, compare the critical path and check whether independent work overlaps the collective. Pack compatible metrics or log less often. Distinct groups can be necessary when each owns different contributions.",
+          "Even a tiny collective pays for its launch and for synchronizing the workers, and reading the result right away can make the step wait for the slowest worker. Profile with logging on and off at the same batch size, compare the critical paths and check whether other work overlaps the collective. Then pack compatible metrics into one call or log less often. Separate groups may still be needed when each one owns different contributions.",
           "小消息也有启动和等待开销。马上读取结果，可能让所有卡都等最慢的一张。固定批量，对照开关日志时的时间线，看通信有没有被独立计算覆盖。可合并同组同操作的指标，或降低记录频率。若两个进程组各自掌握不同部分的贡献，就要按数据归属判断，两次归约都可能有必要。"
         ]
       ]
@@ -1294,7 +1294,7 @@
     ],
     "cases": {
       "title": [
-        "Audit the training step",
+        "Check the training step",
         "沿训练步骤逐项核对"
       ],
       "rows": [
@@ -1304,7 +1304,7 @@
             "日志分支"
           ],
           [
-            "Test with a detached, independent scalar copy. With the same weights and batch, compare logged means and gradients before and after adding a second SUM.",
+            "Test with a detached, independent copy of the scalar. With the same weights and batch, compare the logged means and the gradients before and after adding a second SUM.",
             "在独立、脱离计算图的标量副本上做实验。固定权重和批次，对比加第二次 SUM 前后的日志均值和梯度。"
           ]
         ],
@@ -1314,7 +1314,7 @@
             "反传分支"
           ],
           [
-            "Compare the unscaled gradient with one process over the concatenated batch. Check token masks, accumulation steps, each divisor and the backward rule of any differentiable collective.",
+            "Compare the unscaled gradient with what one process computes on the whole batch. Then check the token masks and accumulation steps, every divisor, and the backward rule of any differentiable collective.",
             "把所有样本拼成一个批次，用单进程梯度做基准。取消混合精度的缩放后再比，核对 token 掩码、累积步数、每个除数及可微通信的反向规则。"
           ]
         ],
@@ -1324,7 +1324,7 @@
             "实际耗时"
           ],
           [
-            "Check call frequency, launch ordering and when the host reads a value. Measure step latency and useful tokens per second after warm-up with and without the extra logging.",
+            "Check how often the call runs, in what order it launches and when the host reads the value. After warm-up, measure step time and useful tokens per second with and without the extra logging.",
             "查调用频率、发起顺序和主机读值时机。预热后开关额外日志，对照单步耗时和有效 token 吞吐。"
           ]
         ]
@@ -1333,7 +1333,7 @@
   },
   "dpo-reward": {
     "answer": [
-      "DPO learns from comparisons. For each answer it takes the log of the policy probability divided by the frozen reference probability, then multiplies by β. That gives an implicit reward up to a prompt-dependent constant. The constant cancels when we compare two answers to the same prompt, so we can train directly on recorded pairs. The labels still matter. If longer answers keep winning, the model can learn to add words without getting the math right.",
+      "DPO learns from comparisons. For each answer it divides the policy's probability by the frozen reference's, takes the log and multiplies by β, which gives an implicit reward up to a constant that depends on the prompt. That constant cancels when two answers to the same prompt are compared, so DPO can train directly on recorded pairs. But the labels decide what it learns. If longer answers keep winning, the model can learn to add words without getting the math right.",
       "DPO 用偏好对来训练。对每个回答，把当前策略给出的概率除以参考模型给出的概率，取对数再乘 β，就得到了隐式奖励，还可以加一个只跟题目有关的常数。同一道题的两个奖励相减，常数就抵消了。所以能直接拿已有的偏好对训练，省去单独训练奖励模型的步骤。要是长答案总赢，模型也可能学会靠多写几句得分。"
     ],
     "sections": [
@@ -1344,7 +1344,7 @@
         ],
         "r(x,y) = β ln[πθ(y | x) / πref(y | x)] + C(x)",
         [
-          "For 8 + 7, answer A explains why the result is 15. Answer B just says 16. The frozen reference gives those full responses probabilities of 20% and 40%. The current policy gives them 40% and 20%. The ratios are 2 and 0.5. With β = 0.5 and the shared offset set to zero, the rewards are about +0.347 and −0.347.",
+          "For 8 + 7, answer A explains why the result is 15, and answer B only says 16. The frozen reference gives these complete responses probabilities of 20% and 40%, and the current policy gives them 40% and 20%, so the ratios are 2 and 0.5. With β = 0.5 and the shared offset set to zero, the rewards are about +0.347 and −0.347.",
           "问 8 加 7 等于多少，甲写了过程，答 15，乙只答 16。参考模型给这两个完整回答的概率分别是 20% 和 40%，当前策略给的是 40% 和 20%，所以概率比分别为 2 和 0.5。取 β = 0.5，共同的常数取零，两个奖励约为 +0.347 和 −0.347。"
         ]
       ],
@@ -1355,18 +1355,18 @@
         ],
         "Δ = r(A) − r(B)    P(A ≻ B) = σ(Δ)    L = −ln σ(Δ)",
         [
-          "The label says A wins. Subtract the rewards before rounding. The shared offset cancels and the difference is 0.5 ln 4, or about 0.693. In the Bradley–Terry model, the sigmoid of that difference gives a 2/3 chance of preferring A. The loss is about 0.405. The policy still generates A with probability 40%.",
+          "The label says A wins. Subtract the rewards before rounding, and the shared offset cancels, leaving 0.5 ln 4, about 0.693. In the Bradley–Terry model, the sigmoid of that difference gives a 2/3 chance of preferring A, and the loss is about 0.405. Note that the policy still generates A only 40% of the time.",
           "标注员选了甲。用未取整的奖励相减，常数消掉，差值是 0.5 ln 4，约为 0.693。按 Bradley–Terry 偏好模型，把这个差值送进 sigmoid，得到甲胜出的概率 2/3，损失约为 0.405。这里预测的是标注员会选谁，当前策略直接生成甲的概率仍是 40%。"
         ]
       ],
       [
         [
-          "What the β slider holds fixed",
+          "What the β slider keeps fixed",
           "调 β 时，哪些量保持不变？"
         ],
         "Δ = β ln 4    L = ln(1 + exp(−β ln 4))",
         [
-          "The illustration holds both models’ probabilities fixed. Raising β from 0.5 to 1 raises A’s predicted win probability from 2/3 to 80% and lowers the loss to about 0.223. This direction depends on the positive log-ratio gap. With the opposite ranking, a larger β would increase the loss. Retraining also changes the policy probabilities.",
+          "The illustration keeps both models' probabilities fixed. Raising β from 0.5 to 1 then lifts A's predicted chance of winning from 2/3 to 80% and lowers the loss to about 0.223. That only goes this way because the log-ratio gap is positive. With the ranking reversed, a larger β would raise the loss, and in real training the policy's probabilities would change as well.",
           "图里固定了两个模型给出的概率。把 β 从 0.5 调到 1，甲的胜率会从 2/3 升到 80%，损失降到约 0.223。这是因为甲的对数概率比更大。要是甲落后，增大 β 反倒会让损失升高。真正重新训练时，策略给出的概率也会跟着变。"
         ]
       ]
@@ -1374,31 +1374,31 @@
     "qa": [
       [
         [
-          "How do I get the probability of a whole answer?",
+          "How do you get the probability of a whole answer?",
           "完整回答的概率怎么计算？"
         ],
         [
-          "Feed the same prompt and recorded answer to both models. For each model, sum the conditional log probabilities of the answer tokens, using the same mask and end-of-sequence convention. Subtract the reference sum from the policy sum. Averaging over tokens would change the objective.",
+          "Feed the same prompt and recorded answer to both models. For each one, add up the log probabilities of the answer's tokens, with the same mask and the same end-of-sequence convention, and subtract the reference's sum from the policy's. Averaging over tokens instead of summing would change the objective.",
           "把同一道题和同一个已有回答分别喂给两个模型。只对回答部分的 token 累加条件对数概率，掩码和结束符的处理保持一致。当前模型的总和减去参考模型的总和，就是对数概率比。改成按 token 取平均会改变目标函数。"
         ]
       ],
       [
         [
-          "Can I compare these rewards across unrelated prompts?",
+          "Can you compare these rewards across unrelated prompts?",
           "不同题目的奖励能直接拿来比吗？"
         ],
         [
-          "Pairwise labels cannot determine the offset for each prompt. Adding the same amount to every answer for one prompt leaves every within-prompt comparison unchanged. Use differences for the same prompt, or evaluate task accuracy on held-out examples with a shared scoring rule.",
+          "Not directly. Pairwise labels can't pin down each prompt's offset, because adding the same amount to every answer for one prompt leaves every comparison within that prompt unchanged. Compare differences within the same prompt, or measure task accuracy on held-out examples with one shared scoring rule.",
           "只看成对偏好，没法确定每道题各自的常数。给某道题的所有回答都加上同一个数，题内的比较结果一点也不变。可以比较同一道题的奖励差。要横跨多道题看效果，就在留出集上按统一规则统计答对率。"
         ]
       ],
       [
         [
-          "How can I tell whether the policy learned a shortcut based on length?",
+          "How can you tell whether the policy learned to favor length?",
           "怎么查模型有没有靠篇幅投机？"
         ],
         [
-          "On held-out problems, start with two equally short answers. Then add an explanation to the wrong answer while preserving both results. Recompute both models’ scores for the edited text. Track how often the sign of the reward difference flips and grade fresh answers for arithmetic correctness. A flip flags sensitivity to the edit. Try several phrasings to check for a consistent length effect.",
+          "On held-out problems, start with two equally short answers, then add an explanation to the wrong one without changing either result. Score the edited text again under both models, and count how often the reward difference changes sign. A flip shows the reward reacts to the edit, so try several phrasings to see whether the length effect is consistent. Separately, grade fresh answers for arithmetic correctness.",
           "在留出集上，先让甲乙都只写结果，再只给错答案加过程，两个结果保持不变。每次改写后，两个模型都要重新打分。统计奖励差变号的比例，再独立检查新生成答案的计算准确率。一次翻转只能说明模型对改写敏感，多换几种措辞再看。"
         ]
       ]
@@ -1429,7 +1429,7 @@
             "长度与位置"
           ],
           [
-            "Hold facts fixed and swap verbosity, then randomize presentation order. Report how often the preference flips on matched pairs.",
+            "Keep the facts fixed, swap which answer is wordier and randomize the order they're shown in. Report how often the preference flips on these matched pairs.",
             "保持事实不变，交换详略，再随机打乱呈现顺序。统计配对样本中偏好翻转的比例。"
           ]
         ],
@@ -1439,7 +1439,7 @@
             "标签质量"
           ],
           [
-            "Inspect disagreement and near-ties. Ask an independent reviewer to judge a sample without model identities. Separate answers that differ in correctness from those that differ only in style.",
+            "Look at the pairs where reviewers disagree or nearly tie, and have an independent reviewer judge a sample without knowing which model wrote what. Keep pairs that differ in correctness apart from pairs that differ only in style.",
             "抽查评审分歧和难分高下的样本。让独立评审在不知道模型身份的情况下复核。把正确性有差异的样本和只差文风的样本分开。"
           ]
         ],
@@ -1449,7 +1449,7 @@
             "优化强度"
           ],
           [
-            "Track the preference margin, divergence from the reference and independent task accuracy across checkpoints. If margins keep growing while accuracy drops, inspect the failing pairs before choosing an earlier checkpoint or revising the data.",
+            "Across checkpoints, track the preference margin, the divergence from the reference and an independent measure of task accuracy. If the margins keep growing while accuracy falls, look at the failing pairs before you go back to an earlier checkpoint or revise the data.",
             "沿训练过程同时看偏好差值、相对参考模型的偏离和独立任务准确率。若差值继续增大而准确率下降，先检查失败样本，再决定是否选较早的权重或修订数据。"
           ]
         ]

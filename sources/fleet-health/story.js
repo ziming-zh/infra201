@@ -101,7 +101,7 @@ scene({
   ],
   svg() {
     return T(78,216,["When should a slow node","stop taking new work?"],{f:"disp",size:65,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · GPU fleet  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
@@ -109,9 +109,9 @@ scene({
 scene({
   id: "trace", act: 0, title: "The slowest worker sets the finish time",
   steps: [
-    "Pausing a node only helps if the delay belongs to the node, not to the work it was given. To tell which, follow two of the job's nodes, A and D, through one training step. Node A finishes a short batch in 100 milliseconds.",
-    "Node D gets a long batch and takes 210 milliseconds. Both workers have to finish before training can advance.",
-    "That leaves A waiting for 110 milliseconds. How much of the delay comes from the batch itself?"
+    "Pausing a node helps only when the node itself causes the delay, because a long batch would be slow on any node. So follow two of the job's nodes, A and D, through one training step. Node A finishes a short batch in 100 milliseconds.",
+    "Node D gets a long batch and takes 210 milliseconds, and training can't move on until both have finished.",
+    "So A sits waiting for 110 milliseconds. But how much of that delay comes from the batch, and how much from D?"
   ],
   svg() {
     return G(servers()+timeline(),{s:0})+heading("Original assignment",{s:0})+
@@ -121,11 +121,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "swap", act: 0, title: "Swap the batches to separate work from location",
+  cont: true, id: "swap", act: 0, title: "Swapping the batches separates work from node",
   steps: [
-    "Replay those batches with the assignments reversed. Keep the model, program and settings fixed.",
-    "The long batch takes 140 milliseconds on A. Even with the short batch, D still takes 150.",
-    "Compare the same short batch across nodes. It took 100 milliseconds on A. This points to a difference between the nodes or their surroundings."
+    "To separate the two, replay the batches with the assignments swapped, keeping the model, the program and the settings the same.",
+    "On A, the long batch takes 140 milliseconds. But D still takes 150, even with the short batch.",
+    "That same short batch took 100 milliseconds on A, so the extra time stays with D. It points to something about the node, or its surroundings."
   ],
   svg() {
     return servers()+timeline({s:1})+heading("Swap the batches",{s:0,fx:"rise"})+
@@ -138,11 +138,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "reference", act: 0, title: "Compare repeated runs against matched peers",
+  cont: true, id: "reference", act: 0, title: "D stays slow next to matched peers",
   steps: [
-    "For a fair comparison, warm up similar nodes with the same short reference batch and no competing jobs. The median of the peer timings is 100 milliseconds.",
-    "Suppose we pause new assignments after 3 consecutive runs above 120 percent of the peer median. That puts the limit at 120 milliseconds here.",
-    "Node D takes 148, 150 and 152 milliseconds. Every run crosses the line."
+    "One swap could still be noise, so compare D with similar nodes that run the same short reference batch, warmed up and with no other jobs. Their median time is 100 milliseconds.",
+    "Decide the rule before the test, so the results can't shape it. Say new work stops after 3 runs in a row above 120 percent of the peer median, which puts the limit at 120 milliseconds.",
+    "Node D takes 148, 150 and 152 milliseconds, so every run crosses the line."
   ],
   svg() {
     return machine(151,by(0),0,"blue",{m:0,my:-78,mx:center(0)-151,ms:0.7,md:0.2,x:1})+
@@ -154,11 +154,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "signals", act: 1, title: "Counter changes help narrow the investigation",
+  cont: true, id: "signals", act: 1, title: "A throttling counter narrows the search",
   steps: [
-    "Those timings cross our limit, but they do not tell us why. Check a counter that records clock throttling events during each run.",
-    "The counter rises by 2, then 1, then 3. We subtract the start reading from the end reading for each run.",
-    "Check power limits, temperature and clock traces alongside the timings. The counter alone cannot identify a faulty component."
+    "Those timings cross the limit, but they don't say why. So check a counter that records how often the clocks were throttled during each run.",
+    "Taking each run's end reading minus its start reading, the counter rises by 2, then 1, then 3.",
+    "A counter alone can't point to a faulty part, so look at power limits, temperature and clock traces next to the timings."
   ],
   svg() {
     return slowBlock()+heading("Throttling events",{s:0,fx:"rise"})+
@@ -168,11 +168,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "drain", act: 1, title: "Stop new placements and let current work finish",
+  cont: true, id: "drain", act: 1, title: "Stop new work and let running jobs finish",
   steps: [
-    "After those repeated slow runs, stop assigning new jobs to D. Other healthy nodes can still accept work.",
-    "If a job is still running there, let it finish or coordinate a checkpoint and a safe restart with the whole training group.",
-    "Once D is empty, keep it out of normal scheduling during diagnosis and maintenance."
+    "With repeated slow runs on record, stop assigning new jobs to D, while the other healthy nodes keep taking work.",
+    "If a job is still running on D, let it finish, or have the whole training group save a checkpoint and restart safely together.",
+    "Once D is empty, it stays out of normal scheduling while it's diagnosed and repaired."
   ],
   svg() {
     return machine(151,382,3,"red",{x:2})+machine(151,130,0,"blue",{s:0,fx:'rise'})+
@@ -187,11 +187,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "retest", act: 1, title: "Use a separate rule for readmission",
+  cont: true, id: "retest", act: 1, title: "Readmission needs its own, stricter rule",
   steps: [
-    "After maintenance, keep D isolated for another controlled test. Use the same reference batch and check that the peer baseline is still stable.",
-    "Our example requires 3 consecutive runs at or below 110 milliseconds, with no new throttling events. This tighter limit leaves room for small fluctuations.",
-    "D now takes 102, 104 and 103 milliseconds. The counter stays flat. Reopen the node and monitor its next real workload."
+    "After the repair, D stays isolated for one more controlled test with the same reference batch, and the peers are checked again to make sure their baseline hasn't moved.",
+    "To come back, this example asks for 3 runs in a row at or below 110 milliseconds, with no new throttling events. That bar sits below the one for pausing, so a node near the limit doesn't flip in and out.",
+    "Now D takes 102, 104 and 103 milliseconds, and the counter stays flat. So the node goes back into service, and its next real job is watched closely."
   ],
   svg() {
     return isolated({x:2})+peerRow({s:0,fx:'rise'})+
@@ -202,11 +202,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "capacity", act: 1, title: "Measure the capacity held out of the pool",
+  cont: true, id: "capacity", act: 1, title: "Count the GPU time the node was out",
   steps: [
-    "How much capacity did we lose before D came back? Count from the end of the drain to readmission. Suppose that interval lasted 45 minutes.",
-    "The node holds 8 GPUs. Taking them out for that interval removes 360 GPU minutes, or 6 GPU hours, from normal scheduling.",
-    "Track the drain separately, since some devices may still be doing useful work. Actual lost training progress also depends on demand and spare capacity."
+    "Taking D out also cost capacity. Count it from the end of the drain until D was readmitted, which here was 45 minutes.",
+    "The node holds 8 GPUs, so that stretch took 360 GPU minutes, or 6 GPU hours, away from normal scheduling.",
+    "Count the drain itself separately, since some of its GPUs may still be doing useful work then. And how much training was lost in the end depends on demand, and on how much spare capacity the cluster had."
   ],
   svg() {
     const left=311, width=804, x=i=>left+i*width/gpus;
@@ -229,11 +229,11 @@ scene({
   }
 });
 scene({
-  id: "answer", act: 2, title: "Pause on repeated evidence and reopen after a clean retest",
+  id: "answer", act: 2, title: "Pause a node when its slowdown repeats",
   steps: [
-    "Swap the work, then rerun the same reference batch beside matched peers, with the limit agreed before the test.",
-    "Let existing work finish safely, retest before readmission, and count the capacity held out until the next job runs normally.",
-    "So stop giving a node new work when the slowdown stays with the node, run after run, past that limit."
+    "First make sure the slowdown follows the node. Swap the work, then rerun the same reference batch next to matched peers, against a limit agreed before the test.",
+    "When you pause it, let running work finish safely, retest before letting the node back in, and count the capacity it held out until its next job runs normally.",
+    "So a slow node should stop taking new work once the same work stays slow on it, run after run, past a limit you set in advance."
   ],
   svg() {
     let v="";

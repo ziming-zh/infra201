@@ -81,7 +81,75 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body><nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
 <main>
@@ -113,12 +181,12 @@ const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c]
 const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
 const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
 const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='Save (1, 9) while training prepares to change it to (2, 8). The left shard is read at 2 ms. You choose when the right shard is read and when training wants to update. If two events tie, the read happens first. The writer needs a further interval to store and publish both files.';
-pick('mode','When may training update the source?',['Immediately on request','Wait for publication','Wait for an isolated copy']);
-slider('update','Update requested at',0,15,3,' ms');
+$('intro').textContent='When can training change the weights without spoiling the save? The save wants the pair (1, 9), and training is about to change it to (2, 8). The left shard is read at 2 ms. Choose when training is allowed to update, when it asks to, and when the right shard is read. If two things happen at the same moment, the read goes first. After both reads, the writer still needs time to store and publish the files, which you can set too, and you can make the machine fail at 7 ms.';
+pick('mode','When may training change the weights?',['As soon as it asks','After the save is published','After a private copy is made']);
+slider('update','Training asks to update at',0,15,3,' ms');
 slider('copy','Right shard read at',3,8,4,' ms');
-slider('write','Write and publish duration',2,10,6,' ms');
-check('fail','Lose the machine at 7 ms, after any tied events');
+slider('write','Time to write and publish',2,10,6,' ms');
+check('fail','Machine fails at 7 ms, after anything else at 7 ms');
 function run(){
  const mode=read('mode'),want=read('update'),copy=read('copy'),publish=copy+read('write'),fail=read('fail'),stop=fail?7:Infinity;
  const release=[0,publish,copy][mode],at=Math.max(want,release);
@@ -126,23 +194,23 @@ function run(){
  const saved=times.map((t,i)=>t>stop?null:t<=at?before[i]:after[i]);
  const pair=a=>'('+a.map(v=>v===null?'?':v).join(', ')+')';
  const matched=saved.every((v,i)=>v===before[i]),visible=publish<=stop,valid=matched&&visible;
- const verdict=!visible?'Use previous checkpoint':valid?'Matches target':saved[0]===after[0]?'Wrong step':'Mixed steps';
+ const verdict=!visible?'Use the previous checkpoint':valid?'Matches the saved step':saved[0]===after[0]?'Wrong step':'Mixed steps';
  status(visible?pair(saved):'—',verdict,valid);
  const ms=n=>n+' ms',max=Math.max(publish,want,fail?stop:0);
  const row=(name,end,k,txt)=>bar(name,txt,[[Math.min(end,stop),'',k],[max-Math.min(end,stop),'','']]);
  const afterStep=[saved[0]+1,saved[1]-1];
- const storage=mode===2?'2 private slots':'No separate snapshot';
- const text=!visible?'The new checkpoint did not reach publication. Recover from the previous durable version, even if a local copy was ready.':!matched?(saved[0]===after[0]?'Both reads captured the newer state. Its sum is correct but the target step is wrong. Check the step ID as well.':'The update fell between reads. File checks can pass on the wrong pair. Try waiting just until the right shard has a separate copy.'):mode===2?'The writer keeps its own copy unchanged until publication. Training can update the original while storage is busy.':mode===1?'Waiting for publication protects the source throughout the save. An independent snapshot can shorten the wait at a memory cost.':'These reads happened to finish before the update. Move the update earlier to see why timing alone is unreliable.';
+ const storage=mode===2?'2 private slots':'No separate copy';
+ const text=!visible?'The new checkpoint was never published, so recovery uses the previous durable one, even if a local copy was ready.':!matched?(saved[0]===after[0]?'Both reads caught the newer state. The sum checks out, but it’s the wrong step, so check the step number as well.':'The update landed between the two reads, and the file checks still pass on the wrong pair. Try waiting only until the right shard has been copied.'):mode===2?'The writer keeps its own copy untouched until it’s published, so training can update the original while storage is busy.':mode===1?'Waiting for publication protects the weights for the whole save. A separate copy costs memory, but it can shorten the wait.':'These reads happened to finish before the update. Move the update earlier to see why lucky timing isn’t enough.';
  show(cap('Shard reads · left and right')+
  grid(2,saved.map((v,i)=>[(v===null?'—':v)+'<small>'+ms(times[i])+'</small>',v===null?'':v===before[i]?'blue':'orange']))+
- cap('Elapsed from start of save')+
+ cap('Time since the save started')+
  row('Last read',copy,'blue',copy<=stop?ms(copy):'—')+
- row('Source update',at,'orange',at<=stop?ms(at):'—')+
+ row('Weights updated',at,'orange',at<=stop?ms(at):'—')+
  row('Publish',publish,'green',visible?ms(publish):'—')+
- steps([['Update blocked',ms(Math.max(0,Math.min(stop,at)-want)),'orange'],
- ['Snapshot memory',storage,'blue'],
- ['Replay target',pair(after),'blue'],
- ['Replay from new files',visible?pair(afterStep):'—',valid?'green':'red']]),text);
+ steps([['Update held for',ms(Math.max(0,Math.min(stop,at)-want)),'orange'],
+ ['Memory for the copy',storage,'blue'],
+ ['Next step, as it should be',pair(after),'blue'],
+ ['Next step from the new files',visible?pair(afterStep):'—',valid?'green':'red']]),text);
 }
 
 function draw(){

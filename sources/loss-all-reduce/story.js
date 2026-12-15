@@ -30,7 +30,7 @@ function losses(o={}){
  return G(twins(109,loss,"blue")+mid(600,152,"Local loss",22,"blue-ink"),o);
 }
 function deriv(vs,y,o={}){
- return G(twins(y,vs,"green")+mid(600,y+41,"Derivative",22,"green-ink"),o);
+ return G(twins(y,vs,"green")+mid(600,y+41,"Local gradient",22,"green-ink"),o);
 }
 function down(y1,y2,k,o={}) {
  return slopes.map((_,i)=>AR(xpos(i),y1,xpos(i),y2,{col:k,sw:2.5,...o})).join("");
@@ -65,12 +65,12 @@ function twiceFrame(){
  return workersRow()+gradBadge()+G(op(266,loss,"SUM"),{m:0,my:-140})+
    down(204,254,"amber",{s:0,d:.58})+op(268,once,"SUM",{s:1,fx:"pop"})+
    B(320,381,560,73,"Reported mean"+"     "+twice[0]+" ÷ "+workers+" = "+twice[0]/workers,{s:1,d:.54,size:28,k:"red"})+
-   mid(600,522,"Display only  ·  no training feedback",23,"green-ink",{s:2,fx:"rise"});
+   mid(600,522,"Shown in the log, never fed back to training",23,"green-ink",{s:2,fx:"rise"});
 }
 function meanFrame(){
  return workersRow()+gradBadge()+G(op(126,loss,"SUM")+op(268,once,"SUM"),{x:0})+
    op(126,loss,"MEAN",{s:0,fx:"rise"})+down(204,254,"amber",{s:1})+op(268,correct,"MEAN",{s:1,d:.35})+
-   mid(600,445,"Same metric, another collective",29,"ink",{s:1,d:.67,fx:"rise"});
+   mid(600,445,"Same number, but one more collective",29,"ink",{s:1,d:.67,fx:"rise"});
 }
 function scaleFrame(){
  return workersRow()+G(gradBadge(),{x:0})+losses({s:0})+
@@ -108,7 +108,7 @@ function answerFrame(){
 scene({
   id: "start", act: 0, title: "Does reducing the loss twice change the gradient?",
   steps: [
-    "If we run another all-reduce on the loss, will the model update change?"
+    "What happens to the model's update when the training code all-reduces the loss one extra time?"
   ],
   svg() { return startFrame(); }
 });
@@ -116,9 +116,9 @@ scene({
 scene({
   id: "local", act: 0, title: "Shrink the model to one weight",
   steps: [
-    "To check every number by hand, shrink the model to a single weight, w, equal to two. Both workers hold it and see the same number of examples.",
-    "Say worker A's loss works out to w, and worker B's to three times w. Their losses are two and six.",
-    "Their derivatives with respect to w are one and three. Those are gradients, not losses: keep the two pairs apart."
+    "To check every number by hand, shrink the model to a single weight, w, set to two, and give it two workers, A and B. Both hold the same weight and see the same number of examples.",
+    "Say worker A's loss comes out as w, and worker B's as three times w. With w at two, their losses are two and six.",
+    "Their gradients with respect to w are one and three. Keep those apart from the losses, two and six, because from here on the losses and the gradients take different paths."
   ],
   svg() { return localFrame(); }
 });
@@ -126,47 +126,47 @@ scene({
 scene({
   cont: true, id: "baseline", act: 0, title: "The optimizer receives the mean gradient",
   steps: [
-    "Use ordinary data parallel training that averages the parameter gradients. Each worker backpropagates its own loss.",
-    "One plus three, divided by two, gives a gradient of two on both workers. This is our baseline."
+    "In ordinary data parallel training, each worker backpropagates its own loss, and then the workers average their gradients.",
+    "One plus three, divided by two, gives two, so both workers step with a gradient of two. That two is the number to watch from here on."
   ],
   svg() { return baselineFrame(); }
 });
 
 scene({
-  cont: true, id: "log", act: 1, title: "Make a separate copy for logging",
+  cont: true, id: "log", act: 1, title: "The log reads a detached copy",
   steps: [
-    "Keep that backward path intact. For logging, detach and copy each loss into a separate buffer.",
-    "A sum all-reduce adds two and six and returns eight to each worker. Dividing once by two gives the mean loss of four.",
-    "The logger has no path back to the parameter. The gradient is still two."
+    "Training also logs the loss. So, leaving the backward path alone, each worker detaches a copy of its loss into a separate buffer.",
+    "A sum all-reduce adds two and six and hands eight back to each worker. Divide that once by two, and the log shows the mean loss, four.",
+    "Because the logged copy has no path back to the weight, nothing on this branch touches the gradient. It's still two."
   ],
   svg() { return logFrame(); }
 });
 
 scene({
-  cont: true, id: "twice", act: 1, title: "A second sum counts replicas again",
+  cont: true, id: "twice", act: 1, title: "A second sum counts the replicas again",
   steps: [
-    "Go back to the two copies of eight, before division. Suppose a second logger sums them again on the same group.",
-    "Both workers now get sixteen. Dividing only once reports eight, double the correct mean.",
-    "The gradient is still two, as long as the logged value never feeds back into training decisions."
+    "Now go back to the two eights, before anything was divided. Suppose a second piece of logging code sums them again over the same group of workers.",
+    "Each worker now holds sixteen, and dividing once by two reports eight, double the true mean of four.",
+    "The gradient is still two, and it stays two as long as no training decision is made from that logged number."
   ],
   svg() { return twiceFrame(); }
 });
 
 scene({
-  cont: true, id: "mean", act: 1, title: "A repeated mean keeps the same value",
+  cont: true, id: "mean", act: 1, title: "Averaging twice leaves the number alone",
   steps: [
-    "What if both operations compute a mean? The first returns four on each worker.",
-    "Averaging four and four gives four again. This second collective costs communication even though the number stays put."
+    "What if both all-reduces take a mean instead of a sum? Then the first one already hands four to each worker.",
+    "Averaging four and four gives four again, so this time the log is right. But the second collective still sends data between the workers, and the number doesn't change."
   ],
   svg() { return meanFrame(); }
 });
 
 scene({
-  cont: true, id: "scale", act: 2, title: "Follow the scalar that drives backward",
+  cont: true, id: "scale", act: 2, title: "Scaling the loss before backward halves the gradient",
   steps: [
-    "Now change the training path itself. Suppose we divide each original local loss by two before backward, expecting a sum of gradients.",
-    "The local derivatives fall to one half and one and a half. Our data parallel reducer still averages them.",
-    "The optimizer now gets one instead of two. The extra division changed the gradient, though an adaptive optimizer may respond differently."
+    "Now change the training path itself. Suppose someone expects the gradients to be summed, so they divide each worker's loss by two before backward.",
+    "The local gradients fall to one half and one and a half. But data parallel training averages them anyway, as it did before.",
+    "So the optimizer gets one instead of two, and the extra division has halved the gradient. How far the weight moves still depends on the optimizer, because an adaptive one like Adam rescales its step."
   ],
   svg() { return scaleFrame(); }
 });
@@ -174,18 +174,18 @@ scene({
 scene({
   cont: true, id: "cost", act: 2, title: "A small scalar can still make a worker wait",
   steps: [
-    "Return to the logging branch. Suppose one worker reaches the collective early. It cannot use the final result until the other contributes.",
-    "Independent work can overlap that wait. Reading the result on the host immediately can put the wait on the critical path.",
-    "Compare timelines with logging on and off. Check the gradients on an identical batch as a separate test."
+    "Back on the logging branch, the extra collective can cost time too. If worker A reaches it first, A can't use the result until worker B has sent its share.",
+    "Work that doesn't need the result can run during that wait. But if the host reads the result right away, the step can't move on until the collective is done, and the wait lands on the critical path.",
+    "Time and gradients answer different questions, so test them apart. Compare the step's timeline with logging on and off, and check the gradients on one fixed batch as a separate test."
   ],
   svg() { return costFrame(); }
 });
 
 scene({
-  id: "answer", act: 2, title: "Check the path, the group and the divisor",
+  id: "answer", act: 2, title: "Only the loss behind backward moves the gradient",
   steps: [
-    "Reducing a detached logging copy again can distort a metric or delay the step. By itself it leaves the current gradient alone.",
-    "If the result drives backward or controls training, trace every sum and divisor. For a differentiable collective, check its backward rule too."
+    "So reducing a detached logging copy a second time can put a wrong number in the log or slow the step down. On its own, though, it leaves the gradient where it was.",
+    "Once a reduced value feeds backward or steers training, trace every sum and every divisor it goes through. And if the collective itself is differentiable, check what its backward pass does as well."
   ],
   svg() { return answerFrame(); }
 });

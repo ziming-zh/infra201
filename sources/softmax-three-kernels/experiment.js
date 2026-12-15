@@ -1,4 +1,4 @@
-$('intro').textContent='[[Try the four-element row first, then change the partition and the merge. All inputs are finite. The diagram uses two tiles. The CUDA example uses larger tiles and caps the grid for very long rows.|先看四个数，再改分块和合并方式。输入都是有限值。图中用两个小块，CUDA 代码用更大的块，并为超长向量限制网格大小。]]';
+$('intro').textContent='[[Does the merge give a softmax that sums to one? Start from the four-value row in the story, then move the split between the two tiles, change the values in the right half, or shift every input by a thousand. The merge rule is the choice that decides it, so try the wrong ones too. The CUDA code further down uses larger tiles and caps the grid for very long rows.|先看四个数，再改分块和合并方式。输入都是有限值。图中用两个小块，CUDA 代码用更大的块，并为超长向量限制网格大小。]]';
 slider('gap','[[Logit in the right half|右半段的输入值]]',-8,8,2);
 slider('boundary','[[Elements in the first tile|第一块元素数]]',1,3,2);
 check('offset','[[Add 1000 to every logit|每个输入加上 1000]]');
@@ -10,22 +10,22 @@ function run(){
  const y=x.map((v,i)=>{const a=p[+(i>=k)];return how===2?Math.exp(v-a.m)/a.l:Math.exp(v-M)/L});
  const ok=Math.abs(sum(y)-1)<1e-9;
  status('Σ y = '+fmt(sum(y)),ok?'[[Matches the reference|与参考值一致]]':'[[Wrong normalization|归一化错误]]',ok);
- show(cap('[[K1 · Local input and pairs|K1 · 分块读入，输出局部统计量]]')+grid(4,x.map((v,i)=>[v,i<k?'blue':'orange']))+
+ show(cap('[[K1 · Each tile and its pair|K1 · 分块读入，输出局部统计量]]')+grid(4,x.map((v,i)=>[v,i<k?'blue':'orange']))+
  grid(2,p.map((t,i)=>['('+t.m+', '+fmt(t.l)+')<br><small>m, ℓ</small>',i?'orange':'blue']))+
  cap('[[K2 · One block reduces all pairs|K2 · 一个 block 归约全部统计对]]')+
  (how===2?steps([['[[Global merge skipped|跳过全局合并]]','×','red']]):steps([['M',M,'blue'],[ (how===1?p.map(t=>t.l):parts).map(fmt).join(' + '),'L ≈ '+fmt(L),ok?'green':'red']]))+
  '<div class="rule"></div>'+cap('[[K3 · One output per input|K3 · 每个输入写一个概率]]')+
  grid(4,y.map(v=>[v.toFixed(4),ok?'green':'red'])),
- (how===2?'[[Each tile sums to one on its own. Together they sum to two.|各块的概率和都是 1，拼在一起变成 2。]]':how===1?(ok?'[[The maxima happen to match here. Try moving the split or changing a logit.|这次两块的最大值恰好相同。试着移动边界或改变右侧输入。]]':'[[Different maxima give different exponential scales. A direct sum makes the denominator too large.|两个最大值不同，直接相加会使分母偏大。]]'):'[[A common shift cancels because every input and both maxima move together.|所有元素平移时，最大值也跟着平移，因此概率不变。]]')+
- ' [[Merge using|正确的合并式为]] M = max(m₁, m₂), L = ℓ₁ exp(m₁ − M) + ℓ₂ exp(m₂ − M). [[Write|写回时用]] yᵢ = exp(xᵢ − M) / L.');
+ (how===2?'[[Each tile sums to one on its own, so together they sum to two.|各块的概率和都是 1，拼在一起变成 2。]]':how===1?(ok?'[[Here the two maxima happen to be equal, so the direct sum works by luck. Move the split or change a logit to see it fail.|这次两块的最大值恰好相同。试着移动边界或改变右侧输入。]]':'[[The two sums were measured from different maxima, so adding them directly makes the denominator too large.|两个最大值不同，直接相加会使分母偏大。]]'):'[[Shifting every input changes nothing, because both maxima move with it.|所有元素平移时，最大值也跟着平移，因此概率不变。]]')+
+ ' [[The right merge takes|正确的合并式为]] M = max(m₁, m₂), L = ℓ₁ exp(m₁ − M) + ℓ₂ exp(m₂ − M). [[Then each output is|写回时用]] yᵢ = exp(xᵢ − M) / L.');
 }
 const task=document.createElement('details');
 task.style='margin:24px 0 0;border:1px solid var(--line-2);padding:18px;border-radius:14px;background:var(--paper)';
 task.innerHTML='<summary style="font-weight:700;cursor:pointer">[[Coding exercise · reveal the three CUDA launches|手撕题 · 查看 CUDA 实现]]</summary>'+
- '<p style="margin:16px 0">[[Reduce pairs online with a shared-memory tree. When a thread has no input, skip its zero sum before taking exponentials. Use 64-bit indexing and the same stream. K2 uses a strided loop even when the number of partials exceeds the thread count.|块内用在线更新和共享内存树归约。空线程的和为零，合并时先跳过，避免两个负无穷相减。下标用 64 位。K2 用步长循环处理比线程数更多的统计对。三个阶段在同一流中顺序启动。]]</p>'+
+ '<p style="margin:16px 0">[[Each thread builds its pair in one pass, and the block combines its threads’ pairs with a tree in shared memory. A thread with no input holds a zero sum, so the merge skips it before taking any exponential, which would otherwise subtract minus infinity from minus infinity. Indexes are 64-bit, all three kernels go on the same stream, and K2 strides across the pairs, so it still works when there are more pairs than threads.|块内用在线更新和共享内存树归约。空线程的和为零，合并时先跳过，避免两个负无穷相减。下标用 64 位。K2 用步长循环处理比线程数更多的统计对。三个阶段在同一流中顺序启动。]]</p>'+
  '<pre style="overflow:auto;padding:16px;background:var(--fill);border-radius:8px;font:14px/1.65 ui-monospace,monospace"><code id="snippet"></code></pre>'+
  '<a download="softmax.cu" href="[[softmax.cu|../softmax.cu]]">↓ [[Download CUDA code and test cases|下载 CUDA 源码和测试用例]]</a>'+
- '<p class="fine">[[Reference checks ran in CPU mode. GPU compilation and timing require a CUDA system.|参考数值已通过 CPU 模式检查。CUDA 分支还需在 GPU 环境中编译和计时。]]</p>';
+ '<p class="fine">[[The reference values were checked in CPU mode. Compiling and timing on a GPU needs a CUDA system.|参考数值已通过 CPU 模式检查。CUDA 分支还需在 GPU 环境中编译和计时。]]</p>';
 document.querySelector('main').append(task);
 $('snippet').textContent=`local_pairs<<<b, T, 0, stream>>>(x, n, tmp);
 global_pair<<<1, T, 0, stream>>>(tmp, b);

@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>How do three GPU kernels compute one very long 1D softmax? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Reduce local maxima and scaled sums, merge them in one block, then reread the input to write every probability. Test a wrong merge and inspect CUDA code.">
+<meta name="description" content="Each block finds its maximum and a scaled sum, one block rescales those sums to a common maximum before adding them, and a third kernel rereads the input to write every probability.">
 <meta property="og:title" content="How do three GPU kernels compute one very long 1D softmax?">
-<meta property="og:description" content="Reduce local maxima and scaled sums, merge them in one block, then reread the input to write every probability. Test a wrong merge and inspect CUDA code.">
+<meta property="og:description" content="Each block finds its maximum and a scaled sum, one block rescales those sums to a common maximum before adding them, and a third kernel rereads the input to write every probability.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -388,7 +388,75 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -598,14 +666,14 @@ scene({
   steps: ["How do three GPU kernels compute one very long 1D softmax?"],
   svg() {
 return T(78,209,["How do three GPU kernels compute", "one very long 1D softmax?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Kernels  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,387,"Infra 201 · kernels and numerics  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
   id: "row", act: 0, title: "One row means one denominator",
-  steps: ["Consider a single row too long for one block to hold. A sum reduction would finish with one scalar. Softmax has to write one probability for every input.", "Shrink the row to two tiles. The left one holds two zeros and the right one holds two twos. Normalize each separately and the four outputs sum to two."],
+  steps: ["Take a single row, too long for one block to hold. A plain sum over it would end in one number, but softmax has to write a probability for every input, and all of them share one denominator.", "To check it by hand, shrink the row to two tiles, with two zeros in the left one and two twos in the right. If each tile normalizes on its own, every output is a half, and the four of them add up to two instead of one."],
   svg() {
 return reveal(0,inputs()+mid(600,202,'x[0 … N − 1]',25,'ink2'))+
  reveal(0,tile(600,335,712,86,"Sum   →   1      /      Softmax   →   N", 'card',30),.3,1)+
@@ -615,7 +683,7 @@ return reveal(0,inputs()+mid(600,202,'x[0 … N − 1]',25,'ink2'))+
 });
 scene({
   cont: true, id: "local", act: 0, title: "Kernel one keeps a maximum and a scaled sum",
-  steps: ["The first kernel gives each block part of the row. Find its maximum m. Subtract m from each value before exponentiating, then sum those terms to get ell.", "The left block gives zero and two. The right gives two and two. Both sums are two, but they use different reference points.", "Each block writes just this pair. It can compute the pair online, updating the maximum and rescaling the accumulated sum as larger values arrive."],
+  steps: ["So the first kernel gives each block a part of the row. The block finds its maximum, m, subtracts m from each value before taking the exponential, so that nothing overflows, and adds up those terms to get ell.", "The left block gives a maximum of zero and a sum of two, and the right block gives two and two. Both sums are two, but they're measured from different reference points.", "Each block writes only this pair. It can even build the pair in one pass, raising the maximum and rescaling the sum so far whenever a larger value arrives."],
   svg() {
 return inputs()+reveal(0,mid(600,453,'m = max(xᵢ)       ℓ = Σ exp(xᵢ − m)',37,'ink'))+
  many(4,i=>arr(xs(i),150,359+Math.floor(i/2)*480,217,0,.12*i))+
@@ -624,8 +692,8 @@ return inputs()+reveal(0,mid(600,453,'m = max(xᵢ)       ℓ = Σ exp(xᵢ − 
   }
 });
 scene({
-  cont: true, id: "merge", act: 1, title: "Kernel two changes both sums to the same scale",
-  steps: ["One block scans the pairs with a stride across threads. Merge two pairs by taking the larger maximum, here two.", "For each old sum, multiply by the exponential of its own maximum minus the new one. The left sum shrinks to about zero point two seven. The right stays at two.", "Add the rescaled sums. The global denominator is about two point two seven. Adding the original sums directly would give four."],
+  cont: true, id: "merge", act: 1, title: "Kernel two puts both sums on one scale",
+  steps: ["The second kernel runs as a single block, whose threads stride across all the pairs. To merge two pairs, it first takes the larger maximum, here two.", "Then it multiplies each old sum by the exponential of its own maximum minus the new one. The left sum shrinks to about zero point two seven, and the right one stays at two.", "Only now can the sums be added, which gives a global denominator of about two point two seven. Adding the original sums as they were would have given four."],
   svg() {
 return G(both(),{m:0,my:-167})+reveal(0,mid(600,212,'M = max('+stats.map(a=>a[0]).join(', ')+') = '+M,35,'green-ink'),.45)+
  many(2,i=>reveal(1,tile(359+480*i,313,445,79,stats[i][1]+' × exp('+stats[i][0]+' − '+M+') ≈ '+scales[i].toFixed(4),i?'orange':'blue',26),.31*i))+
@@ -634,7 +702,7 @@ return G(both(),{m:0,my:-167})+reveal(0,mid(600,212,'M = max('+stats.map(a=>a[0]
 });
 scene({
   cont: true, id: "write", act: 2, title: "Kernel three writes all N outputs",
-  steps: ["Every block can now read the global pair. Reread each input, subtract the global maximum, exponentiate and divide by the global sum.", "Each zero gets about six percent. Each two gets about forty-four percent. The whole row sums to one, even if we shift every input by a thousand."],
+  steps: ["Now every block can read the global pair. The third kernel rereads each input, subtracts the global maximum, takes the exponential and divides by the global sum.", "Each zero gets about six percent and each two about forty-four, so the whole row sums to one, and it still would if every input were shifted by a thousand."],
   svg() {
 return G(globalPair(),{m:0,my:-385})+reveal(0,mid(600,208,'yᵢ = exp(xᵢ − M) / L',36,'ink'),.4)+
  G(inputs(),{s:0,m:0,my:201,d:.65})+
@@ -643,8 +711,8 @@ return G(globalPair(),{m:0,my:-385})+reveal(0,mid(600,208,'yᵢ = exp(xᵢ − M
   }
 });
 scene({
-  id: "passes", act: 2, title: "Two reduction stages and one parallel write",
-  steps: ["One long softmax needs a shared scale. Kernel one writes local maxima and shifted exponential sums for blocks of the vector.", "Kernel two merges the pairs in one block, or in one more reduction level if that block becomes a bottleneck. Launched in the same stream, each kernel waits for the one before.", "Kernel three rereads the vector and normalizes every element in parallel. And the rule that makes the split correct sits in kernel two: rescale each partial sum to the common maximum before adding."],
+  id: "passes", act: 2, title: "Two kernels reduce, and the third writes in parallel",
+  steps: ["So one long softmax takes three kernels, because every output needs the same scale. In kernel one, each block writes its local maximum and its shifted sum of exponentials.", "Kernel two merges the pairs in one block, or adds another level of reduction if that block becomes a bottleneck. Because all three are launched on the same stream, each one waits for the one before.", "Kernel three rereads the vector and normalizes every element in parallel. But what makes the split correct happens in kernel two, where each partial sum is rescaled to the common maximum before any of them are added."],
   svg() {
 const cx=i=>318+186*i;
 return reveal(0,mid(118,112,'K1',31,'blue-ink')+many(4,i=>tile(cx(i),102,167,77,'(m, ℓ) '+(i+1),'blue',25))+
@@ -702,7 +770,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE KERNEL IN A MODEL STEP", "back": [["output", "launch", "next kernel"]], "nodes": [{"id": "format", "label": ["Number", "format"]}, {"id": "launch", "label": ["Kernel", "launch"]}, {"id": "memory", "label": ["Memory", "traffic"]}, {"id": "tiles", "label": ["Tiles and", "threads"]}, {"id": "combine", "label": ["Combine", "partials"]}, {"id": "output", "label": ["Write", "output"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["When a row is too long for one block, blocks must combine partial results before writing any output.", "Softmax needs one maximum and one sum for the whole row. How do three kernels compute it?"],
+  steps: ["When a row spans several blocks, they combine partial results before writing any output.", "Softmax needs one maximum and one sum for the whole row. How do three kernels get them?"],
   svg() { return jobMap(WHERE_JOB, ["combine", "output"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -710,8 +778,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Before adding partial results, rescale them to the same reference point."],
-  svg() { return jobMap(WHERE_JOB, ["combine", "output"], "take", ["Before adding partial results, rescale them to the", "same reference point."], "TAKEAWAY"); }
+  steps: ["Rescale partial sums to one shared maximum before adding them, since each started from its own."],
+  svg() { return jobMap(WHERE_JOB, ["combine", "output"], "take", ["Rescale partial sums to one shared maximum before", "adding them, since each started from its own."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

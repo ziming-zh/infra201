@@ -2,41 +2,72 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>一台机器总是慢，什么时候该暂停派活？ · Infra 201</title>
+<title>一台机器总是慢，什么时候该暂停派活？ · 实时模拟 · Infra 201</title>
+<meta name="description" content="交换任务，对照同类设备的耗时和计数器，判断何时暂停派活、复测和重新接纳。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.lab{display:grid;grid-template-columns:290px 1fr;border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+form{padding:20px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:15px;align-content:start}
+.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
+.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
+select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
+input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.check{justify-content:flex-start!important;align-items:flex-start;cursor:pointer}.check input{width:17px;height:17px;accent-color:var(--blue);margin:2px 0 0;flex:none}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
+.btns{display:flex;gap:8px}.btns button{flex:1;cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:8px}
+.btns button:hover{border-color:var(--blue)}
+.view{padding:18px 20px 20px;min-width:0;background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+#verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+#vhead{font:750 clamp(20px,2.2vw,27px)/1.2 system-ui,sans-serif;letter-spacing:-.02em}
+#vtext{color:var(--ink-2);font-size:14.5px}
+.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
+canvas{display:block;width:100%}
+.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:14px 0 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:3px;width:16px;border-radius:2px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.m{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
+.m span{display:block;font-size:12px;color:var(--ink-3);font-weight:600}
+.m b{font:700 19px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m small{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#formula{font:600 13px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fill);white-space:pre-line}
+#formula:empty{display:none}
+#log{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px;color:var(--ink-2);max-height:150px;overflow:auto}
+#log li{display:grid;grid-template-columns:22px 52px 1fr;align-items:baseline;gap:4px}
+#log li i{font:700 11px/18px ui-monospace,Menlo,monospace;font-style:normal;width:18px;height:18px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink-3)}
+#log li.you i{background:var(--ink)}#log li.bad i{background:var(--red)}#log li.warn i{background:var(--amber)}#log li.good i{background:var(--green)}
+#log li time{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}#log li.you span{color:var(--ink);font-weight:600}
+#log:empty::before{content:"还没有标记。改一个设置，曲线上就会出现。";color:var(--ink-3);font-size:13px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+@media(max-width:900px){.lab{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.qs{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.btns{grid-column:1/-1}}
+@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:14px 12px}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,66 +112,688 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>一台机器总是慢，什么时候该暂停派活？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">实时模拟　/　集群调度</div>
+<h1>一台机器总是慢，什么时候该暂停派活？</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="lab">
+<form id="form" autocomplete="off">
+ <div id="controls" style="display:contents"></div>
+ <div class="field"><span class="lbl">播放速度</span><div class="seg" id="speeds"></div></div>
+ <div class="btns"><button type="button" id="pause"></button><button type="button" id="restart">↺ 重新开始</button></div>
+</form>
+<div class="view">
+ <div id="verdict" aria-live="polite"><span id="vhead"></span><span id="vtext"></span></div>
+ <div class="cap"><span id="flowcap"></span><span id="clock"></span></div>
+ <canvas id="flow" data-h="165" aria-label="整个任务的实时状态"></canvas>
+ <div class="cap"><span id="zoomcap"></span><span id="zoomnote"></span></div>
+ <canvas id="zoom" aria-label="一个环节的放大图"></canvas>
+ <div class="legend" id="zoomlegend"></div>
+ <div class="metrics" id="metrics"></div>
+ <div id="formula"></div>
+ <div class="cap"><span id="chartcap"></span><span>你的改动和随后发生的变化都标在曲线上</span></div>
+ <canvas id="chart" data-h="170" aria-label="随时间变化的记录"></canvas>
+ <div class="legend" id="chartlegend"></div>
+ <ol id="log"></ol>
+</div>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<h2>从头到尾，它是怎么运转的</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#reference">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/queue-drain/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#reference">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "arrive", "label": "任务到达"}, {"id": "admit", "label": "准入控制"}, {"id": "queue", "label": "排队等待"}, {"id": "place", "label": "调度放置"}, {"id": "run", "label": "GPU 上运行"}, {"id": "health", "label": "健康检查"}], HERE = ["run", "health"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 10 || n === Math.round(n) ? String(Math.round(n)) : n.toFixed(1);
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* ---------- /lab helpers ---------- */
+
+/* ---------- this episode's lab: sources/fleet-health/lab.js ---------- */
+/* Slow nodes: one elastic training job on a pool of 8-GPU nodes, with a health monitor that pauses slow nodes, live.
+   Built by scripts/lab.py into episodes/fleet-health/interactive.html; checked headless by scripts/lab_check.py.
+   Every step, each node trains on its own batch and the step ends when the slowest node is done, as in the episode
+   (a short batch 100 ms, a long one 1.4 times that). The job is elastic, like PyTorch's torchrun with a node range:
+   every change of membership restarts all workers from a checkpoint. */
+const JOB = 8, MINN = 4, BASE = 0.1, LONG = 1.4, PLONG = 0.3, NOISE = 0.01, REFN = 0.02, SPREAD = { mixed: 0.06, even: 0.01 };
+const EVERY = 30, SAVE = 20, RESTART = 60, CKPT = 300, DIAG = 600, RETEST = 90, NAMES = "ABCDEFGHIJ";
+const bar = p => 100 + (p.limit - 100) / 2;   // a paused node comes back at or below halfway to the limit
+const lim = p => p.limit || Infinity;          // 0 means never pause
+const MC = {};
+const batch = (R, z, mix) => BASE * (mix === "mixed" && R() < PLONG ? LONG : 1) * Math.exp(z() * SPREAD[mix]) * Math.exp(z() * NOISE);
+/* the expected step of n nodes, one of them f times slower, and how often a healthy node's own step looks over a limit
+   (Monte Carlo with a fixed seed, so the formula and the answers predict what the run shows) */
+function mc(mix, n, f) {
+  const key = mix + n + "/" + f; if (MC[key]) return MC[key];
+  const R = makeRng(99), z = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R()), ratios = [], N = 3000;
+  let sum = 0;
+  for (let k = 0; k < N; k++) {
+    const t = []; for (let i = 0; i < n; i++) t.push(batch(R, z, mix) * (i === 1 ? f : 1));
+    const s = [...t].sort((a, b) => a - b); sum += s[n - 1]; ratios.push(t[0] / (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2));
+  }
+  return (MC[key] = { step: sum / N, ratios });
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='交换任务后，节点 D 依然偏慢。用相同输入对照同类机器，三台参照机器各自的耗时中位数为 100、98、102 毫秒。试试不同测量结果会怎样影响暂停派活和恢复准入。';
-pick('runs','D · 初测耗时，毫秒',['148 / 150 / 152','148 / 100 / 152','120 / 120 / 120']);
-pick('again','D · 复测耗时，毫秒',['102 / 104 / 103','102 / 112 / 103','110 / 110 / 110']);
-check('counter','复测时新增一次降频事件');
-slider('minutes','完全停用时长',0,120,45,' min',5);
-function run(){
- const peer=[100,98,102].sort((a,b)=>a-b)[1],slow=peer*120/100,good=peer*110/100;
- const samples=[[148,150,152],[148,100,152],[120,120,120]][read('runs')];
- const after=[[102,104,103],[102,112,103],[110,110,110]][read('again')];
- const events=read('counter')?[0,1,0]:[0,0,0],drain=samples.every(x=>x>slow);
- const back=after.every((v,i)=>v<=good&&!events[i]);
- const minutes=drain?read('minutes'):0,lost=minutes*8/60;
- for(const id of ['again','counter','minutes'])$(id).disabled=!drain;
- status((+lost.toFixed(2))+' GPU 小时',!drain?'继续观测':back?'允许重新加入':'继续隔离',!drain?null:back);
- const rows=grid(3,samples.map((v,i)=>[v+' ms<small>Δ +'+[2,1,3][i]+'</small>',v>slow?'orange':'blue']));
- const second=drain?cap('重新准入 · 连续三次 ≤ 110 毫秒且事件增量为零')+
- grid(3,after.map((v,i)=>[v+' ms<small>Δ +'+events[i]+'</small>',v<=good&&!events[i]?'green':'red'])):'';
- show(cap('同类机器中位数 · '+peer+' ms')+cap('暂停派活 · 连续三次 > 120 毫秒')+rows+second+
- steps([['停用容量','8 × '+minutes+' ÷ 60','blue']]),
- (drain?'暂停新任务，等已有任务结束。容量损失只算完全停用的时段。':'尚未满足本例的隔离条件，继续采样并检查计数器变化。')+
- 'Δ 表示降频事件增量。门槛是教学假设，仅凭变慢不能判断根因。');
+const ideal = mix => mc(mix, JOB, 1);
+let REF = null;
+function refRatios() {   // a healthy node's reference run against the median of 8 peers' runs
+  if (REF) return REF;
+  const R = makeRng(98), z = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R()); REF = [];
+  for (let k = 0; k < 3000; k++) { const t = []; for (let i = 0; i < JOB; i++) t.push(Math.exp(z() * REFN)); const s = [...t].sort((a, b) => a - b); REF.push(t[0] / s[JOB / 2]); }
+  return REF;
+}
+/* the chance that one check of a healthy node is over the limit */
+const pOver = (mix, limit, measure = "own") => { const r = measure === "ref" ? refRatios() : ideal(mix).ratios; return r.filter(x => x * 100 > limit).length / r.length; };
+/* training speed as a share of 8 healthy nodes: keeping D at its pace, or pausing it */
+const keepSpeed = p => ideal(p.mix).step / mc(p.mix, JOB, p.slow).step * 100;
+const pauseSpeed = p => { const n = Math.min(JOB, JOB - 1 + p.spares); return n / mc(p.mix, n, 1).step / (JOB / ideal(p.mix).step) * 100; };
+const BE = {};
+const breakEven = p => {   // how slow D must be before pausing it is faster than keeping it
+  const key = p.mix + p.spares; if (BE[key]) return BE[key];
+  const target = pauseSpeed(p); let lo = 1, hi = 3;
+  for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2; if (keepSpeed({ mix: p.mix, slow: +mid.toFixed(4) }) > target) lo = mid; else hi = mid; }
+  return (BE[key] = (lo + hi) / 2);
+};
+
+function makeSim(p0) {
+  const R = makeRng(p0.seed), z = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R());
+  const nodes = [];
+  for (let i = 0; i < JOB + 2; i++) nodes.push({ i, name: NAMES[i], st: i < JOB ? "job" : "spare", until: 0, streak: 0, hist: [], pauses: [], t: 0 });
+  const S = { t: 0, goal: 0, p: p0, nodes, job: nodes.slice(0, JOB), down: false, downEnd: 0, why: "", nextStep: 0, nextCheck: EVERY, nextCkpt: CKPT,
+    steps: [], last: null, restarts: [], pausesAll: [], readmits: [], stepNo: 0 };
+  const factor = n => n.i === 3 ? S.p.slow : 1;   // node D is the one you can make slow
+  const pool = () => nodes.filter(n => n.i < JOB + S.p.spares);
+  function restart(why, save) {   // a planned restart: save a checkpoint if needed, then all workers rendezvous again
+    S.down = true; S.downEnd = S.t + (save ? SAVE : 0) + RESTART; S.why = why; S.restarts.push(S.t);
+  }
+  function rebuild() {   // the job takes every node in service, up to 8, after a restart
+    const ok = pool().filter(n => n.st === "job" || n.st === "spare" || n.st === "ready");
+    ok.sort((a, b) => (a.st === "job" ? 0 : 1) - (b.st === "job" ? 0 : 1) || a.i - b.i);
+    S.job = ok.slice(0, JOB); for (const n of ok) n.st = S.job.includes(n) ? "job" : "spare";
+  }
+  function pause(n) { const was = n.st; n.st = "paused"; n.until = S.t + DIAG; n.streak = 0; n.pauses.push(S.t); S.pausesAll.push([S.t, n.i, factor(n) < 1.05]); return was === "job"; }
+  function step() {   // one synchronous step: everyone trains its own batch, then the all-reduce waits for the slowest
+    const times = S.job.map(n => batch(R, z, S.p.mix) * factor(n));
+    let mx = 0, who = 0; times.forEach((t, k) => { if (t > mx) { mx = t; who = k; } });
+    const dur = mx;   // the all-reduce overlaps with backward, so the step ends when the slowest node is done
+    S.last = { times, ids: S.job.map(n => n.i), dur };
+    S.steps.push([S.t + dur, S.job.length, S.job[who].i]); S.stepNo++;
+    S.nextStep = S.t + dur;
+  }
+  function check() {   // the health monitor: one measurement per node, a streak of runs over the limit pauses it
+    const p = S.p, L0 = lim(p) / 100; let left = false;
+    let ratios = new Map();
+    if (p.measure === "own") {
+      if (S.last && !S.down) { const s = [...S.last.times].sort((a, b) => a - b), m = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; S.last.ids.forEach((id, k) => ratios.set(id, S.last.times[k] / m)); }
+    } else {
+      const inService = pool().filter(n => n.st === "job" || n.st === "spare");
+      const refs = inService.map(n => factor(n) * Math.exp(z() * REFN)), s = [...refs].sort((a, b) => a - b), m = s.length ? s[Math.floor(s.length / 2)] : 1;
+      inService.forEach((n, k) => ratios.set(n.i, refs[k] / m));
+    }
+    for (const [id, r] of ratios) {
+      const n = nodes[id]; n.hist.push(r); if (n.hist.length > 6) n.hist.shift();
+      n.streak = r > L0 ? n.streak + 1 : 0;
+      if (n.streak >= p.runs && p.limit) left = pause(n) || left;
+    }
+    if (left) { rebuild(); restart(L("a slow node left", "慢节点退出"), true); }
+  }
+  function tick() {   // paused nodes: diagnosis, then a retest of 3 reference runs against the readmission bar
+    for (const n of nodes) {
+      if (n.st === "paused" && n.until <= S.t) { n.st = "retest"; n.until = S.t + RETEST; }
+      else if (n.st === "retest" && n.until <= S.t) {
+        let pass = true; for (let k = 0; k < 3; k++) { const r = factor(n) * Math.exp(z() * REFN); n.hist.push(r); if (n.hist.length > 6) n.hist.shift(); if (r * 100 > bar(S.p)) pass = false; }
+        if (pass) { n.st = "ready"; S.readmits.push([S.t, n.i]); } else { n.st = "paused"; n.until = S.t + DIAG; }
+      }
+    }
+  }
+  return {
+    get t() { return S.t; },
+    advance(sec) {
+      S.goal += sec; const target = S.goal; let k = 0;
+      while (S.t < target && k++ < 20000) {
+        const next = Math.min(S.down ? S.downEnd : S.nextStep, S.nextCheck, target);
+        S.t = Math.max(S.t, next);
+        tick();
+        if (S.t >= S.nextCheck) { S.nextCheck += EVERY; check(); }
+        if (S.down && S.t >= S.downEnd) {
+          if (S.job.length >= MINN) { S.down = false; S.nextStep = S.t; S.nextCkpt = S.t + CKPT; }
+          else { rebuild(); S.downEnd = S.t + (S.job.length >= MINN ? RESTART : EVERY); S.why = L("waiting for nodes", "在等节点"); }
+        }
+        if (!S.down && S.t >= S.nextStep) step();
+        if (!S.down && S.t >= S.nextCkpt) {   // at a checkpoint the job takes in the nodes that passed their retest
+          S.nextCkpt = S.t + CKPT;
+          if (S.job.length < JOB && pool().some(n => n.st === "ready" || n.st === "spare")) { rebuild(); restart(L("nodes joined", "节点加入"), false); }
+          else for (const n of pool()) if (n.st === "ready") n.st = "spare";
+        }
+      }
+      while (S.steps.length && S.steps[0][0] < S.t - 120) S.steps.shift();
+      while (S.restarts.length && S.restarts[0] < S.t - 7200) S.restarts.shift();
+      while (S.pausesAll.length && S.pausesAll[0][0] < S.t - 7200) S.pausesAll.shift();
+      while (S.readmits.length && S.readmits[0][0] < S.t - 7200) S.readmits.shift();
+    },
+    set(p, id) {   // monitor settings apply from the next check; a new spare joins at the next checkpoint
+      S.p = p;
+      if (id === "spares") for (const n of nodes) if (n.i >= JOB + p.spares && n.st !== "job") n.st = "spare";   // a spare taken away is just left idle
+      if (id === "spares" && p.spares && S.job.length < JOB) for (const n of pool()) if (n.st === "spare" && !S.job.includes(n)) n.st = "ready";
+    },
+    view() {
+      const p = S.p, id = ideal(p.mix), w10 = S.steps.filter(x => x[0] > S.t - 10);
+      let b = 0; for (const x of w10) b += x[1];
+      const rate = S.t > 10 ? b / 10 : 0, speed = rate / (JOB / id.step) * 100;
+      const w60 = S.steps.filter(x => x[0] > S.t - 60), lastCount = {}; for (const x of w60) lastCount[x[2]] = (lastCount[x[2]] || 0) + 1;
+      let straggler = null, share = 0; for (const k in lastCount) if (lastCount[k] / w60.length > share) { share = lastCount[k] / w60.length; straggler = +k; }
+      const recent = S.pausesAll.filter(x => x[0] > S.t - 1800), falseP = recent.filter(x => x[2]).length;
+      const D = nodes[3], dOut = D.st === "paused" || D.st === "retest";
+      const flips = D.pauses.filter(t => t > S.t - 3600).length;
+      const stepMs = w60.length > 1 ? (w60[w60.length - 1][0] - w60[0][0]) / (w60.length - 1) : NaN;
+      return { S, speed, rate, straggler, share, recent: recent.length, falseP, dOut, flips, inJob: S.job.length, out: nodes.filter(n => n.i < JOB + p.spares && (n.st === "paused" || n.st === "retest")).length,
+        ready: nodes.filter(n => n.st === "ready").length, stepMs, restarts10: S.restarts.filter(t => t > S.t - 600).length };
+    }
+  };
 }
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+
+const LAB = {
+  makeSim,
+  lede: L("When should a slow node stop taking work? One training job runs on 8 nodes of 8 GPUs, and every step waits for the slowest node. A health monitor times every node every 30 seconds and pauses a node once it's over a limit run after run. Pausing restarts the job without that node, and the node comes back only after a retest. You decide what the monitor times, how strict it is, and how slow node D really is. Pick a question below or change anything on the left. Every change you make is marked on the curve at the bottom, so you can see what it did.",
+    "慢节点什么时候该停止接活？一个训练作业跑在 8 台机器上，每台 8 张 GPU，每一步都要等最慢的那台。健康监控每 30 秒给每台机器计一次时，一台机器连续几次超过界限就暂停它。暂停会让作业去掉这台机器重启，它要复测通过才能回来。由你决定监控测什么、标准有多严，以及 D 这台机器到底有多慢。选下面一个问题，或者随意改左边的设置。你每改一次，底下的曲线上都会标出来，方便看出这次改动带来了什么。"),
+  start: L("<b>Start anywhere.</b> Pick a question above, or make node D slower on the left and watch when the monitor pauses it.", "<b>从哪里开始都行。</b>选上面一个问题，或者在左边把 D 调慢，看监控什么时候暂停它。"),
+  flowTitle: L("THE WHOLE JOB · ONE TRAINING JOB ON A NODE POOL", "整个任务 · 一个训练作业和它的机器池"),
+  enter: "run",
+  speed: 30, speeds: [10, 30, 120],
+  settle: 120,   // a new state is marked once it has held for two simulated minutes
+  controls: [
+    { id: "measure", type: "seg", label: L("What the monitor times", "监控测什么"), short: L("what the monitor times", "监控的测量对象"), value: "ref", options: [["own", L("Its own batches", "各自的 batch")], ["ref", L("A reference batch", "同一个参考 batch")]],
+      hint: p => p.measure === "own" ? L("Each node's last step against the median of that step, so a long batch makes a healthy node look slow.", "每台机器上一步的耗时对比这一步的中位数，所以分到长 batch 的健康机器也会显得慢。") : L("Every node runs the same short batch, compared with the median of its peers.", "每台机器跑同一个短 batch，和同伴的中位数比。") },
+    { id: "runs", type: "range", label: L("Slow runs in a row to pause", "连续几次慢才暂停"), short: L("the runs in a row", "连续次数"), value: 3, steps: [1, 2, 3, 5], fmt: v => String(v),
+      hint: () => L("One run every 30 seconds.", "每 30 秒测一次。") },
+    { id: "limit", type: "range", label: L("Pause above", "超过多少就暂停"), short: L("the limit", "暂停界限"), value: 120, steps: [105, 110, 120, 150, 200, 0], fmt: v => v ? L(`${v}% of peers`, `同伴的 ${v}%`) : L("never", "从不暂停"),
+      hint: p => p.limit ? L(`A paused node comes back after 3 reference runs in a row at or below ${bar(p)}%, so a node near the limit doesn't flip in and out.`, `暂停的机器要连续 3 次参考测试都不超过 ${bar(p)}% 才能回来，所以卡在界限附近的机器不会进进出出。`) : L("The monitor only watches.", "监控只看不动手。") },
+    { id: "slow", type: "range", label: L("How slow node D really is", "D 实际慢多少"), short: L("node D's slowdown", "D 的慢速倍数"), value: 1.5, steps: [1, 1.05, 1.1, 1.2, 1.3, 1.5, 2], fmt: v => v === 1 ? L("healthy", "正常") : v + "×",
+      hint: () => L("Say its clocks are throttled. A paused node isn't repaired here, so a slow D stays slow.", "比如它的时钟被降频了。这里暂停的机器不会被修好，慢的 D 一直慢。") },
+    { id: "mix", type: "seg", label: L("Batch lengths", "batch 长短"), short: L("the batch lengths", "batch 长短"), value: "mixed", options: [["mixed", L("Mixed", "有长有短")], ["even", L("Even", "差不多")]],
+      hint: p => p.mix === "mixed" ? L("3 batches in 10 are long and take 1.4 times as long.", "10 个 batch 里有 3 个长的，耗时是短的 1.4 倍。") : L("Every batch takes about 100 ms on a healthy node.", "每个 batch 在健康机器上都要 100 ms 左右。") },
+    { id: "spares", type: "range", label: L("Spare nodes", "备用机器"), short: L("the spares", "备用机器"), value: 0, steps: [0, 1, 2], fmt: v => String(v),
+      hint: () => L("A spare takes a paused node's place at the restart. One added now joins at the next checkpoint.", "重启时，备用机器顶替被暂停的那台。现在加的备用机器在下一个 checkpoint 加入。") }],
+  questions: [
+    { k: L("SLOW ONCE ISN'T SLOW", "慢一次不算慢"), q: L("Should a node that's slow once stop taking work?", "一台机器慢了一次，就该停止接活吗？"),
+      set: { measure: "own", runs: 1, limit: 120, slow: 1, mix: "mixed", spares: 0 }, speed: 30,
+      try: L("Every node here is healthy, but the monitor pauses any node whose own step is over 120% once. Watch healthy nodes get paused and the job restart again and again. Then require 3 slow runs in a row, and then switch the monitor to time a reference batch. Last, make node D 1.5 times slower and see whether the monitor still catches it.",
+        "这里每台机器都是好的，可监控只要看到哪台机器自己的一步超过 120% 一次，就暂停它。看健康的机器一台台被暂停，作业一次次重启。然后改成连续 3 次慢才暂停，再把监控改成测同一个参考 batch。最后把 D 调慢到 1.5 倍，看监控还抓不抓得到它。"),
+      ans: p => { const f1 = pOver("mixed", 120), f3 = f1 ** 3, gap = Math.round(1 / (JOB * 2 * f3));
+        return L(`With mixed batches, a healthy node's own step is over 120% of the step's median ${Math.round(f1 * 100)}% of the time, just because it drew a long batch. So with one run, 8 nodes checked every 30 seconds trip the rule a few times a minute, and every pause costs a restart and takes a node out for at least ten minutes. Three runs in a row cut that to about ${(f3 * 100).toFixed(1)}% per node per check, but that's still a healthy node paused about every ${gap} minutes. A reference batch gives every node the same work, so only the node itself can make it slow, and healthy nodes land within a few percent of their peers. D at 1.5 times is over the limit on every run, so it's paused within a minute and a half and stays out. Pause a node only when the same work stays slow on it, run after run.`,
+          `batch 有长有短时，健康机器自己的一步有 ${Math.round(f1 * 100)}% 的时候会超过这一步中位数的 120%，只因为它分到了长 batch。所以只看一次的话，8 台机器每 30 秒查一遍，每分钟都会触发好几次，而每次暂停都要重启一次，还要少一台机器至少十分钟。要求连续 3 次，每台机器每次检查的误判降到约 ${(f3 * 100).toFixed(1)}%，可算下来还是大约每 ${gap} 分钟错停一台健康机器。参考 batch 给每台机器同样的活，只有机器本身能让它变慢，健康机器和同伴的差距都在几个百分点以内。1.5 倍慢的 D 每次都超线，一分半钟内就被暂停，而且不会回来。同样的活在一台机器上反复都慢，才暂停它。`); },
+      checks: [{ run: 1200, expect: v => v.falseP >= 5 && v.speed < 75, says: "timing their own batches once, the monitor keeps pausing healthy nodes and the job runs below 75%",
+        then: { set: { runs: 3 }, run: 1800, expect: v => v.S.pausesAll.filter(x => x[0] > v.S.t - 1800 && x[2]).length >= 1, says: "three runs in a row still pause a healthy node now and then",
+          then: { set: { measure: "ref" }, run: 2400, expect: v => v.S.pausesAll.filter(x => x[0] > v.S.t - 1200).length === 0 && v.inJob === 8 && v.speed > 90, says: "with a reference batch nobody is paused and all 8 nodes are back above 90%",
+            then: { set: { slow: 1.5 }, run: 900, expect: v => v.dOut && v.inJob === 7 && v.falseP === 0, says: "D at 1.5 times is paused and nobody else" } } } }] },
+    { k: L("WHAT A STRAGGLER COSTS", "掉队的代价"), q: L("What does it cost to keep a node that's 50% slower?", "留着一台慢 50% 的机器，代价有多大？"),
+      set: { measure: "ref", runs: 3, limit: 0, slow: 1.5, mix: "even", spares: 0 }, speed: 30,
+      try: L("Node D is 1.5 times slower and the monitor never pauses anyone. Watch the close-up. Every step, seven nodes finish and wait for D. Then set the limit to 120% and watch the restart and the speed after it.",
+        "D 慢 1.5 倍，而监控从不暂停任何机器。看放大图，每一步都是七台机器做完了等 D。然后把界限设成 120%，看重启和重启之后的速度。"),
+      ans: p => { const q = { mix: "even", slow: 1.5, spares: 0 }, keep = Math.round(keepSpeed(q)), pause = Math.round(pauseSpeed(q)), be = breakEven(q).toFixed(2);
+        return L(`Every step waits for the slowest node, so with D in the job all 8 nodes move at D's pace, and the job runs at ${keep}% of 8 healthy nodes. Paused, D takes its GPUs with it, but the other 7 run at full pace, which is ${pause}%. The restart costs about a minute and a half, once. So pausing pays whenever the node is slower than about ${be} times, and a 120% limit leaves a margin above that for noise.`,
+          `每一步都要等最慢的机器，所以 D 在作业里时，8 台机器都按 D 的速度走，作业只有 8 台健康机器的 ${keep}%。暂停 D，它的 GPU 也一起拿走了，可其余 7 台能全速跑，是 ${pause}%。重启只花一次，一分半钟左右。所以只要这台机器慢过约 ${be} 倍，暂停就划算，120% 的界限在这之上给噪声留了余量。`); },
+      checks: [{ run: 600, expect: v => v.speed > 60 && v.speed < 72 && v.straggler === 3 && v.share > .9, says: "with D at 1.5 times in the job, D finishes last in every step and the job runs at about 67%",
+        then: { set: { limit: 120 }, run: 600, expect: v => v.dOut && v.inJob === 7 && v.speed > 83 && v.speed < 92, says: "with a 120% limit D is paused and 7 nodes run at about 87%" } }] },
+    { k: L("A LITTLE SLOW", "只慢一点"), q: L("Is a node that's 10% slow worth pausing?", "只慢 10% 的机器，值得暂停吗？"),
+      set: { measure: "ref", runs: 3, limit: 0, slow: 1.1, mix: "even", spares: 0 }, speed: 30,
+      try: L("Node D is 10% slow and nobody pauses it. Note the speed, then lower the limit to 105% and watch D get paused and the speed after the restart. Then add a spare node and watch what happens at the next checkpoint.",
+        "D 慢 10%，没人暂停它。先记下速度，再把界限降到 105%，看 D 被暂停，以及重启之后的速度。然后加一台备用机器，看下一个 checkpoint 时发生了什么。"),
+      ans: p => { const q = { mix: "even", slow: 1.1, spares: 0 }, keep = Math.round(keepSpeed(q)), pause = Math.round(pauseSpeed(q)), be = Math.round((breakEven(q) - 1) * 100);
+        return L(`With D in the job, all 8 nodes move at D's pace, so the job runs at ${keep}%. Without a spare, pausing D leaves 7 nodes at full pace, ${pause}%, so pausing a node that's only 10% slow loses speed. Here pausing pays only past about ${be}% slow, which is why a limit should sit above that. A spare changes the sum. It takes D's place, the job runs 8 healthy nodes at 100%, and the slow node costs only the spare's GPUs. So set the limit from what pausing really costs, and that depends on whether a spare can take the node's place.`,
+          `D 在作业里时，8 台机器都按 D 的速度走，作业跑到 ${keep}%。没有备用机器时，暂停 D 后剩 7 台全速跑，只有 ${pause}%，所以暂停一台只慢 10% 的机器反而更慢。这里要慢过约 ${be}%，暂停才划算，所以界限应该定在这之上。有了备用机器，账就变了。它顶替 D，作业用 8 台健康机器跑到 100%，慢机器只占掉一台备用机的 GPU。所以界限要按暂停的真实代价来定，而代价取决于有没有备用机器能顶上。`); },
+      checks: [{ run: 600, expect: v => v.speed > 87.5 && v.speed < 95 && !v.dOut, says: "with D at 1.1 times kept in the job, it runs at about 91%",
+        then: { set: { limit: 105 }, run: 900, expect: v => v.dOut && v.inJob === 7 && v.speed > 82 && v.speed < 90, says: "paused at 105%, D leaves and 7 nodes run at about 87%, slower than before",
+          then: { set: { spares: 1 }, run: 900, expect: v => v.dOut && v.inJob === 8 && v.speed > 95, says: "a spare joins at the next checkpoint and the job runs 8 healthy nodes near 100%" } } }] }],
+
+  probe: (v, p) => ({ speed: Math.round(v.speed), inJob: v.inJob, out: v.out, pauses30: v.recent, falseP: v.falseP, D: v.S.nodes[3].st, last: v.straggler == null ? "-" : NAMES[v.straggler], share: +v.share.toFixed(2), restarts10: v.restarts10 }),
+  flow(v, p) {
+    const S = v.S, dot = n => [n.name, n.i === 3 && p.slow > 1 ? 3 : 0];
+    const ls = S.last && !S.down ? Math.max(...S.last.times) / BASE : 1;
+    return {
+      arrive: { text: L(`longest batch\n${ls.toFixed(1)}× a short`, `最慢的 batch\n短的 ${ls.toFixed(1)} 倍`) },
+      admit: { text: L(`back at\n≤ ${p.limit ? bar(p) + "%" : "—"}`, `回来要\n≤ ${p.limit ? bar(p) + "%" : "—"}`), count: S.readmits.filter(x => x[0] > S.t - 1800).length },
+      queue: { dots: S.nodes.filter(n => n.st === "ready" || (n.st === "spare" && n.i < JOB + p.spares)).map(dot), text: "\n\n" + L("ready or spare", "待加入或备用") },
+      place: { text: S.down ? L(`restarting\n${fmtT(Math.max(0, S.downEnd - S.t))} left`, `重启中\n还剩 ${fmtT(Math.max(0, S.downEnd - S.t))}`) : L(`${S.job.length} nodes\nin the job`, `作业里\n${S.job.length} 台`) },
+      run: { dots: S.job.map(dot), count: S.down ? 0 : S.job.length },
+      health: { dots: S.nodes.filter(n => n.st === "paused" || n.st === "retest").map(dot), text: "\n\n" + L(`${v.out} paused`, `${v.out} 台暂停`) }
+    };
+  },
+  verdict(v, p) {
+    const S = v.S;
+    if (v.falseP >= 2) return { head: L("Healthy nodes keep getting paused", "健康机器一再被暂停"), cls: "bad", hot: "health",
+      text: L(`${v.falseP} pauses in the last 30 minutes hit nodes that aren't slow, so the job keeps restarting with fewer nodes.`, `过去 30 分钟里有 ${v.falseP} 次暂停落在并不慢的机器上，作业一次次少了机器重启。`) };
+    if (S.down && S.job.length < MINN) return { head: L("Waiting for nodes", "在等机器"), cls: "bad", hot: "health", text: L(`Only ${S.job.length} nodes are left and the job needs ${MINN}, so it waits for a retest to pass.`, `只剩 ${S.job.length} 台，作业至少要 ${MINN} 台，只能等复测通过。`) };
+    if (!S.down && v.straggler != null && v.share > .6 && S.job.some(n => n.i === v.straggler) && p.slow > 1.02 && v.straggler === 3)
+      return { head: L("A slow node holds every step", "一台慢机器拖住每一步"), cls: "bad", hot: "run",
+        text: L(`D finishes last in ${Math.round(v.share * 100)}% of steps, so the other nodes wait for it and the job runs at ${Math.round(v.speed)}%.`, `${Math.round(v.share * 100)}% 的步里 D 都是最后一个做完，其余机器都在等它，作业只有 ${Math.round(v.speed)}% 的速度。`) };
+    if (v.dOut && p.slow > 1.02) return { head: L("Running without the slow node", "去掉慢机器在跑"), cls: v.inJob < JOB ? "warn" : "good", hot: "run",
+      text: v.inJob < JOB ? L(`D is paused, so ${v.inJob} nodes train at full pace without waiting for it.`, `D 被暂停了，${v.inJob} 台机器不用等它，按全速训练。`) : L("D is paused and a spare took its place, so the job has all 8 nodes at full pace.", "D 被暂停了，备用机器顶了上来，作业 8 台机器全速跑。") };
+    if (S.down) return { head: L("Restarting the job", "作业重启中"), cls: "warn", hot: "place", text: L("Every change of nodes restarts all workers from a checkpoint, so nothing trains for about a minute.", "每次机器有进有出，所有进程都要从 checkpoint 重启，大约一分钟里什么都不训练。") };
+    if (v.inJob < JOB) return { head: L("Running short of nodes", "机器不够"), cls: "warn", hot: "health", text: L(`${JOB - v.inJob} node${JOB - v.inJob === 1 ? " is" : "s are"} out, so the job trains on ${v.inJob}.`, `有 ${JOB - v.inJob} 台不在，作业只用 ${v.inJob} 台训练。`) };
+    return { head: L("All nodes keep pace", "所有机器都跟得上"), cls: "good", text: L("Nobody is paused, and each step ends when the longest batch is done.", "没有机器被暂停，每一步在最长的 batch 做完时结束。") };
+  },
+  metrics(v, p) {
+    const S = v.S;
+    return [
+      [L("Training speed", "训练速度"), Math.round(v.speed) + "%", L(`of 8 healthy nodes · step ${isFinite(v.stepMs) ? Math.round(v.stepMs * 1000) + " ms" : "—"}`, `相对 8 台健康机器 · 每步 ${isFinite(v.stepMs) ? Math.round(v.stepMs * 1000) + " ms" : "—"}`)],
+      [L("Nodes in the job", "作业里的机器"), S.down ? "0" : v.inJob, L(`${v.out} paused · ${v.restarts10} restarts in 10 min`, `${v.out} 台暂停 · 10 分钟内重启 ${v.restarts10} 次`)],
+      [L("Pauses in 30 min", "30 分钟内暂停"), v.recent, L(`${v.falseP} of them healthy nodes`, `其中 ${v.falseP} 次是健康机器`)],
+      [L("Last to finish", "最后做完的"), v.straggler == null ? "—" : NAMES[v.straggler], v.straggler == null ? "" : L(`in ${Math.round(v.share * 100)}% of the last minute's steps`, `过去一分钟里 ${Math.round(v.share * 100)}% 的步`)]];
+  },
+  formula(p, v) {
+    const keep = keepSpeed(p), pause = pauseSpeed(p), n = Math.min(JOB, JOB - 1 + p.spares), be = breakEven(p), f1 = p.limit ? pOver(p.mix, p.limit, p.measure) : 0, what = p.measure === "own" ? L("own step", "自己的一步") : L("reference run", "参考测试");
+    return L(`keep D at ${p.slow}×: every step waits for it, ${keep.toFixed(1)}% of 8 healthy nodes
+pause D: ${n} healthy nodes${p.spares ? ", a spare in D's place" : ""}, ${pause.toFixed(1)}%
+pausing pays when D is slower than ${be.toFixed(2)}×
+` + (p.limit ? `a healthy node's ${what} is over ${p.limit}% ${(f1 * 100).toFixed(1)}% of the time, ${p.runs} in a row ${(f1 ** p.runs * 100).toFixed(3)}%` : "the monitor never pauses"),
+      `留着 ${p.slow} 倍慢的 D：每一步都等它，是 8 台健康机器的 ${keep.toFixed(1)}%
+暂停 D：${n} 台健康机器${p.spares ? "（备用机器顶替 D）" : ""}，${pause.toFixed(1)}%
+D 慢过 ${be.toFixed(2)} 倍时，暂停才划算
+` + (p.limit ? `健康机器${what}超过 ${p.limit}% 的概率是 ${(f1 * 100).toFixed(1)}%，连续 ${p.runs} 次是 ${(f1 ** p.runs * 100).toFixed(3)}%` : "监控从不暂停"));
+  },
+  chart: {
+    title: L("TRAINING SPEED, % OF 8 HEALTHY NODES", "训练速度，相对 8 台健康机器的百分比"), every: 2, span: 600, min: 100,
+    series: [
+      { key: "speed", label: L("training speed", "训练速度"), color: "blue" },
+      { key: "full", label: L("8 healthy nodes", "8 台健康机器"), color: "ink-3", dash: true },
+      { key: "out", label: L("nodes paused", "暂停的机器"), color: "orange", axis: "right" }],
+    sample: (v, p) => ({ speed: v.speed, full: 100, out: v.out }),
+    ticks: v => v.S.pausesAll.map(x => [x[0], x[2] ? "red" : "amber"]), tickLabel: L("a node paused, red if it was healthy", "一台机器被暂停，红色表示它其实没问题")
+  },
+  zoom: {
+    height: 220,
+    caption: () => L("ZOOM INTO ONE STEP AND THE HEALTH CHECKS · EVERY NODE", "放大一步训练和健康检查 · 每一台机器"),
+    note: (p, v) => p.limit ? L(`pause above ${p.limit}% ${p.runs} time${p.runs > 1 ? "s" : ""} in a row · back at ≤ ${bar(p)}%`, `连续 ${p.runs} 次超过 ${p.limit}% 就暂停 · ≤ ${bar(p)}% 才回来`) : L("the monitor never pauses", "监控从不暂停"),
+    legend: [["blue", L("training its batch", "训练自己的 batch")], ["fill", L("waiting for the slowest", "等最慢的机器")], ["green", L("check under the bar", "检查低于回归线")], ["amber", L("between the bar and the limit", "在回归线和界限之间")], ["red", L("over the limit", "超过界限")]],
+    draw(g, w, h, C, v, p, K) {
+      const S = v.S, small = w < 500, fs = small ? 9.5 : 11, nodes = S.nodes.filter(n => n.i < JOB + p.spares || n.st === "job");
+      const top = 16, rh = (h - top - 4) / nodes.length, lw = small ? 16 : 22, split = Math.round(w * .62), tw = split - lw - 12, cx = split + 8, cw = w - cx;
+      const scale = Math.max(0.22, S.last ? S.last.dur * 1.05 : 0.22), X = t => lw + tw * t / scale;
+      g.font = `600 ${fs}px Inter,system-ui,sans-serif`; g.fillStyle = C.ink3; g.textAlign = "left";
+      g.fillText(K.clip(g, L("ONE STEP", "一步") + (S.last ? ` · ${Math.round(S.last.dur * 1000)} ms` : ""), tw), lw, top - 5);
+      g.fillText(K.clip(g, L("LAST 6 CHECKS", "最近 6 次检查"), cw), cx, top - 5);
+      const L0 = lim(p) / 100, B0 = bar(p) / 100;
+      nodes.forEach((n, k) => {
+        const y = top + k * rh, bh = Math.max(3, rh - 4);
+        g.fillStyle = n.i === 3 && p.slow > 1 ? C.red : C.ink2; g.textAlign = "left"; g.font = `600 ${fs}px Inter,system-ui,sans-serif`; g.fillText(n.name, 2, y + bh / 2 + 4);
+        const j = S.last ? S.last.ids.indexOf(n.i) : -1;
+        if (n.st === "job" && j >= 0 && !S.down) {
+          const t = S.last.times[j], mx = Math.max(...S.last.times);
+          g.fillStyle = C.blue; g.fillRect(X(0), y, X(t) - X(0), bh);
+          g.fillStyle = C.fill; g.fillRect(X(t), y, X(mx) - X(t), bh);
+        } else {
+          const msg = n.st === "paused" ? L(`paused · retest in ${fmtT(Math.max(0, n.until - S.t))}`, `暂停 · ${fmtT(Math.max(0, n.until - S.t))} 后复测`) : n.st === "retest" ? L("retesting", "复测中") : n.st === "ready" ? L("passed, joins at the next checkpoint", "复测通过，下个 checkpoint 加入") : n.st === "spare" ? L("spare, idle", "备用，空闲") : L("restarting", "重启中");
+          g.fillStyle = n.st === "paused" || n.st === "retest" ? C.red : C.ink3; g.font = `500 ${fs}px Inter,system-ui,sans-serif`; g.fillText(K.clip(g, msg, tw), lw + 2, y + bh / 2 + 4);
+        }
+        const cs = Math.min(bh, (cw - 6) / 6 - 2);
+        n.hist.forEach((r, q) => { g.fillStyle = r > L0 ? C.red : r * 100 > bar(p) ? C.amber : C.green; g.fillRect(cx + q * (cs + 2), y + (bh - cs) / 2, cs, cs); });
+      });
+      if (S.down) {
+        const t = S.job.length < MINN ? L(`Waiting for nodes · ${S.job.length} of ${MINN} needed`, `在等机器 · 至少要 ${MINN} 台，现在 ${S.job.length} 台`) : L(`Restarting with ${S.job.length} nodes · ${fmtT(Math.max(0, S.downEnd - S.t))} left`, `用 ${S.job.length} 台重启 · 还剩 ${fmtT(Math.max(0, S.downEnd - S.t))}`);
+        g.fillStyle = C.paper; g.globalAlpha = .9; g.fillRect(0, h / 2 - 18, split, 36); g.globalAlpha = 1;
+        g.fillStyle = C.ink; g.font = `700 ${small ? 12 : 14}px Inter,system-ui,sans-serif`; g.textAlign = "center"; g.fillText(K.clip(g, t, split - 10), split / 2, h / 2 + 5);
+      }
+    }
+  },
+  how: [
+    [L("Every node gets a batch", "每台机器拿到一个 batch"), L("Each step, every node in the job trains on its own batch. A short batch takes 100 ms on a healthy node, and with mixed lengths 3 in 10 are long and take 1.4 times as long. A slow node takes longer on any batch.", "每一步，作业里的每台机器各训练一个 batch。短 batch 在健康机器上要 100 ms；batch 有长有短时，10 个里有 3 个是长的，耗时是短的 1.4 倍。慢机器跑什么 batch 都更慢。")],
+    [L("The step waits for the slowest", "这一步等最慢的"), L("The gradients are summed in an all-reduce that starts only when every node is done, so the step ends with the slowest node, and the others sit waiting. That wait is the light part of each row in the close-up.", "梯度要在 all-reduce 里加起来，而它要等每台机器都做完才开始，所以一步结束在最慢的机器做完时，其余机器只能等。放大图里每一行浅色的部分就是这段等待。")],
+    [L("The monitor times every node", "监控给每台机器计时"), L("Every 30 seconds the monitor compares each node with the median of its peers, either on the node's own last step or on the same reference batch. A node over the limit that many runs in a row is paused.", "监控每 30 秒把每台机器和同伴的中位数比一次，比的要么是它自己上一步的耗时，要么是同一个参考 batch。连续那么多次超过界限的机器会被暂停。")],
+    [L("Pausing restarts the job", "暂停会让作业重启"), L("The job saves a checkpoint and every worker restarts without the paused node, which takes about 80 seconds. If there's a spare, it takes the node's place. With fewer than 4 nodes the job waits.", "作业先存 checkpoint，所有进程去掉被暂停的机器重启，大约要 80 秒。有备用机器的话，就由它顶上。不到 4 台机器时作业只能等。")],
+    [L("A retest decides the way back", "复测决定能不能回来"), L("A paused node is examined for 10 minutes, then runs the reference batch 3 times. If every run is at or below the readmission bar, halfway between the peers and the limit, it joins the job at the next checkpoint. Otherwise it stays out.", "被暂停的机器先检查 10 分钟，再跑 3 次参考 batch。如果每次都不超过回归线，也就是同伴和界限的中间，它就在下一个 checkpoint 加回作业，否则继续留在外面。")],
+    [L("Reading the curve", "怎么读曲线"), L("The blue line is the training speed as a share of 8 healthy nodes, measured over the last 10 seconds, so a restart shows as a gap down to zero. The orange line, on the right axis, is how many nodes are paused, and each pause gets a mark under the curve, red when the node was healthy. Each change you make is marked with a solid line, and the moments the system changes state with dashed ones.",
+      "蓝线是训练速度，按 8 台健康机器的百分比算，取最近 10 秒，所以一次重启会让它掉到零。橙线在右轴，是被暂停的机器数，每次暂停都在曲线下方标一下，红色表示被停的其实是健康机器。你的每次改动用实线标出，系统状态发生变化的时刻用虚线标出。")]],
+  fine: L("This is an approximate model that runs live in your browser. The timings are the episode's: a short batch takes 100 ms on a healthy node and a long one 1.4 times that, with a few percent of random variation, and the all-reduce adds 20 ms. A slow node is slower by the same factor on every batch, as when its clocks are throttled. The job is elastic, like PyTorch's torchrun with a range of nodes, where every change of membership restarts all workers from a checkpoint, here 20 seconds to save and 60 to restart. Checkpoints come every 5 minutes, and a node that passed its retest joins at the next one. The reference batch varies by 2% from run to run, as D's retest runs do in the episode. A paused node is examined for 10 minutes and isn't repaired, so a slow node stays slow. The limits are this example's choices, and a real fleet sets them from its own measurements. Real monitors also read throttling counters, temperatures and error logs, and real fleets usually drain a node so that running jobs can finish rather than restart.",
+    "这是一个近似模型，在浏览器里实时运行。耗时沿用讲解里的数：短 batch 在健康机器上 100 ms，长 batch 是它的 1.4 倍，另有几个百分点的随机波动，all-reduce 再加 20 ms。慢机器跑每个 batch 都按同一个倍数变慢，比如时钟被降频的情形。作业是弹性的，类似 PyTorch 的 torchrun 指定节点数范围，成员一变，所有进程都从 checkpoint 重启，这里存盘 20 秒、重启 60 秒。每 5 分钟存一次 checkpoint，复测通过的机器在下一次 checkpoint 时加入。参考 batch 每次运行有 2% 的波动，和讲解里 D 复测的几次结果差不多。被暂停的机器检查 10 分钟，但不会被修好，所以慢机器一直慢。界限是这个例子的选择，真实集群要按自己的测量来定。真实的监控还会看降频计数、温度和错误日志，真实集群通常是摘下机器、让在跑的作业做完，而不是让它重启。")
+};
+
+/* ---------- /lab ---------- */
+/* ---------- lab runtime: templates/lab-kit.js ----------
+   Everything with the DOM lives here: the controls, the questions, the whole-job flow on the chapter's map,
+   the close-up, the record over time with your changes marked on it, and the loop. The episode's lab.js
+   supplies LAB (see sources/BRIEF-labs.md); it never touches the page itself. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const CTL = LAB.controls, SPEEDS = LAB.speeds || [1, 4, 16];
+  let P = {}, SIM = null, VIEW = null, paused = false, C = {}, hot = null;
+  let H = [], hStep = LAB.chart.every || 0.5, hLast = -Infinity, M = [], lastHead = null, pend = null, pendAt = 0;
+  const dots = new Map();
+
+  /* ---------- controls ---------- */
+  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
+  function idx(c, v) {
+    const a = values(c); let k = a.findIndex(x => x === v);
+    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
+    return Math.max(0, k);
+  }
+  function html(c) {
+    const hint = `<div class="hint" id="h-${c.id}"></div>`;
+    if (c.type === "select") return `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
+    if (c.type === "seg") return `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
+    if (c.type === "range") return `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
+    if (c.type === "check") return `<div class="field"><label class="check"><input type="checkbox" id="c-${c.id}">${c.label}</label>${hint}</div>`;
+    throw new Error("control type " + c.type);
+  }
+  function write(c, v) {
+    const i = idx(c, v);
+    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
+    else if (c.type === "check") $("c-" + c.id).checked = !!v;
+    else $("c-" + c.id).value = i;
+  }
+  function read(c) {
+    if (c.type === "check") return $("c-" + c.id).checked;
+    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
+    return values(c)[i];
+  }
+  function shown(c, v) {
+    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
+    if (c.type === "check") return v ? L("on", "开") : L("off", "关");
+    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
+  }
+  function labels() {
+    for (const c of CTL) {
+      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
+      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
+    }
+  }
+
+  /* ---------- runs, questions, changes ---------- */
+  function restart() {
+    P.seed = (Math.random() * 2 ** 31) | 0;
+    SIM = LAB.makeSim(Object.assign({}, P)); VIEW = SIM.view();
+    H = []; hStep = LAB.chart.every || 0.5; hLast = -Infinity; M = []; lastHead = null; pend = null; dots.clear();
+    labels(); log(); ui();
+  }
+  function change(c) {
+    const v = read(c); if (v === P[c.id]) return;
+    P[c.id] = v; SIM.set(Object.assign({}, P), c.id); VIEW = SIM.view();
+    const what = c.short || c.label;   // Chinese puts a space between a Chinese character and a Latin word
+    mark("you", L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v), SIM.t);
+    labels(); ui();
+  }
+  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
+  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
+  function choose(i) {
+    const q = LAB.questions[i];
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
+    setAll(q.set); setSpeed(q.speed || LAB.speed || SPEEDS[1]);
+    $("scenario").innerHTML = `<b>${q.q}</b> ${q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
+    $("scenario").querySelector("details").ontoggle = e => { e.target.querySelector("p").textContent = q.ans(P, SIM.view()); };
+    restart();
+  }
+  function mark(kind, text, t) { M.push({ kind, text, t, n: M.length + 1 }); log(); }
+  function log() {
+    $("log").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.t)}</time><span>${m.text}</span></li>`).join("");
+    $("log").scrollTop = 1e9;
+  }
+
+  /* ---------- reading the state ---------- */
+  function ui() {
+    const v = VIEW, d = LAB.verdict(v, P);
+    hot = d.cls === "warn" || d.cls === "bad" ? d.hot || null : null;   // a stage turns red only while something is wrong
+    $("vhead").textContent = d.head; $("vhead").className = d.cls || ""; $("vtext").textContent = d.text || "";
+    /* the moments the state changes go on the curve, once a new state has held for `settle` simulated seconds */
+    if (lastHead === null) lastHead = d.head;
+    else if (d.head === lastHead) pend = null;
+    else if (!pend || pend.head !== d.head) pend = { head: d.head, cls: d.cls, at: SIM.t };
+    else if (SIM.t - pend.at >= (typeof LAB.settle === "function" ? LAB.settle(P) : LAB.settle || 3)) { mark(pend.cls || "", pend.head, pend.at); lastHead = pend.head; pend = null; }
+    $("clock").textContent = L("simulated time ", "模拟时间 ") + fmtClock(SIM.t) + (paused ? L(" · paused", " · 已暂停") : "");
+    $("metrics").innerHTML = LAB.metrics(v, P).map(([a, b, c]) => `<div class="m"><span>${a}</span><b>${b}</b><small>${c || ""}</small></div>`).join("");
+    $("formula").textContent = LAB.formula ? LAB.formula(P, v) : "";
+    $("zoomcap").textContent = LAB.zoom.caption(P, v); $("zoomnote").textContent = LAB.zoom.note ? LAB.zoom.note(P, v) : "";
+  }
+
+  /* ---------- drawing ---------- */
+  function colors() {
+    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim();
+    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
+    C.req = [C.blue, C.orange, C.green, C.red, C.amber];
+  }
+  function fit(cv, h) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // cv.height holds device pixels
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
+  }
+  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
+  function lines(g, s, w) {   // at most two lines; Chinese breaks between characters
+    if (g.measureText(s).width <= w) return [s];
+    const sp = s.includes(" ") ? " " : "", ws = sp ? s.split(" ") : [...s]; let a = ws[0], i = 1;
+    while (i < ws.length && g.measureText(a + sp + ws[i]).width <= w) a += sp + ws[i++];
+    return [clip(g, a, w), clip(g, ws.slice(i).join(sp), w)].filter(Boolean);
+  }
+  const col = n => C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;   // a palette name such as "ink-3"
+  const K = { round, clip, lines, col };
+
+  function drawFlow() {
+    const [g, w, h] = fit($("flow")), F = LAB.flow(VIEW, P), n = MAP.length, small = w < 600;
+    const gap = small ? 6 : 12, bw = (w - gap * (n - 1)) / n, top = 6, bh = h - 12, r = small ? 3 : 4;
+    const seen = new Set(), enter = MAP.findIndex(m => m.id === (LAB.enter || MAP[0].id));
+    const box = i => ({ x: i * (bw + gap), y: top, w: bw, h: bh });
+    MAP.forEach((node, i) => {
+      const b = box(i), s = F[node.id] || {}, isHot = hot === node.id, here = HERE.includes(node.id);
+      g.fillStyle = isHot ? C.redSoft : here ? C.blueSoft : C.paper; g.strokeStyle = isHot ? C.red : here ? C.blue : C.line2; g.lineWidth = isHot || here ? 2 : 1;
+      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
+      g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 12}px Inter,system-ui,sans-serif`; g.textAlign = "center";
+      lines(g, node.label, b.w - 10).forEach((t, k) => g.fillText(t, b.x + b.w / 2, b.y + 16 + k * 14));
+      if (i < n - 1) { g.fillStyle = C.line2; const ax = b.x + b.w + 1, ay = b.y + b.h / 2; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax + gap - 2, ay); g.lineTo(ax, ay + 4); g.fill(); }
+      if (s.text != null) {
+        g.fillStyle = C.ink3; g.font = `600 ${small ? 10 : 12}px ui-monospace,Menlo,monospace`;
+        String(s.text).split("\n").forEach((t, k, a) => g.fillText(clip(g, t, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 8 + (k - (a.length - 1) / 2) * 14));
+      }
+      if (s.gauge != null) {
+        const gx = b.x + 8, gw = b.w - 16, gy = b.y + b.h - 22, f = clamp(s.gauge, 0, 1);
+        g.fillStyle = C.fill; round(g, gx, gy, gw, 11, 5); g.fill();
+        g.fillStyle = f > .95 ? C.red : here ? C.blue : C.ink3; round(g, gx, gy, Math.max(0, gw * f), 11, 5); g.fill();
+        g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 13}px ui-monospace,Menlo,monospace`;
+        const gl = s.gaugeLabel != null ? String(s.gaugeLabel) : Math.round(f * 100) + "%";
+        if (s.count != null) {   // both: the gauge's label on the left above it, the count on the right
+          const c = fmtN(s.count); g.textAlign = "right"; g.fillText(c, b.x + b.w - 7, gy - 6);
+          g.textAlign = "left"; g.fillText(clip(g, gl, b.w - 20 - g.measureText(c).width), b.x + 7, gy - 6);
+        } else g.fillText(clip(g, gl, b.w - 8), b.x + b.w / 2, gy - 7);
+      } else if (s.count != null) { g.fillStyle = C.ink; g.font = `700 ${small ? 13 : 16}px ui-monospace,Menlo,monospace`; g.textAlign = "right"; g.fillText(clip(g, fmtN(s.count), b.w - 10), b.x + b.w - 7, b.y + b.h - 8); }
+      if (s.dots) {
+        const cap = small ? 18 : 40, cols = Math.max(1, Math.floor((b.w - 14) / (r * 2 + 4)));
+        s.dots.slice(0, cap).forEach(([id, c, from], k) => {   // from: the stage a new dot starts at, if not LAB.enter
+          const tx = b.x + 7 + r + (k % cols) * (r * 2 + 4), ty = b.y + 40 + r + Math.floor(k / cols) * (r * 2 + 4);
+          let p = dots.get(id); if (!p) { const fi = from ? MAP.findIndex(m => m.id === from) : -1, e = box(fi >= 0 ? fi : enter < 0 ? 0 : enter); p = { x: e.x + e.w / 2, y: e.y + e.h / 2 }; dots.set(id, p); }
+          p.x += (tx - p.x) * .18; p.y += (ty - p.y) * .18; seen.add(id);
+          g.fillStyle = C.req[((c % 5) + 5) % 5]; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+        });
+      }
+    });
+    for (const k of dots.keys()) if (!seen.has(k)) dots.delete(k);
+  }
+  function drawZoom() { const [g, w, h] = fit($("zoom"), LAB.zoom.height || 190); LAB.zoom.draw(g, w, h, C, VIEW, P, K); }
+
+  function nice(x) { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; }   // a round step, so every tick is a round number
+  function sample() {
+    if (SIM.t - hLast < hStep) return;
+    H.push({ t: SIM.t, v: LAB.chart.sample(VIEW, P) }); hLast = SIM.t;
+    if (H.length > 600) {   // keep the whole run: halve the resolution instead of dropping the start
+      const out = []; for (let i = 0; i + 1 < H.length; i += 2) { const a = H[i], b = H[i + 1], v = {}; for (const k in b.v) v[k] = (a.v[k] + b.v[k]) / 2; out.push({ t: b.t, v }); }
+      H = out; hStep *= 2;
+    }
+  }
+  function drawChart() {
+    const [g, w, h] = fit($("chart")), CH = LAB.chart, S = CH.series, small = w < 600;
+    const right = S.some(s => s.axis === "right"), L0 = small ? 36 : 46, R0 = right ? (small ? 34 : 44) : 10, T0 = 22, B0 = 18;
+    const W = w - L0 - R0, Hh = h - T0 - B0, tmax = Math.max(CH.span || 60, SIM.t), x = t => L0 + W * t / tmax;
+    const top = axis => {   // four steps from 0; a series of whole numbers (a count) gets whole-number ticks
+      let m = 0, whole = true;
+      for (const p of H) for (const s of S) if ((s.axis === "right") === (axis === "right")) { const y = p.v[s.key]; if (isFinite(y)) { if (y > m) m = y; if (y !== Math.round(y)) whole = false; } }
+      const st = nice(Math.max(m * 1.1, axis === "right" ? (CH.rightMin || 1) : (CH.min || 1)) / 4);
+      return 4 * (whole ? Math.max(1, Math.ceil(st)) : st);
+    };
+    /* chart.base (a number or p => number) starts the left axis above 0, for a quantity that only moves near its top */
+    const b0 = typeof CH.base === "function" ? CH.base(P) : CH.base || 0;
+    const yl = b0 ? (() => { let m = b0; for (const p of H) for (const s of S) if (s.axis !== "right") { const v = p.v[s.key]; if (isFinite(v) && v > m) m = v; } return b0 + 4 * nice(Math.max((m - b0) * 1.1, CH.min || 1) / 4); })() : top("left");
+    const yr = right ? top("right") : 1, y = (val, ax) => ax === "right" ? T0 + Hh * (1 - val / yr) : T0 + Hh * (1 - (val - b0) / (yl - b0));
+    g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) {
+      const yy = T0 + Hh * k / 4; g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(L0 + W, yy); g.stroke();
+      g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(fmtN(b0 + (yl - b0) * (1 - k / 4)), L0 - 5, yy + 4);
+      if (right) { g.textAlign = "left"; g.fillText(fmtN(yr * (1 - k / 4)), L0 + W + 5, yy + 4); }
+    }
+    g.textAlign = "center"; g.fillStyle = C.ink3;
+    [0, .5, 1].forEach(f => g.fillText(fmtClock(tmax * f), clamp(x(tmax * f), L0 + 14, L0 + W - 14), h - 4));
+    for (const s of S) {
+      g.strokeStyle = col(s.color); g.lineWidth = s.dash ? 1.5 : 2.2; g.setLineDash(s.dash ? [5, 4] : []);
+      g.beginPath(); let on = false;
+      for (const p of H) { const val = p.v[s.key]; if (!isFinite(val)) { on = false; continue; } const X = x(p.t), Y = y(val, s.axis); on ? g.lineTo(X, Y) : g.moveTo(X, Y); on = true; }
+      g.stroke();
+    }
+    g.setLineDash([]);
+    if (CH.ticks) for (const [t, c] of CH.ticks(VIEW, P)) {   // one-off events (a failure, a retry): a small mark on the time axis, not a state
+      const X = x(t); if (X < L0 || X > L0 + W) continue;
+      g.fillStyle = col(c || "red"); g.beginPath(); g.moveTo(X, T0 + Hh - 7); g.lineTo(X - 4, T0 + Hh); g.lineTo(X + 4, T0 + Hh); g.fill();
+    }
+    let last = -Infinity;   // numbered circles never overlap: one that would is nudged right, with a short leader to its line
+    for (const m of M) {
+      const X = x(m.t), cx = Math.min(L0 + W, Math.max(X, last + 18)), col = m.kind === "you" ? C.ink : m.kind === "bad" ? C.red : m.kind === "warn" ? C.amber : m.kind === "good" ? C.green : C.ink3;
+      last = cx;
+      g.strokeStyle = col; g.lineWidth = m.kind === "you" ? 1.6 : 1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
+      g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
+      if (cx !== X) { g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(cx, T0 - 3); g.stroke(); }
+      g.fillStyle = col; g.beginPath(); g.arc(cx, T0 - 10, 8, 0, 7); g.fill();
+      g.fillStyle = C.paper; g.font = "700 10px ui-monospace,Menlo,monospace"; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 6.5);
+    }
+  }
+
+  /* ---------- the loop ---------- */
+  let prev = performance.now(), lastUI = 0, themeAt = 0;
+  function frame(now) {
+    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    if (now - themeAt > 800) { colors(); themeAt = now; }
+    if (!paused) { SIM.advance(dt * P.speed); VIEW = SIM.view(); sample(); }
+    drawFlow(); drawZoom(); drawChart();
+    if (now - lastUI > 250) { ui(); lastUI = now; }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- page ---------- */
+  $("lede").innerHTML = LAB.lede;
+  $("how").innerHTML = LAB.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  $("fine").textContent = LAB.fine;
+  $("flowcap").textContent = LAB.flowTitle;
+  $("chartcap").textContent = LAB.chart.title;
+  $("zoom").dataset.h = LAB.zoom.height || 190;
+  const sw = (c, kind) => `<i class="${kind || ""}" style="${kind === "hatch" ? `background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px);border:1px solid var(--line-2)` : /dash/.test(kind || "") ? `color:var(--${c})` : `background:var(--${c})`}"></i>`;
+  $("zoomlegend").innerHTML = LAB.zoom.legend.map(([c, t, kind]) => `<span>${sw(c, kind)}${t}</span>`).join("");
+  $("chartlegend").innerHTML = LAB.chart.series.map(s => `<span>${sw(s.color, s.dash ? "line dash" : "line")}${s.label}${s.axis === "right" ? L(" (right axis)", "（右轴）") : ""}</span>`).join("")
+    + (LAB.chart.ticks ? `<span><i style="background:var(--${LAB.chart.tickColor || "red"});width:8px;height:8px;clip-path:polygon(50% 0,0 100%,100% 100%)"></i>${LAB.chart.tickLabel || L("an event", "事件")}</span>` : "")
+    + `<span><i style="background:var(--ink);width:3px"></i>${L("your change", "你的改动")}</span><span><i style="background:var(--red);width:3px"></i>${L("the state changed", "状态变化")}</span>`;
+  $("controls").innerHTML = CTL.map(html).join("");
+  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
+  $("qs").innerHTML = LAB.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
+  $("form").addEventListener("change", e => {
+    if (e.target.name === "speed") { P.speed = SPEEDS[+e.target.value]; return; }
+    const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c);
+  });
+  const pauseText = () => { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); };
+  $("pause").onclick = () => { paused = !paused; pauseText(); ui(); }; pauseText();
+  $("restart").onclick = restart;
+  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && LAB.questions[+rq]) choose(+rq);
+  else { setAll(null); setSpeed(LAB.speed || SPEEDS[1]); $("scenario").innerHTML = LAB.start; restart(); }
+  requestAnimationFrame(frame);
+})();
+/* ---------- /lab runtime ---------- */
+
 </script></body></html>

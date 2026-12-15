@@ -13,8 +13,8 @@ TITLE="The code runs on a new GPU. Is the job ready?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Follow a layer through host preprocessing, weight loading and a GPU fallback, then test correctness and capacity separately."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Follow a layer through host preprocessing, weight loading and a GPU fallback, then test correctness and capacity separately."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Follow one layer through the host, the weight file and a GPU fallback, and see why a job that runs and gets the right answer can still miss its time budget."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="Follow one layer through the host, the weight file and a GPU fallback, and see why a job that runs and gets the right answer can still miss its time budget."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 14, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

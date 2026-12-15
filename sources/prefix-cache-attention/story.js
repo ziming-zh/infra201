@@ -72,8 +72,8 @@ scene({
 scene({
   id: "prompts", act: 0, title: "Two questions start with the same instructions",
   steps: [
-    "Long shared instructions open many prompts. Cut one down to 8 tokens, one letter per token ID, and every attention pair can be counted. Its keys and values are already in the cache.",
-    "A second question comes in. It starts with the same instructions, but the last 2 tokens have changed."
+    "Take one prompt that opens with such instructions, and shrink it to 8 tokens, one letter per token ID, so that every attention pair can be counted. Its keys and values are already in the cache.",
+    "Then a second question comes in. It starts with the same instructions, but its last 2 tokens are different."
   ],
   svg() {
     return mid(586,89,"Earlier prompt",up(0))+old(0)+
@@ -84,11 +84,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "blocks", act: 0, title: "A reusable block also depends on everything before it",
+  cont: true, id: "blocks", act: 0, title: "Reuse depends on everything before the block",
   steps: [
-    "Can we reuse the saved keys and values? Suppose our cache keeps complete blocks of 2 tokens. We use the same model, adapter and positions for both prompts.",
-    "For each block, check its token IDs and the prefix that led to it. An earlier change can affect later keys and values, even if those later IDs match.",
-    "The first 3 blocks match. With causal attention, changing the ending cannot affect the first 6 tokens, so we can reuse their keys and values."
+    "Can those saved keys and values be reused? Suppose the cache keeps complete blocks of 2 tokens, and both prompts use the same model, adapter and positions.",
+    "A block's keys and values depend on every token before it, so a change early on alters later blocks even when their own IDs match. That's why each block is checked together with the prefix that led to it.",
+    "Here the first 3 blocks match. With causal attention, a change at the end can't reach back to the first 6 tokens, so their keys and values can be reused."
   ],
   svg() {
     let s=old()+G(fresh(),{x:2})+G(checked(),{s:2})+
@@ -110,9 +110,9 @@ scene({
 scene({
   cont: true, id: "miss", act: 1, title: "With a miss, every prompt position makes a query",
   steps: [
-    "Take that same new prompt and first imagine a cache miss. Look at a single attention head. Each query compares against keys, then uses the scores to weight the corresponding values.",
-    "In full causal attention, a query sees its own position and every earlier one. Row 1 has a single pair. Row 2 has 2.",
-    "Count the visible query and key pairs up through row 8. That makes 36 pairs in this head."
+    "To see what the hit saves, first imagine the same new prompt missing the cache, and look at a single attention head. Each query is compared against the keys, and the scores then weight the matching values.",
+    "With full causal attention, a query sees its own position and every earlier one. So row 1 has a single pair, and row 2 has 2.",
+    "Keep counting down to row 8, and this head has 36 query and key pairs to score."
   ],
   svg() {
     let s=G(checked(),{m:0,mx:kx(1)-column(1)+(48-96)*(n-1)/2,my:capY-lower,ms:.5,md:.09,x:1})+
@@ -133,11 +133,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "hit", act: 1, title: "The hit removes query rows and keeps the prefix columns",
+  cont: true, id: "hit", act: 1, title: "The hit drops rows but keeps the prefix keys",
   steps: [
-    "Now turn the cache hit back on. The first 6 query rows disappear from this prefill. That saves 21 pairs.",
-    "The query at position 7 still needs all 6 cached keys and its own key. That's 7 pairs.",
-    "The last query sees all 8 positions. The 2 remaining rows contain 15 visible pairs."
+    "Now turn the cache hit back on. The first 6 query rows drop out of this prefill, which saves 21 pairs.",
+    "But the query at position 7 still needs all 6 cached keys plus its own, so it has 7 pairs.",
+    "The last query sees all 8 positions, so the 2 remaining rows hold 15 pairs in all."
   ],
   svg() {
     let s=axis()+headers(hit)+
@@ -154,8 +154,8 @@ scene({
 scene({
   cont: true, id: "cross", act: 1, title: "Most remaining pairs reach back into the prefix",
   steps: [
-    "Of those 15 pairs, how many use cached keys? Each of the 2 new queries reaches back to all 6 prefix positions. That gives 12 pairs.",
-    "Only 3 pairs stay within the new suffix. Each query uses both groups in the same softmax, then combines the values with those weights."
+    "How many of those 15 pairs use cached keys? Each of the 2 new queries reaches back to all 6 prefix positions, which makes 12 pairs.",
+    "Only 3 pairs stay inside the new tokens. Each query puts both groups into one softmax, then mixes the values with the weights it gets."
   ],
   svg() {
     let s=keys(hit)+skipped()+suffix();
@@ -174,8 +174,8 @@ scene({
 scene({
   cont: true, id: "decode", act: 2, title: "The next decode query sees the whole prompt",
   steps: [
-    "After those 2 rows, the model picks the first answer token. Feed it back at position 9 to predict the next one.",
-    "This new query can see all 8 prompt positions and itself. It has 9 visible pairs whether the prefix hit or missed."
+    "After those 2 rows, the model picks the first answer token, and feeds it back in at position 9 to predict the next one.",
+    "This new query sees all 8 prompt positions and itself, so it has 9 pairs, whether the prefix hit or missed."
   ],
   svg() {
     let s=keys(hit)+skipped()+suffix(true)+
@@ -194,8 +194,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Prefix reuse saves prefill work and preserves the context",
   steps: [
-    "Counted in attention pairs, prefill drops from 36 to 15, and the next decode row still has 9.",
-    "So a hit skips the queries of the cached prefix, but not its keys and values: every new query, in prefill and in decode, still attends to the whole prefix."
+    "Counted in attention pairs, the hit cuts prefill from 36 to 15, while the next decode row still has 9.",
+    "So what a hit saves is the prefix's own queries. Its keys and values are still in use, because every new query, in prefill and in decode, attends to the whole prefix."
   ],
   svg() {
     function chart(cx,reuse){

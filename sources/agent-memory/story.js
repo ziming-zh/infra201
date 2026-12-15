@@ -13,7 +13,7 @@ const hint=(text,s,d=.25,col='blue-ink',o={})=>tx(600,515,text,30,col,{...entry(
 const stamp=(x,y,k,s,d)=>badge(x,y,22,k,{...entry(s,d,'pop')});
 function cover(lines){
  return T(78,202,lines,{size:58,lh:1.23,w:760,f:'disp',...entry()})+
-  T(82,373,"Infra 201 · Agent Infra",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
+  T(82,373,"Infra 201 · serving",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
   G(B(80,438,260,72,"Play the story",{k:'solid-blue',r:36,size:23,a:'start',pad:67})+
    '<path d="M110 462v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
 }
@@ -53,8 +53,8 @@ scene({
 scene({
   id: "old", act: 0, title: "Last time, every zero was padding",
   steps: [
-    "A memory is a record the agent saved, such as a fact, a past result or a method, that a later task can retrieve into its context. Take an earlier task short enough to redo mentally: in a simulated training batch the losses are 4, 8, 0 and 0, and a mask marks the first two positions as valid.",
-    "The agent drops the zeros and gets 6. That shortcut happens to agree with the mask on this batch."
+    "A memory is anything the agent saved that a later task can pull back into its context, like a fact, a past result or a method. Take an earlier task small enough to redo in your head. In a simulated training batch, the losses are 4, 8, 0 and 0, and a mask marks only the first two positions as valid.",
+    "The agent drops the zeros and gets 6. That shortcut gives the right answer only because, on this batch, the zeros happen to be exactly the padding the mask leaves out."
   ],
   svg() {
     return numbers(0,2.5)+G(marks(maskA,0),entry(0,3.05))+
@@ -66,10 +66,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "threads", act: 0, title: "A saved thread and a new task have different scopes",
+  cont: true, id: "threads", act: 0, title: "Scope decides what a new thread can see",
   steps: [
-    "That result can stay in the current thread with the messages and tool outputs. This is short-term memory, even if a checkpoint saves it overnight.",
-    "A new thread can retrieve selected records from a longer-lived store. Scope that search to the right user and project."
+    "That result can stay in the current thread, along with the messages and tool outputs. That's short-term memory, even if a checkpoint keeps it overnight.",
+    "A new thread starts without it, but it can retrieve selected records from a store that lasts longer. So limit that search to the right user and project, or it may bring back records from another user or project."
   ],
   svg() {
     return oldFact()+G(node(274,129,307,"Thread A",'card',"Messages + tools")+
@@ -86,9 +86,9 @@ scene({
 scene({
   cont: true, id: "kinds", act: 1, title: "Facts, past events and procedures play different roles",
   steps: [
-    "Classify those memories by what they tell us. A fact about this dataset says the mask marks valid positions. That is semantic memory.",
-    "A record that dropping zeros worked on the previous batch describes one event. That is episodic memory.",
-    "A reusable instruction says to read the current mask before averaging. That is procedural memory. A skill can carry such instructions."
+    "What a memory says matters as much as where it's kept. A fact about this dataset, like the mask marking which positions are valid, is semantic memory.",
+    "The record that dropping zeros worked on the previous batch describes one event, so it's episodic memory.",
+    "And a reusable instruction, like reading the current mask before averaging, is procedural memory. A skill can carry instructions like that."
   ],
   svg() {
     return book()+arc([499,191,499,250,262,223,262,281],0,.11)+
@@ -105,9 +105,9 @@ scene({
 scene({
   id: "compare", act: 2, title: "The same values can have a different mask",
   steps: [
-    "The new batch has the same numbers. If we treat the old success as a rule and drop every zero, we still get 6.",
-    "Read the new mask. The first zero is a real loss. Only the last position is padding.",
-    "Now 12 is shared across 3 valid positions. The mean is 4. The extra zero changed the divisor without changing the sum."
+    "Now a new batch arrives with the same numbers. If the agent treats the old success as a rule and drops every zero, it still gets 6.",
+    "But this batch's mask is different. The first zero is a real loss, and only the last position is padding.",
+    "So 12 is shared across 3 valid positions, and the mean is 4. The extra zero didn't change the sum, but it changed what you divide by."
   ],
   svg() {
     return numbers(0)+G(row(['?','?','?','?'],245,"Mask",null,false),{s:0,x:1})+
@@ -121,10 +121,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "save", act: 2, title: "Reuse the procedure and check today’s evidence",
+  cont: true, id: "save", act: 2, title: "Only the procedure carries over to a new task",
   steps: [
-    "Keep the old result with its batch and mask version. It is still a correct observation about that batch.",
-    "For a new task, retrieve the procedure and check the current data contract. A rule that still fits can travel across tasks. The old answer stays with its inputs."
+    "The old result is still true about the old batch, so keep it, but store it together with that batch and the version of its mask.",
+    "On a new task, retrieve the procedure and check it against today's data. A method that still fits can carry over, but the answer has to be worked out again from the current inputs, because the old one belongs to the batch it came from."
   ],
   svg() {
     return current()+oldFact(entry(0))+

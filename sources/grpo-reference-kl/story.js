@@ -158,17 +158,17 @@ scene({
 scene({
   id: "policies", act: 0, title: "The sampler and the reference have different jobs",
   steps: [
-    "The old policy is the copy of the weights that sampled this batch during rollout; each weight sync replaces it. Suppose only two tokens, A and B, can follow a prefix, so one number describes each policy. The old policy gives A probability 0.6 and B the rest.",
-    "The reference is a separate copy, often the model training started from. It generates nothing and stays fixed during these updates; only the loss reads it. It gives A probability 0.5, the behavior we might want to stay close to."
+    "The old policy is the copy of the weights that sampled this batch, and every weight sync replaces it with a newer one. To keep the numbers small, say only two tokens, A or B, can follow this prefix, so one number describes each policy. The old policy gives A probability 0.6, and B gets the rest.",
+    "The reference is a separate copy, often the model that training started from. It never generates anything and stays fixed through these updates, and only the loss reads it. It gives A probability 0.5, the behavior you might want to stay close to."
   ],
   svg() { return policiesFrame(); }
 });
 
 scene({
-  cont: true, id: "refresh", act: 0, title: "Refreshing the old policy can hide accumulated drift",
+  cont: true, id: "refresh", act: 0, title: "Refreshing the old policy hides the drift",
   steps: [
-    "Now the current policy gives A probability 0.8. Its ratio to the old policy is about 1.33.",
-    "Sample a fresh batch with the current policy. The old policy catches up, so the ratio resets to 1. The gap to the reference remains."
+    "A few updates later, the current policy gives A probability 0.8, so its ratio to the old policy is about 1.33.",
+    "Then a fresh batch is sampled with the current weights, so the old policy catches up and the ratio is back to 1. But the gap to the reference is still there."
   ],
   svg() { return refreshFrame(); }
 });
@@ -176,8 +176,8 @@ scene({
 scene({
   cont: true, id: "exact", act: 1, title: "KL averages log ratios under the current policy",
   steps: [
-    "Measure that gap at this prefix. For each token take the natural log of its current probability divided by its reference probability.",
-    "Weight those log ratios by the current probabilities. One contribution is negative, yet their sum, the exact KL, is about 0.193 nats."
+    "To measure that gap at this prefix, take each token's current probability, divide it by the reference probability, and take the natural log.",
+    "Then weight each log ratio by the token's current probability and add them up. B's term is negative, but the sum, which is the exact KL, still comes to about 0.193 nats."
   ],
   svg() { return exactFrame(); }
 });
@@ -185,17 +185,17 @@ scene({
 scene({
   cont: true, id: "sample", act: 1, title: "One sampled token gives an estimate",
   steps: [
-    "Instead of summing over the vocabulary, DeepSeekMath uses a sample estimate. Call the reference probability divided by the current probability u. Notice the order flipped.",
-    "Subtract its natural log and then subtract 1. Sampling A gives about 0.095. Sampling B gives about 0.584."
+    "Rather than summing over the whole vocabulary, DeepSeekMath estimates the KL from the sampled token alone. It divides the reference probability by the current one and calls that u. Note that the order is now flipped.",
+    "The estimate is u, minus its natural log, minus 1. If the sample is A, that gives about 0.095, and if it's B, about 0.584."
   ],
   svg() { return sampleFrame(); }
 });
 
 scene({
-  cont: true, id: "expectation", act: 1, title: "The sampling distribution determines the expectation",
+  cont: true, id: "expectation", act: 1, title: "The estimate needs samples from the current policy",
   steps: [
-    "Average those estimates using the current probabilities. Both tokens have positive probability under both policies. The extra ratio term averages to 1, so we recover the exact KL.",
-    "Reuse the earlier batch instead, where A had probability 0.6. The uncorrected estimate now averages about 0.290. With stale samples the equality can fail."
+    "Average those two estimates with the current probabilities as weights. Both policies give both tokens some probability, so the u term averages to 1 and cancels the constant, which leaves exactly the KL.",
+    "Now average over the earlier batch instead, where A had probability 0.6. Without a correction, the estimate comes to about 0.290, so samples from a stale policy can misstate the KL."
   ],
   svg() { return expectationFrame(); }
 });
@@ -203,8 +203,8 @@ scene({
 scene({
   cont: true, id: "penalty", act: 2, title: "GRPO charges for drift separately from reward",
   steps: [
-    "Why charge for this gap? A reward can miss behavior worth keeping. A policy can earn more while moving away from that behavior.",
-    "DeepSeekMath’s GRPO subtracts a weighted reference KL from its policy objective. The group scores still determine advantage. The penalty separately discourages drift."
+    "Why charge for this gap at all? Because a reward can miss behavior worth keeping, and a policy can earn more reward while drifting away from it.",
+    "So DeepSeekMath's GRPO subtracts a weighted reference KL from its objective. The group's rewards still set the advantage, while the penalty pulls against drift on its own."
   ],
   svg() { return penaltyFrame(); }
 });
@@ -212,8 +212,8 @@ scene({
 scene({
   cont: true, id: "dapo", act: 2, title: "DAPO allows more drift for long reasoning",
   steps: [
-    "That penalty can also discourage useful changes. DAPO trains for long reasoning with answers a rule can check.",
-    "The authors expected substantial changes from the initial model and removed the reference KL. They kept clipping against the sampling policy."
+    "But the same penalty can also hold back changes you want. DAPO trains long reasoning on problems whose answers a rule can check.",
+    "Its authors expected the model to move well away from where it started, so they removed the reference KL, and kept clipping against the policy that sampled each batch."
   ],
   svg() { return dapoFrame(); }
 });
@@ -221,8 +221,8 @@ scene({
 scene({
   cont: true, id: "gspo", act: 2, title: "GSPO changes the unit of clipping",
   steps: [
-    "GSPO changes what gets clipped. It takes the geometric mean of the token ratios against the old policy and clips at the response level.",
-    "The paper explicitly omits KL regularization from the formulas for brevity. That tells us nothing about whether a particular run used it."
+    "GSPO changes what gets clipped. It takes the geometric mean of the token ratios against the old policy, and clips that one number for the whole response.",
+    "The paper leaves the KL term out of its formulas for brevity, and says so. So the formulas alone don't tell you whether a given run used a KL penalty."
   ],
   svg() { return gspoFrame(); }
 });
@@ -230,8 +230,8 @@ scene({
 scene({
   id: "answer", act: 2, title: "The old policy tracks a batch, the reference tracks drift",
   steps: [
-    "The old policy tells us how likely a sampled token was when we collected it. After a refresh its ratio can be 1.",
-    "Whether to penalize drift depends on the task. Measuring it takes the reference: its KL shows how far the current distribution has moved, across every batch, from the behavior we chose to preserve."
+    "So the old policy tells you how likely each token was when the batch was sampled, which is what clipping needs. Right after a refresh its ratio is back to 1, so it can't see drift.",
+    "Only the fixed reference keeps track of how far the policy has moved across every batch, and its KL measures that distance. Whether to penalize the drift depends on the task, but to see it at all you need the reference."
   ],
   svg() { return answerFrame(); }
 });

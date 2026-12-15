@@ -328,6 +328,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -372,23 +388,75 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch. By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+})();
+</script><!-- /infra201 theme js -->
 </head>
 <body>
 <header class="bar">
@@ -663,10 +731,10 @@ scene({
 });
 
 scene({
-  id: "order", act: 0, title: "The same image can occupy different positions",
+  id: "order", act: 0, title: "The same image can come up twice",
   steps: [
-    "Say a sampler picks images in a fixed order. We call each pick a draw. The order here is P, Q, P, R.",
-    "The sampler allows repeats. Draw 1 and draw 3 refer to the same image, P."
+    "Say the sampler hands out images in a fixed order, and each pick is called a draw. Here the order is P, Q, P, R.",
+    "Repeats are allowed, so draw 1 and draw 3 are the same image, P. That repeat is what makes a restart tricky."
   ],
   svg() {
     let s="";
@@ -676,10 +744,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "commit", act: 0, title: "The saved training state includes P and Q",
+  cont: true, id: "commit", act: 0, title: "The checkpoint covers P and Q",
   steps: [
-    "Follow those draws into training. In this example each image contributes to a separate update. The trainer finishes P, then Q.",
-    "We save the model and optimizer after Q. This checkpoint reflects 2 completed draws. That count is our committed cursor."
+    "Now follow the draws into training. To keep the example small, each image gets an update of its own, so the trainer finishes P and then Q.",
+    "Right after Q, the job saves the model and the optimizer in a checkpoint. The checkpoint holds 2 draws, and that count is the committed position."
   ],
   svg() {
     let s=strip()+bracket({x:0});
@@ -689,10 +757,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "prefetch", act: 0, title: "A worker has already fetched the next P",
+  cont: true, id: "prefetch", act: 0, title: "A worker has already read the next P",
   steps: [
-    "By the time we save that checkpoint, a worker has already read draw 3 into memory. Reading ahead like this is called prefetching.",
-    "So the worker has read 3 images. Only 2 have affected the saved model."
+    "But the loader doesn't wait for training. By the time the checkpoint is saved, one of its workers has already read draw 3 into memory, which is called prefetching.",
+    "So the worker has read 3 images, but only 2 of them have changed the saved model."
   ],
   svg() {
     const ahead=read-1;
@@ -704,11 +772,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "skip", act: 1, title: "Resuming at the read position skips a draw",
+  cont: true, id: "skip", act: 1, title: "Resuming where the worker stopped skips a draw",
   steps: [
-    "Imagine the process stops and the prefetched image disappears. If we resume after the last read, we go straight to R.",
-    "That skips draw 3. What if we keep a list of image IDs the trainer has seen?",
-    "P is already on that list. Filtering out every P would lose the very same draw."
+    "Now suppose the job crashes, and the prefetched image is lost with the worker's memory. If the loader picks up after the last image it read, it goes straight to R.",
+    "That skips draw 3, which training never saw. You might try to guard against this with a list of the image IDs training has already seen.",
+    "But P is already on that list, from the first draw. So a filter that drops every image it has seen would still lose the second P."
   ],
   svg() {
     let s=strip()+done()+tag(read-1,"Prefetched","orange",{x:0})+savedCursor({x:1})+worker({x:1});
@@ -721,10 +789,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "restore", act: 1, title: "Pair the saved training state with its draw order and cursor",
+  cont: true, id: "restore", act: 1, title: "Save the draw order and the count",
   steps: [
-    "To tell those occurrences of P apart, save the draw order with the checkpoint. Our list is short enough to store in full.",
-    "Save the committed count alongside it. Here the completed updates cover exactly 2 draws."
+    "To tell the two draws of P apart, the checkpoint has to know the order they came in. So save the draw order with it, and since this one is short, store it whole.",
+    "Next to the order, save how many draws training has used. The updates in this checkpoint cover exactly 2."
   ],
   svg() {
     return strip()+done()+seenIds({x:0})+tag(committed,"Skipped","red",{x:0})+tag(read,"Next","orange",{x:0})+
@@ -736,8 +804,8 @@ scene({
 scene({
   cont: true, id: "resume", act: 1, title: "The next draw is P, then R",
   steps: [
-    "On restart, restore that same order and count. Add 1 to the count of 2. The next draw is number 3.",
-    "Load P again, then R. Together with the saved updates, that reproduces the intended sample order."
+    "When the job restarts, the loader restores that order and that count. The count is 2, so adding 1 gives the next draw, number 3.",
+    "That's image P again, and then image R. With the updates already in the checkpoint, training sees the order it would have seen without the crash."
   ],
   svg() {
     let s=strip()+done()+orderBox({x:0})+countBox({x:0})+L(sx(committed)-121,130,sx(committed)-121,425,{col:"green",sw:4});
@@ -750,10 +818,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "crop", act: 1, title: "Replaying the order may give a different crop",
+  cont: true, id: "crop", act: 1, title: "The same draw can still give a different crop",
   steps: [
-    "Look closer at that repeated P. If training takes a random crop, the original worker might have picked this region.",
-    "After a restart the same draw could give a different region. To reproduce the pixels too, restore the crop's randomness or derive it deterministically from the draw and a fixed seed."
+    "With the order restored, look closer at that second P. If training cuts a random crop from each image, the worker that prefetched it may have cut this region.",
+    "After a restart, the same draw can land on a different region. So if you need the same pixels too, save the random state behind the crop, or compute the crop from a fixed seed and the draw number."
   ],
   svg() {
     const x=sx(committed), left=392, right=808;
@@ -768,18 +836,18 @@ scene({
 });
 
 scene({
-  id: "takeaways", act: 2, title: "Yes, read P again at its next scheduled position",
+  id: "takeaways", act: 2, title: "Resume from the count the checkpoint saved",
   steps: [
-    "Read P again. The saved updates end at Q, and the sampler calls for P next.",
-    "Restore the draw order and resume after the last draw included in the checkpoint, even if prefetch ran ahead.",
-    "That recovers the sample order. Reproducing random transformations takes additional state or deterministic choices."
+    "So the loader should read P again. The checkpoint's updates end at Q, and in the saved order P comes next.",
+    "Workers usually read ahead of training, so their position overstates what the model has used. Restore the draw order, then continue after the last draw the checkpoint counted.",
+    "That brings back the order of the samples. A random transform like the crop needs its own saved state, or a choice you can recompute from the draw."
   ],
   svg() {
     let s="";
     const rows=[
       ["Read "+repeated+" again","Use the next draw in the saved order."],
-      ["Save the committed position","Keep the sampling order with the training state."],
-      ["Replay random transforms separately","Matching image IDs alone cannot reproduce a random crop."]
+      ["Save the committed position","Store the draw order with the checkpoint."],
+      ["Replay random transforms separately","The same image can still get a different crop."]
     ];
     rows.forEach(([title,sub],i)=>{
       const y=119+i*158;
@@ -796,7 +864,7 @@ scene({
 (function checkNarration(){
   const next = saved.cursor+1;
   const expected={order:[[],paired.map(i=>i+1)],commit:[[],[committed]],prefetch:[[read],[read,committed]],
-    skip:[[],[next],[]],restore:[[],[saved.cursor]],resume:[[1,committed,next],[]]};
+    skip:[[],[next],[]],restore:[[],[saved.cursor]],resume:[[committed,1,next],[]]};
   for(const sc of SCENES) sc.steps.forEach((line,k)=>{
     const nums=(line.match(/\d+/g)||[]).map(Number);
     const want=sc.id==='resume' && k===0 && /重启/.test(line)
@@ -854,7 +922,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["A training job reads samples through a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader must continue at exactly the sample training would have seen next."],
+  steps: ["A training job gets its samples from a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader has to pick up at exactly the sample training would have seen next."],
   svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -862,8 +930,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Resume from what the checkpoint counted, not from what the loader had read."],
-  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "take", ["Resume from what the checkpoint counted, not from", "what the loader had read."], "TAKEAWAY"); }
+  steps: ["Resume from the draws the checkpoint counted, because the loader has usually read past them."],
+  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "take", ["Resume from the draws the checkpoint counted,", "because the loader has usually read past them."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
