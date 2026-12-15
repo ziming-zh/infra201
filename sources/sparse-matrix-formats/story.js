@@ -132,9 +132,9 @@ scene({
 scene({
   id: "zeros", act: 0, title: "Most of a sparse matrix is zeros",
   steps: [
-    "Take a small matrix: six rows, eight columns, and fourteen non-zero values. Most rows hold one or two of them, but row 2 holds seven.",
+    "Real sparse matrices come from graphs and simulations, often with millions of rows, some far longer than the rest. Six rows and eight columns keep that pattern with few enough bytes to count: fourteen non-zero values, one or two in most rows, but seven in row 2.",
     "Stored densely, as a plain six-by-eight array, it takes forty-eight numbers, and thirty-four of them are zeros. In FP32 that's 192 bytes.",
-    "Real sparse matrices, from graphs or simulations, are usually far more than ninety-nine percent zeros. So a sparse format stores only the non-zeros, plus indices that say where each one sits."
+    "Real sparse matrices are usually far more than ninety-nine percent zeros. So a sparse format stores only the non-zeros, plus indices that say where each one sits."
   ],
   svg() {
     let s = matrix(...BIG, { s: 0, d: 0.1, fx: "rise" }, { s: 1, x: 2, d: 0.3 });

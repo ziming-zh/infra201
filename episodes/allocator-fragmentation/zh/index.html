@@ -626,13 +626,13 @@ function ledger(steady=false){
  const tone=['blue','orange','green'];
  const keys=['a','r','d'];
  return topLine("同一张卡 · 同一个统计窗口")+
-  txt(642,157,"反向传播",{size:25})+txt(959,157,"申请前",{size:25})+
-  arrow(750,148,816,148,steady?0:1,.06,'ink3')+
+  G(txt(642,157,"反向传播",{size:25})+txt(959,157,"申请前",{size:25}),steady?{}:{s:1})+
+  arrow(750,148,816,148,steady?0:2,.06,'ink3')+
   labels.map((v,i)=>{
    const y=218+i*104;
-   return tile(289,y,400,85,v,'card',{sub:subs[i],ss:21,size:29,f:'mono',...(steady?{}:rise(i))})+
+   return tile(289,y,400,85,v,'card',{sub:subs[i],ss:21,size:29,f:'mono',...(steady?{}:rise(0,.3+i*.25))})+
     hist.map((h,j)=>tile(642+317*j,y,250,85,giB(h[keys[i]]),i===0&&j===0||i>0&&j===1?tone[i]:'panel',
-    {size:32,...(steady?{}:pop(Math.max(i,j),.28+j*.16))})).join('');
+    {size:32,...(steady?{}:pop(Math.max(i,j)+1,.28+j*.16))})).join('');
   }).join('');
 }
 function strip(layout,y,opt={},x=105,w=990,height=84){
@@ -669,14 +669,16 @@ scene({
 scene({
   id: "ledger", act: 0, title: "两个峰值和一次采样",
   steps: [
+    "分配器从驱动那里成段拿显存，每次申请都要从一整块连续的空闲块里切出来，释放的块留着复用。跟着一张模拟的卡，找出这 4 GiB 空闲在哪。",
     "反向传播时，存活的张量占到 19 GiB。这是重置统计后，本进程在这张卡上的张量显存峰值。",
     "稍后，张量只占 18 GiB，分配器持有的显存却升到了 22 GiB。这个预留峰值已经包含了张量占用。",
     "这时整张卡读到 24 GiB。这个数是采样当下的用量，其他进程也算在内。"
   ],
   svg() {
-    return ledger()+foot('max allocated   =   '+giB(maxA)+'      ·      max_memory_allocated()',0,.32,'blue-ink',1)+
-      foot('max reserved   =   '+giB(maxR)+'      ·      max_memory_reserved()',1,.32,'orange-ink',2)+
-      foot('device used   =   '+giB(t.d)+'      ·      device_memory_used()',2,.32,'green-ink');
+    return ledger()+foot("每次申请都要一整块连续的空闲块",0,1.1,'ink2',1)+
+      foot('max allocated   =   '+giB(maxA)+'      ·      max_memory_allocated()',1,.32,'blue-ink',2)+
+      foot('max reserved   =   '+giB(maxR)+'      ·      max_memory_reserved()',2,.32,'orange-ink',3)+
+      foot('device used   =   '+giB(t.d)+'      ·      device_memory_used()',3,.32,'green-ink');
   }
 });
 
@@ -809,14 +811,14 @@ scene({
 scene({
   cont: true, id: "retest", act: 2, title: "重放同一组申请",
   steps: [
-    "用相同顺序重放同一批数据。这里最大的空闲块从 2 GiB 变成了 4 GiB，原来失败的申请成功了。",
-    "对照整轮的失败次数和重试增量。只比较能跑完的步骤，核对耗时和输出。"
+    "按原顺序重放同一批数据，同时数一下失败次数和分配重试。最大的空闲块从 2 GiB 变成了 4 GiB，申请成功了。",
+    "所以，缓存里空着 4 GiB，申请照样失败：空闲分成了两块，各 2 GiB，而这 3 GiB 必须放进同一块。"
   ],
   svg() {
     return topLine("按原顺序重放相同批次")+
       matchRow(islands,136,0)+matchRow(neighbors,252,0)+
-      txt(600,406,"失败次数"+'   '+change(1,0)+'      ·      Δ num_alloc_retries',{size:28,...rise(1)})+
-      foot("跑完的步骤再对照耗时和输出",1,.8,'green-ink');
+      txt(600,386,"失败次数"+'   '+change(1,0)+'      ·      Δ num_alloc_retries',{size:28,...rise(0,.8)})+
+      foot("空闲合计"+'   '+giB(gap)+'     ·     '+"最大空闲块"+'   '+giB(largest(islands))+'  <  '+giB(ask),1,.3);
   }
 });
 
@@ -824,7 +826,7 @@ scene({
 (()=>{
   const expected={
     "start":[[4,3]],
-    "ledger":[[19],[18,22],[24]],
+    "ledger":[[gap],[maxA],[t.a,maxR],[t.d]],
     "compare":[[3],[22,18,4]],
     "outside":[[2],[]],
     "split":[[16,6],[2]],
@@ -833,13 +835,70 @@ scene({
     "release":[[],[6]],
     "chunk":[[2,1],[3,2]],
     "shapes":[[],[]],
-    "retest":[[2,4],[]]
+    "retest":[[largest(islands),largest(neighbors)],[gap,largest(islands),ask]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
     if(JSON.stringify(got)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+got);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["反向传播时，保存的激活值、梯度和临时缓冲区同时占着显存。PyTorch 的缓存分配器从自己预留的显存里给它们分块。", "这时申请 3 GiB 失败了，可缓存里明明还空着 4 GiB。怎么回事？"],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["一次申请要一整块够大的显存：要看最大的空闲块，不是空闲总量。"],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["一次申请要一整块够大的显存：", "要看最大的空闲块，", "不是空闲总量。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

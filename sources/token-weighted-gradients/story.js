@@ -141,7 +141,7 @@ scene({
 scene({
   id: "tokens", act: 0, title: "One gradient component, six tokens",
   steps: [
-    "Suppose the loss is the mean over all valid tokens. Each token counts equally.",
+    "The right result is the mean over every valid token in the batch, each counting equally. Six tokens are enough to test it.",
     "Follow just one component of the gradient. The six contributions are 9, 5, 4, 3, 2 and 1."
   ],
   svg() { return tokensFrame(); }

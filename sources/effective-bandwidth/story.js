@@ -161,7 +161,7 @@ scene({
 scene({
   id: "rate", act: 0, title: "400 MB in 2 ms is 200 GB/s: 40% of the rated 500",
   steps: [
-    "Take a concrete kernel. Say it sums the squares of 100 million FP32 values: it reads 400 MB from memory and writes back a single number.",
+    "Norms and activations do almost no math per byte, so memory alone sets their speed: they are memory-bound. Take the core of a norm, the sum of the squares of 100 million FP32 values. It reads 400 MB from memory and writes back a single number.",
     "400 MB is 0.4 GB, and 2 ms is 0.002 seconds. Divided, that is 200 GB/s: 40% of the 500 on the spec sheet.",
     "Check the units first. If your tool's 400 MB really means 400 MiB, the kernel read 419 million bytes, and the rate is about 210 GB/s. Bandwidth specs count in decimal gigabytes."
   ],

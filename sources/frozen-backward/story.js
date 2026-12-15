@@ -98,7 +98,7 @@ scene({
 scene({
   cont: true, id: "forward", act: 0, title: "A frozen weight still shapes the prediction",
   steps: [
-    "Follow one feature through a tiny version of that system. The encoder gives us 2.",
+    "Follow one feature through a copy of that system with one number per part, so each step is plain arithmetic. The encoder gives 2.",
     "The adapter multiplies it by a trainable weight that starts at 1. Its output is still 2.",
     "Our frozen language model just multiplies by 3. Its prediction is 6."
   ],
@@ -212,16 +212,16 @@ scene({
 scene({
   id: "answer", act: 2, title: "Freeze the weights and preserve the path back to the adapter",
   steps: [
-    "The adapter needs the language model's input gradient. Freezing the model weights still lets that gradient flow.",
-    "Check the adapter gradient and the weight changes after a step. A matching forward result can hide a broken path.",
-    "Measure peak memory on the actual batch. Computing input gradients can still require saved activations inside the frozen model."
+    "In a real model, check the adapter gradient and the weight changes after a step: a matching forward result can hide a broken path.",
+    "Measure peak memory on the actual batch. Computing input gradients can still require saved activations inside the frozen model.",
+    "So backpropagate through it: the adapter needs the language model's input gradient, and freezing the model's weights still lets that gradient flow."
   ],
   svg() {
-    return chain()+seed({s:0})+backwards(3,0)+backwards(2,0,{d:.6})+
+    return chain()+seed({s:2})+backwards(3,2)+backwards(2,2,{d:.6})+
      G(mid(loc[1],273,'a   '+initial+' → '+updated,{col:'green-ink'})+
      mid(loc[2],273,weight+' → '+weight,{col:'blue-ink'})+
-     gradBox(),{s:1,fx:'rise'})+
-     G(B(634,431,463,56,"Measure peak activation memory",{k:'orange',size:23,r:28}),{s:2,fx:'pop'});
+     gradBox(),{s:0,fx:'rise'})+
+     G(B(634,431,463,56,"Measure peak activation memory",{k:'orange',size:23,r:28}),{s:1,fx:'pop'});
   }
 });
 

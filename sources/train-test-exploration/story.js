@@ -87,7 +87,7 @@ scene({
 scene({
   id: "maze", act: 0, title: "A policy puts probabilities on routes",
   steps: [
-    "Imagine asking a model for a route through a maze. Of the 4 routes it can propose, only one reaches the exit.",
+    "Put one task through both kinds of exploring. Its answers are routes through a small maze, few enough to count: of the 4 routes the model can propose, only one reaches the exit.",
     "Say the model gives each route the same probability. This distribution is its policy for the maze. A single try succeeds 25% of the time."
   ],
   svg() {
@@ -214,7 +214,7 @@ scene({
   id: "answer", act: 3, title: "Check what survives the request",
   steps: [
     "Training uses feedback from exploration to update parameters. That can change the odds on future requests.",
-    "With a frozen model, inference spends a budget on search and selection for this request. Track both the chance of finding a solution and how often the selected answer works."
+    "With a frozen model, inference spends its budget on search and selection for this request alone. The tries pay off only when the selection picks a route that works."
   ],
   svg() {
     let s=G(mapBoard(),reveal(0,.1))+trace(finish,0,.52,"green");

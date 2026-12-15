@@ -62,15 +62,15 @@ scene({
 scene({
   id: "baseline", act: 0, title: "Time the first token at the client",
   steps: [
-    "Replay 100 simulated requests on the same hardware and model. Keep the prompts, output lengths and arrival times fixed. Warm up both versions.",
-    "Start a clock when the client sends a request. Stop at the first token. That delay includes queueing and prompt processing.",
+    "To see what the faster kernel buys the user, time the first token at the client: start a clock when a request is sent and stop it at the first token, so queueing and prompt processing count too.",
+    "A fair comparison replays the same 100 simulated requests on both versions: the same hardware and model, the same prompts, output lengths and arrival times, both warmed up.",
     "Track the average gap between later tokens for each reply separately. Faster first tokens can still leave the rest of the reply slow."
   ],
   svg() {
-    return topLine("Matched requests"+'    × '+n,rise())+
+    return topLine("Matched requests"+'    × '+n,rise(1))+
       G(seq(8).map(i=>B(103+i*36,145,29,51,'',{r:6,k:'blue',s:0,d:.065*i,fx:'rise'})).join('')+
       txt(244,249,"Prompt")+arrow(415,172,758,172,0,.6)+tile(855,171,150,60,"First token",'orange',{size:23}),rise())+
-      G(L(103,316,855,316,{sw:4,col:'orange'})+txt(479,375,"Time to first token"+'   ·   TTFT'),rise(1))+
+      G(L(103,316,855,316,{sw:4,col:'orange'})+txt(479,375,"Time to first token"+'   ·   TTFT'),rise(0,1))+
       G(seq(3).map(i=>tile(977+59*i,171,42,60,'','green',pop(2,i*.26))).join('')+
       L(855,423,1095,423,{sw:4,col:'green'})+txt(976,475,"Mean gap"+'   ·   TPOT',{size:24}),rise(2));
   }
@@ -203,7 +203,7 @@ scene({
   steps: [
     "The middle run goes from 100 to 92 milliseconds. Each simulated pair saves 8 milliseconds, even as queueing varies.",
     "The next-token gap stays at 12 milliseconds at the same percentile. Outputs match the reference within tolerance. We have evidence for faster first tokens on this workload.",
-    "Throughput needs its own load test. Count completed replies per second under the same latency targets, with errors and timeouts included in the report."
+    "The kernel saved 10 milliseconds, the user 8: only time cut from the branch that finishes last reaches the user."
   ],
   svg() {
     return topLine(pLabel)+
@@ -212,7 +212,7 @@ scene({
       txt(600,342,'−'+pctSaved+'%',{col:'green-ink',size:53,s:0,d:.8,count:pctSaved,fmt:'−{}%'})+
       G(tile(340,422,412,68,'TPOT     '+change(ms(gap),ms(gap)),'blue')+
         tile(861,422,461,68,"Output within tolerance",'green'),rise(1))+
-      foot("Throughput needs a load test",2);
+      foot("Only the last branch to finish counts",2);
   }
 });
 
@@ -220,7 +220,7 @@ scene({
 (()=>{
   const expected={
     "start":[[]],
-    "baseline":[[n],[],[]],
+    "baseline":[[],[n],[]],
     "rank":[[n],[pct,rank,before]],
     "timeline":[[wait,rest],[slow],[host]],
     "profile":[[],[ops,bytes,intensity]],
@@ -229,7 +229,7 @@ scene({
     "join":[[prefix,before],[quick,host,after],[hidden,gain]],
     "ceiling":[[held],[quick,tied]],
     "replay":[[host,n],[rank,before,after]],
-    "answer":[[before,after,gain],[gap],[]]
+    "answer":[[before,after,gain],[gap],[saveK,gain]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);

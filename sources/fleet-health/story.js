@@ -109,7 +109,7 @@ scene({
 scene({
   id: "trace", act: 0, title: "The slowest worker sets the finish time",
   steps: [
-    "Imagine two nodes working on the same training step. Node A finishes a short batch in 100 milliseconds.",
+    "Pausing a node only helps if the delay belongs to the node, not to the work it was given. To tell which, follow two of the job's nodes, A and D, through one training step. Node A finishes a short batch in 100 milliseconds.",
     "Node D gets a long batch and takes 210 milliseconds. Both workers have to finish before training can advance.",
     "That leaves A waiting for 110 milliseconds. How much of the delay comes from the batch itself?"
   ],
@@ -231,9 +231,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "Pause on repeated evidence and reopen after a clean retest",
   steps: [
-    "Swap the work and repeat a controlled comparison. Pause new assignments when the slowdown stays with the node and crosses the agreed limit.",
-    "Let existing work finish safely. Use counter changes to guide diagnosis, then repeat the original test before readmission.",
-    "Record how much capacity was unavailable, and verify that the next job runs normally."
+    "Swap the work, then rerun the same reference batch beside matched peers, with the limit agreed before the test.",
+    "Let existing work finish safely, retest before readmission, and count the capacity held out until the next job runs normally.",
+    "So stop giving a node new work when the slowdown stays with the node, run after run, past that limit."
   ],
   svg() {
     let v="";
@@ -243,9 +243,9 @@ scene({
         i===1?machine(193,y,3,'green')+badge(260,y-43,19,"ok"):
           mid(205,y+11,gpuHours+" GPU·h",{size:35,f:'mono',col:'orange-ink'});
       v+=G(icon+T(405,y-3,t,{f:'disp',size:33,w:720})+
-        T(405,y+39,["Use comparable peers and a clear limit.","Resume scheduling after a clean retest.","Track downtime and the next live job."][i],{size:24,col:'ink2'}),{s:i,fx:'rise'});
+        T(405,y+39,["Use comparable peers and a clear limit.","Resume scheduling after a clean retest.","Track downtime and the next live job."][i],{size:24,col:'ink2'}),{s:Math.min(i,1),d:i===2?0.6:0,fx:'rise'});
     });
-    return v;
+    return v+B(925,92,230,56,"Stop new work",{k:'red',size:23,r:28,s:2,fx:'pop'});
   }
 });
 (() => {

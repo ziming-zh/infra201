@@ -676,7 +676,7 @@ scene({
 scene({
   cont: true, id: "forward", act: 0, title: "A frozen weight still shapes the prediction",
   steps: [
-    "Follow one feature through a tiny version of that system. The encoder gives us 2.",
+    "Follow one feature through a copy of that system with one number per part, so each step is plain arithmetic. The encoder gives 2.",
     "The adapter multiplies it by a trainable weight that starts at 1. Its output is still 2.",
     "Our frozen language model just multiplies by 3. Its prediction is 6."
   ],
@@ -790,16 +790,16 @@ scene({
 scene({
   id: "answer", act: 2, title: "Freeze the weights and preserve the path back to the adapter",
   steps: [
-    "The adapter needs the language model's input gradient. Freezing the model weights still lets that gradient flow.",
-    "Check the adapter gradient and the weight changes after a step. A matching forward result can hide a broken path.",
-    "Measure peak memory on the actual batch. Computing input gradients can still require saved activations inside the frozen model."
+    "In a real model, check the adapter gradient and the weight changes after a step: a matching forward result can hide a broken path.",
+    "Measure peak memory on the actual batch. Computing input gradients can still require saved activations inside the frozen model.",
+    "So backpropagate through it: the adapter needs the language model's input gradient, and freezing the model's weights still lets that gradient flow."
   ],
   svg() {
-    return chain()+seed({s:0})+backwards(3,0)+backwards(2,0,{d:.6})+
+    return chain()+seed({s:2})+backwards(3,2)+backwards(2,2,{d:.6})+
      G(mid(loc[1],273,'a   '+initial+' → '+updated,{col:'green-ink'})+
      mid(loc[2],273,weight+' → '+weight,{col:'blue-ink'})+
-     gradBox(),{s:1,fx:'rise'})+
-     G(B(634,431,463,56,"Measure peak activation memory",{k:'orange',size:23,r:28}),{s:2,fx:'pop'});
+     gradBox(),{s:0,fx:'rise'})+
+     G(B(634,431,463,56,"Measure peak activation memory",{k:'orange',size:23,r:28}),{s:1,fx:'pop'});
   }
 });
 
@@ -813,6 +813,63 @@ SCENES.forEach(sc=>sc.steps.forEach((line,j)=>{
   const said=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(said)!==JSON.stringify(expected[sc.id][j])) throw Error(sc.id+'-'+j+' '+said+' vs '+expected[sc.id][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["From the loss, backward carries the gradient back through every layer to the weights that will be updated.", "In a vision-language model, only a small adapter trains; the language model after it is frozen. Why backpropagate through it?"],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "Back to the whole job",
+  steps: ["Freezing a model stops its weights from changing, not the gradients that pass through it."],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["Freezing a model stops its weights from changing,", "not the gradients that pass through it."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

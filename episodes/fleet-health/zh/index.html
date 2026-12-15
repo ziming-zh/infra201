@@ -687,7 +687,7 @@ scene({
 scene({
   id: "trace", act: 0, title: "同步点要等最慢的进程",
   steps: [
-    "假设两台机器一起训练。机器 A 分到一批短样本，用了 100 毫秒。",
+    "只有慢在机器本身，而不在分到的活儿，暂停给它派活才有用。为了分清是哪种，先跟着作业里的两台机器 A 和 D 跑一步训练。A 分到一批短样本，用了 100 毫秒。",
     "机器 D 分到一批长样本，用了 210 毫秒。两边都算完，训练才能继续。",
     "结果 A 等了 110 毫秒。这里面有多少时间，是因为样本本来就长？"
   ],
@@ -809,9 +809,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "反复确认慢机，复测达标后再接回",
   steps: [
-    "先交换任务，再用相同负载复测。如果换了任务，慢的还是这台机器，而且连续超过约定界限，就暂停派活。",
-    "让原有任务安全收尾。沿着计数器的变化排查，重新接纳之前，再跑一遍原来的测试。",
-    "记下这段时间少了多少可用容量，再确认下一项任务能正常运行。"
+    "先把两批活儿对调，再和同配置的对照机一起，用同一份负载反复测，界限在测之前就定好。",
+    "让原有任务安全收尾，复测达标再接回，同时记下少了多少可用容量，直到下一个任务跑正常。",
+    "所以，换了活儿还是这台机器慢、一轮又一轮都超过那条界限时，才停止给它派新任务。"
   ],
   svg() {
     let v="";
@@ -821,9 +821,9 @@ scene({
         i===1?machine(193,y,3,'green')+badge(260,y-43,19,"ok"):
           mid(205,y+11,gpuHours+" GPU 小时",{size:35,f:'mono',col:'orange-ink'});
       v+=G(icon+T(405,y-3,t,{f:'disp',size:33,w:720})+
-        T(405,y+39,["选同配置的机器对照，约定处理界限。","复测达标后，恢复调度。","记录下线时长，跟踪下一个真实任务。"][i],{size:24,col:'ink2'}),{s:i,fx:'rise'});
+        T(405,y+39,["选同配置的机器对照，约定处理界限。","复测达标后，恢复调度。","记录下线时长，跟踪下一个真实任务。"][i],{size:24,col:'ink2'}),{s:Math.min(i,1),d:i===2?0.6:0,fx:'rise'});
     });
-    return v;
+    return v+B(925,92,230,56,"停止派新任务",{k:'red',size:23,r:28,s:2,fx:'pop'});
   }
 });
 (() => {
@@ -839,6 +839,63 @@ scene({
     if(JSON.stringify(ns)!==JSON.stringify(nums[sc.id][i])) throw Error(sc.id+' '+i+' '+ns);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个共享 GPU 集群", "back": [["health", "place", "摘下或接回"]], "nodes": [{"id": "arrive", "label": ["任务到达"]}, {"id": "admit", "label": ["准入控制"]}, {"id": "queue", "label": ["排队等待"]}, {"id": "place", "label": ["调度放置"]}, {"id": "run", "label": ["GPU 上运行"]}, {"id": "health", "label": ["健康检查"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["作业的各个进程一起跑每一步训练，健康检查决定哪些机器继续接活。", "有台机器总是最后算完，其他机器都得等它。什么时候该让它停止接新任务？"],
+  svg() { return jobMap(WHERE_JOB, ["run", "health"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["一台机器上同样的活儿反复都慢，超过预定界限，才暂停派活。"],
+  svg() { return jobMap(WHERE_JOB, ["run", "health"], "take", ["一台机器上同样的活儿反复都慢，", "超过预定界限，才暂停派活。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

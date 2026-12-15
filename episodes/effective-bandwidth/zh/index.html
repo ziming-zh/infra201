@@ -328,6 +328,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -373,22 +389,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -738,7 +738,7 @@ scene({
 scene({
   id: "rate", act: 0, title: "2 ms 搬 400 MB 是 200 GB/s：标称 500 的 40%",
   steps: [
-    "拿一个具体的 kernel 来说。假设它求 1 亿个 FP32 值的平方和：从显存读 400 MB，最后只写回一个数。",
+    "norm 和激活函数这类 kernel，每个字节几乎不做运算，速度只由显存决定，叫 memory-bound。拿 norm 的核心来看：求 1 亿个 FP32 值的平方和。它从显存读 400 MB，最后只写回一个数。",
     "400 MB 是 0.4 GB，2 毫秒是 0.002 秒，一除就是每秒 200 GB，是规格表上那个 500 的 40%。",
     "先核对单位。如果你的工具说的 400 MB 其实是 400 MiB，那这个 kernel 读的是 4.19 亿字节，速率约为每秒 210 GB。带宽规格里的 GB 都按十进制算。"
   ],
@@ -902,6 +902,62 @@ scene({
     return s;
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "模型一步里的一个 kernel", "back": [["output", "launch", "下一个 kernel"]], "nodes": [{"id": "format", "label": ["数值格式"]}, {"id": "launch", "label": ["主机下发"]}, {"id": "memory", "label": ["显存读写"]}, {"id": "tiles", "label": ["分块与线程"]}, {"id": "combine", "label": ["合并部分和"]}, {"id": "output", "label": ["写回输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["模型每一步里的每个 kernel，都要从显存读输入；搬这些字节，常常比算数还费时间。", "这里有个 kernel 用 2 毫秒读了 400 MB，所在 GPU 的显存标称每秒 500 GB。这算好吗？"],
+  svg() { return jobMap(WHERE_JOB, ["memory"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["kernel 的带宽，要和同一块 GPU 上实测的拷贝比，不要和规格表比。"],
+  svg() { return jobMap(WHERE_JOB, ["memory"], "take", ["kernel 的带宽，", "要和同一块 GPU 上实测的拷贝比", "，不要和规格表比。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
 
 /* ---------- the player ---------- */
 (function () {
@@ -1312,7 +1368,7 @@ scene({
     }
     if (actx.state === "suspended") actx.resume();
     if (!mbuf) {
-      mload = mload || infra201Music("../music.m4a").then(r => r.arrayBuffer())
+      mload = mload || infra201Music("music.m4a").then(r => r.arrayBuffer())
         .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
       await mload;
       if (!mbuf || !mwant || !voiceOn) return;

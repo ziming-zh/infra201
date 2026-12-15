@@ -212,9 +212,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "Restart from a complete step and check the next update",
   steps: [
-    "Here the missing shard contains unique state. Skip the partial checkpoint and load the last complete, committed one.",
+    "Here the missing shard holds state no other file has, so the partial checkpoint cannot be used. Find the last published manifest and verify its files.",
     "Restore the weights and optimizer together. Match the next samples and the random draws across the new workers.",
-    "Compare the next update with a continuous run. If changing the reduction order affects rounding, set numerical tolerances before the test."
+    "Compare the next update with a continuous run. So three of four shards cannot restart the job: load step 40, the last complete, committed checkpoint."
   ],
   svg() {
     let v="";
@@ -236,7 +236,7 @@ scene({
     interrupt:[[earlier.step,latest.step],[latest.n],[earlier.step]],
     commit:[[],[],[latest.step,choice.step]],reshard:[[nParts,nReaders],[],[]],
     batch:[[],[],[grad]],momentum:[[w0,v0],[beta,grad,kept.v],[rate,kept.w]],
-    difference:[[0],[reset.v],[reset.w,kept.w]],answer:[[],[],[]]
+    difference:[[0],[reset.v],[reset.w,kept.w]],answer:[[],[],[latest.n,nParts,choice.step]]
   };
   if (choice!==earlier || rangeMap.flat().join('')!==pieces.join('') || kept.w===reset.w) throw Error('restore');
   for(const sc of SCENES) sc.steps.forEach((s,i)=>{

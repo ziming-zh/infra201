@@ -24,13 +24,13 @@ function ledger(steady=false){
  const tone=['blue','orange','green'];
  const keys=['a','r','d'];
  return topLine("One GPU · one measurement window")+
-  txt(642,157,"Backward",{size:25})+txt(959,157,"Before request",{size:25})+
-  arrow(750,148,816,148,steady?0:1,.06,'ink3')+
+  G(txt(642,157,"Backward",{size:25})+txt(959,157,"Before request",{size:25}),steady?{}:{s:1})+
+  arrow(750,148,816,148,steady?0:2,.06,'ink3')+
   labels.map((v,i)=>{
    const y=218+i*104;
-   return tile(289,y,400,85,v,'card',{sub:subs[i],ss:21,size:29,f:'mono',...(steady?{}:rise(i))})+
+   return tile(289,y,400,85,v,'card',{sub:subs[i],ss:21,size:29,f:'mono',...(steady?{}:rise(0,.3+i*.25))})+
     hist.map((h,j)=>tile(642+317*j,y,250,85,giB(h[keys[i]]),i===0&&j===0||i>0&&j===1?tone[i]:'panel',
-    {size:32,...(steady?{}:pop(Math.max(i,j),.28+j*.16))})).join('');
+    {size:32,...(steady?{}:pop(Math.max(i,j)+1,.28+j*.16))})).join('');
   }).join('');
 }
 function strip(layout,y,opt={},x=105,w=990,height=84){
@@ -67,14 +67,16 @@ scene({
 scene({
   id: "ledger", act: 0, title: "Two peaks and one sample",
   steps: [
+    "The allocator takes memory from the driver in segments, serves each request from one unbroken free block, and keeps freed blocks for reuse. Follow one simulated GPU to find those 4 free gibibytes.",
     "During backward, live tensors reach 19 gibibytes. That is the peak allocated by this process on this GPU since we reset the counters.",
     "Later, only 18 remain. Yet the allocator now holds 22 gibibytes, including the live tensors. That is its reserved peak.",
     "The device reads 24 gibibytes right now. This sample covers the whole GPU, including other processes."
   ],
   svg() {
-    return ledger()+foot('max allocated   =   '+giB(maxA)+'      ·      max_memory_allocated()',0,.32,'blue-ink',1)+
-      foot('max reserved   =   '+giB(maxR)+'      ·      max_memory_reserved()',1,.32,'orange-ink',2)+
-      foot('device used   =   '+giB(t.d)+'      ·      device_memory_used()',2,.32,'green-ink');
+    return ledger()+foot("Each request needs one unbroken free block",0,1.1,'ink2',1)+
+      foot('max allocated   =   '+giB(maxA)+'      ·      max_memory_allocated()',1,.32,'blue-ink',2)+
+      foot('max reserved   =   '+giB(maxR)+'      ·      max_memory_reserved()',2,.32,'orange-ink',3)+
+      foot('device used   =   '+giB(t.d)+'      ·      device_memory_used()',3,.32,'green-ink');
   }
 });
 
@@ -207,14 +209,14 @@ scene({
 scene({
   cont: true, id: "retest", act: 2, title: "Replay the same allocations",
   steps: [
-    "Repeat the same batches in order. The largest free block grew from 2 to 4 gibibytes, and the allocation succeeded.",
-    "Compare failures and retry counts across the run. For steps that finish, compare elapsed time and verify the outputs."
+    "Replay the same batches in order, counting failures and allocator retries. The largest free block grew from 2 to 4 gibibytes, and the request succeeded.",
+    "So the request failed with 4 gibibytes free because they lay in two blocks of 2, and 3 must fit in one block."
   ],
   svg() {
     return topLine("Replay the same batches in order")+
       matchRow(islands,136,0)+matchRow(neighbors,252,0)+
-      txt(600,406,"Failed requests"+'   '+change(1,0)+'      ·      Δ num_alloc_retries',{size:28,...rise(1)})+
-      foot("Completed steps · check time and outputs",1,.8,'green-ink');
+      txt(600,386,"Failed requests"+'   '+change(1,0)+'      ·      Δ num_alloc_retries',{size:28,...rise(0,.8)})+
+      foot("Total free"+'   '+giB(gap)+'     ·     '+"Largest block"+'   '+giB(largest(islands))+'  <  '+giB(ask),1,.3);
   }
 });
 
@@ -222,7 +224,7 @@ scene({
 (()=>{
   const expected={
     "start":[[3,4]],
-    "ledger":[[19],[18,22],[24]],
+    "ledger":[[gap],[maxA],[t.a,maxR],[t.d]],
     "compare":[[3],[22,18,4]],
     "outside":[[2],[]],
     "split":[[16,6],[2]],
@@ -231,7 +233,7 @@ scene({
     "release":[[],[6]],
     "chunk":[[2,1],[3,2]],
     "shapes":[[],[]],
-    "retest":[[2,4],[]]
+    "retest":[[largest(islands),largest(neighbors)],[gap,largest(islands),ask]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);

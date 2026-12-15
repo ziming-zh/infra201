@@ -71,13 +71,18 @@ scene({
 scene({
   id: "window", act: 0, title: "Start with a fixed bill and a fixed window",
   steps: [
-    "Suppose an assistant completes 20 different requests in 10 seconds. The whole window costs 8 credits, including idle time and retries.",
-    "Every request returns an answer. At 2 completions a second, how many replies feel fast enough?"
+    "A service turns those two waits into targets: a limit on the time to the first token, and on the average gap between later tokens. A reply is good only if it meets both.",
+    "Goodput is counted over a window of time and the bill for it. In one simulated window, an assistant completes 20 different requests in 10 seconds, and the window costs 8 credits, idle time and retries included.",
+    "Every request returns an answer. At 2 completions a second, how many of them meet both targets?"
   ],
   svg() {
-    let s=G(tickets(),{s:0})+G(title(countR+" completed"),{s:0,fx:'rise'});
-    for(let i=0;i<countR;i++)s+=G(card(i),{s:0,d:.16+.065*i,fx:'pop'});
-    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" requests / s",{s:1,fx:'rise',size:31});
+    let s=G(title("Two targets per reply")+
+      B(150,225,420,130,"First token",{sub:"Wait from arrival",k:'blue',size:31,ss:22})+
+      B(630,225,420,130,"Later tokens",{sub:"Mean gap",k:'blue',size:31,ss:22})+
+      mid(600,450,"Good reply  =  both met",{size:32,col:'green-ink'}),{s:0,x:1,fx:'rise'});
+    s+=G(tickets(),{s:1})+G(title(countR+" completed"),{s:1,fx:'rise'});
+    for(let i=0;i<countR;i++)s+=G(card(i),{s:1,d:.16+.065*i,fx:'pop'});
+    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" requests / s",{s:2,fx:'rise',size:31});
   }
 });
 
@@ -168,7 +173,7 @@ scene({
   id: "answer", act: 3, title: "Count the replies that meet both targets",
   steps: [
     "The original budget bought 9 replies that met both targets. A quick first token alone would have counted 11.",
-    "Divide the full bill by the number that pass. If none pass, report zero goodput and leave the unit cost undefined."
+    "Divide the full bill by those 9, not by all 20: about 0.89 credits for each reply that meets both targets."
   ],
   svg() {
     return tickets()+title("Original queue")+G(ids()+row(a,0)+row(a,1),{s:0,fx:'rise'})+
@@ -176,8 +181,8 @@ scene({
   }
 });
 
-const expected=[[[]],[[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[]]];
-if(SCENES[0].title.includes('预算'))expected[1][0]=[seconds,countR,spend];
+const expected=[[[]],[[],[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[hits,countR,unit(hits)]]];
+if(SCENES[0].title.includes('预算'))expected[1][1]=[seconds,countR,spend];
 if(SCENES[0].title.includes('预算'))expected[7][1]=[limit,slots(big)];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{

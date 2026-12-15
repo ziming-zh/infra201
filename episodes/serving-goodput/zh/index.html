@@ -649,13 +649,18 @@ scene({
 scene({
   id: "window", act: 0, title: "先固定总账单和计时窗口",
   steps: [
-    "假设一个问答助手在 10 秒内完成 20 条不同的请求。这段时间总共花了 8 个计费单位，空闲和重试也算在里面。",
-    "每条请求都拿到了答案。虽然每秒完成 2 条，但其中有多少条的速度能达标？"
+    "服务给这两段等待各定一个目标：首个 token 最多等多久，之后 token 之间平均隔多久。两项都达标，才算一条合格的回答。",
+    "有效吞吐要按一段时间和这段时间的账单来算。在一段模拟的窗口里，问答助手 10 秒内完成了 20 条不同的请求，总共花了 8 个计费单位，空闲和重试也算在里面。",
+    "每条请求都拿到了答案。虽然每秒完成 2 条，但其中有多少条两项都达标？"
   ],
   svg() {
-    let s=G(tickets(),{s:0})+G(title(countR+" 条完成"),{s:0,fx:'rise'});
-    for(let i=0;i<countR;i++)s+=G(card(i),{s:0,d:.16+.065*i,fx:'pop'});
-    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" 条 / 秒",{s:1,fx:'rise',size:31});
+    let s=G(title("每条回答两项目标")+
+      B(150,225,420,130,"首 token",{sub:"从到达算起的等待",k:'blue',size:31,ss:22})+
+      B(630,225,420,130,"后续 token",{sub:"平均间隔",k:'blue',size:31,ss:22})+
+      mid(600,450,"合格回答  =  两项都达标",{size:32,col:'green-ink'}),{s:0,x:1,fx:'rise'});
+    s+=G(tickets(),{s:1})+G(title(countR+" 条完成"),{s:1,fx:'rise'});
+    for(let i=0;i<countR;i++)s+=G(card(i),{s:1,d:.16+.065*i,fx:'pop'});
+    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" 条 / 秒",{s:2,fx:'rise',size:31});
   }
 });
 
@@ -746,7 +751,7 @@ scene({
   id: "answer", act: 3, title: "按同时达标的请求数核算",
   steps: [
     "原来的预算买到了 9 条两项都达标的回答。只看首个 token，就会误算成 11 条。",
-    "用完整账单除以达标数。如果没有一条达标，有效吞吐就是零，单位成本无法计算。"
+    "整笔账单要除以这 9 条，而不是全部 20 条：每条两项都达标的回答，约花 0.89 个计费单位。"
   ],
   svg() {
     return tickets()+title("原始排队条件")+G(ids()+row(a,0)+row(a,1),{s:0,fx:'rise'})+
@@ -754,14 +759,71 @@ scene({
   }
 });
 
-const expected=[[[]],[[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[]]];
-if(SCENES[0].title.includes('预算'))expected[1][0]=[seconds,countR,spend];
+const expected=[[[]],[[],[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[hits,countR,unit(hits)]]];
+if(SCENES[0].title.includes('预算'))expected[1][1]=[seconds,countR,spend];
 if(SCENES[0].title.includes('预算'))expected[7][1]=[limit,slots(big)];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次推理请求", "back": [["out", "ctx", "工具结果"]], "nodes": [{"id": "ctx", "label": ["上下文组装"]}, {"id": "sched", "label": ["排队与组批"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["模型输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["回答一个 token 一个 token 地流回用户那里。用户要等两回：等第一个 token，再等之后每个 token 的间隔。", "服务可能每条请求都完成了，却让很多用户等得太久。这笔钱到底买到了几条合格的回答？"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["只数每项延迟目标都达标的请求，再用整笔账单去除。"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "take", ["只数每项延迟目标都达标的请求，", "再用整笔账单去除。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

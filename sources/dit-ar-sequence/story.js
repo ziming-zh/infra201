@@ -27,7 +27,7 @@ return T(78,209,["DiT and AR with long sequences.", "What do Ulysses and Ring mo
 });
 scene({
   id: "work", act: 0, title: "What changes at the next step?",
-  steps: ["Imagine a diffusion transformer working on eight image patches. In video, patches across all the frames can make this sequence very long.", "At the next denoising step the whole latent can change. Ordinary full self-attention recomputes queries, keys and values across the sequence."],
+  steps: ["A video's patches, across all of its frames, make one very long sequence. Eight image patches in a diffusion transformer are enough to show how it splits.", "At the next denoising step the whole latent can change. Ordinary full self-attention recomputes queries, keys and values across the sequence."],
   svg() {
 return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07,'orange'))+
  reveal(1,row8(385,'t − 1','orange'),.6)+reveal(1,mid(632,515,"Denoise every patch again",31,'orange-ink'),1.13);
@@ -72,14 +72,14 @@ return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,29
 });
 scene({
   id: "choice", act: 2, title: "The useful split depends on the pass",
-  steps: ["For long passes, check whether heads divide evenly and measure all-to-all time. With Ring, check how much transfer fits under block computation.", "For a causal prefill, skip future positions and check load balance. At decode, a single new query may leave little computation to hide transfers.", "For decode, measure cache reads and request scheduling too. The workload determines which exchange is worth paying for."],
+  steps: ["For long passes, check whether heads divide evenly and measure all-to-all time. With Ring, check how much transfer fits under block computation.", "For a causal prefill, skip future positions and check load balance. At decode, a single new query may leave little computation to hide transfers.", "There the cache is far larger than the one new query reading it, so move the smaller side: keep the keys and values in place and send the query to them."],
   svg() {
 return reveal(0,mid(600,70,"DiT   /   AR prefill",28,'ink2'))+
  reveal(0,tile(345,177,469,118,'Ulysses','blue',33,{sub:"Head count  ·  All-to-All",ss:24}))+
  reveal(0,tile(857,177,469,118,'Ring','orange',33,{sub:"Block compute  ·  KV transfer",ss:24}),.37)+
  reveal(1,mid(600,310,"Causal mask  →  check work per GPU",29))+
  reveal(1,row8(416,'KV cache','green'),.29)+reveal(1,tile(1082,416,87,76,'Q₉','orange',27),.46)+
- reveal(2,mid(600,528,"AR decode   ·   cache reads and scheduling",30,'blue-ink'));
+ reveal(2,mid(600,528,"AR decode   ·   move the query, not the cache",30,'blue-ink'));
 
   }
 });

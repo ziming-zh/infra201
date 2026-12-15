@@ -71,7 +71,7 @@ scene({
 scene({
   id: "probe", act: 0, title: "Test a complete policy with a simple input",
   steps: [
-    "A training worker sends model weights to a sampler that generates answers. Split the policy into 4 shards. The sampler needs them all to produce a token.",
+    "A sampler's answers rarely show which weights made them, so use a toy policy whose numbers do. It has 4 shards, and the sampler needs all of them to produce a token.",
     "For a tiny test, add one contribution from each shard. The old policy scores 10 on this input.",
     "The trainer publishes a new policy. Every contribution doubles, so the same test now gives 20."
   ],
@@ -197,7 +197,7 @@ scene({
   steps: [
     "If a shard is missing, serve from a complete eligible version and keep the partial one hidden.",
     "Switch new readers together. Keep old readers pinned until they finish. If memory is tight, drain before replacing the weights.",
-    "Finally, check the policy age where training consumes the answer. Count the answers that survive both tests."
+    "Finally, check the policy age where training consumes the answer. Keep only answers made by one complete policy that is still recent enough."
   ],
   svg() {
     return label("Can the sampler keep going?",{s:0})+

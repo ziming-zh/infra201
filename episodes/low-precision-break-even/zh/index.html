@@ -641,7 +641,7 @@ scene({
 scene({
   id: "baseline", act: 0, title: "先在每张卡上各测一次基线",
   steps: [
-    "选一层模型，把相同形状的输入放到两台虚构设备上。要求输出布局相同，精度也要达到同一标准。",
+    "真实的 GPU 之间处处有差别，会把缩放和重排的开销混在里面。设备 A 和 B 是虚构的，只在这部分额外工作上不同。拿一层模型在两台上跑，输入形状、输出布局和精度要求都保持不变。",
     "先在每台设备上各测一次原来的整层。为了方便比较，这里让两边的基线都用 10 格时间。"
   ],
   svg() {
@@ -734,7 +734,7 @@ scene({
   id: "answer", act: 3, title: "在目标设备上量完整的一层",
   steps: [
     "在目标设备上，低精度省下的时间超过额外开销，整层才会变快。各段有重叠时，要算真正推迟结束的那部分开销。",
-    "换成有代表性的输入形状再测。确认精度达标，再量整个训练步，最后才决定要不要默认启用。"
+    "决定要不要默认启用之前，换成有代表性的输入形状再测，确认精度达标，再量整个训练步。两台设备上乘法都变快了，整层是快是慢，取决于它周围的那些工作。"
   ],
   svg() {
     let s=lineTitle("比较完整一层的耗时");
@@ -756,6 +756,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "模型一步里的一个 kernel", "back": [["output", "launch", "下一个 kernel"]], "nodes": [{"id": "format", "label": ["数值格式"]}, {"id": "launch", "label": ["主机下发"]}, {"id": "memory", "label": ["显存读写"]}, {"id": "tiles", "label": ["分块与线程"]}, {"id": "combine", "label": ["合并部分和"]}, {"id": "output", "label": ["写回输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["要用低精度乘法，得先把值缩放进更小的格式，再按乘法要的顺序重排。", "两张 GPU 上，同一个低精度乘法都变快了，可整层在一张上变快、在另一张上变慢。为什么？"],
+  svg() { return jobMap(WHERE_JOB, ["format"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["在目标设备上给整层计时，而不只是给变快的那个乘法计时。"],
+  svg() { return jobMap(WHERE_JOB, ["format"], "take", ["在目标设备上给整层计时，", "而不只是给变快的那个乘法计时。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

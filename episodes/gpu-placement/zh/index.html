@@ -683,7 +683,7 @@ scene({
 scene({
   id: "idle", act: 0, title: "这次申请要求整组卡在同一个机架",
   steps: [
-    "假设集群里有 8 张 GPU 空着。画着斜线的卡，其他作业还在用。",
+    "集群里空闲的卡散落在各个机架上，夹在其他作业占用的卡之间。画一个小集群就能看清：画着斜线的卡有作业在用，其余 8 张空着。",
     "这次训练要同时启动 4 个进程，每个进程用一张卡。作业还要求这些卡都在同一个机架。"
   ],
   svg() {
@@ -786,17 +786,17 @@ scene({
   id: "answer", act: 2, title: "先看配额，再按位置和健康状态数卡",
   steps: [
     "集群里空闲卡的总数够了，符合这次作业要求的卡也可能凑不齐。",
-    "先查配额，再按这项作业的位置约束，在允许的范围里分别数一数有多少张健康的卡。",
-    "记下拿到卡的时间，再记下第一次更新完成的时间。这样就知道该查排队环节，还是去查训练进程。"
+    "记下拿到卡的时间，再记下第一次更新完成的时间。这样就知道该查排队环节，还是去查训练进程。",
+    "所以先查配额，再在作业允许的每个位置里数健康的卡。能不能开始，看的是这个数，不是空闲卡的总数。"
   ],
   svg() {
     let v="";
-    ["空闲容量","能分配的一组卡","首次更新耗时"].forEach((label,i)=>{
+    ["空闲容量","首次更新耗时","能分配的一组卡"].forEach((label,i)=>{
       const y=120+160*i;
-      const icon=i===0?initialSlots.join(" + "):i===1?cleared.most+" ≥ "+needed:minutes(finished);
-      v+=G(mid(207,y+12,icon,{size:35,col:i===1?"green-ink":"blue-ink",f:"mono"})+
+      const icon=i===0?initialSlots.join(" + "):i===2?cleared.most+" ≥ "+needed:minutes(finished);
+      v+=G(mid(207,y+12,icon,{size:35,col:i===2?"green-ink":"blue-ink",f:"mono"})+
         T(377,y-2,label,{size:35,w:720,f:"disp"})+
-        T(377,y+40,["按机架分别统计空闲卡。","检查剩余配额和设备健康状态。","分开记录排队、启动和训练用时。"][i],{size:25,col:"ink2"}),{s:i,fx:"rise"});
+        T(377,y+40,["按机架分别统计空闲卡。","分开记录排队、启动和训练用时。","检查剩余配额和设备健康状态。"][i],{size:25,col:"ink2"}),{s:i,fx:"rise"});
     });
     return v;
   }
@@ -815,6 +815,63 @@ scene({
     if(JSON.stringify(ns)!==JSON.stringify(checks[sc.id][i])) throw Error(sc.id+' '+i+' '+ns);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个共享 GPU 集群", "back": [["health", "place", "摘下或接回"]], "nodes": [{"id": "arrive", "label": ["任务到达"]}, {"id": "admit", "label": ["准入控制"]}, {"id": "queue", "label": ["排队等待"]}, {"id": "place", "label": ["调度放置"]}, {"id": "run", "label": ["GPU 上运行"]}, {"id": "health", "label": ["健康检查"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["提交的作业先排队，等配额和空闲的卡都够了，调度器才一次给它的所有进程分好 GPU。", "集群里空着 8 张 GPU，一个只要 4 张卡的训练作业却一直在等。为什么？"],
+  svg() { return jobMap(WHERE_JOB, ["queue", "place"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["按作业允许的位置数健康的卡，不是数整个集群空着几张。"],
+  svg() { return jobMap(WHERE_JOB, ["queue", "place"], "take", ["按作业允许的位置数健康的卡，", "不是数整个集群空着几张。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

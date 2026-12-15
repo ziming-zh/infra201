@@ -39,8 +39,8 @@ function average(vs,y,o={}){
  return G(B(332,y,536,79,"("+vs.join(" + ")+") ÷ "+workers+"  =  "+mean(vs),{k:"green",f:"disp",size:30}),o);
 }
 function localFrame(){
- return workersRow({s:0})+B(450,36,300,64,"θ  =  "+theta,{k:"tile",size:28,s:0})+
-   losses({s:1,fx:"rise"})+mid(xpos(0),225,"Lₐ = θ",26,"blue-ink",{s:1})+mid(xpos(1),225,"Lᵦ = "+slopes[1]+"θ",26,"blue-ink",{s:1})+
+ return workersRow({s:0})+B(430,36,340,64,"Weight w  =  "+theta,{k:"tile",size:28,s:0})+
+   losses({s:1,fx:"rise"})+mid(xpos(0),225,"loss = w",26,"blue-ink",{s:1})+mid(xpos(1),225,"loss = "+slopes[1]+"w",26,"blue-ink",{s:1})+
    down(257,343,"green",{s:2})+deriv(slopes,368,{s:2,d:.5,fx:"rise"});
 }
 function baselineFrame(){
@@ -114,11 +114,11 @@ scene({
 });
 
 scene({
-  id: "local", act: 0, title: "Start with two local losses",
+  id: "local", act: 0, title: "Shrink the model to one weight",
   steps: [
-    "Two workers share a scalar parameter whose value is two. Each has the same number of training examples.",
-    "For this example, the first local loss equals the parameter. The second is three times the parameter. The losses are two and six.",
-    "Their derivatives are one and three. Keep those numbers separate from the loss values."
+    "To check every number by hand, shrink the model to a single weight, w, equal to two. Both workers hold it and see the same number of examples.",
+    "Say worker A's loss works out to w, and worker B's to three times w. Their losses are two and six.",
+    "Their derivatives with respect to w are one and three. Those are gradients, not losses: keep the two pairs apart."
   ],
   svg() { return localFrame(); }
 });

@@ -158,8 +158,8 @@ scene({
 scene({
   id: "policies", act: 0, title: "The sampler and the reference have different jobs",
   steps: [
-    "Suppose only two tokens can follow a prefix. The old policy sampled this batch. It gives token A probability 0.6 and token B the rest.",
-    "Keep a separate reference policy fixed during these updates. It gives A probability 0.5. This is the behavior we might want to stay close to."
+    "The old policy is the copy of the weights that sampled this batch during rollout; each weight sync replaces it. Suppose only two tokens, A and B, can follow a prefix, so one number describes each policy. The old policy gives A probability 0.6 and B the rest.",
+    "The reference is a separate copy, often the model training started from. It generates nothing and stays fixed during these updates; only the loss reads it. It gives A probability 0.5, the behavior we might want to stay close to."
   ],
   svg() { return policiesFrame(); }
 });
@@ -231,7 +231,7 @@ scene({
   id: "answer", act: 2, title: "The old policy tracks a batch, the reference tracks drift",
   steps: [
     "The old policy tells us how likely a sampled token was when we collected it. After a refresh its ratio can be 1.",
-    "Reference KL measures how far the current distribution has moved from the behavior we chose to preserve. Whether to penalize that drift depends on the task."
+    "Whether to penalize drift depends on the task. Measuring it takes the reference: its KL shows how far the current distribution has moved, across every batch, from the behavior we chose to preserve."
   ],
   svg() { return answerFrame(); }
 });

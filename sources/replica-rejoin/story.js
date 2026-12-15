@@ -66,7 +66,7 @@ scene({
 scene({
   id: "draws", act: 0, title: "Every draw has its own position",
   steps: [
-    "Imagine a training job that combines 6 equally weighted draws into one update. Each draw has a position in the input sequence.",
+    "A replica is a group of workers with its own full copy of the model. To track each replica's share by hand, give every update just 6 equally weighted draws, each at its own position in the input sequence.",
     "The same document can appear again. Keep both draws when their positions differ."
   ],
   svg() {
@@ -85,7 +85,7 @@ scene({
 scene({
   cont: true, id: "split", act: 0, title: "One update spans the whole group",
   steps: [
-    "Assign those positions to 3 replicas. A replica is a worker group with a copy of the model.",
+    "Assign those positions to 3 replicas: A, B and C.",
     "Each replica gets 2 draws. Combine their contributions and commit the update as step 40."
   ],
   svg() {
@@ -196,7 +196,7 @@ scene({
   steps: [
     "Start from one committed step and verify the replacement has the matching training state.",
     "Assign each draw once. Activate the group and its data routes at the same boundary.",
-    "If that agreement fails, keep a known good group or restore together. Verify the next update before trusting the change."
+    "Verify the next update before trusting the change. The next batch goes to one confirmed group with one split, never a mix of old and new."
   ],
   svg() {
     return ["Install the committed state","Confirm the group and routes","Verify the next update"].map((t,i)=>{

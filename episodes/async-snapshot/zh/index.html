@@ -645,7 +645,7 @@ scene({
 scene({
   id: "pair", act: 0, title: "每次更新都从右边挪一个单位到左边",
   steps: [
-    "假设模型只有两个权重，各占一个分片。刚完成一步，左边的权重是 1，右边是 9。",
+    "为了逐个看清后台 worker 复制了哪个值，把模型缩成两个权重，两个分片各放一个。刚完成一步，左边的权重是 1，右边是 9。",
     "每更新一次，左边加一，右边减一。下一步提交时，两个权重变成 2 和 8。",
     "这里每一步提交后，两个权重的和都是 10。待会儿就拿这个规律检查存下来的数。"
   ],
@@ -769,7 +769,7 @@ scene({
   steps: [
     "两次读取之间，训练改了权重，所以这个检查点拼进了不同步骤的值。",
     "在选定的边界留好一致的副本。有内存放得下它，训练就能和写盘同时进行。",
-    "等数据持久化、清单发布，再让恢复程序选新版。最后用下一次更新验收。"
+    "等数据持久化、清单发布，再让恢复程序选新版，并用下一次更新验收。这样，每片都写完的检查点，才真是某一步的状态。"
   ],
   svg() {
     return ["两次读取跨过一次更新","先留一份独立快照","发布后再验证恢复"].map((t,i)=>{
@@ -796,6 +796,63 @@ SCENES.forEach(sc=>sc.steps.forEach((line,j)=>{
   const n=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(n)!==JSON.stringify(expected[sc.id][j])) throw Error(sc.id+'-'+j+' '+n+' expected '+expected[sc.id][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个长时间运行的任务", "back": [["resume", "run", "继续运行"]], "nodes": [{"id": "run", "label": ["逐步执行"]}, {"id": "copy", "label": ["复制状态"]}, {"id": "commit", "label": ["提交检查点"]}, {"id": "fail", "label": ["故障"]}, {"id": "restore", "label": ["恢复状态"]}, {"id": "resume", "label": ["重组并继续"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["提交检查点之前，要先把状态从 GPU 上复制出来，常常交给后台 worker，训练照常往下跑。", "每一片都完整写好，也都通过了校验。拼在一起，还是真实存在过的某一步吗？"],
+  svg() { return jobMap(WHERE_JOB, ["run", "copy"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["所有分片都得从同一步复制出来；复制完之前，不能让训练改动其中任何一片。"],
+  svg() { return jobMap(WHERE_JOB, ["run", "copy"], "take", ["所有分片都得从同一步复制出来；", "复制完之前，", "不能让训练改动其中任何一片。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

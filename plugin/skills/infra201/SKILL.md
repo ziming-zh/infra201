@@ -29,6 +29,7 @@ Before drawing, state in a few lines and show the user:
 - **The slug**: lowercase, hyphenated, naming the topic (`nvfp4-global-scale`).
 - **The topic (chapter)**: one of the ten work stages, the keys in `episodes.json`: `data-pipeline`, `model-training`, `post-training`, `evaluation-release`, `serving`, `operations` (the path a model takes from its data to users), then `gpu-fleet`, `parallelism-communication`, `kernels-numerics`, `state-recovery` (the shared ground under it). Pick the stage whose work the question belongs to. Never add a chapter: the stages are the only grouping, and they are the stations of the field guide (`sources/overview/work.txt`), where the episode also goes under one work area.
 - **The spine**: 6–12 sentences, one claim each, each following from the last, as `animated-talk` describes. Build up from what the reader knows: a concept the episode depends on gets its own scene before it is used. The last scene answers the opening question.
+- **Where it sits and what to keep**: which stage of the chapter's map the question lives in, the two lines that place it (what the stage does, what goes wrong there), and the one-sentence takeaway. They go in the chapter's spec (§6), and `where.py` puts them at the start and end of the episode. The episode's first scene after them introduces the case: it says what the case stands for and why it is small before any number.
 - **The music style** (step 3.6).
 - **The difficulty**, always one of three: `easy` (green: one idea, little arithmetic, only what the reader already knows), `medium` (yellow: several moving parts, or one prerequisite built up inside the episode), `hard` (red: a derivation, or several mechanisms the reader must hold at once). Judge it from the spine, and check it against the episodes already rated in the same chapter. It is shown as a badge wherever the episode is listed.
 
@@ -47,6 +48,7 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
 3. **Scenes.** Write the story section (`ACTS`, `RAIL`, shared drawing functions, scenes) in `sources/<slug>/story.js`, and build the page with `sources/<slug>/build.py`, copied from `sources/nvfp4-global-scale/` (it sets the title, header, footer, and removes the article). Draw an element that carries across scenes with one function at one place. Compute every number shown or said from its inputs in the script, so the picture and the narration cannot disagree.
    - **Each scene grows out of the last one**, unless it starts a new topic: it opens on the previous scene's key element, drawn by the same function at the same place, is marked `cont: true`, and moves that element aside (`m`) before the new content enters. Its first narration sentence says what it takes from the last scene. See `$AT/references/scenes.md` §5.
 4. **Chinese.** Keep the Chinese sources in `sources/<slug>/zh/`: `narration.json` and `strings.json`. Run `python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json`. In `strings.json`, map the header and footer links to `../../../zh/` (the Chinese home, one level deeper), `interactive.html` to `../interactive.html`, and the date. Read every warning: a "not found" means a stage string or link stayed in English. Two warnings are expected: the article's summary text and the chapter-card template literal, when the talk has no chapters.
+   Then run `python3 scripts/where.py <slug>`: it adds the episode's opening on the whole job (`where`, right after the question) and its closing takeaway (`take`, after the last scene), in both languages, from the episode's chapter in `sources/topics/<topic>.json` (§6). make_zh warns "no Chinese narration for scene where/take" when the English page already has them; that is expected.
 5. **Voice**, as `animated-talk` specifies: English with edge-tts `en-US-AndrewMultilingualNeural` at rate 0, Chinese with edge-tts `zh-CN-YunjianNeural` at −4% (both are `make_voice.py`'s defaults).
    ```bash
    python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --engine edge --voice en-US-AndrewMultilingualNeural --rate 0 [--say sources/<slug>/say.json]
@@ -65,6 +67,7 @@ Follow the `animated-talk` skill for the story, the scenes, the narration and th
 Every correction is a rule for the whole series, not a fix for one page. When the author points out a problem in one episode:
 1. Find its cause, and fix it in that episode in both languages (stage, narration, voice).
 2. Look for the same problem in every other episode, and fix those too.
+   A general comment (pacing, missing context, no takeaway, how a term is read aloud, how a scene is entered) is about the whole series even when it is shown on one page: the flagged page is one instance. Re-review every sample, not only the pages that obviously share the flaw: all episodes, all chapter overviews, the field guide and the home pages. Change each one that would read better under the new rule. With many pages, give the chapters to parallel workers with a brief (`sources/BRIEF-topics.md`, `sources/BRIEF-episodes.md`) and review what they return.
 3. Write the rule into this skill, and into `animated-talk` when it is about talks in general (its principles, the reference it belongs to, or the template when it is mechanical).
 4. Tell the author which episodes and which skills you changed.
 
@@ -75,7 +78,10 @@ Rules learned so far:
 - English is the default page; Chinese is a rewritten version, not a translation.
 - Every episode is a narrated talk with voice and music; an interactive page is only a companion.
 - English is voiced by edge `en-US-AndrewMultilingualNeural`; Kokoro `af_bella` sounded flat and sleepy, and every episode was re-voiced.
-- Every chapter (topic) opens with an overview: one page per question, about 30 seconds each, that states the answer on one of the episode's scenes, with several animation steps if it needs them; the reader zooms in to watch that place in the episode (`sources/topics/<topic>.json` → `topics/<topic>/`).
+- Every chapter (topic) opens with an overview that takes each question from the whole job down to the example and back: the chapter's map with the question's stage lit and the camera pushing in, the case on an earlier scene of the episode, the answer on the scene that carries it, and a takeaway on the map, about a minute per question; the reader zooms in to watch any of these places in the episode (`sources/topics/<topic>.json` → `topics/<topic>/`).
+- Big picture first, then zoom in, then back out, in the overview and in every episode: the reader must always know which part of the training or serving job a picture belongs to. Never open on numbers, symbols or a toy model; a toy model says what it stands for and why it is small ("to check every number by hand, shrink the model to one weight"). Every question ends on a takeaway the reader can apply to their own system, not a recap of the numbers.
+- Symbols must read as what they are: in the mono font θ looks like 0 ("L = θ" read as "L = 0"). Use a word or a plain letter ("Weight w = 2", "loss = 3w"), with names that match the labels on screen.
+- "GPUs" is voiced as "G P U's"; "G P Us" made the voice say the word "us" (`make_voice.py`'s default rules).
 - No filler about the talk itself: no "this episode asks one question", "in this chapter", "N questions in all", "zoom in to watch the full episode", "to answer it, we…", "the next episode…". An overview opens by reading its questions. The opening states the question; every sentence after it says something about the problem.
 - The site's colors are its own, warm paper by day and a chalkboard by night (`assets/theme.css`, inlined into every page by `scripts/theme.py` from each `build.py`); never pure black and white.
 - Music is for studying, and varies: every visit picks one of the study loops in `assets/music/` at random. To add a loop, add a style to `$AT/scripts/make_music.py`, render it to `assets/music/<style>.m4a`, check it with `levels.py`, and re-run `python3 scripts/theme.py` over every page.
@@ -85,7 +91,7 @@ Rules learned so far:
 - Every episode has a difficulty (easy green, medium yellow, hard red), chosen when the episode is settled and shown wherever it is listed.
 - Cases with numbers are made up for the episode and labelled "simulated case" / "模拟案例". No story that tracks one made-up document through the system ("沿着一份报告"). Name a specific product only when the point needs it.
 
-When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
+When a fix lands in the `animated-talk` template or scripts, rebuild every talk episode so they all get it: for each slug, `python3 sources/<slug>/build.py`, then `make_zh.py`, then `scripts/where.py`, then `check_scenes.py`. The narration is unchanged, so the voice clips stay as they are.
 
 To build several episodes at once, give each worker `sources/BRIEF-episodes.md` plus its slug, topic, music style and an outline of the answer; the workers don't touch the catalog or git, and you review, register and commit each episode as it comes back.
 
@@ -98,9 +104,15 @@ To build several episodes at once, give each worker `sources/BRIEF-episodes.md` 
 
 ## 6. The chapter's overview
 
-Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **one page per question**, in reading order. Each page is one scene of the episode, one with a picture that carries the answer, played step by step with the overview's own short narration, one line per step, about 30 seconds in all. The page's title is the question; zoom in jumps to that scene in the full episode (`episodes/<slug>/#<scene>`). It uses the same player as an episode: voice, subtitles, music.
+Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`). After the opening (the chapter's questions, read aloud), each question, in reading order, goes from the whole job down to the example and back up, in four scenes whose title is the question:
+- `q<n>`, **where**: the chapter's **map** (the job as 4–7 stages, drawn by `scripts/jobmap.js`) with this question's stages lit; step 0 says what the stage does, step 1 pushes the camera into it and says what goes wrong there.
+- `q<n>-setup`: the case, on an earlier scene of the episode (`at` picks which of its steps to play).
+- `q<n>-answer`: the answer, on the episode scene that carries it, narrated so that it follows from the setup.
+- `q<n>-take`: the whole map again, with the takeaway under it.
 
-- Its source is `sources/topics/<topic>.json`; `sources/BRIEF-topics.md` says how to write it, and `scripts/topic.py`'s docstring gives the format. Per episode: the scene id and one spoken line per step of that scene, at most 4 steps and about 60 words (`topic.py` stops past 4 steps or 75 words, and when the lines don't match the scene's step count). `topic.py` adds the opening scene: the chapter's questions, read aloud one per step, and nothing else.
+About a minute per question. Zoom in jumps to that place in the full episode (`episodes/<slug>/#<scene>`, `#where`, `#take`). It uses the same player as an episode: voice, subtitles, music. The episode itself opens and closes on the same where and take scenes (`scripts/where.py`), so the chapter and its episodes say the same thing.
+
+- Its source is `sources/topics/<topic>.json`; `sources/BRIEF-topics.md` says how to write it, and `scripts/topic.py`'s docstring gives the format: the `map`, and per episode its `where` (stages and two lines), `setup` (scene, 1–3 lines), answer (`scene`, up to 4 lines and 75 words) and `takeaway`, at most 140 words in all (`topic.py` checks these and the step counts). `topic.py` adds the opening scene: the chapter's questions, read aloud one per step, and nothing else.
 - `poster` in the spec names the chapter whose page is drawn, at its last step, beside the questions on the home page: pick one with a clear picture.
 - Build, voice and score it like an episode:
   ```bash
@@ -113,7 +125,7 @@ Each topic (chapter) opens with an overview at `topics/<topic>/` (and `zh/`): **
   The say files are the union of the episodes' own `say.json`: fix a pronunciation in the episode, then rebuild the topic.
 - The field guide (`overview/`, built by `scripts/overview.py` from `sources/overview/`) narrates its map from `sources/overview/tour.txt`; after changing that file run `python3 scripts/overview_voice.py`.
 - When you add an episode, add it to `sources/overview/work.txt` under its work area, add its chapter to the stage's spec where it reads best, rebuild the topic and the guide (`python3 scripts/overview.py`), and re-voice the topic (unchanged sentences keep their clips).
-- When an episode's scenes or stage text change, rebuild its topic (`topic.py` stops if a page names a scene that no longer exists or whose step count changed).
+- When an episode's scenes or stage text change, rebuild its topic (`topic.py` stops if a page names a scene that no longer exists or whose step count changed). When a chapter's map, where lines or takeaways change, run `scripts/where.py` on its episodes and re-voice them too.
 - `catalog.py check` fails when an overview is missing an episode, isn't built, or lacks music or a clip for any scene.
 
 ## 7. Home pages

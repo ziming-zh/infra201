@@ -131,7 +131,7 @@ scene({
 scene({
   id: "request", act: 0, title: "The request includes a condition",
   steps: [
-    "Suppose a user asks an assistant to move a meeting from Tuesday to Friday. Find an open slot, then ask me before changing it.",
+    "Tasks like this take several turns and tool calls, and carry rules the assistant must keep; the reward has to judge all of it. The meeting is on Tuesday, the user wants Friday, and nothing may change until the user approves the new slot.",
     "The assistant checks the calendar, proposes Friday morning, and waits. Only after the user agrees should it update the meeting."
   ],
   svg() {
@@ -235,7 +235,7 @@ scene({
   id: "answer", act: 2, title: "Reward the requested outcome and enforce permission",
   steps: [
     "Reward the outcome the user authorized. Verify it against the calendar, enforce permission at the tool, and use the action record to locate failed steps.",
-    "Use preferences for qualities like clarity. Track tool costs, and check that higher scores still mean more tasks completed correctly on new conversations."
+    "Clarity and tool cost only adjust that score. The points still come from what the calendar shows, not from what the assistant says."
   ],
   svg() {
     return calendar(212,183,0,'blue',{s:0,fx:'pop'})+

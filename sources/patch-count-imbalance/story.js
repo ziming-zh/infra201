@@ -22,7 +22,7 @@ scene({
 scene({
   id: "split", act: 0, title: "Both GPUs get the same number of patches",
   steps: [
-    "Say we split images into patches for training. Each GPU gets 8 patches.",
+    "Each patch is a small square of an image that the model reads as one token. Shrink the batch until every patch fits on screen: GPUs A and B, 8 patches each.",
     "On GPU A, 7 patches belong to the same image. The remaining image has just 1 patch.",
     "GPU B has 2 images with 4 patches each. Does that split change the work?"
   ],

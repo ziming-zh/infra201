@@ -61,14 +61,19 @@ scene({
 scene({
   id: "state", act: 0, title: "This Adam setup keeps 16 bytes per parameter",
   steps: [
-    "Take a simulated single GPU training run with no sharding. Each parameter has a 2 byte weight and a preallocated gradient of the same size.",
+    "The step's peak is the most memory live at any one moment, across forward, backward and the Adam update. Add it up on one simulated GPU with no sharding, so every byte sits on that one device.",
+    "Start with what stays all step. Each parameter has a 2 byte weight and a preallocated gradient of the same size.",
     "Our Adam implementation also keeps a full precision master weight and two moment estimates. Each uses 4 bytes. The total is 16 bytes per parameter. Different layouts change that number."
   ],
   svg() {
-    return topLine("Memory per parameter",rise())+
-      G(state(),{s:0,x:1})+B(335,137,801,115,'',{k:'panel',s:0,x:1,r:8})+G(state(),rise(1))+
-      txt(204,321,'BF16',{...rise(0),col:'blue-ink'})+txt(733,321,'FP32',{...rise(1),col:'orange-ink'})+
-      foot(groups.join(' + ')+'   =   '+byteCount+' B',1);
+    return topLine("One training step",rise(0,0,1))+
+      ["Forward pass","Backward pass","Adam update"].map((p,i)=>tile(265+i*336,290,260,84,p,i===2?'orange':'blue',rise(0,.3+i*.35,1))).join('')+
+      [0,1].map(i=>AR(401+i*336,290,465+i*336,290,{sw:3,col:'ink3',s:0,d:.5+i*.35,x:1})).join('')+
+      foot("Step peak = the highest total at any moment",0,1.3,'blue-ink',1)+
+      topLine("Memory per parameter",rise(1))+
+      G(state(),{s:1,x:2})+B(335,137,801,115,'',{k:'panel',s:1,x:2,r:8})+G(state(),rise(2))+
+      txt(204,321,'BF16',{...rise(1),col:'blue-ink'})+txt(733,321,'FP32',{...rise(2),col:'orange-ink'})+
+      foot(groups.join(' + ')+'   =   '+byteCount+' B',2);
   }
 });
 
@@ -158,13 +163,13 @@ scene({
   steps: [
     "Warm up until the optimizer state exists. Synchronize the device, reset the peak counter, run a full step, then synchronize again.",
     "Read the peak allocated tensor memory and compare with the allocator’s reserved peak. Check a memory snapshot for the peak phase. Device totals can include allocations outside PyTorch.",
-    "Compare peak memory, step time and the resulting update on the same batch. Here the update limited our saving to 0.5 gibibytes."
+    "Measured over the whole step, the peak falls only from 19 to 18.5 gibibytes: the Adam update, not backward, now sets it."
   ],
   svg() {
     return floorLine()+tile(600,179,880,72,'torch.cuda.reset_peak_memory_stats()','card',{f:'mono',size:26,...rise()})+
       G(phases.map((p,i)=>tile(265+i*336,285,300,67,p,i===2?'orange':'blue',rise(0,.3+i*.3))).join(''),{s:0})+
       tile(600,394,880,72,'max_memory_allocated()   ·   max_memory_reserved()','green',{size:24,f:'mono',...rise(1)})+
-      foot(change(labelGi(high),labelGi(low))+'    ·    '+"Step time + update check",2);
+      foot(change(labelGi(high),labelGi(low))+'    ·    '+"Peak set by the Adam update",2);
   }
 });
 
@@ -172,14 +177,14 @@ scene({
 (()=>{
   const expected={
     "start":[[]],
-    "state":[[prec],[4,byteCount]],
+    "state":[[],[prec],[4,byteCount]],
     "floor":[[2,30,byteCount,baseMem],[]],
     "tensor":[[b,slen,h],[prec,single]],
     "live":[[layers,copies,acts],[]],
     "peak":[[acts],[work,bwd],[update]],
     "recompute":[[acts,stack],[work,redo]],
     "shift":[[high,redo],[low],[saved,diff]],
-    "answer":[[],[],[diff]]
+    "answer":[[],[],[high,low]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);

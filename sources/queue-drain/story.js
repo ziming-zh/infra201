@@ -85,7 +85,7 @@ scene({
 scene({
   id: "pool", act: 0, title: "Start with the workers that will stay",
   steps: [
-    "Imagine 3 permanent workers handling identical tasks. Each worker can finish 4 tasks per second.",
+    "Tasks wait in one queue: the admission controller sits at its entrance, and GPU workers take tasks from the other end. With identical tasks, say inference requests of the same size, every task can be counted. 3 permanent workers each finish 4 tasks per second.",
     "Together they finish at most 12 per second. Assume a steady flow and an empty queue at the start."
   ],
   svg() {
@@ -99,7 +99,7 @@ scene({
   cont: true, id: "warm", act: 0, title: "A short burst of capacity changes the estimate",
   steps: [
     "Keep the permanent workers and add 2 temporary ones during warmup. Total capacity reaches 20 tasks per second.",
-    "New work now arrives at 16 tasks per second. A controller looks at the bigger pool and lets everything in.",
+    "New work now arrives at 16 tasks per second. The admission controller looks at the bigger pool and lets everything in.",
     "There is still room for 4 more per second, but only while the temporary workers stay."
   ],
   svg() {
@@ -204,15 +204,16 @@ scene({
   id: "answer", act: 3, title: "Use steady capacity and reserve a margin to drain",
   steps: [
     "Temporary workers made the pool look bigger. A delayed admission change created the queue.",
-    "Equal rates hold the queue steady. A temporary gap between capacity and admission lets it shrink.",
-    "Track the age of waiting tasks on both sides. Count rejections separately before claiming recovery."
+    "Admitting less than capacity drains it. Track the age of the tasks held outside the gate too, and count refusals separately before claiming recovery.",
+    "So the queue stayed full because admission only matched the workers that remained. Equal rates hold a backlog; it shrinks only while fewer tasks enter than the workers finish."
   ],
   svg() {
     return cap("Plan for the capacity that stays",{s:0})+
      G(scaleTag(demand,base)+axes()+chart(qs,'red'),{s:0,d:.44,x:1})+
      G(scaleTag(gate,base)+axes(),{s:1})+
      chart(ds,'green',i=>({s:1,d:i*.13,fx:'rise'}))+
-     B(685,186,414,108,"Check outside the gate",{k:'orange',size:24,ss:20,sub:"Age · deferrals · refusals",s:2,fx:'rise'});
+     B(685,186,414,108,"Check outside the gate",{k:'orange',size:24,ss:20,sub:"Age · deferrals · refusals",s:1,d:.9,fx:'rise'})+
+     mid(600,128,"Fewer in than out  ·  the queue shrinks",{s:2,size:26,col:'green-ink',fx:'rise'});
   }
 });
 

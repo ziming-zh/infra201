@@ -84,11 +84,11 @@ scene({
 scene({
   id: "pin", act: 0, title: "Both rollouts keep the same sampling policy",
   steps: [
-    "Say an agent can answer a question directly or call a tool. Its policy gives each action a probability.",
-    "We sample 2 sequences of actions, called rollouts. Each uses policy v7 from start to finish."
+    "Rollouts take different amounts of time, and the trainer waits for none of them. Follow two, from an agent with only two actions: answer directly or call a tool. The trainer's policy, now v7, gives each action a probability.",
+    "Rollouts A and B each copy v7 at the start and keep it to the end, however far the trainer moves on."
   ],
   svg() {
-    let s = mid(116,121,"Policy",{s:0}) + version(sampleV,{s:0,fx:"pop"});
+    let s = mid(116,121,"Trainer",{s:0}) + version(sampleV,{s:0,fx:"pop"});
     const x = vx(sampleV);
     ["Answer","Tool call"].forEach((msg,i)=>{
       s+=ARC([x+64,113,590,113,580,74+104*i,735,74+104*i],{s:0,d:0.3,col:"blue",x:1}) +
@@ -206,7 +206,7 @@ scene({
   steps: [
     "The rollouts have different lags because the trainer moved ahead between selections. Both still sampled from v7.",
     "With a limit of 1 only A passes. At 2 both pass.",
-    "Passing this check tells you the version gap is allowed. Check the learning algorithm separately before using the data."
+    "Passing only says the gap is allowed; whether the algorithm can learn from B is a separate check. B lags more for one reason: the trainer selected it later."
   ],
   svg() {
     let s="";
@@ -228,7 +228,7 @@ scene({
 (function checkNarration(){
   const [a,b]=runs, [lo,hi]=limits;
   const expected={
-    pin:[[],[runs.length,sampleV]],fork:[[],[a.picked]],select:[[a.picked],[b.picked],[sampleV,b.picked]],
+    pin:[[sampleV],[sampleV]],fork:[[],[a.picked]],select:[[a.picked],[b.picked],[sampleV,b.picked]],
     lag:[[],[a.picked,sampleV,a.lag],[b.picked,sampleV,b.lag]],limit:[[lo],[]],replay:[[hi],[]],
     distance:[[sampleV,b.picked],[],[]],takeaways:[[sampleV],[lo,hi],[]]
   };

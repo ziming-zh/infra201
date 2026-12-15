@@ -119,7 +119,7 @@ scene({
 scene({
   id: "serial", act: 0, title: "Load, then compute: each tile costs L + C",
   steps: [
-    "Take one thread block of a matrix multiply, walking along K one tile at a time. For each tile, it loads the tile from global memory into shared memory, which takes a time L, and then computes on it, which takes a time C.",
+    "Follow one such block in the matrix multiply of a linear layer; any kernel that works through its data tile by tile behaves the same way. Its share of the inputs is eight tiles here, few enough to count by hand. Call the time to load one tile from global memory L, and the time to compute on it C.",
     "Say a load takes 4 units of time and a compute takes 3. Done one after the other, each tile costs 7, and while one side works, the other sits idle.",
     "With 8 tiles, the loop takes 8 times 7: 56 units."
   ],

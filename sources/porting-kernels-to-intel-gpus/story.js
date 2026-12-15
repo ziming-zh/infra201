@@ -345,7 +345,7 @@ scene({
   steps: [
     "So, what do you check first? Not the speed. First list every hardware assumption the kernel makes: the warp size, the shared memory per block, how copies overlap, the tensor-unit shapes and types, the launch shape and registers, and the atomics.",
     "Then make it correct: check each assumption against the Intel GPU's queries, and compare the output to a reference, with a tolerance you set in advance.",
-    "Only then retune the sub-group size, tiles, stages and register mode for the new limits. And where a library already covers the operation, oneMKL or oneDNN has done that tuning for you."
+    "Only then retune the sub-group size, tiles, stages and register mode for the new limits, or call oneMKL or oneDNN, where that tuning is already done. Speed is the last check, not the first."
   ],
   svg() {
     let s = "";

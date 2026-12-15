@@ -4,36 +4,138 @@
   "lede": "Reconstruct a request or align four GPU traces to find where the wait began and what it cost.",
   "lede_zh": "重建请求的重试过程，或对齐四张卡的时间线，找出等待从哪里开始、代价有多大。",
   "poster": 1,
+  "map": {
+    "caption": "ONE PRODUCTION INVESTIGATION",
+    "caption_zh": "一次线上排查",
+    "nodes": [
+      {
+        "id": "live",
+        "label": "Production",
+        "label_zh": "线上运行"
+      },
+      {
+        "id": "totals",
+        "label": "Bills and metrics",
+        "label_zh": "账单与指标"
+      },
+      {
+        "id": "traces",
+        "label": "Traces and logs",
+        "label_zh": "追踪与日志"
+      },
+      {
+        "id": "align",
+        "label": "Line up events",
+        "label_zh": "对齐事件"
+      },
+      {
+        "id": "cause",
+        "label": "Find the cause",
+        "label_zh": "定位原因"
+      },
+      {
+        "id": "test",
+        "label": "Test one change",
+        "label_zh": "改一处再测"
+      }
+    ],
+    "back": [
+      [
+        "test",
+        "live",
+        "roll out the fix",
+        "上线修复"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "retry-cost",
       "label": "Retry costs",
       "label_zh": "重试成本",
-      "scene": "unit",
+      "where": {
+        "nodes": [
+          "totals",
+          "traces"
+        ],
+        "steps": [
+          "A live service reports totals, like its bill. Traces of each request's attempts explain those totals.",
+          "After a rollout, the same six requests succeed, but the bill rises from 6 credits to 9. What did we pay for?"
+        ],
+        "steps_zh": [
+          "线上服务会报出总数，比如账单。调用追踪记下每条请求的每次尝试，用来解释这些总数。",
+          "发布新版后，同样 6 条请求又都成功了，账单却从 6 个单位涨到 9 个。多付的钱花在哪儿了？"
+        ]
+      },
+      "setup": {
+        "scene": "attempts",
+        "steps": [
+          "Here each attempt costs 1 credit when it starts, and a request keeps its ID across retries.",
+          "Grouped by ID, requests D, E and F were each tried twice: 9 credits."
+        ],
+        "steps_zh": [
+          "这里每次尝试一启动就收 1 个单位。每条请求有固定编号，重试时也带着。",
+          "按编号对账，请求 D、E、F 各试了两次，一共 9 个单位。"
+        ]
+      },
+      "scene": "deadline",
       "steps": [
-        "Every request succeeds, but three timeouts trigger paid retries. Nine attempts buy six replies. Each reply costs one and a half credits.",
-        "Only three replies arrive within 150 milliseconds. Divide all nine credits by those three. Each timely reply costs three credits."
+        "Follow D. The new release queues it 80 milliseconds and computes for 50, but the client waits only 100.",
+        "At 100 the client retries on the old release, which replies at 170. That attempt is billed too.",
+        "The first attempt runs 30 milliseconds more. D succeeded but paid twice, like E and F."
       ],
       "steps_zh": [
-        "六条请求都成功了，可三次超时又触发了三次收费的重试。九笔费用换来六条回答，每条平均花一点五个单位。",
-        "要在一百五十毫秒内收到回答，只有三条达标。把九个单位分摊到这三条上，每条达标回答就要花三个单位。"
-      ]
+        "跟着 D 看。新版让它排队 80 毫秒，再算 50 毫秒，可客户端只等 100 毫秒。",
+        "到第 100 毫秒，客户端改发旧版重试，第 170 毫秒拿到回答。这次尝试也要收费。",
+        "第一次尝试又多跑了 30 毫秒。D 成功了，却付了两次钱，E 和 F 也一样。"
+      ],
+      "takeaway": "Charge every paid attempt to its request; a reply that succeeded may have been paid for twice.",
+      "takeaway_zh": "把每笔收费记到它所属的请求上；成功的回答也可能付过两次钱。"
     },
     {
       "slug": "collective-wait",
       "label": "Waiting in all-reduce",
       "label_zh": "通信里的等待",
+      "where": {
+        "nodes": [
+          "align",
+          "cause"
+        ],
+        "steps": [
+          "Traces from different machines show who waited for whom only once they are lined up on one clock.",
+          "In a training step, four GPUs sum gradients in an all-reduce. GPU A spends 10 milliseconds in it. Which GPU held it up?"
+        ],
+        "steps_zh": [
+          "不同机器的追踪记录，要先对齐到同一个时钟上，才看得出谁在等谁。",
+          "训练的每一步，四张 GPU 要用 All-Reduce 把梯度加起来。A 卡在这次操作里待了 10 毫秒。是哪张卡拖住了它？"
+        ]
+      },
+      "setup": {
+        "scene": "arrival",
+        "steps": [
+          "On one clock, GPUs A, B and C enter the all-reduce at 2 milliseconds.",
+          "D enters only at 10, still busy with earlier work.",
+          "In this example, the exchange starts once all four are present."
+        ],
+        "steps_zh": [
+          "对齐时钟后，A、B、C 三张卡都在第 2 毫秒进入 All-Reduce。",
+          "D 到第 10 毫秒才进入，前面的工作还没做完。",
+          "这个例子里，四张卡到齐后才开始交换数据。"
+        ]
+      },
       "scene": "split",
       "steps": [
-        "In this model, the GPUs start exchanging data together at 10 milliseconds. The exchange takes 2 milliseconds.",
-        "A arrives early and waits 8 milliseconds.",
-        "D has the shortest time inside the operation. Its late arrival holds up all the others."
+        "So the exchange runs from 10 to 12 milliseconds: only 2.",
+        "A spent its first 8 milliseconds inside the operation waiting for D, and so did B and C.",
+        "D spent the least time inside, yet its late arrival held up every other GPU."
       ],
       "steps_zh": [
-        "算例里，第 10 毫秒才到齐，交换用 2 毫秒。",
-        "A 来得早，等了 8 毫秒。",
-        "D 在操作里用时最短，却因为晚到，拖慢了其他卡。"
-      ]
+        "所以交换从第 10 毫秒做到第 12 毫秒，只用了 2 毫秒。",
+        "A 在操作里的前 8 毫秒都在等 D，B 和 C 也一样。",
+        "D 在操作里待得最短，却因为来得最晚，拖住了其他所有卡。"
+      ],
+      "takeaway": "In a collective, the longest time inside is often waiting; look first at the GPU that arrived last.",
+      "takeaway_zh": "集合通信里，待得最久的卡往往是在等；先查最后到达的那张卡。"
     }
   ]
 }

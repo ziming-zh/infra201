@@ -662,8 +662,8 @@ scene({
   id: "passes", act: 2, title: "两级归约，再并行写回",
   steps: [
     "超长向量做一次 Softmax，整行要共用一个基准。第一个 kernel 分块写出局部最大值和减去最大值后的指数和。",
-    "第二个 kernel 用一个 block 合并统计对。每次合并都要按更大的最大值重算尺度。让三个 kernel 在同一个流里依次执行。",
-    "第三个 kernel 重读向量，并行写出所有归一化结果。如果合并阶段的单个 block 成了瓶颈，还可以再加一级归约。"
+    "第二个 kernel 用一个 block 合并统计对；如果这个 block 成了瓶颈，就再加一级归约。三个 kernel 放在同一个流里，后一个会等前一个做完。",
+    "第三个 kernel 重读向量，并行写出所有归一化结果。而让这种拆分算对的规则在第二个 kernel 里：每个部分和先换到共同的最大值上，再相加。"
   ],
   svg() {
 const cx=i=>318+186*i;
@@ -673,10 +673,68 @@ return reveal(0,mid(118,112,'K1',31,'blue-ink')+many(4,i=>tile(cx(i),102,167,77,
  reveal(1,mid(118,277,'K2',31,'green-ink')+tile(600,267,555,75,"单个 block   →   (M, L)", 'green',30),.33)+
  many(4,i=>arr(470+i*84,314,cx(i),391,2,.08*i,'orange'))+
  reveal(2,mid(118,444,'K3',31,'orange-ink')+many(4,i=>tile(cx(i),435,167,71,'xᵢ → yᵢ','orange',28))+
- mid(600,532,'yᵢ = exp(xᵢ − M) / L',31,'ink'),.48);
+ mid(600,532,'yᵢ = exp(xᵢ − M) / L',31,'ink'),.48)+
+ reveal(2,mid(1032,277,"先换到 M，再相加",24,'green-ink'),2.6);
 
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "模型一步里的一个 kernel", "back": [["output", "launch", "下一个 kernel"]], "nodes": [{"id": "format", "label": ["数值格式"]}, {"id": "launch", "label": ["主机下发"]}, {"id": "memory", "label": ["显存读写"]}, {"id": "tiles", "label": ["分块与线程"]}, {"id": "combine", "label": ["合并部分和"]}, {"id": "output", "label": ["写回输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["一行太长、一个 block 装不下时，多个 block 得先合并各自的部分结果，才能写出任何输出。", "Softmax 需要整行共用一个最大值和一个和。三个 kernel 怎么把它算出来？"],
+  svg() { return jobMap(WHERE_JOB, ["combine", "output"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["部分结果相加之前，先换到同一个基准。"],
+  svg() { return jobMap(WHERE_JOB, ["combine", "output"], "take", ["部分结果相加之前，", "先换到同一个基准。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

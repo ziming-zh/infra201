@@ -56,7 +56,7 @@ scene({
 scene({
   id: "holes", act: 0, title: "The longest gap fits only four tokens",
   steps: [
-    "In this example, the GPU stores keys and values in blocks. Each block holds 4 tokens.",
+    "Such a pool is cut into blocks of equal size, each holding the keys and values of a few tokens. Shrunk to 6 blocks of 4 tokens, with other requests holding most of them, every slot fits on screen.",
     "Request A needs room for 7 tokens. The pool has 8 free slots.",
     "Try reserving a single continuous range. The largest gap has just 4 slots. Other requests separate the gaps."
   ],
@@ -185,7 +185,7 @@ scene({
 if(gap>=n||capacity<n||new Set(finalIds).size!==finalIds.length||
    finalIds.flatMap((_,i)=>chunk(i,next)).length!==next) throw Error('pool');
 const spare=ids.length*width-n, refs=peers.length;
-const numbers=[[[]],[[width],[n,capacity],[gap]],[[n,width,n-width],ids,[]],
+const numbers=[[[]],[[owners.length,width],[n,capacity],[gap]],[[n,width,n-width],ids,[]],
  [[query,width,slot+1],[target,slot+1]],[[spare,capacity],[next]],
  [[shared,refs],[refs-1],[refs-2]],[[refs-2],[shared]],[[shared,next],finalIds]];
 SCENES.forEach((sc,i)=>sc.steps.forEach((step,j)=>{

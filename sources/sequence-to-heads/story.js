@@ -22,7 +22,7 @@ scene({
 scene({
   id: "rows", act: 0, title: "Each GPU starts with half the positions",
   steps: [
-    "Take a sequence of 6 tokens. Each row is a position, and each column is an attention head. We have 4 heads.",
+    "A sequence gets split when a long context's activations outgrow one GPU's memory. 6 tokens and 4 attention heads are enough to draw every cell: each row is a position, and each column a head.",
     "Split the rows across 2 GPUs. Each GPU gets 3 positions for every head."
   ],
   svg() {
@@ -93,7 +93,7 @@ scene({
   id: "takeaways", act: 2, title: "Split by head while attention runs",
   steps: [
     "One way to give each GPU the full sequence is to change what it owns. Trade a subset of positions for a subset of heads, and keep the same attention mask.",
-    "Exchange the outputs back afterward. This layout works here because the heads divide evenly across the GPUs. Other strategies can move keys and values instead."
+    "This needs heads that divide evenly across the GPUs; other strategies move keys and values instead. Afterward, the inverse exchange returns each GPU its own positions, now attended over the whole sequence."
   ],
   svg() {
     return drawTakeaways();

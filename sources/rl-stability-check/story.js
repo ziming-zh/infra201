@@ -133,7 +133,7 @@ scene({
 scene({
   id: "group", act: 0, title: "One prompt, four attempts",
   steps: [
-    "Imagine an assistant that uses a tool to look up a train and then gives an answer. We run the same question four times.",
+    "Start with what GRPO learns from: one group of answers to one prompt. An assistant uses a tool to look up a train, then answers, and the same question runs four times.",
     "Give a correct answer one point and a wrong answer zero. Say only the last attempt succeeds.",
     "GRPO compares these attempts with each other. Subtract the group mean of one quarter to see who did better."
   ],
@@ -214,7 +214,7 @@ scene({
   id: "answer", act: 2, title: "Choose the update after checking the data",
   steps: [
     "Before changing GRPO, ask whether the reward separates attempts and whether training sees the same actions in the same context.",
-    "Then test which update keeps learning reliable at the same budget. A stable run can still optimize the wrong reward."
+    "Only when both checks pass is it worth comparing update rules, at the same budget, on held-out quality and reliability."
   ],
   svg() { return answerFrame(); }
 });

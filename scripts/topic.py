@@ -15,19 +15,30 @@ and make_music.py work on it as on an episode:
 
 Its scenes, in order:
   start               the topic and the list of its questions, with the Play button
-  q<n>                question n on one page: the episode scene with a picture that carries the answer, played
-                      step by step with the overview's own short narration, one line per step, about 30 s in all;
-                      the scene's title is the question, and zoom in goes to that scene in the episode
+  then per question, from the whole job down to the example and back (sources/BRIEF-topics.md says how to write them):
+  q<n>                where: the chapter's map with this question's stages lit; at step 1 the camera pushes into them
+  q<n>-setup          the case, on an earlier scene of the episode
+  q<n>-answer         the answer, on the episode scene that carries it (q<n> itself when the chapter has no "where")
+  q<n>-take           the whole map again, with the takeaway under it
+  Each scene's title is the question; zoom in goes to that place in the episode.
 
 The page loads each episode's story code (English from episodes/<slug>/index.html, Chinese from its zh/ page),
 so the pictures are exactly the episode's: when an episode's scenes change, rebuild its topic and re-voice it.
+scripts/where.py puts the same where and takeaway scenes into each episode.
 
 Spec (sources/topics/<topic>.json):
   {"title": "...", "title_zh": "...", "lede": "...", "lede_zh": "...",
-   ["poster": chapter,]                           # whose page is drawn on the home page (its last step); default 0
+   ["poster": chapter,]                           # whose answer is drawn on the home page (its last step); default 0
+   "map": {"caption": "ONE TRAINING JOB", "caption_zh": "...",
+           "nodes": [{"id": "...", "label": "...", "label_zh": "..."}, ...],      # 4-7 stages, in the order work flows
+           "back": [["from id", "to id", "label", "label_zh"]]},                    # optional loops drawn under the row
    "chapters": [{"slug": "...", "label": "...", "label_zh": "...",
-                 "scene": "<scene id>",           # one scene of the episode, shown with all its steps
-                 "steps": ["...", ...], "steps_zh": ["...", ...]}]}   # one line per step of that scene
+                 "where": {"nodes": ["id", ...], "steps": [stage, trouble], "steps_zh": [...]},
+                 "setup": {"scene": "<scene id>", "steps": [...], "steps_zh": [...], ["at": [k, ...]]},
+                 "scene": "<scene id>", ["at": [k, ...],]  # the answer: one line per step (or per step listed in at)
+                 "steps": ["...", ...], "steps_zh": ["...", ...],
+                 "takeaway": "...", "takeaway_zh": "..."}]}
+  where, setup and takeaway are optional (a chapter without them shows only its answer, the old form).
 """
 import html, json, os, pathlib, re, subprocess, sys, tempfile, shutil
 sys.dont_write_bytecode = True
@@ -40,10 +51,10 @@ CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacO
 UI = {
     "en": {"kicker": "INFRA 201 · OVERVIEW", "play": "Play the overview", "q": "QUESTION {n} OF {N}",
            "zoom": "Zoom in", "zoom_title": "Zoom in: watch this part in the full episode",
-           "kind": "Overview",},
+           "kind": "Overview", "take": "TAKEAWAY",},
     "zh": {"kicker": "INFRA 201 · 速览", "play": "播放速览", "q": "第 {n} 个问题 · 共 {N} 个",
            "zoom": "放大", "zoom_title": "放大：在完整的一集里看这一段",
-           "kind": "速览",},
+           "kind": "速览", "take": "记住这一句",},
 }
 
 CSS = """
@@ -117,6 +128,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -216,10 +234,23 @@ def merge_say(topic, spec):
 def build(topic, poster=True):
     spec = json.loads((ROOT / "sources" / "topics" / f"{topic}.json").read_text(encoding="utf-8"))
     merge_say(topic, spec)
-    for c in spec["chapters"]:   # one page per question, about 30 s: at most 4 steps and ~70 words
+    for c in spec["chapters"]:
+        # the answer: at most 4 steps and ~75 words
         words = sum(len(x.split()) for x in c["steps"])
         assert len(c["steps"]) == len(c["steps_zh"]) <= 4 and words <= 75, \
             f"{topic}/{c['slug']}: {len(c['steps'])} steps, {words} words; keep <= 4 steps, <= 75 words"
+        # where it sits in the job (2 lines: the stage's work, then the trouble in it), the set-up, the takeaway
+        if "where" in c:
+            assert "map" in spec, f"{topic}: chapters name a place in the job, but the spec has no map"
+            w = c["where"]
+            assert len(w["steps"]) == len(w["steps_zh"]) == 2, f"{topic}/{c['slug']}: where needs 2 lines (the stage, then the trouble)"
+            ids = {d["id"] for d in spec["map"]["nodes"]}
+            assert set(w["nodes"]) <= ids, f"{topic}/{c['slug']}: where names {set(w['nodes']) - ids}, not on the map"
+        if "setup" in c:
+            assert 1 <= len(c["setup"]["steps"]) == len(c["setup"]["steps_zh"]) <= 3, f"{topic}/{c['slug']}: setup takes 1-3 lines"
+        assert ("takeaway" in c) == ("takeaway_zh" in c), f"{topic}/{c['slug']}: takeaway in one language only"
+        total = sum(len(x.split()) for x in c["steps"] + c.get("where", {}).get("steps", []) + c.get("setup", {}).get("steps", []) + [c.get("takeaway", "")])
+        assert total <= 140, f"{topic}/{c['slug']}: {total} words in all; keep a question under about a minute (140 words)"
     eps = episodes()
     N = len(spec["chapters"])
     for lang in ("en", "zh"):
@@ -243,16 +274,24 @@ def build(topic, poster=True):
             ids = set(re.findall(r'id: "([^"]+)", act:', story))
             if c["scene"] not in ids:
                 sys.exit(f"{topic}: {c['slug']} has no scene {c['scene']!r}")
-            m = re.search(r'id: "%s", act: \d+, title: "(?:[^"\\]|\\.)*",\s*steps: \[(.*?)\],\n\s*svg\(\)' % re.escape(c["scene"]), story, re.S)
-            n = len(re.findall(r'"(?:[^"\\]|\\.)*"', m.group(1)))
-            if n != len(c["steps"]):
-                sys.exit(f"{topic}: {c['slug']}#{c['scene']} has {n} steps; the spec narrates {len(c['steps'])}")
+            def nsteps(sid):
+                if sid not in ids:
+                    sys.exit(f"{topic}: {c['slug']} has no scene {sid!r}")
+                m = re.search(r'id: "%s", act: \d+, title: "(?:[^"\\]|\\.)*",\s*steps: \[(.*?)\],\n\s*svg\(\)' % re.escape(sid), story, re.S)
+                return len(re.findall(r'"(?:[^"\\]|\\.)*"', m.group(1)))
+            for part in [c] + ([c["setup"]] if "setup" in c else []):
+                n, at = nsteps(part["scene"]), part.get("at")
+                if at is None and n != len(part["steps"]):
+                    sys.exit(f"{topic}: {c['slug']}#{part['scene']} has {n} steps; the spec narrates {len(part['steps'])} (or give \"at\")")
+                if at is not None and (len(at) != len(part["steps"]) or sorted(at) != at or not all(0 <= k < n for k in at)):
+                    sys.exit(f"{topic}: {c['slug']}#{part['scene']}: \"at\" must give one rising step (0-{n - 1}) per line")
             # the voice and scene scripts find scenes by `id: "x", act: N, ...`; hide the episodes' own scenes from them
             story = re.sub(r'(\bid: "[^"]+"), act:', r'\1, act :', story)
             story = re.sub(r"\bscene\(\{", "scene( {", story)
             srcs.append(f"/* {c['slug']} */ (() => {{\n{story}\nreturn SCENES;\n}})()")
         L.append("const SRC = [\n" + ",\n".join(srcs) + "\n];")
         L.append(FRAME_JS)
+        L.append((ROOT / "scripts" / "jobmap.js").read_text(encoding="utf-8"))
 
         qtitle = lambda c: (eps[c["slug"]]["title_zh"] if z else eps[c["slug"]]["title"])
         # the opening reads the chapter's questions, one step each, and says nothing about the overview itself
@@ -271,14 +310,46 @@ def build(topic, poster=True):
             lvls.append([k, DIFFICULTY[k][1 if z else 0]] if k in DIFFICULTY else None)
         L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js(reads)},\n'
                  f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 18 if z else 17, z))}, {esc_js(qs)}, {esc_js(ui["play"])}, {esc_js(lvls)}, {esc_js(z)}); }}\n}});')
+        if "map" in spec:
+            M = spec["map"]
+            jm = {"caption": M["caption_zh"] if z else M["caption"], "back": [[a, b, (lab_zh if z else lab)] for a, b, lab, lab_zh in M.get("back", [])],
+                  "nodes": [{"id": d["id"], "label": keep_punct(wrap(d["label_zh"] if z else d["label"], 10 if z else 11, z))} for d in M["nodes"]]}
+            L.append(f"const JOB = {esc_js(jm)};")
+        lv_of = {}
+        # a question, from the whole job down to the example and back:
+        #   q<n>          where:    the job's stages, this question's lit; at step 1 the camera pushes into them
+        #   q<n>-setup    the situation, on an earlier scene of the episode
+        #   q<n>-answer   the answer, on the episode's scene      (q<n> when the chapter has no "where")
+        #   q<n>-take     takeaway: the whole job again, and one sentence to keep
         for i, c in enumerate(spec["chapters"]):
-            q = qtitle(c)
-            zoom[f"q{i + 1}"] = f"{ep_root}{c['slug']}/{sub}#{c['scene']}"
-            L.append(f'scene({{\n  id: "q{i + 1}", act: {i}, title: {esc_js(q)},\n'
-                     f'  steps: {esc_js(c["steps_zh"] if z else c["steps"])},\n'
-                     f'  svg() {{ return SRC[{i}].find(s => s.id === {esc_js(c["scene"])}).svg(); }}\n}});')
+            q, n = qtitle(c), i + 1
+            ep = f"{ep_root}{c['slug']}/{sub}"
+            say = lambda part: esc_js(part["steps_zh"] if z else part["steps"])
+            ans = f"q{n}-answer" if "where" in c else f"q{n}"
+            if "where" in c:
+                zoom[f"q{n}"] = f"{ep}#where"
+                L.append(f'scene({{\n  id: "q{n}", act: {i}, title: {esc_js(q)},\n  steps: {say(c["where"])},\n'
+                         f'  svg() {{ return jobMap(JOB, {esc_js(c["where"]["nodes"])}, "where"); }}\n}});')
+            if "setup" in c:
+                st = c["setup"]
+                zoom[f"q{n}-setup"] = f"{ep}#{st['scene']}"
+                L.append(f'scene({{\n  id: "q{n}-setup", act: {i}, title: {esc_js(q)},\n  steps: {say(st)},\n'
+                         f'  svg() {{ return atFrame(SRC[{i}].find(s => s.id === {esc_js(st["scene"])}).svg(), {esc_js(st.get("at"))}); }}\n}});')
+            zoom[ans] = f"{ep}#{c['scene']}"
+            L.append(f'scene({{\n  id: "{ans}", act: {i}, title: {esc_js(q)},\n  steps: {say(c)},\n'
+                     f'  svg() {{ return atFrame(SRC[{i}].find(s => s.id === {esc_js(c["scene"])}).svg(), {esc_js(c.get("at"))}); }}\n}});')
+            if "takeaway" in c:
+                take = c["takeaway_zh"] if z else c["takeaway"]
+                zoom[f"q{n}-take"] = f"{ep}#take"
+                hi = c.get("where", {}).get("nodes", [])
+                body = (f'jobMap(JOB, {esc_js(hi)}, "take", {esc_js(keep_punct(wrap(take, 30 if z else 52, z)))}, {esc_js(ui["take"])})' if "map" in spec
+                        else f'T(150, 300, {esc_js(keep_punct(wrap(take, 30 if z else 52, z)))}, {{ f: "disp", size: 34, lh: 1.25, w: 600, s: 0, fx: "rise" }})')
+                L.append(f'scene({{\n  id: "q{n}-take", act: {i}, title: {esc_js(q)},\n  steps: {esc_js([take])},\n  svg() {{ return {body}; }}\n}});')
+            for k in [f"q{n}", f"q{n}-setup", ans, f"q{n}-take"]:
+                if lvls[i]:
+                    lv_of[k] = lvls[i]
         L.append(f"const ZOOM = {esc_js(zoom)};")
-        L.append(f"const LVL = {esc_js({f'q{i + 1}': v for i, v in enumerate(lvls) if v})};\n\n")
+        L.append(f"const LVL = {esc_js(lv_of)};\n\n")
         story = "\n".join(L)
 
         s = shell
@@ -308,8 +379,9 @@ def build(topic, poster=True):
         print("wrote", out.relative_to(ROOT))
         if poster:
             ci = spec.get("poster", 0)
-            make_poster(out, f"q{ci + 1}", out.parent / "poster.png")
-            make_poster(out, f"q{ci + 1}", out.parent / "poster-dark.png", "dark")
+            pid = f"q{ci + 1}-answer" if "where" in spec["chapters"][ci] else f"q{ci + 1}"
+            make_poster(out, pid, out.parent / "poster.png")
+            make_poster(out, pid, out.parent / "poster-dark.png", "dark")
 
 
 def make_poster(page, sid, dest, theme="light"):

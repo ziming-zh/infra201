@@ -35,7 +35,7 @@ return T(78,209,["How much KV cache", "does one request need?"],{f:'disp',size:5
 });
 scene({
   id: "tokens", act: 0, title: "Each token leaves a key and a value",
-  steps: ["Take a prompt with three tokens. Focus on a single layer of a causal decoder.", "Each position produces a key and a value. A later query compares against the keys, then uses those scores to mix the values."],
+  steps: ["Serving keeps this cache so that each new token does not redo the whole prompt. Three tokens in one layer of a causal decoder are enough to see why.", "Each position produces a key and a value. A later query compares against the keys, then uses those scores to mix the values."],
   svg() {
 return mid(600,52,"One layer",25,'ink2')+many(3,i=>reveal(0,tok(i),.17*i)+reveal(1,down(i)+pair(i),.23*i))+
  reveal(1,mid(600,449,"K   Key     ·     V   Value",33,'blue-ink'),.88);
@@ -94,13 +94,13 @@ return G(formula(),{m:0,my:-377})+
 });
 scene({
   cont: true, id: "capacity", act: 2, title: "8,192 stored positions take 1 GiB",
-  steps: ["Start with 4,096 cached tokens. Multiply by the cost per token and the payload reaches half a gibibyte.", "Double the length to 8,192. One request now needs 1 GiB of KV data.", "That covers keys and values across the model. To budget device memory, check the actual shards, replicas and partly filled blocks."],
+  steps: ["Start with 4,096 cached tokens. Multiply by the cost per token and the payload reaches half a gibibyte.", "Double the length to 8,192. One request now needs 1 GiB of KV data, summed over the whole model, before it is split across GPUs.", "So size it per token: keys and values, times layers, KV heads, head width and bytes per number. One request needs that times the tokens it keeps."],
   svg() {
 const row=(y,n,s,k)=>reveal(s,mid(202,y+9,n.toLocaleString('en-US')+" tokens",27)+
  tile(339+(n/len)*300,y,(n/len)*600,78,'',k,26,{s,fx:'grow-x',d:.15})+
  mid(1042,y+10,(n/len*gib)+' GiB',31,k+'-ink'),.12);
 return G(one(),{m:0,my:-366})+row(232,len/2,0,'blue')+row(358,len,1,'green')+
- reveal(2,mid(600,503,"Per GPU   ·   shards, replicas and block padding",28,'ink2'));
+ reveal(2,tile(600,500,1040,76,"2 × layers × KV heads × head width × bytes × tokens",'green',29));
   }
 });
 function check(id,step,values){

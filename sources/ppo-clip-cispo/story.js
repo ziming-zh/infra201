@@ -207,7 +207,7 @@ scene({
 scene({
   id: "ratio", act: 0, title: "A ratio compares the same token at the same prefix",
   steps: [
-    "Suppose the old policy sampled a token with probability 0.2. At that same prefix the current policy gives it 0.3.",
+    "A ratio is needed because each batch is reused for several updates, so the policy being trained drifts from the one that sampled it. Clipping acts token by token, so follow one sampled token. The old policy gave it probability 0.2. At that same prefix, the current policy gives it 0.3.",
     "Divide current by old. The ratio is 1.5. A ratio above 1 means this token has become more likely."
   ],
   svg() { return ratioFrame(); }
@@ -280,7 +280,7 @@ scene({
   id: "answer", act: 2, title: "PPO flattens the objective where CISPO caps a weight",
   steps: [
     "PPO cuts off this token’s gradient when positive advantage meets a ratio above the ceiling, or negative advantage meets a ratio below the floor.",
-    "With a positive weight and nonzero advantage, CISPO keeps a log probability gradient in both cases. Capping the weight can bias the estimate."
+    "With a nonzero advantage, CISPO keeps a gradient in both cases, though capping the weight can bias the estimate. Both PPO cases are one rule: a token’s gradient stops only once its ratio is past the bound its advantage pushes toward."
   ],
   svg() { return answerFrame(); }
 });

@@ -66,7 +66,7 @@ return G(globalPair(),{m:0,my:-385})+reveal(0,mid(600,208,'yᵢ = exp(xᵢ − M
 });
 scene({
   id: "passes", act: 2, title: "Two reduction stages and one parallel write",
-  steps: ["One long softmax needs a shared scale. Kernel one writes local maxima and shifted exponential sums for blocks of the vector.", "Kernel two uses one block to merge the pairs, rescaling both sums to the larger maximum. Launch in the same stream to order the stages.", "Kernel three rereads the vector and normalizes every element in parallel. If the single merge block becomes a bottleneck, add another reduction level."],
+  steps: ["One long softmax needs a shared scale. Kernel one writes local maxima and shifted exponential sums for blocks of the vector.", "Kernel two merges the pairs in one block, or in one more reduction level if that block becomes a bottleneck. Launched in the same stream, each kernel waits for the one before.", "Kernel three rereads the vector and normalizes every element in parallel. And the rule that makes the split correct sits in kernel two: rescale each partial sum to the common maximum before adding."],
   svg() {
 const cx=i=>318+186*i;
 return reveal(0,mid(118,112,'K1',31,'blue-ink')+many(4,i=>tile(cx(i),102,167,77,'(m, ℓ) '+(i+1),'blue',25))+
@@ -75,7 +75,8 @@ return reveal(0,mid(118,112,'K1',31,'blue-ink')+many(4,i=>tile(cx(i),102,167,77,
  reveal(1,mid(118,277,'K2',31,'green-ink')+tile(600,267,555,75,"1 block   →   (M, L)", 'green',30),.33)+
  many(4,i=>arr(470+i*84,314,cx(i),391,2,.08*i,'orange'))+
  reveal(2,mid(118,444,'K3',31,'orange-ink')+many(4,i=>tile(cx(i),435,167,71,'xᵢ → yᵢ','orange',28))+
- mid(600,532,'yᵢ = exp(xᵢ − M) / L',31,'ink'),.48);
+ mid(600,532,'yᵢ = exp(xᵢ − M) / L',31,'ink'),.48)+
+ reveal(2,mid(1032,277,"rescale to M, then add",24,'green-ink'),2.6);
 
   }
 });

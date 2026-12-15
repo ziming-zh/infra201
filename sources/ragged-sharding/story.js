@@ -191,7 +191,7 @@ scene({
 scene({
   id: "shard", act: 1, title: "Shard(0) cuts one dimension into equal pieces",
   steps: [
-    "Start with what Shard already says. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. Shard, dimension 0, cuts that dimension into equal pieces, one per rank: with 4 GPUs, 3 rows each.",
+    "Between those all-gathers, FSDP keeps only a slice of each weight on every GPU. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. In DTensor that slice is the placement Shard, dimension 0: equal pieces, one per rank, so with 4 GPUs, 3 rows each.",
     "That is all of it. One tensor, one dimension, equal pieces. Before the layer runs, an all-gather brings the 12 rows back to every GPU; after it, each GPU drops the rest again."
   ],
   svg() {
@@ -404,9 +404,9 @@ scene({
 scene({
   id: "answer", act: 5, title: "The cuts have to fall where the layout needs them",
   steps: [
-    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. It is about where the cuts are allowed to fall.",
-    "The copies around FSDP's all-gather are the price of batching a group into one collective. The result comes back ordered by rank, and each weight's rows then have to be collected. Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it.",
-    "Zero copy and a block-local scale want the same thing: contiguous pieces whose cut points you choose. That is what RaggedShard is. The open question is not whether it is useful, but what a placement that names memory rather than a tensor dimension does to every operator's sharding rule."
+    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. The copies around its all-gather are the price of batching a group into one collective: the result comes back ordered by rank, and each weight's rows then have to be collected.",
+    "Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it. Choosing the cut takes a placement that names memory rather than a tensor dimension, and what that does to every operator's sharding rule is still open.",
+    "Zero copy and a block-local scale want the same thing, and RaggedShard gives it: contiguous pieces whose cut points you choose."
   ],
   svg() {
     const Y = [160, 300, 430];
@@ -417,11 +417,11 @@ scene({
     let s = "";
     const ic0 = [0, 1, 2, 3].map(g => B(120 + (g % 2) * 34, Y[0] + Math.floor(g / 2) * 34, 30, 30, "", { k: WCOL[g % NW], r: 4 })).join("");
     s += take(0, ic0, "The copies are the price of batching", "One collective for a group returns the rows ordered by rank.");
-    const ic1 = [0, 1, 2, 3, 4, 5].map(k => B(112 + k * 18, Y[1] + 22, 16, 30, "", { k: k < 3 ? "green" : "amber", r: 3 })).join("") +
-      L(112 + 54 - 3, Y[1] + 14, 112 + 54 - 3, Y[1] + 60, { col: "ink", sw: 3 });
-    s += take(1, ic1, "Zero copy and a local scale want the same thing", "Contiguous pieces whose cut points you choose.");
-    const ic2 = B(120, Y[2] + 8, 64, 62, "?", { k: "ring-amber", r: 10, size: 30 });
-    s += take(2, ic2, "What is open is the type system, not the usefulness", "A placement that names memory needs a rule in every operator.");
+    const ic1 = B(120, Y[1] + 8, 64, 62, "?", { k: "ring-amber", r: 10, size: 30 });
+    s += take(1, ic1, "What is open is the type system, not the usefulness", "A placement that names memory needs a rule in every operator.");
+    const ic2 = [0, 1, 2, 3, 4, 5].map(k => B(112 + k * 18, Y[2] + 22, 16, 30, "", { k: k < 3 ? "green" : "amber", r: 3 })).join("") +
+      L(112 + 54 - 3, Y[2] + 14, 112 + 54 - 3, Y[2] + 60, { col: "ink", sw: 3 });
+    s += take(2, ic2, "Zero copy and a local scale want the same thing", "Contiguous pieces whose cut points you choose.");
     return s;
   }
 });

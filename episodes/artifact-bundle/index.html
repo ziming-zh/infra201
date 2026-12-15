@@ -690,8 +690,8 @@ scene({
 scene({
   id: "lookup", act: 0, title: "The tokenizer picks a row in the weights",
   steps: [
-    "Imagine a tiny classifier. Give it the word cat or dog, and it should return the sound the animal makes.",
-    "In release A, the tokenizer gives cat the ID 0. We use that number to select a row of weights.",
+    "In a served model, the tokenizer turns each word into an ID, and that ID picks a row of the weights. The two ship as separate files of the release. To check every row by hand, shrink the model to a tiny classifier: give it cat or dog, and it returns the animal's sound.",
+    "In release A, the tokenizer gives cat the ID 0, so the model reads that row of A's weights.",
     "The row holds a score of 2. A positive score means meow. Anything else means woof."
   ],
   svg() {
@@ -803,18 +803,18 @@ scene({
   id: "answer", act: 2, title: "Roll back the complete serving bundle",
   steps: [
     "Rolling back just the weights can give a token a different meaning even when the files load cleanly.",
-    "Stage the complete release, verify its files and test its behavior. Keep every request on the release it started with.",
-    "After the switch, verify both the served version and the result on the live path."
+    "A correct answer cannot show which release served it. After any switch, check the served version on the live path as well as the result.",
+    "So roll back the complete release: stage it, verify its files, test it, and keep each request on the release it started with."
   ],
   svg() {
     let v='';
-    ["Token IDs and weights","Complete release","Live verification"].forEach((a,i)=>{
+    ["Token IDs and weights","Live verification","Complete release"].forEach((a,i)=>{
       const y=121+165*i;
       const x=i===0?face(124,y,cat)+AR(178,y,258,y,{col:'red',sw:3,fx:''})+face(308,y,dog):
-        i===1?pieces.map((_,j)=>B(79+70*j,y-27,58,55,'A',{size:23,k:'blue'})).join(''):
+        i===2?pieces.map((_,j)=>B(79+70*j,y-27,58,55,'A',{size:23,k:'blue'})).join(''):
           B(79,y-31,274,62,'A   ·   '+cat+'  →  '+sound1,{k:'green',size:25});
       v+=G(x+T(400,y-2,a,{size:35,w:710,f:'disp'})+
-        T(400,y+40,["Matching shapes can hide a mix-up.","Pin the whole bundle per request.","Check the version and the answer."][i],{size:25,col:'ink2'}),{s:i,fx:'rise'});
+        T(400,y+40,["Matching shapes can hide a mix-up.","Check the version and the answer.","Pin the whole bundle per request."][i],{size:25,col:'ink2'}),{s:i,fx:'rise'});
     });
     return v;
   }
@@ -828,6 +828,63 @@ scene({
     if(JSON.stringify(digits)!==JSON.stringify(expected[sc.id][i])) throw Error(sc.id+' '+i+' '+digits);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE MODEL RELEASE", "back": [["gate", "bundle", "roll back"]], "nodes": [{"id": "train", "label": ["Train a", "candidate"]}, {"id": "eval", "label": ["Held-out", "evaluation"]}, {"id": "bundle", "label": ["Release", "bundle"]}, {"id": "canary", "label": ["Canary", "traffic"]}, {"id": "gate", "label": ["Release", "gate"]}, {"id": "full", "label": ["Full", "traffic"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["A rollback returns serving to the previous release: its tokenizer, weights, runtime and configuration, which were tested together.", "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."],
+  svg() { return jobMap(WHERE_JOB, ["bundle"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "Back to the whole job",
+  steps: ["Roll back the whole release that was tested together, never one file of it."],
+  svg() { return jobMap(WHERE_JOB, ["bundle"], "take", ["Roll back the whole release that was tested", "together, never one file of it."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

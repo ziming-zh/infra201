@@ -328,6 +328,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -373,22 +389,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -740,7 +740,7 @@ scene({
 scene({
   id: "cluster", act: 0, title: "两个节点、八块 GPU，要把梯度加起来",
   steps: [
-    "先看这个集群：两个节点 A 和 B，每个节点四块 GPU。八块 GPU 一起训练一个模型，各自处理 batch 里的一份。",
+    "真实的训练任务会跨很多节点；只取两个节点 A 和 B、每个四块 GPU，三种链路就都用上了。八块 GPU 一起训练一个模型，各自处理 batch 里的一份。",
     "每次 backward 结束，每块 GPU 手里都有自己的一份梯度。假设模型有 10 亿个 BF16 参数，那每块 GPU 上就是 2 GB 梯度。",
     "在 optimizer 更新之前，这些梯度要做一次 all-reduce，让每块 GPU 都拿到八份梯度的总和。要算出这个总和，数据就得在 GPU 之间、在两个节点之间搬来搬去。"
   ],
@@ -976,15 +976,15 @@ scene({
   id: "takeaways", act: 3, title: "三种链路各连一段；瓶颈是传完自己那份数据最慢的链路",
   steps: [
     "回到开头的问题。PCIe 把 CPU 连到 GPU 和网卡；NVLink 把 GPU 彼此连起来；RDMA 网络连接各个节点，GPUDirect 让网卡能直接读写 GPU 显存。",
-    "瓶颈是数据实际经过的链路里，传完它那份数据最慢的那一条。在这个集群里就是网络：35 毫秒，而 NVLink 只要 7.8 毫秒。",
-    "到真实系统上找它：先弄清路径，再拿实测带宽和这条链路的峰值比，最后看 timeline，确认它到底有没有拖慢训练。"
+    "到真实系统上，先弄清数据走的路径，再拿实测带宽和路径上最慢那条链路的峰值比，最后看 timeline，确认这次传输到底有没有拖慢训练。",
+    "在这个集群里，决定用时的是网络：35 毫秒，而 NVLink 只要 7.8 毫秒。瓶颈是数据实际经过的链路里，传完它那份数据最慢的那一条。"
   ],
   svg() {
     let s = "";
     [
       ["三种链路，各连一段。", "PCIe：CPU 到 GPU 和网卡 · NVLink：GPU 到 GPU · RDMA：节点到节点", "blue"],
-      ["瓶颈：传完自己那份数据最慢的链路。", "这里是网络：" + f0(T_NET) + " ms，而 NVLink 只要 " + f1(T_NVL) + " ms。", "orange"],
-      ["拿实测值和这条链路的峰值比。", "topo -m 看路径 · NCCL 的 bus bandwidth · timeline 看重叠", "green"]
+      ["先弄清路径，再和其中最慢链路的峰值比。", "topo -m 看路径 · NCCL 的 bus bandwidth · timeline 看重叠", "green"],
+      ["瓶颈：传完自己那份数据最慢的链路。", "这里是网络：" + f0(T_NET) + " ms，而 NVLink 只要 " + f1(T_NVL) + " ms。", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
@@ -994,6 +994,62 @@ scene({
     return s;
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "多卡上的一次训练", "back": [["sync", "gather", "下一步"]], "nodes": [{"id": "init", "label": ["初始化权重"]}, {"id": "gather", "label": ["收齐权重"]}, {"id": "attn", "label": ["注意力"]}, {"id": "moe", "label": ["专家层"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["同步梯度"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["反向传播之后，所有 GPU 要把梯度加总，节点内要加，节点之间也要加。", "这些数据要经过 PCIe、NVLink 和 RDMA 网络。它们各连什么？用时又由哪一种决定？"],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["瓶颈是数据实际经过的最慢那条链路，所以先弄清路径，再去测量。"],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["瓶颈是数据实际经过的最慢那条链", "路，所以先弄清路径，再去测量。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
 
 /* ---------- the player ---------- */
 (function () {
@@ -1404,7 +1460,7 @@ scene({
     }
     if (actx.state === "suspended") actx.resume();
     if (!mbuf) {
-      mload = mload || infra201Music("../music.m4a").then(r => r.arrayBuffer())
+      mload = mload || infra201Music("music.m4a").then(r => r.arrayBuffer())
         .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
       await mload;
       if (!mbuf || !mwant || !voiceOn) return;

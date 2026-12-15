@@ -664,7 +664,7 @@ scene({
 scene({
   id: "fork", act: 0, title: "互不依赖的两项工作可以同时开始",
   steps: [
-    "把一个训练 step 简化一下，只留一个 kernel 和一次数据传输。待传的数据已经准备好了。",
+    "把这段重叠只留下两部分：一个 kernel，代表反向计算；一次传输，代表梯度的 all-reduce。要传的梯度已经算好，传输的输入是现成的。",
     "让它们同时开始。先假设两边可以并行跑，谁也不会拖慢谁。"
   ],
   svg() {
@@ -812,7 +812,7 @@ scene({
   steps: [
     "如果还有另一条路径让整步等到原来那个时刻，kernel 再快，整步用时也不变。",
     "如果传输得等 kernel 算完才能开始，同样的优化就能让整步提前结束。",
-    "看实际的时间线时，从整步结束的地方沿着依赖往回找。两边重叠的时间变了，还要检查其他操作的耗时有没有跟着变。"
+    "看实际的时间线时，从整步结束的地方沿着依赖往回找。只有这条链上的工作变快，整步才会提前结束。"
   ],
   svg() {
     let s = "";
@@ -850,6 +850,63 @@ scene({
     if (JSON.stringify(found) !== JSON.stringify(expected[sc.id][i])) throw Error(sc.id + '/' + i + ' ' + found);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "多卡上的一次训练", "back": [["sync", "gather", "下一步"]], "nodes": [{"id": "init", "label": ["初始化权重"]}, {"id": "gather", "label": ["收齐权重"]}, {"id": "attn", "label": ["注意力"]}, {"id": "moe", "label": ["专家层"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["同步梯度"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["反向传播时，每块 GPU 一层层往回算梯度，同时把已经算好的梯度发给其他 GPU。", "有个反向的 kernel 快了一倍，整步用时却一点没变。"],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["只有落在整步要等的那条最长链上，加速才能让这一步变短。"],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "take", ["只有落在整步要等的那条最长链上", "，加速才能让这一步变短。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

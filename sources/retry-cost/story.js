@@ -108,8 +108,8 @@ scene({
 scene({
   id: "bill", act: 0, title: "The same six requests cost more",
   steps: [
-    "Imagine a service that answers questions about documents. In a test window we send 6 requests. Each gets a reply, and the bill is 6 credits.",
-    "Replay the same inputs during a rollout. All 6 succeed again, but the bill rises to 9 credits. What did we pay for?"
+    "A service that answers questions about documents is billed in credits. A test window of 6 requests keeps every charge checkable: each gets a reply, and the bill is 6 credits.",
+    "During the rollout, the same inputs are replayed at the same times. All 6 succeed again, yet the bill reads 9 credits: 3 more."
   ],
   svg() {
     let s=header("Same arrivals · same inputs",{s:0})+idRow({s:0,fx:'pop',d:.25});
@@ -233,18 +233,18 @@ scene({
 scene({
   id: "answer", act: 3, title: "Successful replies hid paid retries",
   steps: [
-    "Every user got an answer. The extra cost came from attempts that crossed the timeout and triggered more work.",
-    "Keep request IDs, attempt times and release tags together. Count each reply once, and include every billed attempt in the same window."
+    "Line up request IDs, attempt times and release tags in one window, and count every billed attempt against its reply.",
+    "So the 9 charges bought 6 replies. Every user got an answer, but each request whose first attempt crossed the timeout was paid for twice."
   ],
   svg() {
     return header("One request ID per reply",{s:0})+idRow({s:0,fx:'rise'})+
      G(attempts(),{s:0,d:.8,fx:'pop'})+
      mid(600,465,totalCost+' ÷ '+count+' = '+amount(costPerReply),{s:1,size:33})+
-     mid(600,523,"Request ID  ·  attempt time  ·  release",{s:1,d:.56,size:24,col:'ink2'});
+     mid(600,523,"Request ID  ·  attempt time  ·  release",{s:0,d:1.2,size:24,col:'ink2'});
   }
 });
 
-const expected=[[[]],[[count,count*credit],[count,totalCost]],[[credit],[totalCost]],[[queueNew],[compute,newTime]],[[timeout],[queueOld,compute,sample.latency],[overlap]],[[count-rollout,oldTime],[rollout]],[[totalCost,count,costPerReply,premium],[limit,targetCount,costPerTarget]],[[],[count,count,count*credit]],[[queueNew,queueOld],[oldTime]],[[],[]]];
+const expected=[[[]],[[count,count*credit],[count,totalCost,totalCost-count*credit]],[[credit],[totalCost]],[[queueNew],[compute,newTime]],[[timeout],[queueOld,compute,sample.latency],[overlap]],[[count-rollout,oldTime],[rollout]],[[totalCost,count,costPerReply,premium],[limit,targetCount,costPerTarget]],[[],[count,count,count*credit]],[[queueNew,queueOld],[oldTime]],[[],[totalCost,count]]];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);

@@ -768,7 +768,7 @@ scene({
 scene({
   id: "shard", act: 1, title: "Shard(0) cuts one dimension into equal pieces",
   steps: [
-    "Start with what Shard already says. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. Shard, dimension 0, cuts that dimension into equal pieces, one per rank: with 4 GPUs, 3 rows each.",
+    "Between those all-gathers, FSDP keeps only a slice of each weight on every GPU. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. In DTensor that slice is the placement Shard, dimension 0: equal pieces, one per rank, so with 4 GPUs, 3 rows each.",
     "That is all of it. One tensor, one dimension, equal pieces. Before the layer runs, an all-gather brings the 12 rows back to every GPU; after it, each GPU drops the rest again."
   ],
   svg() {
@@ -981,9 +981,9 @@ scene({
 scene({
   id: "answer", act: 5, title: "The cuts have to fall where the layout needs them",
   steps: [
-    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. It is about where the cuts are allowed to fall.",
-    "The copies around FSDP's all-gather are the price of batching a group into one collective. The result comes back ordered by rank, and each weight's rows then have to be collected. Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it.",
-    "Zero copy and a block-local scale want the same thing: contiguous pieces whose cut points you choose. That is what RaggedShard is. The open question is not whether it is useful, but what a placement that names memory rather than a tensor dimension does to every operator's sharding rule."
+    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. The copies around its all-gather are the price of batching a group into one collective: the result comes back ordered by rank, and each weight's rows then have to be collected.",
+    "Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it. Choosing the cut takes a placement that names memory rather than a tensor dimension, and what that does to every operator's sharding rule is still open.",
+    "Zero copy and a block-local scale want the same thing, and RaggedShard gives it: contiguous pieces whose cut points you choose."
   ],
   svg() {
     const Y = [160, 300, 430];
@@ -994,11 +994,11 @@ scene({
     let s = "";
     const ic0 = [0, 1, 2, 3].map(g => B(120 + (g % 2) * 34, Y[0] + Math.floor(g / 2) * 34, 30, 30, "", { k: WCOL[g % NW], r: 4 })).join("");
     s += take(0, ic0, "The copies are the price of batching", "One collective for a group returns the rows ordered by rank.");
-    const ic1 = [0, 1, 2, 3, 4, 5].map(k => B(112 + k * 18, Y[1] + 22, 16, 30, "", { k: k < 3 ? "green" : "amber", r: 3 })).join("") +
-      L(112 + 54 - 3, Y[1] + 14, 112 + 54 - 3, Y[1] + 60, { col: "ink", sw: 3 });
-    s += take(1, ic1, "Zero copy and a local scale want the same thing", "Contiguous pieces whose cut points you choose.");
-    const ic2 = B(120, Y[2] + 8, 64, 62, "?", { k: "ring-amber", r: 10, size: 30 });
-    s += take(2, ic2, "What is open is the type system, not the usefulness", "A placement that names memory needs a rule in every operator.");
+    const ic1 = B(120, Y[1] + 8, 64, 62, "?", { k: "ring-amber", r: 10, size: 30 });
+    s += take(1, ic1, "What is open is the type system, not the usefulness", "A placement that names memory needs a rule in every operator.");
+    const ic2 = [0, 1, 2, 3, 4, 5].map(k => B(112 + k * 18, Y[2] + 22, 16, 30, "", { k: k < 3 ? "green" : "amber", r: 3 })).join("") +
+      L(112 + 54 - 3, Y[2] + 14, 112 + 54 - 3, Y[2] + 60, { col: "ink", sw: 3 });
+    s += take(2, ic2, "Zero copy and a local scale want the same thing", "Contiguous pieces whose cut points you choose.");
     return s;
   }
 });
@@ -1044,6 +1044,63 @@ scene({
   claims.forEach(([ok, what]) => { if (!ok) bad.push('claim: ' + what); });
   if (bad.length) { if (typeof window === "undefined") throw new Error('narration disagrees: ' + bad.join('; ')); else console.error('narration disagrees', bad); }
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["Before a layer runs, an all-gather collects every GPU's shard of its weights, so each GPU holds them whole.", "Even shards look ideal, yet some want uneven ones, to skip copies and send fewer bytes."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 5, title: "Back to the whole job",
+  steps: ["Cut shards where the data's own units end, even if the pieces come out unequal."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "take", ["Cut shards where the data's own units end, even if", "the pieces come out unequal."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

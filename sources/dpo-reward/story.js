@@ -77,8 +77,8 @@ scene({
 scene({
   id: "pair", act: 0, title: "A preference tells us which answer won",
   steps: [
-    "Take a simple prompt. What's 8 plus 7? One answer explains the sum and gets 15. The other just says 16.",
-    "A reviewer prefers the explanation. We record which answer won. There's no numerical reward in this label."
+    "Standard DPO samples no rollouts and trains no reward model: a fixed set of recorded answer pairs stands in for both. Take one pair whose right answer anyone can check. What's 8 plus 7? One answer explains the sum and gets 15. The other just says 16.",
+    "A reviewer prefers the explanation. The pair is stored as A over B, and nothing else."
   ],
   svg() {
     let s=G(promptLine(),reveal(0,.1));
@@ -202,7 +202,7 @@ scene({
   id: "answer", act: 2, title: "The reward is implicit in the policy comparison",
   steps: [
     "DPO gets its training signal from labeled comparisons. The policy's scaled log probability ratio against a reference acts as the reward, and only the difference matters for each pair.",
-    "That lets us skip a separate reward model. Biased comparisons can still reward the wrong behavior, so test the skill independently."
+    "That lets us skip a separate reward model. Test the skill independently, though: a bias in the comparisons becomes a bias in the reward."
   ],
   svg() {
     let s=label(600,99,"DPO",29,"blue-ink",reveal(0,.1));

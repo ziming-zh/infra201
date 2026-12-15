@@ -87,8 +87,8 @@ scene({
 scene({
   id: "trace", act: 0, title: "A long interval on one GPU",
   steps: [
-    "Imagine four GPUs combining their gradients. Each needs the sum from the group. That operation is called an all-reduce.",
-    "On GPU A, the interval from entering the operation to finishing it lasts 10 milliseconds.",
+    "An all-reduce leaves every GPU holding the same gradient sum, so none can finish before all of them have sent their part. Four GPUs and round milliseconds keep every interval easy to add up.",
+    "A's own trace shows its time in the all-reduce as one block: 10 milliseconds from entering the operation to finishing it.",
     "The step ends at 12 milliseconds. How much of that interval did A spend waiting for another GPU?"
   ],
   svg() {
@@ -219,14 +219,14 @@ scene({
   id: "answer", act: 3, title: "The longest interval can belong to an early arrival",
   steps: [
     "In the first run, D held everyone up. The long interval on A included time waiting for D.",
-    "Look for the last arrival. Check the data preparation, computation and logging that came before it.",
-    "When arrivals line up, test the exchange itself. Confirm the effect on the full step."
+    "If all GPUs arrive together, the time inside is the exchange itself: test it alone, and confirm the effect on the full step.",
+    "Otherwise, look first at the last arrival, and at the data preparation, computation and logging that came before it."
   ],
   svg() {
     return conclusion([
      [B(88,117,175,52,ms(lag.wait[0]),{size:21,k:'orange'})+B(268,117,62,52,''+lag.cost,{size:21,k:'green'}),"D held up the first run","A arrived early and had to wait."],
-     [B(91,274,58,51,'',{k:'blue'})+B(155,274,166,51,"Write log",{k:'red',size:21}),"Trace the last arrival back","Inspect the work before the collective."],
-     [B(90,432,229,52,ms(slow.cost),{k:'green',size:22}),"Test the exchange separately","Measure the whole step again."]
+     [B(90,274,229,52,ms(slow.cost),{k:'green',size:22}),"Test the exchange separately","Measure the whole step again."],
+     [B(91,432,58,51,'',{k:'blue'})+B(155,432,166,51,"Write log",{k:'red',size:21}),"Trace the last arrival back","Inspect the work before the collective."]
     ]);
   }
 });

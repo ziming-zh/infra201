@@ -63,8 +63,8 @@ scene({
 scene({
   id: "input", act: 0, title: "Test one layer all the way through",
   steps: [
-    "Move a small training job to a new machine. Keep the Python code unchanged. Trace one input from the host processor to a layer on the GPU.",
-    "The original host packs the input with a vector instruction. Our new host lacks it. Select the portable implementation and verify the same input values, 1, 0 and 2."
+    "A run without errors says nothing about what each stage computed: the packed input, the weight layout, which kernel ran, the gradients. Move a training job to the new machine with its Python code unchanged, cut down to one input and one small layer so each value can be worked out by hand, and trace that input from the host processor to the GPU.",
+    "The original host packs the input with a vector instruction. The new host lacks it. Select the portable implementation and verify the same input values, 1, 0 and 2."
   ],
   svg() {
     return lineTitle("One job on a new machine",appear())+plane()+G(B(115,254,224,68,"Pack input",{k:'blue',size:24})+B(855,254,224,68,"Layer",{k:'blue',size:24}),{s:0,x:1})+
@@ -162,8 +162,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Name the path and the tests it passed",
   steps: [
-    "For this path we can report a working launch and matching results on the test case. We still owe a faster implementation or a different budget.",
-    "Before expanding support, repeat the checks on real shapes and across machines. Record peak memory, speed and the fallback actually used."
+    "So this path launches and matches the reference, but misses its time budget. It still needs a faster kernel or a different budget.",
+    "Repeat the checks on real shapes and other machines, and record peak memory and which kernel ran. A successful launch proves only that some kernel ran, not that it is correct or fast enough."
   ],
   svg() {
     const verdicts=[["Launch","Fallback"],["Reference",result.join(' , ')],["Time limit",msT(total)+' > '+msT(limit)]];

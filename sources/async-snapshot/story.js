@@ -67,7 +67,7 @@ scene({
 scene({
   id: "pair", act: 0, title: "Each update moves one unit from right to left",
   steps: [
-    "Imagine a tiny model with a weight on each of two shards. At a step boundary the left weight is 1 and the right weight is 9.",
+    "To follow that background copy one value at a time, shrink the model to two weights, one on each shard. At a step boundary the left weight is 1 and the right weight is 9.",
     "Each update adds one to the left and subtracts one from the right. The next committed pair is 2 and 8.",
     "In this example every committed pair adds up to 10. That gives us a quick check on a saved pair."
   ],
@@ -191,7 +191,7 @@ scene({
   steps: [
     "The save mixed two steps because training changed the weights between shard reads.",
     "Keep a consistent copy at the chosen boundary. With spare memory for that copy, training can overlap the write to storage.",
-    "Let recovery see the new version only after it is durable and published. Then verify the next update."
+    "Let recovery see the new version only after it is durable and published, and verify the next update. Then a complete checkpoint is also one real step."
   ],
   svg() {
     return ["Two reads across an update","One isolated snapshot","Publish, then verify recovery"].map((t,i)=>{

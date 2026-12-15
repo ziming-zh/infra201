@@ -128,7 +128,7 @@ function answerFrame() {
     B(487,68,220,47,"Padding",{s:0,k:"amber",size:20})+B(731,68,236,47,"Saved",{s:0,k:"ghost",size:20})+
     resultBar(small,197,0)+resultBar(big,326,0)+
     mid(600,449,"Raw"+"   "+bytes(base)+"    =    "+bytes(big.total)+"   "+"Padded",31,"red-ink",{s:1,fx:"pop"})+
-    mid(600,516,"Time the encoding, transfer and decoding together",24,"ink2",{s:1,d:.45});
+    mid(600,516,"Bytes are saved only when the widest shard fits a smaller slot",24,"ink2",{s:1,d:.45});
 }
 
 scene({
@@ -142,7 +142,7 @@ scene({
 scene({
   id: "raw", act: 0, title: "Count one receiver’s result",
   steps: [
-    "Three GPUs each hold a shard of 256 bytes.",
+    "The shards are slices of one layer's weights, one on each of three GPUs. Each holds only 256 bytes, few enough to count by hand.",
     "An all-gather gives each GPU all three shards, including its own. That makes 768 bytes per result.",
     "We’ll count the bytes in that result. Traffic on the links depends on how the collective runs."
   ],
@@ -152,7 +152,7 @@ scene({
 scene({
   cont: true, id: "encode", act: 0, title: "The encoded data adds up to 416 bytes",
   steps: [
-    "Now encode the same three shards. Including headers, they take 80, 112 and 224 bytes.",
+    "To send fewer bytes, encode the same three shards. Including headers, they take 80, 112 and 224 bytes.",
     "The encoded data totals 416 bytes. Can we pack it that tightly into our result?"
   ],
   svg() { return encodeFrame(); }
@@ -198,7 +198,7 @@ scene({
   id: "answer", act: 2, title: "Compare the padded results",
   steps: [
     "The widest shard sets the aligned slot size. Multiply that size by the number of shards to see what the receiver gets.",
-    "Here the two paths tie, so sending the raw data would avoid decoding. When sizes differ, time the whole path, including the codec."
+    "Here the two paths tie, so sending the raw data would avoid decoding. Compression saves bytes only if the widest shard fits a smaller slot; shrinking the others changes nothing."
   ],
   svg() { return answerFrame(); }
 });

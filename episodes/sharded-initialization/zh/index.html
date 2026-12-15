@@ -635,8 +635,8 @@ scene({
 scene({
   id: "draws", act: 0, title: "先用一张卡按顺序填满一层",
   steps: [
-    "假设这一层有 8 个权重。训练开始前，要给每个权重抽一个初始值。",
-    "种子决定随机数生成器从哪里开始。我们用字母标记抽样的先后，这样即使两个数碰巧相等，也能分清来自哪次抽样。"
+    "模型大到一张卡放不下，就没法先整个建好再切，只能每张卡直接建自己那一片。这些分片应该和一张卡填满整层时抽到的数一致；一层只取 8 个权重，每次抽样都能看清。",
+    "种子决定随机数生成器从哪里开始。用字母标记抽样的先后，这样即使两个数碰巧相等，也能分清来自哪次抽样。"
   ],
   svg() {
     let s=lineTitle("一层权重",appear());
@@ -734,7 +734,7 @@ scene({
   id: "answer", act: 3, title: "既核对每个权重，也核对下一次抽样",
   steps: [
     "种子固定了起点，分片改变了由谁来取数。把抽样位置和权重的全局位置对应起来。",
-    "实际验收时，换几种切法，拼回整层，再核对下一层的起点。跨设备比较时，先约定要逐位相同，还是允许一定的数值误差。"
+    "换几种切法，拼回整层，再核对下一层的起点：只要每次抽样都跟着权重的全局位置走，怎么切，权重都一样。"
   ],
   svg() {
     return rowCaption(81,"单卡")+tape(145,full,'blue',{s:0,fx:'rise'},true)+
@@ -750,6 +750,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "多卡上的一次训练", "back": [["sync", "gather", "下一步"]], "nodes": [{"id": "init", "label": ["初始化权重"]}, {"id": "gather", "label": ["收齐权重"]}, {"id": "attn", "label": ["注意力"]}, {"id": "moe", "label": ["专家层"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["同步梯度"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["第一步之前，每块 GPU 用带种子的随机数生成器，给自己那一片权重抽出初始值。", "种子没变，只是换了一种切法，模型的初始权重就不一样了。"],
+  svg() { return jobMap(WHERE_JOB, ["init"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["每次随机抽样要对应权重在完整张量里的位置，而不是它在分片里的位置。"],
+  svg() { return jobMap(WHERE_JOB, ["init"], "take", ["每次随机抽样要对应权重在完整张", "量里的位置，", "而不是它在分片里的位置。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

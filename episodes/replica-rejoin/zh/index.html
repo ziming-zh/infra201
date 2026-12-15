@@ -644,7 +644,7 @@ scene({
 scene({
   id: "draws", act: 0, title: "每次抽样都占一个位置",
   steps: [
-    "假设训练每步抽取 6 条样本，权重相同。每抽一次，就记下它在输入序列里的位置。",
+    "副本就是一组进程，各自持有一份完整的模型。为了能手算每个副本分到哪些样本，让每次更新只用 6 条权重相同的样本，每条都记下它在输入序列里的位置。",
     "同一份文档可能被抽到好几回。只要抽样位置不同，这些记录就都要保留。"
   ],
   svg() {
@@ -663,7 +663,7 @@ scene({
 scene({
   cont: true, id: "split", act: 0, title: "所有副本合起来更新一次",
   steps: [
-    "把这些位置分给 3 个训练副本。每组进程各有一份模型，负责一部分数据。",
+    "把这些位置分给 3 个训练副本：A、B 和 C。",
     "每个副本拿 2 条。汇总所有副本的贡献，完成第 40 步的提交。"
   ],
   svg() {
@@ -774,7 +774,7 @@ scene({
   steps: [
     "先认准同一个提交点，再核对新副本装上的训练状态。",
     "每个抽样位置只分一次。训练成员和数据分配在同一个边界生效。",
-    "对不上就沿用确认可用的原组，或者一起恢复。最后再验一次更新，确认切换没有改变训练结果。"
+    "切换后先验一次更新，再信任这次变更。下一批数据只交给一个确认生效的成员组，按一种分法分，新旧分法绝不混用。"
   ],
   svg() {
     return ["装载已提交的状态","同时确认成员与数据分配","对照下一次更新"].map((t,i)=>{
@@ -803,6 +803,63 @@ SCENES.forEach(sc=>sc.steps.forEach((line,j)=>{
   const n=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(n)!==JSON.stringify(expected[sc.id][j])) throw Error(sc.id+'-'+j+' '+n+' expected '+expected[sc.id][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个长时间运行的任务", "back": [["resume", "run", "继续运行"]], "nodes": [{"id": "run", "label": ["逐步执行"]}, {"id": "copy", "label": ["复制状态"]}, {"id": "commit", "label": ["提交检查点"]}, {"id": "fail", "label": ["故障"]}, {"id": "restore", "label": ["恢复状态"]}, {"id": "resume", "label": ["重组并继续"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["不是每次故障都得整体重启。几个模型副本里坏了一个，其余的接着训练，替补稍后再加入。", "每个副本只算每个 batch 里属于自己的那一份。有副本加入，这些份额就得重新分。"],
+  svg() { return jobMap(WHERE_JOB, ["resume"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["谁参与训练、谁拿哪些数据，要在同一个已提交的步骤一起切换。"],
+  svg() { return jobMap(WHERE_JOB, ["resume"], "take", ["谁参与训练、谁拿哪些数据，", "要在同一个已提交的步骤一起切换", "。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

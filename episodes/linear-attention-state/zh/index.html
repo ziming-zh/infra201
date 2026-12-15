@@ -607,8 +607,8 @@ return T(78,209,["线性注意力从预填充到解码，", "要留下什么？"
 scene({
   id: "layers", act: 0, title: "逐层看历史存在哪里",
   steps: [
-    "混合模型里，可以同时有全注意力层和线性注意力层。让这两层读入相同的四个位置。",
-    "全因果注意力层会逐个位置缓存键和值。递推式的线性注意力层可以把历史累积到形状固定的状态里。"
+    "用线性注意力的模型，常常是混合模型，还留着一些全注意力层。给这两种层各取一层，读入相同的四个 token，少到每个数都能跟上。",
+    "读完这四个 token，全注意力层缓存了四对键和值；线性注意力层则把它们累积进一个状态矩阵 S，形状始终不变。"
   ],
   svg() {
 return reveal(0,vals())+reveal(0,mid(164,272,"全注意力",27)+mid(167,426,"线性注意力",27))+
@@ -671,7 +671,7 @@ scene({
   steps: [
     "真实模型里，每个头的状态可能是一大块矩阵。如果状态放在 HBM 里，先量每次更新读写的字节数。",
     "接着查归约开销。门控用到指数时，还要查特殊函数单元的占用。小 batch 下，启动 kernel 的开销也可能很突出。",
-    "两个阶段要分开测。预填充跨块传状态，解码在安全时可以原地更新。全注意力层仍要为缓存留出空间。"
+    "两个阶段要分开测。但预填充交给解码的始终是这两样：每个线性层的末状态，提示多长都一样大；每个全注意力层的缓存，随提示变长而变大。"
   ],
   svg() {
 return reveal(0,mid(600,80,"解码   /   单个头",28,'ink2'))+
@@ -680,10 +680,67 @@ return reveal(0,mid(600,80,"解码   /   单个头",28,'ink2'))+
  reveal(0,mid(396,177,"读",23)+mid(806,177,"写",23),.33)+
  many(32,i=>reveal(0,tile(499+i%8*29,168+Math.floor(i/8)*29,25,25,'','green',20,{r:4}),.32+i*.013))+
  reveal(1,tile(254,388,304,90,"归约", 'card',28)+tile(602,388,312,90,"门控  ·  SFU", 'orange',28)+tile(945,388,312,90,"Kernel 启动", 'card',28))+
- reveal(2,mid(600,519,"分开测预填充和解码",30,'blue-ink'));
+ reveal(2,mid(600,519,"交给解码   ·   末状态  +  KV 缓存",30,'green-ink'));
 
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次推理请求", "back": [["out", "ctx", "工具结果"]], "nodes": [{"id": "ctx", "label": ["上下文组装"]}, {"id": "sched", "label": ["排队与组批"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["模型输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["从 prefill 到 decode，每个 attention 层都要留住历史：全注意力层给每个 token 存一个 key 和一个 value。", "线性注意力层改存一份大小固定的摘要。prefill 到底要交给 decode 什么？"],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["线性注意力层交给 decode 的，是一份大小固定的状态；全注意力层的 cache 还是越存越多。"],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["线性注意力层交给 decode 的，", "是一份大小固定的状态；", "全注意力层的 cache 还是越存越", "多。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

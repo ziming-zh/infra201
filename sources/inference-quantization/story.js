@@ -107,7 +107,7 @@ return base()+reveal(0,path(320,true,saved),.12)+reveal(1,path(420,true,saved+1)
 });
 scene({
   cont: true, id: "choose", act: 2, title: "Choose the format after measuring the bottleneck",
-  steps: ["If weight reads dominate, time the fused path. If matrix work dominates, test a supported weight and activation format together.", "If long histories fill the device, test the KV cache first. Check latency and answer quality again on the same requests."],
+  steps: ["If weight reads dominate, time the fused path. If matrix work dominates, test a supported weight and activation format together.", "If long histories fill the device, test the KV cache first, then recheck latency and answer quality on the same requests. Each time, quantize whatever limits the step: weight reads, matrix math or cache space."],
   svg() {
 return G(legend(),{m:0,my:-8,x:1})+many(3,i=>reveal(i===2?1:0,
  tile(289,175+i*119,360,78,rows[i],colors[i],31)+arr(485,175+i*119,571,175+i*119,i===2?1:0,.15)+

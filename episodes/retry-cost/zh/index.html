@@ -686,8 +686,8 @@ scene({
 scene({
   id: "bill", act: 0, title: "同样六条请求，账单变贵了",
   steps: [
-    "假设有个文档问答服务。我们在一个测试窗口里发出 6 条请求，每条都收到回答，总共花了 6 个计费单位。",
-    "发布新版本时，重放相同的输入。还是 6 条全部成功，账单却涨到 9 个单位。多出来的钱花在哪儿了？"
+    "一个文档问答服务按计费单位收钱。一个测试窗口只发 6 条请求，每笔收费都能核对：每条都收到回答，账单是 6 个单位。",
+    "发布新版本时，按同样的时间重放同样的输入。6 条又都成功了，账单却是 9 个单位，多了 3 个。"
   ],
   svg() {
     let s=header("到达时间和输入都相同",{s:0})+idRow({s:0,fx:'pop',d:.25});
@@ -811,23 +811,80 @@ scene({
 scene({
   id: "answer", act: 3, title: "全部成功的背后，还有重试的账单",
   steps: [
-    "每个用户都拿到了答案。账单上涨，是因为第一次尝试超过时限，又触发了一轮计算。",
-    "把请求编号、每次尝试的时间和版本放在一起看。每条回答只算一次，同一窗口里所有收费的尝试都要入账。"
+    "把请求编号、每次尝试的时间和版本放进同一个窗口对齐，每一次收费的尝试都记到它所属的回答上。",
+    "这样就清楚了：9 次收费买到 6 条回答。每个用户都拿到了答案，可第一次尝试超时的请求，都付了两次钱。"
   ],
   svg() {
     return header("用请求编号去重",{s:0})+idRow({s:0,fx:'rise'})+
      G(attempts(),{s:0,d:.8,fx:'pop'})+
      mid(600,465,totalCost+' ÷ '+count+' = '+amount(costPerReply),{s:1,size:33})+
-     mid(600,523,"请求编号  ·  尝试时间  ·  版本",{s:1,d:.56,size:24,col:'ink2'});
+     mid(600,523,"请求编号  ·  尝试时间  ·  版本",{s:0,d:1.2,size:24,col:'ink2'});
   }
 });
 
-const expected=[[[]],[[count,count*credit],[count,totalCost]],[[credit],[totalCost]],[[queueNew],[compute,newTime]],[[timeout],[queueOld,compute,sample.latency],[overlap]],[[count-rollout,oldTime],[rollout]],[[totalCost,count,costPerReply,premium],[limit,targetCount,costPerTarget]],[[],[count,count,count*credit]],[[queueNew,queueOld],[oldTime]],[[],[]]];
+const expected=[[[]],[[count,count*credit],[count,totalCost,totalCost-count*credit]],[[credit],[totalCost]],[[queueNew],[compute,newTime]],[[timeout],[queueOld,compute,sample.latency],[overlap]],[[count-rollout,oldTime],[rollout]],[[totalCost,count,costPerReply,premium],[limit,targetCount,costPerTarget]],[[],[count,count,count*credit]],[[queueNew,queueOld],[oldTime]],[[],[totalCost,count]]];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次线上排查", "back": [["test", "live", "上线修复"]], "nodes": [{"id": "live", "label": ["线上运行"]}, {"id": "totals", "label": ["账单与指标"]}, {"id": "traces", "label": ["追踪与日志"]}, {"id": "align", "label": ["对齐事件"]}, {"id": "cause", "label": ["定位原因"]}, {"id": "test", "label": ["改一处再测"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["线上服务会报出总数，比如账单。调用追踪记下每条请求的每次尝试，用来解释这些总数。", "发布新版后，同样 6 条请求又都成功了，账单却从 6 个单位涨到 9 个。多付的钱花在哪儿了？"],
+  svg() { return jobMap(WHERE_JOB, ["totals", "traces"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["把每笔收费记到它所属的请求上；成功的回答也可能付过两次钱。"],
+  svg() { return jobMap(WHERE_JOB, ["totals", "traces"], "take", ["把每笔收费记到它所属的请求上；", "成功的回答也可能付过两次钱。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

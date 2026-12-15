@@ -126,8 +126,8 @@ scene({
 scene({
   id: "policy", act: 0, title: "The actor assigns probabilities to tokens",
   steps: [
-    "Suppose a language model must start its reply with either Yes or No. The prompt is the state. The next token is the action.",
-    "The actor is the policy we sample from. Here it gives Yes 75% and No 25%."
+    "In PPO, the actor is the policy model being trained, and the critic is a second model that predicts how much reward a state will earn. Shrink a reply to its first token, Yes or No: the prompt is the state, and the token is the action.",
+    "Replies are sampled from the actor. Here it gives Yes 75% and No 25%."
   ],
   svg() {
     return tree(true)+mid(602,154,"Next token",36,'ink',{s:0,fx:'rise'})+
@@ -224,13 +224,13 @@ scene({
   id: "answer", act: 2, title: "The actor chooses and the critic estimates",
   steps: [
     "We train the actor to decide how likely each token should be. A state-value critic gives one prediction for the whole prefix and cannot rank those tokens on its own.",
-    "A useful critic can reduce gradient noise. You can also train directly from sampled returns, or act greedily if you have action values."
+    "So the critic does not replace the actor; it serves it. Subtract the critic's prediction from each return, and the actor's update gets less noisy without changing on average."
   ],
   svg() {
     return G(tree(false),{s:0,d:.15,fx:'rise',m:0,my:-163})+
       mid(601,97,"Actor   ·   token probabilities",39,'blue-ink',{s:0,fx:'rise'})+
       mid(600,404,"Critic   ·   expected return"+'     V(s) = '+V,32,'green-ink',{s:0,d:.95,fx:'rise'})+
-      pair(i=>block(335+i*532,501,496,i?"Greedy   ·   argmax Q":"Training   ·   G or G − V",'tile',{s:1,d:i*.26,fx:'rise'}));
+      block(600,501,640,"Actor update   ·   weight  G − V",'tile',{s:1,fx:'rise'});
   }
 });
 if(mean(raw)!==mean(centered)||variance(raw)<=variance(centered)||mean(slope)!==0||mean([1,1])!==1)throw Error('policy identities');

@@ -171,8 +171,8 @@ scene({
 scene({
   id: "reward", act: 0, title: "A score needs a baseline",
   steps: [
-    "Say a model answers the same question four times. Only the last answer is right, so the scores are 0, 0, 0 and 1.",
-    "Follow the correct answer. To tell how much better a token did than expected, we need a baseline. That difference is its advantage."
+    "In the loss, a positive advantage makes a token likelier and a negative one less likely. To follow both methods by hand, take one question answered four times. Only the last answer is right, so the scores are 0, 0, 0 and 1.",
+    "Follow the correct answer. All its tokens share one score, and the baseline decides how much of that credit each one gets."
   ],
   svg() { return rewardFrame(); }
 });

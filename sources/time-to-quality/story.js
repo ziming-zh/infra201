@@ -116,8 +116,8 @@ scene({
 scene({
   id: "speed", act: 0, title: "The new run saves time on every step",
   steps: [
-    "Train the same model on the same hardware. Keep the number of useful tokens per step fixed. The baseline takes 1 second per step.",
-    "A new arithmetic format brings that down to 0.8 seconds. Each step takes 20 percent less time.",
+    "A fair comparison trains the same candidate twice, on the same hardware and with the same useful tokens per step. Keep both runs short, so every step and every check can be followed. The baseline takes 1 second per step.",
+    "The new number format brings that down to 0.8 seconds. Each step takes 20 percent less time.",
     "Changing arithmetic can also change the updates. We need a way to compare what both runs learn."
   ],
   svg() {
@@ -224,23 +224,23 @@ scene({
 scene({
   id: "answer", act: 2, title: "Extra updates can outweigh the time saved on each step",
   steps: [
-    "At the original checking interval the new run took 104 seconds to match a target the baseline reached in 100 seconds.",
-    "Set the schedule and any requirement for consecutive passes before comparing. Record an unfinished run as unresolved.",
-    "Repeat with paired random seeds and report the spread. For an actual delivery, include evaluation time and other delays in the clock."
+    "Each step was 20 percent shorter, but the new run needed 30 more steps, so it reached the target at 104 seconds, after the baseline's 100.",
+    "Measure both runs the same way: one checking schedule and stopping rule, paired random seeds, and evaluation time inside the clock.",
+    "So a faster step is a speedup only if the run reaches the fixed target sooner. Compare time to that target, not time per step."
   ],
   svg() {
     return G(target()+pair(),{s:0})+
      G(B(108,186,455,113,seconds(time[0]),{k:'blue',size:39,sub:nSteps(finish[0]),ss:23})+
      B(638,186,455,113,seconds(time[1]),{k:'orange',size:39,sub:nSteps(finish[1]),ss:23}),{s:0,d:.45,fx:'rise'})+
-     mid(600,382,"Same cadence · same stopping rule",{s:1,fx:'rise',size:28})+
-     note("Repeat paired trials · measure total time",{s:2,d:.2,fx:'pop',col:'green-ink'});
+     mid(600,382,"Same checks · paired seeds · evaluation time counted",{s:1,fx:'rise',size:28})+
+     note("Time to target, not time per step",{s:2,d:.2,fx:'pop',col:'green-ink'});
   }
 });
 
 const expected={
  start:[[saving]],speed:[[sec[0]],[sec[1],saving],[]],rule:[[goal],[checkEvery]],early:[[early],[elapsed(1,early),elapsed(0,early)],[]],
  later:[[goal,finish[0]],[scoreAt(1,finish[0])],[finish[1],extra]],clock:[[sec[0],finish[0],time[0]],[sec[1],finish[1],time[1]],[gapSecs]],
- budget:[[time[0],sec[1]],[limit],[prev,next]],cadence:[[coarse],[sparse[0],sparse[1]],[elapsed(1,sparse[1])]],answer:[[time[1],time[0]],[],[]]
+ budget:[[time[0],sec[1]],[limit],[prev,next]],cadence:[[coarse],[sparse[0],sparse[1]],[elapsed(1,sparse[1])]],answer:[[saving,extra,time[1],time[0]],[],[]]
 };
 
 SCENES.forEach(sc=>sc.steps.forEach((line,j)=>{

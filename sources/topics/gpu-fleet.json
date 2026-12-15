@@ -4,54 +4,183 @@
   "lede": "Place a job, retest a slow machine and clear a queue when temporary capacity leaves.",
   "lede_zh": "为作业找齐设备，给慢机做对照测试，再看临时容量撤走后怎样消化积压。",
   "poster": 0,
+  "map": {
+    "caption": "ONE SHARED GPU CLUSTER",
+    "caption_zh": "一个共享 GPU 集群",
+    "nodes": [
+      {
+        "id": "arrive",
+        "label": "Incoming work",
+        "label_zh": "任务到达"
+      },
+      {
+        "id": "admit",
+        "label": "Admission",
+        "label_zh": "准入控制"
+      },
+      {
+        "id": "queue",
+        "label": "Wait queue",
+        "label_zh": "排队等待"
+      },
+      {
+        "id": "place",
+        "label": "Placement",
+        "label_zh": "调度放置"
+      },
+      {
+        "id": "run",
+        "label": "Running on GPUs",
+        "label_zh": "GPU 上运行"
+      },
+      {
+        "id": "health",
+        "label": "Health checks",
+        "label_zh": "健康检查"
+      }
+    ],
+    "back": [
+      [
+        "health",
+        "place",
+        "drain or readmit",
+        "摘下或接回"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "gpu-placement",
       "label": "GPU placement",
       "label_zh": "GPU 放置",
-      "scene": "place",
+      "where": {
+        "nodes": [
+          "queue",
+          "place"
+        ],
+        "steps": [
+          "A submitted job waits in the queue until its quota and the free GPUs let the scheduler place all its workers at once.",
+          "Eight GPUs sit idle, yet a training job that needs four keeps waiting. Why?"
+        ],
+        "steps_zh": [
+          "提交的作业先排队，等配额和空闲的卡都够了，调度器才一次给它的所有进程分好 GPU。",
+          "集群里空着 8 张 GPU，一个只要 4 张卡的训练作业却一直在等。为什么？"
+        ]
+      },
+      "setup": {
+        "scene": "idle",
+        "steps": [
+          "Here the 8 idle GPUs sit in three racks: 3, 3 and 2.",
+          "The job's 4 workers must start together, all in the same rack."
+        ],
+        "steps_zh": [
+          "这里 8 张空闲的 GPU 分在三个机架：3 张、3 张和 2 张。",
+          "作业的 4 个进程要一起启动，而且必须在同一个机架里。"
+        ]
+      },
+      "scene": "health",
       "steps": [
-        "Eight idle GPUs can leave a job waiting. This job needs four healthy GPUs in the same rack, and the only rack with four has a faulty device.",
-        "A fresh health check clears that device. The rack now meets the job's requirement.",
-        "The scheduler can finally reserve the whole group. Startup and the first training step still take time."
+        "No rack has 4, so the job waits. By minute 5, the quota allows 4, and rack A has 4 idle.",
+        "But the GPU that just came free failed a health check. It stays out until a retest passes.",
+        "So rack A has only 3 usable GPUs. Eight are idle, and the job still waits."
       ],
       "steps_zh": [
-        "空着 8 张卡，作业也可能排队。它要在同一机架凑齐 4 张健康的卡。唯一空出 4 张卡的机架，偏偏有一张故障卡。",
-        "那张卡复测通过，这个机架才满足要求。",
-        "调度器现在能把整组卡一起分配出去。接下来还要算上启动和第一步训练的时间。"
-      ]
+        "没有一个机架凑得出 4 张，作业只能等。到第 5 分钟，配额够 4 张了，机架 A 也空出了 4 张。",
+        "可刚空出来的那张卡没通过健康检查。复测通过之前，它不能分出去。",
+        "所以机架 A 能用的只有 3 张。8 张卡空着，作业还在等。"
+      ],
+      "takeaway": "Count the healthy GPUs inside each placement the job allows, not the idle GPUs in the cluster.",
+      "takeaway_zh": "按作业允许的位置数健康的卡，不是数整个集群空着几张。"
     },
     {
       "slug": "fleet-health",
       "label": "Slow nodes",
       "label_zh": "慢机隔离",
+      "where": {
+        "nodes": [
+          "run",
+          "health"
+        ],
+        "steps": [
+          "A job's workers run each training step together, and health checks decide which nodes keep getting work.",
+          "One node keeps finishing late, and the others wait for it. When should it stop taking new work?"
+        ],
+        "steps_zh": [
+          "作业的各个进程一起跑每一步训练，健康检查决定哪些机器继续接活。",
+          "有台机器总是最后算完，其他机器都得等它。什么时候该让它停止接新任务？"
+        ]
+      },
+      "setup": {
+        "scene": "trace",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "Here nodes A and D share a step. A finishes a short batch in 100 milliseconds.",
+          "D gets a long batch and takes 210, so A waits 110. Is D slow, or just its batch?"
+        ],
+        "steps_zh": [
+          "这里机器 A 和 D 一起跑一步。A 分到一批短样本，用了 100 毫秒。",
+          "D 分到长样本，用了 210 毫秒，A 就等了 110 毫秒。是 D 慢，还是样本长？"
+        ]
+      },
       "scene": "reference",
       "steps": [
-        "Check whether the slowdown follows the machine under identical work. Here the median time on comparable peers is 100 milliseconds.",
-        "Our example flags a node after three consecutive runs above 120 milliseconds.",
-        "All three runs exceed the limit. Pause new assignments and let existing work finish safely."
+        "Take the batch out: time one short batch on similar idle nodes. Their median is 100 milliseconds.",
+        "Set the limit first: three runs in a row above 120 milliseconds, 20 percent over that median.",
+        "D takes 148, 150 and 152: all over. Stop giving D new work, and let running jobs finish."
       ],
       "steps_zh": [
-        "先用相同负载复测，看慢的是不是这台机器。同批机器的耗时中位数是 100 毫秒。",
-        "这里约定，连续三轮超过 120 毫秒就要处理。",
-        "这台机器连续三轮超时。先暂停分配新任务，让正在跑的任务安全收尾。"
-      ]
+        "先排除样本的影响：在几台同配置的空闲机器上跑同一批短样本，中位数是 100 毫秒。",
+        "事先定好界限：连续三轮超过 120 毫秒，也就是比中位数慢 20%。",
+        "D 跑了 148、150 和 152 毫秒，全都过线。停止给 D 派新任务，让在跑的任务收尾。"
+      ],
+      "takeaway": "Pause a node when identical work stays slow on it in repeated runs, past a preset limit.",
+      "takeaway_zh": "一台机器上同样的活儿反复都慢，超过预定界限，才暂停派活。"
     },
     {
       "slug": "queue-drain",
       "label": "Queue recovery",
       "label_zh": "队列恢复",
-      "scene": "drain",
+      "where": {
+        "nodes": [
+          "admit",
+          "queue"
+        ],
+        "steps": [
+          "Capacity changes as workers join and leave. An admission controller lets work into the queue at the rate it thinks the workers can take.",
+          "Borrowed workers made the pool look bigger. They have left, yet the queue stays full. Why?"
+        ],
+        "steps_zh": [
+          "机器有进有出，容量就跟着变。准入控制器按它估计的处理能力，决定每秒放多少任务进队列。",
+          "借来的临时机器让资源池显得更大。它们撤走了，队列却一直是满的。为什么？"
+        ]
+      },
+      "setup": {
+        "scene": "build",
+        "steps": [
+          "After the borrowed workers leave, the rest finish 12 tasks a second. For 4 seconds, the controller still admits 16.",
+          "Each second adds 4 to the queue, so after 4 seconds, 16 tasks are waiting."
+        ],
+        "steps_zh": [
+          "临时机器撤走后，剩下的机器每秒做完 12 个任务。控制器却过了 4 秒才反应，这期间每秒仍放进 16 个。",
+          "每秒多积 4 个，4 秒后队列里有 16 个任务在等。"
+        ]
+      },
+      "scene": "steady",
       "steps": [
-        "The temporary workers leave. Matching admission to capacity stops growth but leaves 16 tasks waiting. Admit only 8 per second.",
-        "At 12 completions per second, the queue shrinks by 4 each second.",
-        "It clears in 4 seconds. Count tasks still waiting upstream too."
+        "Now the controller admits 12 a second, exactly what the workers finish.",
+        "The oldest tasks leave, but new ones take their place. The queue stays at 16.",
+        "Equal rates only stop the growth. The queue shrinks only while fewer tasks enter than the workers finish."
       ],
       "steps_zh": [
-        "临时机器撤走，进出一样快，积压仍有 16 个。把准入降到每秒 8 个。",
-        "每秒完成 12 个，积压就减少 4 个。",
-        "4 秒后本地队列清空。别忘了核对上游还在等的任务。"
-      ]
+        "控制器终于改成每秒放进 12 个，正好等于机器每秒做完的数量。",
+        "最早的任务做完离开，新任务又补进来，队列一直是 16 个。",
+        "进出一样快，只能让队列不再变长。只有放进来的少于做完的，队列才会缩短。"
+      ],
+      "takeaway": "Matching admission to capacity freezes a backlog; draining it takes capacity to spare.",
+      "takeaway_zh": "准入和容量一样大，积压只会停住；要消化它，得有富余的处理能力。"
     }
   ]
 }

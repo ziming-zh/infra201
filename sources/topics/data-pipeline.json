@@ -4,66 +4,228 @@
   "lede": "Replay a loss spike, check which shards changed and follow the next sample through a restart.",
   "lede_zh": "跟着一批样本，检查断点续读、内存占用和分片重建，再重放一次损失尖峰。",
   "poster": 2,
+  "map": {
+    "caption": "ONE TRAINING JOB",
+    "caption_zh": "一次训练任务",
+    "nodes": [
+      {
+        "id": "src",
+        "label": "Raw documents",
+        "label_zh": "原始文档"
+      },
+      {
+        "id": "prep",
+        "label": "Parse and convert",
+        "label_zh": "解析与转换"
+      },
+      {
+        "id": "shards",
+        "label": "Training shards",
+        "label_zh": "训练分片"
+      },
+      {
+        "id": "loader",
+        "label": "Sampler and loader",
+        "label_zh": "采样与读取"
+      },
+      {
+        "id": "step",
+        "label": "Training step",
+        "label_zh": "训练一步"
+      },
+      {
+        "id": "ckpt",
+        "label": "Checkpoint",
+        "label_zh": "Checkpoint"
+      }
+    ],
+    "back": [
+      [
+        "ckpt",
+        "loader",
+        "restart",
+        "重启"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "sampler-resume",
       "label": "Draw order",
       "label_zh": "恢复采样顺序",
+      "where": {
+        "nodes": [
+          "loader",
+          "ckpt"
+        ],
+        "steps": [
+          "A training job reads samples through a loader, trains on them step by step, and saves a checkpoint now and then.",
+          "After a restart, the loader must continue at exactly the sample training would have seen next."
+        ],
+        "steps_zh": [
+          "一次训练任务通过 loader 从分片里读样本，一步一步地训练，隔一阵存一次 checkpoint。",
+          "任务从 checkpoint 重启时，loader 得正好接上训练本来要看的下一个样本。"
+        ]
+      },
+      "setup": {
+        "scene": "prefetch",
+        "steps": [
+          "Here the sampler draws images in the order P, Q, P, R, so P comes twice. The checkpoint is saved after Q, two draws.",
+          "But a worker had already read draw 3 ahead of time: three images read, two counted."
+        ],
+        "steps_zh": [
+          "这里的抽样顺序是 P、Q、P、R，P 出现两次。checkpoint 存在 Q 之后，覆盖前两次抽取。",
+          "可 worker 已经提前读好了第 3 次的 P：读了三张，checkpoint 只算两张。"
+        ]
+      },
       "scene": "resume",
       "steps": [
-        "The checkpoint covers two draws, P and Q, though a worker had already prefetched the next P. Resuming after the last read would skip it.",
-        "Restore the draw order and the count of two: the next draw is number 3, P again, then R."
+        "Resuming after the last read would skip that P. Instead, save the draw order and the count of two with the checkpoint: the next draw is number 3.",
+        "Read P again, then R. Training sees P, Q, P, R, as if the job had never stopped."
       ],
       "steps_zh": [
-        "checkpoint 只覆盖前两次抽取，P 和 Q，尽管 worker 已经预取了下一个 P。从最后读到的位置接着读，就会漏掉它。",
-        "恢复抽样顺序和已用的 2 次：下一次是第 3 次，再读一遍 P，然后是 R。"
-      ]
+        "从最后读到的位置接着读，就会跳过这个 P。应该把抽样顺序和已用的 2 次一起存进 checkpoint：下一次是第 3 次。",
+        "再读一遍 P，然后是 R。训练看到的还是 P、Q、P、R，就像任务没停过。"
+      ],
+      "takeaway": "Resume from what the checkpoint counted, not from what the loader had read.",
+      "takeaway_zh": "从 checkpoint 记下的位置接着读，不是从 loader 读到的位置。"
     },
     {
       "slug": "bounded-queue-memory",
       "label": "Live buffers",
       "label_zh": "在用的缓冲区",
+      "where": {
+        "nodes": [
+          "prep"
+        ],
+        "steps": [
+          "Before training, a conversion job turns raw documents into training files. Each worker reads a file, converts it and writes the result.",
+          "Its queue holds a single file name at a time, yet the job still runs out of memory."
+        ],
+        "steps_zh": [
+          "训练之前，有个转换任务把原始文档变成训练文件：每个 worker 读一个文件，转换，再写出结果。",
+          "它的队列一次只放一个文件名，任务却照样内存不够。"
+        ]
+      },
+      "setup": {
+        "scene": "overlap",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "A worker takes a name and holds a 64 megabyte input and a 32 megabyte output until its write ends.",
+          "Meanwhile the slot frees up and other workers take names. Three writes overlap: 3 times 96 is 288 megabytes."
+        ],
+        "steps_zh": [
+          "worker 拿走一个文件名，就占着 64 MB 输入和 32 MB 输出，直到写完。",
+          "队列空出来，别的 worker 接着拿名字。三次写入叠在一起：3 乘 96，288 MB。"
+        ]
+      },
       "scene": "pool",
       "steps": [
-        "A queue of one counts names, not memory: three workers each hold 96 MB until their writes end, 288 MB. So split files into chunks, and lend buffers from a pool of two pairs.",
-        "A third worker has a name but waits for a pair, so live buffers stay at 48 MB."
+        "The queue counts names, not memory. So split each file into chunks with 16 and 8 megabyte buffers, and lend those from a pool of two pairs.",
+        "A third worker has a name but waits for a free pair, so live buffers stay at 48 megabytes."
       ],
       "steps_zh": [
-        "只放一项的队列数的是文件名，不是内存：三个 worker 写完前各占 96 MB，一共 288 MB。所以把文件分块，buffer 从只有两对的池子里借。",
-        "第三个 worker 拿到了名字，也得等一对 buffer，在用的 buffer 就一直是 48 MB。"
-      ]
+        "队列数的是文件名，不是内存。所以把文件分块，每块用 16 MB 和 8 MB 的 buffer，从只有两对的池子里借。",
+        "第三个 worker 拿到了名字，也得等一对空出来，在用的 buffer 就一直是 48 MB。"
+      ],
+      "takeaway": "To cap memory, limit the buffers themselves, not the length of the queue.",
+      "takeaway_zh": "要限住内存，就限制 buffer 本身的大小和数量，而不是队列长度。"
     },
     {
       "slug": "dataset-rebuild",
-      "scene": "rebuild",
       "label": "Training data lineage",
       "label_zh": "训练数据溯源",
+      "where": {
+        "nodes": [
+          "prep",
+          "shards"
+        ],
+        "steps": [
+          "Each training example starts as a raw document, goes through a parser, and lands in a shard file.",
+          "When the parser changes, or a document must be deleted, some shards are out of date. Which ones need a rebuild?"
+        ],
+        "steps_zh": [
+          "每条训练样本都来自一份原始文档，经过解析器，存进训练要读的分片文件。",
+          "解析器一改，或者有文档要删，就有分片过时了。该重建哪些？"
+        ]
+      },
+      "setup": {
+        "scene": "input",
+        "at": [
+          1,
+          2
+        ],
+        "steps": [
+          "Here six documents yield two examples each, twelve in all.",
+          "Only the receipt E and the table F go through the parser we are changing."
+        ],
+        "steps_zh": [
+          "这里六份文档各出两条样本，一共十二条。",
+          "只有收据 E 和表格 F 经过这次要改的解析器。"
+        ]
+      },
+      "scene": "rebuild",
       "steps": [
-        "Rebuild shards that depend on changed inputs. Repairing document F affects shards 2 and 3.",
-        "Deleting D affects shards 3 and 4. Count the shared shard once.",
-        "With fixed placement, reuse shard 1. Compare the rebuilt dataset with a fresh run on the allowed sources."
+        "The new parser broke a table row, so document F is repaired. Its examples sit in shards 2 and 3.",
+        "A deletion request for D touches shards 3 and 4. Shard 3 is on both lists, so rebuild it once.",
+        "Shard 1 depends on neither, so reuse it. Then check against a clean build from the allowed sources."
       ],
       "steps_zh": [
-        "先找受影响的分片。修复文档 F 的解析结果，会影响分片 2 和 3。",
-        "删除 D 的样本，会影响分片 3 和 4。重叠的分片只重建一次。",
-        "样本位置固定，分片 1 可以复用。再从允许使用的原文全量重跑，核对结果。"
-      ]
+        "新解析器弄坏了表格里的一行，所以要修文档 F，它的样本在分片 2 和 3。",
+        "还要删掉文档 D，它在分片 3 和 4。分片 3 两边都有，只重建一次。",
+        "分片 1 两边都不沾，可以复用。最后和只用允许来源全量重建的结果核对。"
+      ],
+      "takeaway": "Rebuild every shard that depends on a changed or removed input, then check against a clean build.",
+      "takeaway_zh": "依赖了被改动或被删除输入的分片都要重建，再和全量重建的结果核对。"
     },
     {
       "slug": "loss-replay",
       "label": "Replaying a loss spike",
       "label_zh": "重放异常批次",
+      "where": {
+        "nodes": [
+          "step"
+        ],
+        "steps": [
+          "Each training step runs a batch through the model on the GPUs, computes the loss, and updates the weights.",
+          "Now one step's loss jumps from about 1.2 to 3.8. Is the cause the data or the code?"
+        ],
+        "steps_zh": [
+          "每一步训练，把一个 batch 送进 GPU 上的模型，算出 loss，再更新权重。",
+          "某一步的 loss 突然从 1.2 左右跳到 3.8。是数据的问题，还是代码的问题？"
+        ]
+      },
+      "setup": {
+        "scene": "spike",
+        "at": [
+          1,
+          2
+        ],
+        "steps": [
+          "The log tells us which batch that step used, and the weights just before its update.",
+          "Keep those weights for every test, so that only the inputs and the code can change."
+        ],
+        "steps_zh": [
+          "日志里记着这一步用的 batch，和更新前的权重。",
+          "之后每次测试都用这份权重，这样变的只有输入和代码。"
+        ]
+      },
       "scene": "cross",
       "steps": [
-        "Replay the spike and a control batch with the same weights. Swap only the last example.",
-        "Run the original code as well. Both versions give 1.2 on the control and 3.8 on the spike batch.",
-        "Inspect the last example. A high loss alone cannot prove its label is wrong."
+        "Replay the spike batch, and a control batch that swaps only its last example. The new code gives 3.8 and 1.2.",
+        "The original code gives the same two numbers. The spike follows the batch, not the code.",
+        "So inspect that last example. A high loss alone does not prove its label is wrong."
       ],
       "steps_zh": [
-        "固定权重重放尖峰批次，只换最后一题做对照。",
-        "原实现也跑一遍。两版对照都是 1.2，尖峰都是 3.8。",
-        "先查最后一题。损失高，标注未必错。"
-      ]
+        "重放尖峰批次，再做一个只换最后一题的对照批次。新代码给出 3.8 和 1.2。",
+        "原代码也是这两个数。尖峰跟着批次走，不跟着代码走。",
+        "所以先查最后一题。光是 loss 高，还不能说明标注错了。"
+      ],
+      "takeaway": "Hold the weights fixed and change one factor at a time: the data or the code.",
+      "takeaway_zh": "固定权重，一次只换一个因素：要么换数据，要么换代码。"
     }
   ]
 }

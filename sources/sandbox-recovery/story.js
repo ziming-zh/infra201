@@ -133,6 +133,23 @@ scene({
   }
 });
 
+scene({
+  id: "answer", act: 2, title: "A matching receipt is the proof the patch went through",
+  steps: [
+    "So did patch B go through? The sandbox cannot say, silent or restored. It holds the work, not the outcome of the request.",
+    "The review service holds the outcome. Look up key K: a receipt that matches patch B means the patch went through."
+  ],
+  svg() {
+    return node(300,196,420,"Restored sandbox",'ghost',"Patch B · test result",entry())+
+     tx(300,318,"Outcome unknown",28,'orange-ink',entry(0,.45))+
+     L(600,140,600,380,{sw:2,col:'line2',...entry(1,0,'')})+
+     node(900,196,420,"Review service",'card',"Look up K",entry(1,.15))+
+     wire(900,252,900,300,1,.45,'green')+
+     tag(900,340,340,"Receipt for B",'green',entry(1,.7))+stamp(1070,340,'ok',1,.95)+
+     hint("Matching receipt → patch B went through",1,1.2,'green-ink');
+  }
+});
+
 // Match the scripted measurements to the same inputs used to draw them.
 for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const rule = (/[一-龥]/.test(line) && zhNumbers[sc.id]) || numberCheck[sc.id];

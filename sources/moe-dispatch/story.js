@@ -38,7 +38,7 @@ return T(78,209,["One token picks two experts.", "How many copies cross the link
 });
 scene({
   id: "route", act: 0, title: "The router picks experts, the network sees destinations",
-  steps: ["In a mixture of experts layer, expert parallelism spreads the experts across GPUs. One token on the source GPU picks experts A and B.", "The router gives A a quarter of the weight and B three quarters. Both experts need the same input vector."],
+  steps: ["Expert parallelism spreads the experts across GPUs, a few on each. Follow a single token, so every copy can be counted: on its source GPU, the router picks experts A and B.", "The router gives A a quarter of the weight and B three quarters. Both experts need the same input vector."],
   svg() {
 return reveal(0,tok()+mid(160,336,"Source GPU",24,'ink2'))+
  reveal(0,tile(501,248,238,108,"Router", 'card',32),.24)+arr(254,248,370,248,0,.1)+
@@ -88,5 +88,28 @@ return axis()+seq()+reveal(0,mid(600,75,"Separate buffers  ·  no resource conte
  reveal(1,mid(600,511,serialTime+' ms   →   '+end+' ms',36,'green-ink'),.1,2)+
  reveal(2,mid(600,511,"Check the slowest rank and the return path",32,'blue-ink'));
 
+  }
+});
+
+// Where A and B sit in the answer: the same GPU, then two GPUs. A token sends one copy per distinct GPU.
+const placeSame=[1,1], placeApart=[1,2], copiesTo=p=>new Set(p).size;
+const copyLabel=n=>n+(n===1?' copy':' copies');
+function placement(ox,p,o){
+ const n=copiesTo(p), tx=ox+70, gx=ox+390, h=n===1?230:120, ys=n===1?[270]:[190,350];
+ let s=mid(ox+250,92,n===1?"A and B on one GPU":"A and B on two GPUs",27,'ink2')+tile(tx,270,110,80,'x','blue',40)+
+  mid(tx,352,copyLabel(n),26,'blue-ink');
+ ys.forEach((y,g)=>{
+  s+=tile(gx,y,220,h,'','ghost')+mid(gx,y-h/2+33,'GPU '+p[g],22,'ink2');
+  s+=AR(tx+60,270+(n===1?0:g?10:-10),gx-118,y+(n===1?0:5),{col:'blue',sw:3,fx:''});
+ });
+ p.forEach((gpu,i)=>{ const y=n===1?[245,317][i]:ys[gpu-1]+14; s+=tile(gx,y,150,52,'E'+['A','B'][i],'green',25); });
+ return G(s,o);
+}
+scene({
+  id: "answer", act: 2, title: "One copy per destination GPU, not per expert",
+  steps: ["So two experts do not mean two copies. With A and B on one GPU, x crosses the link once, and that GPU feeds both.", "With A and B on two GPUs, x crosses twice. A token sends one copy to each distinct GPU that holds its experts, however many experts it picks."],
+  svg() {
+return placement(60,placeSame,atStep(0))+G(L(590,120,590,420,{col:'line',sw:2}),atStep(1))+placement(630,placeApart,atStep(1,.2))+
+ reveal(1,mid(600,505,"Copies = destination GPUs, not experts",32,'blue-ink'),.7);
   }
 });

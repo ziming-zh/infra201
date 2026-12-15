@@ -72,7 +72,7 @@ scene({
 scene({
   id: "prompts", act: 0, title: "Two questions start with the same instructions",
   steps: [
-    "Imagine a prompt with 8 tokens. Each letter stands for a token ID. During prefill, the model processes the prompt and saves keys and values at each layer.",
+    "Long shared instructions open many prompts. Cut one down to 8 tokens, one letter per token ID, and every attention pair can be counted. Its keys and values are already in the cache.",
     "A second question comes in. It starts with the same instructions, but the last 2 tokens have changed."
   ],
   svg() {
@@ -194,8 +194,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Prefix reuse saves prefill work and preserves the context",
   steps: [
-    "Prefill drops from 36 pairs to 15 in this example. The new queries still use the prefix, and the next decode row still has 9 pairs.",
-    "These counts describe attention dependencies. To find the actual time saved, measure prefill and decode separately on the same prompts and output tokens."
+    "Counted in attention pairs, prefill drops from 36 to 15, and the next decode row still has 9.",
+    "So a hit skips the queries of the cached prefix, but not its keys and values: every new query, in prefill and in decode, still attends to the whole prefix."
   ],
   svg() {
     function chart(cx,reuse){
@@ -212,7 +212,7 @@ scene({
     }
     return chart(346,false)+chart(854,true)+
      AR(532,260,664,260,{s:0,d:1.2,col:'green',sw:4})+
-     mid(600,539,"Time prefill and decode separately",{size:25,col:'ink2',...up(1)});
+     mid(600,536,"Prefix queries skipped  ·  prefix keys still used",{size:28,col:'green-ink',...up(1)});
   }
 });
 

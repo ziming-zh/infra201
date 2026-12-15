@@ -128,7 +128,7 @@ scene({
 scene({
   id: "pack", act: 0, title: "Start both implementations on the same tiny batch",
   steps: [
-    "Suppose we're moving a model to a new training loop. For supervised fine-tuning, our recipe scores only the answer to each prompt.",
+    "Both loops are fed the same examples, each a prompt and then an answer, the only part scored. Keep them small enough that every probability can be read off.",
     "Use a tiny vocabulary with just two tokens. Pack examples A and B into one row. Each has a short prompt and a single answer token.",
     "Freeze this batch for comparison. Check the token IDs, reset positions at the boundary and keep the two examples from attending to each other."
   ],
@@ -294,19 +294,19 @@ scene({
 scene({
   id: "answer", act: 2, title: "Compare the update as well as the loss",
   steps: [
-    "Yes. At equal starting probabilities, changing which token is scored can reverse the update while leaving the loss unchanged.",
     "For a real port, pin the initial state and randomness. Compare token IDs, boundaries, target positions and scores before checking gradients and the updated weights.",
-    "Agree on numerical tolerances up front. Repeat with different lengths and a short training run before scaling up. A single matching step is only the first test."
+    "Agree on numerical tolerances up front, and repeat with different lengths and a short training run before scaling up.",
+    "So yes: at equal starting probabilities, changing which token is scored can reverse the update while leaving the loss unchanged."
   ],
   svg() {
     const rows=[
-      ["loss ≈ "+round3(ref.loss),"Compare the first update","A shifted mask can reverse the gradient"],
-      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs, boundaries, labels, masks and logits"],
-      ["w′ = "+signed(fixed.weight),"Retest before scaling up","More lengths, a short run, agreed tolerances"]
+      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs, boundaries, labels, masks and logits",'blue'],
+      ["w′ = "+signed(fixed.weight),"Retest before scaling up","More lengths, a short run, agreed tolerances",'green'],
+      ["loss ≈ "+round3(ref.loss),"Compare the first update","A shifted mask can reverse the gradient",'orange']
     ];
-    return rows.map(([n,title,sub],i)=>{
+    return rows.map(([n,title,sub,k],i)=>{
       const y=122+165*i;
-      return G(B(75,y-54,301,108,n,{k:['panel','blue','green'][i],size:31})+
+      return G(B(75,y-54,301,108,n,{k,size:31})+
         T(421,y-4,title,{size:33,w:730,f:'disp'})+T(421,y+38,sub,{size:24,col:'ink2'}),{s:i,fx:'rise'});
     }).join("");
   }

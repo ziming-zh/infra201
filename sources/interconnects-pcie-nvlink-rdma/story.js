@@ -163,7 +163,7 @@ scene({
 scene({
   id: "cluster", act: 0, title: "Eight GPUs in two nodes must sum their gradients",
   steps: [
-    "Here is the cluster: two nodes, A and B, with four GPUs each. The eight GPUs train one model together, each on its own share of the batch.",
+    "A real job spans many nodes; two of them, A and B, with four GPUs each, already send data over all three links. The eight GPUs train one model together, each on its own share of the batch.",
     "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16: that is 2 GB of gradients on every GPU.",
     "Before the optimizer step, the GPUs all-reduce those gradients, so that every GPU ends up with the sum of all eight. Building that sum moves data between GPUs, and between the two nodes."
   ],
@@ -399,15 +399,15 @@ scene({
   id: "takeaways", act: 3, title: "Each connects a different pair; the bottleneck is the slowest link for its bytes",
   steps: [
     "So, back to the questions. PCIe connects the CPU to the GPUs and network cards. NVLink connects GPUs to each other. And the RDMA network connects nodes, with GPUDirect letting a card reach GPU memory directly.",
-    "The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it. In this cluster, that is the network: 35 ms, against 7.8 on NVLink.",
-    "To find it on a real system, map the path, measure achieved bandwidth against that link's peak, and check the timeline to see whether it costs you time at all."
+    "On a real system, map the path the bytes take, then measure achieved bandwidth against the peak of the slowest link on it, and check the timeline to see whether the transfer costs any time at all.",
+    "In this cluster, the network sets the time: 35 ms, against 7.8 on NVLink. The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it."
   ],
   svg() {
     let s = "";
     [
       ["Each link connects a different pair.", "PCIe: CPU to GPUs and cards · NVLink: GPU to GPU · RDMA: node to node", "blue"],
-      ["The bottleneck: the slowest link, for its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"],
-      ["Measure achieved against that link's peak.", "topo -m for the path · NCCL bus bandwidth · a timeline for overlap", "green"]
+      ["Map the path, then measure against its slowest link's peak.", "topo -m for the path · NCCL bus bandwidth · a timeline for overlap", "green"],
+      ["The bottleneck: the slowest link, for its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });

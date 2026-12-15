@@ -663,7 +663,7 @@ scene({
 scene({
   id: "pool", act: 0, title: "先看常驻机器每秒能做多少",
   steps: [
-    "假设有 3 台常驻机器。任务大小相同，每台每秒能做完 4 个。",
+    "任务在一条队列里排着：入口是准入控制器，另一头是取任务的 GPU 机器。任务大小都一样，比如长度相同的推理请求，每个任务都数得清。3 台常驻机器，每台每秒做完 4 个。",
     "合起来，每秒最多处理 12 个。假设任务均匀到来，起初队列是空的。"
   ],
   svg() {
@@ -677,7 +677,7 @@ scene({
   cont: true, id: "warm", act: 0, title: "临时扩容抬高了估计值",
   steps: [
     "保留常驻机器，预热时再借来 2 台临时机器。此时每秒最多能处理 20 个任务。",
-    "这时每秒来了 16 个新任务。控制器按照扩容后的规模估算，把它们全部放进来。",
+    "这时每秒来了 16 个新任务。准入控制器按照扩容后的规模估算，把它们全部放进来。",
     "看起来每秒还能多接 4 个。可这部分余量要靠临时机器才能维持。"
   ],
   svg() {
@@ -782,15 +782,16 @@ scene({
   id: "answer", act: 3, title: "按常驻容量准入，给积压留出余量",
   steps: [
     "临时机器让控制器高估了长期容量。入口调整又晚了一步，队列就积起来了。",
-    "进出速度一样，只能保持队列长度。要消化积压，就得让处理能力暂时高于准入量。",
-    "入口两边都要看任务已经等了多久。被拒绝的任务也要单列，才能判断服务到底恢复了没有。"
+    "准入低于处理能力，积压才会消化。入口外被挡住的任务也要看等了多久，被拒绝的单独记，再判断是否恢复。",
+    "所以队列一直是满的，是因为准入只等于剩下机器的处理能力。进出一样快，积压只会停住；放进来的少于做完的，队列才会缩短。"
   ],
   svg() {
     return cap("按能留下来的容量做计划",{s:0})+
      G(scaleTag(demand,base)+axes()+chart(qs,'red'),{s:0,d:.44,x:1})+
      G(scaleTag(gate,base)+axes(),{s:1})+
      chart(ds,'green',i=>({s:1,d:i*.13,fx:'rise'}))+
-     B(685,186,414,108,"检查入口外的任务",{k:'orange',size:24,ss:20,sub:"等待时长 · 推迟 · 拒绝",s:2,fx:'rise'});
+     B(685,186,414,108,"检查入口外的任务",{k:'orange',size:24,ss:20,sub:"等待时长 · 推迟 · 拒绝",s:1,d:.9,fx:'rise'})+
+     mid(600,128,"进得比出得少  ·  队列才缩短",{s:2,size:26,col:'green-ink',fx:'rise'});
   }
 });
 
@@ -800,6 +801,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个共享 GPU 集群", "back": [["health", "place", "摘下或接回"]], "nodes": [{"id": "arrive", "label": ["任务到达"]}, {"id": "admit", "label": ["准入控制"]}, {"id": "queue", "label": ["排队等待"]}, {"id": "place", "label": ["调度放置"]}, {"id": "run", "label": ["GPU 上运行"]}, {"id": "health", "label": ["健康检查"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["机器有进有出，容量就跟着变。准入控制器按它估计的处理能力，决定每秒放多少任务进队列。", "借来的临时机器让资源池显得更大。它们撤走了，队列却一直是满的。为什么？"],
+  svg() { return jobMap(WHERE_JOB, ["admit", "queue"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["准入和容量一样大，积压只会停住；要消化它，得有富余的处理能力。"],
+  svg() { return jobMap(WHERE_JOB, ["admit", "queue"], "take", ["准入和容量一样大，", "积压只会停住；要消化它，", "得有富余的处理能力。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

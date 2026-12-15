@@ -628,13 +628,13 @@ scene({
 scene({
   id: "patch", act: 0, title: "通过测试的是补丁 A",
   steps: [
-    "假设 Agent 在修一个把补位算进平均值的错误。补丁 A 通过测试，测试服务记下了这次测的是哪一版。",
+    "模型发出的每个工具调用，都要经过 Agent Harness，也就是模型外面那层负责执行调用的程序。写入安不安全，要看它事先核对了什么。Agent 正在修一个把补位算进平均值的错误：补丁 A 通过测试，测试服务记下了这次测的是哪一版。",
     "随后 Agent 又改了一行。现在手里是补丁 B，可手里那张通过记录，写的还是 A。"
   ],
   svg() {
-    return G(patch(230,272,revs[0])+cap(230,140,"测试版本"),{s:0,x:1})+
-     wire(323,272,527,272,0,.24,'green',{x:1})+
-     G(node(758,272,425,"测试通过",'green',"版本 A")+badge(966,222,23,'ok'),entry(0,.64))+
+    return G(patch(230,272,revs[0])+cap(230,140,"测试版本"),{...entry(0,1.5),x:1})+
+     wire(323,272,527,272,0,1.74,'green',{x:1})+
+     G(node(758,272,425,"测试通过",'green',"版本 A")+badge(966,222,23,'ok'),entry(0,2.14))+
      G(titleB(),{s:1})+target(entry(1,.1,'pop'))+
      G(L(321,272,528,272,{sw:4,col:'orange',dash:true})+XX(426,272,42,'red',{sw:6}),entry(1,.57))+
      hint("只有 A 测过",1,.95,'orange-ink');
@@ -681,7 +681,7 @@ scene({
 scene({
   cont: true, id: "gate", act: 2, title: "Harness 按本次请求核对证据",
   steps: [
-    "模型周围这套程序叫 Agent Harness。它准备上下文、执行工具、记录结果。这个例子里，它还会在写入前查询可信的测试记录。",
+    "Harness 不只执行工具，还负责准备上下文、记录结果。这个例子里，它还会在写入前查询可信的测试记录。",
     "要交的是 B，测过的是 A。Harness 拦住调用，把版本不符的原因交回模型。",
     "重新测试 B，这次通过了。可按这里的约定，还缺一项，得有人确认这份改动。",
     "评审人确认 B 后，Harness 才把指定 B 的请求发出去。服务端核对权限，返回回执。"
@@ -725,6 +725,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const actual = (line.match(/\d+(?:\.\d+)?/g) || []).map(Number);
   if (JSON.stringify(want) !== JSON.stringify(actual)) throw Error(sc.id + '-' + i + ' expected ' + want + ', got ' + actual);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次推理请求", "back": [["out", "ctx", "工具结果"]], "nodes": [{"id": "ctx", "label": ["上下文组装"]}, {"id": "sched", "label": ["排队与组批"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["模型输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["有些工具调用会改动模型之外的东西：写文件，或者把代码提交评审。", "Agent 手里有能用的提交工具。这就够让它提交补丁了吗？"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["工具调用写入之前，先核对测试和确认，是不是正好针对要写的这一版。"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "take", ["工具调用写入之前，", "先核对测试和确认，", "是不是正好针对要写的这一版。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

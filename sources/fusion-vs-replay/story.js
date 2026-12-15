@@ -48,7 +48,7 @@ scene({
 scene({
   id: "ops", act: 0, title: "Python dispatches operations on whole tensors",
   steps: [
-    "Start with a tensor of 4 values. Double each value, add 1, then replace negative results with zero. That last operation is ReLU.",
+    "Such chains are common: a normalization's scale and shift, then an activation, each its own small kernel. To follow every value by hand, take a tensor of just 4 values: double each value, add 1, then replace negative results with zero. That last operation is ReLU.",
     "In eager PyTorch, each call dispatches a tensor operation. Here a compiled GPU kernel handles the elements in parallel. Python does not loop over each value."
   ],
   svg() {

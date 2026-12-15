@@ -112,8 +112,8 @@ scene({
 scene({
   id: "lookup", act: 0, title: "The tokenizer picks a row in the weights",
   steps: [
-    "Imagine a tiny classifier. Give it the word cat or dog, and it should return the sound the animal makes.",
-    "In release A, the tokenizer gives cat the ID 0. We use that number to select a row of weights.",
+    "In a served model, the tokenizer turns each word into an ID, and that ID picks a row of the weights. The two ship as separate files of the release. To check every row by hand, shrink the model to a tiny classifier: give it cat or dog, and it returns the animal's sound.",
+    "In release A, the tokenizer gives cat the ID 0, so the model reads that row of A's weights.",
     "The row holds a score of 2. A positive score means meow. Anything else means woof."
   ],
   svg() {
@@ -225,18 +225,18 @@ scene({
   id: "answer", act: 2, title: "Roll back the complete serving bundle",
   steps: [
     "Rolling back just the weights can give a token a different meaning even when the files load cleanly.",
-    "Stage the complete release, verify its files and test its behavior. Keep every request on the release it started with.",
-    "After the switch, verify both the served version and the result on the live path."
+    "A correct answer cannot show which release served it. After any switch, check the served version on the live path as well as the result.",
+    "So roll back the complete release: stage it, verify its files, test it, and keep each request on the release it started with."
   ],
   svg() {
     let v='';
-    ["Token IDs and weights","Complete release","Live verification"].forEach((a,i)=>{
+    ["Token IDs and weights","Live verification","Complete release"].forEach((a,i)=>{
       const y=121+165*i;
       const x=i===0?face(124,y,cat)+AR(178,y,258,y,{col:'red',sw:3,fx:''})+face(308,y,dog):
-        i===1?pieces.map((_,j)=>B(79+70*j,y-27,58,55,'A',{size:23,k:'blue'})).join(''):
+        i===2?pieces.map((_,j)=>B(79+70*j,y-27,58,55,'A',{size:23,k:'blue'})).join(''):
           B(79,y-31,274,62,'A   ·   '+cat+'  →  '+sound1,{k:'green',size:25});
       v+=G(x+T(400,y-2,a,{size:35,w:710,f:'disp'})+
-        T(400,y+40,["Matching shapes can hide a mix-up.","Pin the whole bundle per request.","Check the version and the answer."][i],{size:25,col:'ink2'}),{s:i,fx:'rise'});
+        T(400,y+40,["Matching shapes can hide a mix-up.","Check the version and the answer.","Pin the whole bundle per request."][i],{size:25,col:'ink2'}),{s:i,fx:'rise'});
     });
     return v;
   }

@@ -24,11 +24,11 @@ const average=m=>total(losses.map((x,i)=>x*m[i]))/total(m);
 const first=average(maskA),second=average(maskB),wrong=sum/n;
 const cellX=i=>394+i*155;
 const equation=divisor=>sum+' ÷ '+divisor+' = '+sum/divisor;
-function row(vals,y,label,step,mask=false,o={}){
+function row(vals,y,label,step,mask=false,o={},d0=0){
  return G(cap(208,y+8,label)+vals.map((v,i)=>B(cellX(i)-65,y-43,130,86,String(v),
-    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,i*.12,'pop'))})).join(''),o);
+    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,d0+i*.12,'pop'))})).join(''),o);
 }
-function numbers(step=null){return row(losses,127,"Loss",step)}
+function numbers(step=null,d0=0){return row(losses,127,"Loss",step,false,step==null||!d0?{}:entry(step,d0),d0)}
 function marks(m,s=null,o={}){return row(m,245,"Mask",s,true,o)}
 function countPath(m,s,d=0){
  return m.map((v,i)=>v?G(circ(cellX(i),300,8,{col:'green'}),{s,d:d+i*.1,m:s,mx:881+i*46-cellX(i),my:29,md:d+.26+i*.1}):'').join('');
@@ -53,11 +53,11 @@ scene({
 scene({
   id: "old", act: 0, title: "Last time, every zero was padding",
   steps: [
-    "In a simulated training batch the losses are 4, 8, 0 and 0. A mask marks the first two positions as valid.",
-    "An agent drops the zeros and gets 6. That shortcut happens to agree with the mask on this batch."
+    "A memory is a record the agent saved, such as a fact, a past result or a method, that a later task can retrieve into its context. Take an earlier task short enough to redo mentally: in a simulated training batch the losses are 4, 8, 0 and 0, and a mask marks the first two positions as valid.",
+    "The agent drops the zeros and gets 6. That shortcut happens to agree with the mask on this batch."
   ],
   svg() {
-    return numbers(0)+G(marks(maskA,0),entry(0,.55))+
+    return numbers(0,2.5)+G(marks(maskA,0),entry(0,3.05))+
      oldFact(entry(1,.49))+G([2,3].map(i=>XX(cellX(i),127,69,'orange',{sw:6})).join(''),entry(1,.03))+
      node(911,413,339,"Drop all zeros",'orange',equation(countA),entry(1,.22))+
      tx(600,430,'=',59,'ink2',entry(1,.78))+

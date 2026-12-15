@@ -602,11 +602,11 @@ const average=m=>total(losses.map((x,i)=>x*m[i]))/total(m);
 const first=average(maskA),second=average(maskB),wrong=sum/n;
 const cellX=i=>394+i*155;
 const equation=divisor=>sum+' ÷ '+divisor+' = '+sum/divisor;
-function row(vals,y,label,step,mask=false,o={}){
+function row(vals,y,label,step,mask=false,o={},d0=0){
  return G(cap(208,y+8,label)+vals.map((v,i)=>B(cellX(i)-65,y-43,130,86,String(v),
-    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,i*.12,'pop'))})).join(''),o);
+    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,d0+i*.12,'pop'))})).join(''),o);
 }
-function numbers(step=null){return row(losses,127,"Loss",step)}
+function numbers(step=null,d0=0){return row(losses,127,"Loss",step,false,step==null?{}:entry(step,d0),d0)}
 function marks(m,s=null,o={}){return row(m,245,"Mask",s,true,o)}
 function countPath(m,s,d=0){
  return m.map((v,i)=>v?G(circ(cellX(i),300,8,{col:'green'}),{s,d:d+i*.1,m:s,mx:881+i*46-cellX(i),my:29,md:d+.26+i*.1}):'').join('');
@@ -631,11 +631,11 @@ scene({
 scene({
   id: "batch", act: 0, title: "The test expects a mean of 6",
   steps: [
-    "Suppose a training test checks the mean loss. The first two positions hold 4 and 8. The last two are padding.",
+    "An agent is a model that keeps calling tools until its task is done. Give it a bug in an average of four numbers, small enough that every call can be checked: a training test checks the mean loss, where the first two positions hold 4 and 8 and the last two are padding.",
     "Only two positions count, so the test expects 6. The function divides by all four positions and returns 3."
   ],
   svg() {
-    return numbers(0)+G(marks(maskA,0),entry(0,.58))+
+    return numbers(0,2.5)+G(marks(maskA,0),entry(0,3.08))+
      G(report(),entry(1,1.15))+node(600,393,305,equation(countA),'green',"Valid only",entry(1,.16))+
      node(958,393,305,equation(n),'orange',"All positions",entry(1,.65))+
      hint("Padding changed the divisor",1,1.55,'orange-ink');
@@ -704,7 +704,7 @@ scene({
   steps: [
     "In Python, LangChain provides a ready-made agent loop. Supply the model and tools, and the model can select a different call on each pass.",
     "That agent runs on LangGraph. Its graph connects the model and the tool runner, and carries state between them.",
-    "To require a test after every edit, you can wire that route explicitly in LangGraph. The model still chooses how to fix a failed test."
+    "To require a test after every edit, wire that route explicitly in LangGraph. The model still picks every other tool the same way: from the result of the last call."
   ],
   svg() {
     return node(600,115,515,'LangChain','blue','create_agent(model, tools)',{...entry(),sf:'mono'})+
@@ -725,6 +725,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const actual = (line.match(/\d+(?:\.\d+)?/g) || []).map(Number);
   if (JSON.stringify(want) !== JSON.stringify(actual)) throw Error(sc.id + '-' + i + ' expected ' + want + ', got ' + actual);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["When a model's reply is a tool call, the runtime runs the tool and adds the result to the model's next request.", "A coding agent sees a test fail. With no fixed script, how does it pick its next tool?"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "Back to the whole job",
+  steps: ["Each tool result goes back to the model and shapes its next call, until a check passes."],
+  svg() { return jobMap(WHERE_JOB, ["out"], "take", ["Each tool result goes back to the model and shapes", "its next call, until a check passes."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

@@ -833,6 +833,63 @@ scene( {
       missed.length!==1 || missed[0]!==repeated || !seen.includes(repeated) ||
       order.slice(0,saved.cursor).concat(pending).join('')!==order.join('')) throw new Error('resume mismatch');
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次训练任务", "back": [["ckpt", "loader", "重启"]], "nodes": [{"id": "src", "label": ["原始文档"]}, {"id": "prep", "label": ["解析与转换"]}, {"id": "shards", "label": ["训练分片"]}, {"id": "loader", "label": ["采样与读取"]}, {"id": "step", "label": ["训练一步"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["一次训练任务通过 loader 从分片里读样本，一步一步地训练，隔一阵存一次 checkpoint。", "任务从 checkpoint 重启时，loader 得正好接上训练本来要看的下一个样本。"],
+  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["从 checkpoint 记下的位置接着读，不是从 loader 读到的位置。"],
+  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "take", ["从 checkpoint 记下的位置接着读", "，不是从 loader 读到的位置。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1087,6 +1144,63 @@ scene( {
   });
   if (!SCENES.find(sc => sc.id === 'peak').title.includes(String(peakMB))) throw Error('peak');
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次训练任务", "back": [["ckpt", "loader", "重启"]], "nodes": [{"id": "src", "label": ["原始文档"]}, {"id": "prep", "label": ["解析与转换"]}, {"id": "shards", "label": ["训练分片"]}, {"id": "loader", "label": ["采样与读取"]}, {"id": "step", "label": ["训练一步"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["训练之前，有个转换任务把原始文档变成训练文件：每个 worker 读一个文件，转换，再写出结果。", "它的队列一次只放一个文件名，任务却照样内存不够。"],
+  svg() { return jobMap(WHERE_JOB, ["prep"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["要限住内存，就限制 buffer 本身的大小和数量，而不是队列长度。"],
+  svg() { return jobMap(WHERE_JOB, ["prep"], "take", ["要限住内存，", "就限制 buffer 本身的大小和数量", "，而不是队列长度。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1434,6 +1548,63 @@ scene( {
     if (JSON.stringify(said) !== JSON.stringify(expected[sc.id][k])) throw Error(sc.id + '/' + k + ' ' + said);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次训练任务", "back": [["ckpt", "loader", "重启"]], "nodes": [{"id": "src", "label": ["原始文档"]}, {"id": "prep", "label": ["解析与转换"]}, {"id": "shards", "label": ["训练分片"]}, {"id": "loader", "label": ["采样与读取"]}, {"id": "step", "label": ["训练一步"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["每条训练样本都来自一份原始文档，经过解析器，存进训练要读的分片文件。", "解析器一改，或者有文档要删，就有分片过时了。该重建哪些？"],
+  svg() { return jobMap(WHERE_JOB, ["prep", "shards"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["依赖了被改动或被删除输入的分片都要重建，再和全量重建的结果核对。"],
+  svg() { return jobMap(WHERE_JOB, ["prep", "shards"], "take", ["依赖了被改动或被删除输入的分片", "都要重建，", "再和全量重建的结果核对。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1677,6 +1848,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const values=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(values)!==JSON.stringify(expected[i][j]))throw Error(sc.id+'-'+j+' '+values+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次训练任务", "back": [["ckpt", "loader", "重启"]], "nodes": [{"id": "src", "label": ["原始文档"]}, {"id": "prep", "label": ["解析与转换"]}, {"id": "shards", "label": ["训练分片"]}, {"id": "loader", "label": ["采样与读取"]}, {"id": "step", "label": ["训练一步"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["每一步训练，把一个 batch 送进 GPU 上的模型，算出 loss，再更新权重。", "某一步的 loss 突然从 1.2 左右跳到 3.8。是数据的问题，还是代码的问题？"],
+  svg() { return jobMap(WHERE_JOB, ["step"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "回到整个任务",
+  steps: ["固定权重，一次只换一个因素：要么换数据，要么换代码。"],
+  svg() { return jobMap(WHERE_JOB, ["step"], "take", ["固定权重，一次只换一个因素：", "要么换数据，要么换代码。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -1710,6 +1938,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -1751,33 +1986,134 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "数据管道",
   steps: ["恢复训练时，同一张图片应该再读一次吗？", "为什么队列只放一项，内存还是会爆？", "解析器改了，哪些训练分片要重建？", "只剩两张卡，能查出那次 loss 尖峰的原因吗？"],
   svg() { return openCard("INFRA 201 · 速览", ["数据管道"], [["恢复训练时，", "同一张图片应该再读一次吗？"], ["为什么队列只放一项，内存还是会爆？"], ["解析器改了，哪些训练分片要重建？"], ["只剩两张卡，", "能查出那次 loss 尖峰的原因吗？"]], "播放速览", [["medium", "中等"], ["easy", "简单"], ["medium", "中等"], ["medium", "中等"]], true); }
 });
+const JOB = {"caption": "一次训练任务", "back": [["ckpt", "loader", "重启"]], "nodes": [{"id": "src", "label": ["原始文档"]}, {"id": "prep", "label": ["解析与转换"]}, {"id": "shards", "label": ["训练分片"]}, {"id": "loader", "label": ["采样与读取"]}, {"id": "step", "label": ["训练一步"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene({
   id: "q1", act: 0, title: "恢复训练时，同一张图片应该再读一次吗？",
-  steps: ["checkpoint 只覆盖前两次抽取，P 和 Q，尽管 worker 已经预取了下一个 P。从最后读到的位置接着读，就会漏掉它。", "恢复抽样顺序和已用的 2 次：下一次是第 3 次，再读一遍 P，然后是 R。"],
-  svg() { return SRC[0].find(s => s.id === "resume").svg(); }
+  steps: ["一次训练任务通过 loader 从分片里读样本，一步一步地训练，隔一阵存一次 checkpoint。", "任务从 checkpoint 重启时，loader 得正好接上训练本来要看的下一个样本。"],
+  svg() { return jobMap(JOB, ["loader", "ckpt"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "恢复训练时，同一张图片应该再读一次吗？",
+  steps: ["这里的抽样顺序是 P、Q、P、R，P 出现两次。checkpoint 存在 Q 之后，覆盖前两次抽取。", "可 worker 已经提前读好了第 3 次的 P：读了三张，checkpoint 只算两张。"],
+  svg() { return atFrame(SRC[0].find(s => s.id === "prefetch").svg(), null); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "恢复训练时，同一张图片应该再读一次吗？",
+  steps: ["从最后读到的位置接着读，就会跳过这个 P。应该把抽样顺序和已用的 2 次一起存进 checkpoint：下一次是第 3 次。", "再读一遍 P，然后是 R。训练看到的还是 P、Q、P、R，就像任务没停过。"],
+  svg() { return atFrame(SRC[0].find(s => s.id === "resume").svg(), null); }
+});
+scene({
+  id: "q1-take", act: 0, title: "恢复训练时，同一张图片应该再读一次吗？",
+  steps: ["从 checkpoint 记下的位置接着读，不是从 loader 读到的位置。"],
+  svg() { return jobMap(JOB, ["loader", "ckpt"], "take", ["从 checkpoint 记下的位置接着读，", "不是从 loader 读到的位置。"], "记住这一句"); }
 });
 scene({
   id: "q2", act: 1, title: "为什么队列只放一项，内存还是会爆？",
-  steps: ["只放一项的队列数的是文件名，不是内存：三个 worker 写完前各占 96 MB，一共 288 MB。所以把文件分块，buffer 从只有两对的池子里借。", "第三个 worker 拿到了名字，也得等一对 buffer，在用的 buffer 就一直是 48 MB。"],
-  svg() { return SRC[1].find(s => s.id === "pool").svg(); }
+  steps: ["训练之前，有个转换任务把原始文档变成训练文件：每个 worker 读一个文件，转换，再写出结果。", "它的队列一次只放一个文件名，任务却照样内存不够。"],
+  svg() { return jobMap(JOB, ["prep"], "where"); }
+});
+scene({
+  id: "q2-setup", act: 1, title: "为什么队列只放一项，内存还是会爆？",
+  steps: ["worker 拿走一个文件名，就占着 64 MB 输入和 32 MB 输出，直到写完。", "队列空出来，别的 worker 接着拿名字。三次写入叠在一起：3 乘 96，288 MB。"],
+  svg() { return atFrame(SRC[1].find(s => s.id === "overlap").svg(), [0, 2]); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "为什么队列只放一项，内存还是会爆？",
+  steps: ["队列数的是文件名，不是内存。所以把文件分块，每块用 16 MB 和 8 MB 的 buffer，从只有两对的池子里借。", "第三个 worker 拿到了名字，也得等一对空出来，在用的 buffer 就一直是 48 MB。"],
+  svg() { return atFrame(SRC[1].find(s => s.id === "pool").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "为什么队列只放一项，内存还是会爆？",
+  steps: ["要限住内存，就限制 buffer 本身的大小和数量，而不是队列长度。"],
+  svg() { return jobMap(JOB, ["prep"], "take", ["要限住内存，", "就限制 buffer 本身的大小和数量，", "而不是队列长度。"], "记住这一句"); }
 });
 scene({
   id: "q3", act: 2, title: "解析器改了，哪些训练分片要重建？",
-  steps: ["先找受影响的分片。修复文档 F 的解析结果，会影响分片 2 和 3。", "删除 D 的样本，会影响分片 3 和 4。重叠的分片只重建一次。", "样本位置固定，分片 1 可以复用。再从允许使用的原文全量重跑，核对结果。"],
-  svg() { return SRC[2].find(s => s.id === "rebuild").svg(); }
+  steps: ["每条训练样本都来自一份原始文档，经过解析器，存进训练要读的分片文件。", "解析器一改，或者有文档要删，就有分片过时了。该重建哪些？"],
+  svg() { return jobMap(JOB, ["prep", "shards"], "where"); }
+});
+scene({
+  id: "q3-setup", act: 2, title: "解析器改了，哪些训练分片要重建？",
+  steps: ["这里六份文档各出两条样本，一共十二条。", "只有收据 E 和表格 F 经过这次要改的解析器。"],
+  svg() { return atFrame(SRC[2].find(s => s.id === "input").svg(), [1, 2]); }
+});
+scene({
+  id: "q3-answer", act: 2, title: "解析器改了，哪些训练分片要重建？",
+  steps: ["新解析器弄坏了表格里的一行，所以要修文档 F，它的样本在分片 2 和 3。", "还要删掉文档 D，它在分片 3 和 4。分片 3 两边都有，只重建一次。", "分片 1 两边都不沾，可以复用。最后和只用允许来源全量重建的结果核对。"],
+  svg() { return atFrame(SRC[2].find(s => s.id === "rebuild").svg(), null); }
+});
+scene({
+  id: "q3-take", act: 2, title: "解析器改了，哪些训练分片要重建？",
+  steps: ["依赖了被改动或被删除输入的分片都要重建，再和全量重建的结果核对。"],
+  svg() { return jobMap(JOB, ["prep", "shards"], "take", ["依赖了被改动或被删除输入的分片", "都要重建，", "再和全量重建的结果核对。"], "记住这一句"); }
 });
 scene({
   id: "q4", act: 3, title: "只剩两张卡，能查出那次 loss 尖峰的原因吗？",
-  steps: ["固定权重重放尖峰批次，只换最后一题做对照。", "原实现也跑一遍。两版对照都是 1.2，尖峰都是 3.8。", "先查最后一题。损失高，标注未必错。"],
-  svg() { return SRC[3].find(s => s.id === "cross").svg(); }
+  steps: ["每一步训练，把一个 batch 送进 GPU 上的模型，算出 loss，再更新权重。", "某一步的 loss 突然从 1.2 左右跳到 3.8。是数据的问题，还是代码的问题？"],
+  svg() { return jobMap(JOB, ["step"], "where"); }
 });
-const ZOOM = {"q1": "../../../episodes/sampler-resume/zh/#resume", "q2": "../../../episodes/bounded-queue-memory/zh/#pool", "q3": "../../../episodes/dataset-rebuild/zh/#rebuild", "q4": "../../../episodes/loss-replay/zh/#cross"};
-const LVL = {"q1": ["medium", "中等"], "q2": ["easy", "简单"], "q3": ["medium", "中等"], "q4": ["medium", "中等"]};
+scene({
+  id: "q4-setup", act: 3, title: "只剩两张卡，能查出那次 loss 尖峰的原因吗？",
+  steps: ["日志里记着这一步用的 batch，和更新前的权重。", "之后每次测试都用这份权重，这样变的只有输入和代码。"],
+  svg() { return atFrame(SRC[3].find(s => s.id === "spike").svg(), [1, 2]); }
+});
+scene({
+  id: "q4-answer", act: 3, title: "只剩两张卡，能查出那次 loss 尖峰的原因吗？",
+  steps: ["重放尖峰批次，再做一个只换最后一题的对照批次。新代码给出 3.8 和 1.2。", "原代码也是这两个数。尖峰跟着批次走，不跟着代码走。", "所以先查最后一题。光是 loss 高，还不能说明标注错了。"],
+  svg() { return atFrame(SRC[3].find(s => s.id === "cross").svg(), null); }
+});
+scene({
+  id: "q4-take", act: 3, title: "只剩两张卡，能查出那次 loss 尖峰的原因吗？",
+  steps: ["固定权重，一次只换一个因素：要么换数据，要么换代码。"],
+  svg() { return jobMap(JOB, ["step"], "take", ["固定权重，一次只换一个因素：", "要么换数据，要么换代码。"], "记住这一句"); }
+});
+const ZOOM = {"q1": "../../../episodes/sampler-resume/zh/#where", "q1-setup": "../../../episodes/sampler-resume/zh/#prefetch", "q1-answer": "../../../episodes/sampler-resume/zh/#resume", "q1-take": "../../../episodes/sampler-resume/zh/#take", "q2": "../../../episodes/bounded-queue-memory/zh/#where", "q2-setup": "../../../episodes/bounded-queue-memory/zh/#overlap", "q2-answer": "../../../episodes/bounded-queue-memory/zh/#pool", "q2-take": "../../../episodes/bounded-queue-memory/zh/#take", "q3": "../../../episodes/dataset-rebuild/zh/#where", "q3-setup": "../../../episodes/dataset-rebuild/zh/#input", "q3-answer": "../../../episodes/dataset-rebuild/zh/#rebuild", "q3-take": "../../../episodes/dataset-rebuild/zh/#take", "q4": "../../../episodes/loss-replay/zh/#where", "q4-setup": "../../../episodes/loss-replay/zh/#spike", "q4-answer": "../../../episodes/loss-replay/zh/#cross", "q4-take": "../../../episodes/loss-replay/zh/#take"};
+const LVL = {"q1": ["medium", "中等"], "q1-setup": ["medium", "中等"], "q1-answer": ["medium", "中等"], "q1-take": ["medium", "中等"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"]};
 
 /* ---------- the player ---------- */
 (function () {

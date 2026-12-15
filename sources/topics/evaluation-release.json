@@ -4,54 +4,188 @@
   "lede": "Compare time to a shared quality target, look for hidden regressions and verify what a rollback restores.",
   "lede_zh": "比较达到同一质量的时间，找出总分掩盖的退步，再验证回滚到底恢复了什么。",
   "poster": 2,
+  "map": {
+    "caption": "ONE MODEL RELEASE",
+    "caption_zh": "一次模型发布",
+    "nodes": [
+      {
+        "id": "train",
+        "label": "Train a candidate",
+        "label_zh": "训练新模型"
+      },
+      {
+        "id": "eval",
+        "label": "Held-out evaluation",
+        "label_zh": "离线评测"
+      },
+      {
+        "id": "bundle",
+        "label": "Release bundle",
+        "label_zh": "打包制品"
+      },
+      {
+        "id": "canary",
+        "label": "Canary traffic",
+        "label_zh": "灰度放量"
+      },
+      {
+        "id": "gate",
+        "label": "Release gate",
+        "label_zh": "放行判断"
+      },
+      {
+        "id": "full",
+        "label": "Full traffic",
+        "label_zh": "全量上线"
+      }
+    ],
+    "back": [
+      [
+        "gate",
+        "bundle",
+        "roll back",
+        "回滚"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "canary-quality",
-      "scene": "gate",
       "label": "Release gates",
       "label_zh": "灰度门槛",
+      "where": {
+        "nodes": [
+          "canary",
+          "gate"
+        ],
+        "steps": [
+          "A new model first serves a small share of live traffic. A release gate decides whether it reaches everyone or rolls back.",
+          "The new version scores higher on average, yet the gate stops it. What did the average hide?"
+        ],
+        "steps_zh": [
+          "新模型先只接一小部分线上流量，这叫灰度。再由发布门槛决定，是放给所有用户，还是回滚。",
+          "新版的平均分更高，门槛却把它拦了下来。平均分掩盖了什么？"
+        ]
+      },
+      "setup": {
+        "scene": "canary",
+        "at": [
+          1,
+          2
+        ],
+        "steps": [
+          "Here model A serves live traffic, and candidate B gets 5 percent of it.",
+          "The rules: the overall pass rate may not fall, and long documents may lose at most 2 points."
+        ],
+        "steps_zh": [
+          "这里旧版 A 承接线上流量，新版 B 分到其中 5%。",
+          "规则先定好：整体通过率不能降，长文档最多降 2 个百分点。"
+        ]
+      },
+      "scene": "gate",
       "steps": [
-        "A higher average can hide a failure on long documents. Give each model the same thousand questions. The new version clears the overall target of 89%.",
-        "Long documents account for a tenth of the questions. Their pass rate falls from 80% to 60%, below the required 78%.",
-        "Stop the rollout and check that requests actually reach the old version again."
+        "On the same thousand test questions, B passes 90.6 percent overall, A 89. The first rule holds.",
+        "Long documents are a tenth of the test. There B falls from 80 to 60 percent, below the floor of 78.",
+        "Both must hold, so stop the rollout and route requests back to A."
       ],
       "steps_zh": [
-        "先看整体。同样一千道题，新版通过率从 89% 涨到了 90.6%，但还得看长文档。",
-        "长文档只占一成，通过率却从 80% 跌到 60%，远低于约定的 78%。",
-        "这次灰度要停下来。把流量切回旧版，再核实请求实际用的版本。"
-      ]
+        "两个版本答同样的一千道题。整体通过率 B 是 90.6%，A 是 89%，第一条满足。",
+        "长文档只占一成。在这一组，B 从 80% 跌到 60%，低于 78% 的底线。",
+        "两条必须同时满足，所以停止灰度，把请求切回 A。"
+      ],
+      "takeaway": "Give every group you must protect its own floor: an average can rise while one group falls.",
+      "takeaway_zh": "要保护的每一组都单独设底线：平均分在涨，某一组也可能在跌。"
     },
     {
       "slug": "artifact-bundle",
       "label": "Model rollback",
       "label_zh": "模型制品回滚",
+      "where": {
+        "nodes": [
+          "bundle"
+        ],
+        "steps": [
+          "A rollback returns serving to the previous release: its tokenizer, weights, runtime and configuration, which were tested together.",
+          "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."
+        ],
+        "steps_zh": [
+          "回滚，就是让服务退回上一个版本：分词器、权重、运行时和配置，这几样是一起测过的。",
+          "假如只回滚了权重。文件都能加载，服务也有回应，答案却错了。"
+        ]
+      },
+      "setup": {
+        "scene": "lookup",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "Here a tiny model names an animal's sound. Release A's tokenizer gives cat ID 0 and dog ID 1.",
+          "Each ID picks a row of weights: 2 for cat, minus 2 for dog. A positive score means meow."
+        ],
+        "steps_zh": [
+          "这里有个小模型，回答动物怎么叫。A 版分词器把猫编成 0 号，狗编成 1 号。",
+          "编号决定读权重的哪一行：猫那行是 2，狗那行是负 2。分数为正就回答喵。"
+        ]
+      },
       "scene": "mismatch",
       "steps": [
-        "Rolling back only the weights can break the link between a token and its row. Both complete releases say meow for cat.",
-        "The new tokenizer sends cat to row one. In the old weights that row belongs to dog.",
-        "The model says woof. Roll back the tokenizer, weights, runtime and configuration together."
+        "Release B swaps the IDs, so cat becomes 1, and its weights follow. Each release alone says meow.",
+        "Now roll back only the weights. B's tokenizer still sends cat to row 1, which in A's weights is dog's, minus 2.",
+        "The lookup works, but the model says woof. Roll back all four parts together."
       ],
       "steps_zh": [
-        "只回滚权重，词和行号就可能对不上。新旧两版单独运行，输入猫，回答都是喵。",
-        "新版分词器把猫指向编号 1。旧权重的这一行却是给狗用的。",
-        "结果就变成了汪。要把分词器、权重、运行时和配置一起切回旧版。"
-      ]
+        "B 版把编号对调，猫变成 1 号，权重也跟着调整。两版各自运行，都回答喵。",
+        "现在只把权重换回 A 版。B 版分词器还是把猫送到 1 号那行，可在 A 版权重里，这一行属于狗，分数是负 2。",
+        "查表照样成功，模型却回答汪。这四样要一起回滚。"
+      ],
+      "takeaway": "Roll back the whole release that was tested together, never one file of it.",
+      "takeaway_zh": "回滚要回到一起测过的整套制品，不能只换其中一个文件。"
     },
     {
       "slug": "time-to-quality",
       "label": "Time to quality",
       "label_zh": "达到同等质量",
+      "where": {
+        "nodes": [
+          "train",
+          "eval"
+        ],
+        "steps": [
+          "Before any release, a candidate is trained, and held-out evaluation says when it reaches the quality we need.",
+          "A new number format cuts each training step from 1 second to 0.8. Does the model reach that quality sooner?"
+        ],
+        "steps_zh": [
+          "发布之前，候选模型要先训练，再用留出的评测集判断它什么时候达到要求的质量。",
+          "换一种数值格式，每步训练从 1 秒降到 0.8 秒。模型会更早达到同样的质量吗？"
+        ]
+      },
+      "setup": {
+        "scene": "later",
+        "steps": [
+          "Both runs take the same test every 10 steps, aiming for 80 points. The baseline first gets there at step 100.",
+          "At that step the new run scores only 74.",
+          "It passes only at step 130."
+        ],
+        "steps_zh": [
+          "两次训练每 10 步考一次同一套题，目标是 80 分。原方案在第 100 步首次达标。",
+          "到这一步，新方案只有 74 分。",
+          "它到第 130 步才达标。"
+        ]
+      },
       "scene": "clock",
       "steps": [
-        "Both runs must reach the same score. The baseline needs a hundred steps at one second each.",
-        "The new run takes just eight tenths of a second per step but needs a hundred and thirty steps.",
-        "That takes a hundred and four seconds. The extra steps erase the saving."
+        "Turn steps into time. The baseline's 100 steps at 1 second each take 100 seconds.",
+        "The new run's 130 steps at 0.8 seconds each take 104 seconds.",
+        "Every step is faster, yet the target arrives 4 seconds later. The extra steps used up the saving."
       ],
       "steps_zh": [
-        "两边看同一个达标分数。原方案每步一秒，跑一百步就够了。",
-        "新方案每步只用零点八秒，却要跑一百三十步。",
-        "合计一百零四秒。多跑的步数把省下的时间都用完了。"
-      ]
+        "把步数换成时间。原方案跑 100 步，每步 1 秒，一共 100 秒。",
+        "新方案跑 130 步，每步 0.8 秒，一共 104 秒。",
+        "每一步都更快，达标却晚了 4 秒。多跑的步数把省下的时间用完了。"
+      ],
+      "takeaway": "Judge a speedup by the time to reach a fixed quality target, not by the time per step.",
+      "takeaway_zh": "提速要看多久达到同一质量，而不是每一步多快。"
     }
   ]
 }

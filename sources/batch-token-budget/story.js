@@ -52,12 +52,12 @@ return T(78,209,["What do batching and scheduling", "each optimize in LLM servin
 });
 scene({
   id: "traffic", act: 0, title: "Batching shares a forward pass",
-  steps: ["Request A arrives at zero with two prompt tokens. B arrives four milliseconds later with six. Each wants three output tokens.", "Batching groups work into a forward pass to share overhead and keep the GPU busy. Scheduling picks who runs now and how much work each gets.", "Use a simple timing model. Each round costs two milliseconds plus one per input token processed. A finishes prefill and emits its first token at four milliseconds."],
+  steps: ["Batching and scheduling settle that together. Batching groups work into one forward pass, to share its overhead and keep the GPU busy. Scheduling picks who runs in each pass, and how much work each gets.", "Two requests are enough to show the trade. A arrives at zero with two prompt tokens; B arrives four milliseconds later with six, while A is still writing. Each wants three output tokens.", "Use a simple timing model. Each round costs two milliseconds plus one per input token processed. A finishes prefill and emits its first token at four milliseconds."],
   svg() {
-return many(2,i=>reveal(0,tag(i,110,128+i*131)+mid(225,137+i*131,requests[i].t+' ms',26,'ink2')+
- many(requests[i].n,j=>tile(362+j*79,128+i*131,71,67,j+1,hue[i],25))+
- mid(973,137+i*131,'→   '+goal+' tokens',26),.32*i))+
- reveal(1,mid(364,378,"Batching  ·  shared work",28,'blue-ink')+mid(862,378,"Scheduling  ·  who and how much",27,'orange-ink'))+
+return G(tile(364,260,440,74,"Batching  ·  shared work",'blue',28)+tile(862,260,480,74,"Scheduling  ·  who and how much",'orange',27),{s:0,fx:'rise',m:1,my:-160})+
+ many(2,i=>reveal(1,tag(i,110,218+i*121)+mid(225,227+i*121,requests[i].t+' ms',26,'ink2')+
+ many(requests[i].n,j=>tile(362+j*79,218+i*121,71,67,j+1,hue[i],25))+
+ mid(973,227+i*121,'→   '+goal+' tokens',26),.32*i))+
  reveal(2,tile(600,480,757,78,'A    2 ms + 2 × 1 ms = '+sm.times[0][0]+' ms','blue',32));
   }
 });

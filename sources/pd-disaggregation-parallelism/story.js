@@ -206,9 +206,9 @@ scene({
 scene({
   id: "pools", act: 0, title: "One model, served by two pools of GPUs",
   steps: [
-    "Take one model, served by two pools of GPUs. The prefill pool reads the whole prompt in one pass, builds its KV cache, the keys and values of every prompt token, and produces the first output token. The decode pool takes that cache over and writes the rest of the answer, one token at a time.",
+    "Take one model, served by two such pools. Prefill also builds the KV cache, the keys and values of every prompt token, and produces the first output token. The decode pool takes that cache over and writes the rest of the answer.",
     "Each pool has its own latency target. Prefill sets the time to first token. Decode sets the time per output token after that. Because the pools are separate, each one can be split across GPUs in its own way.",
-    "The numbers in this example are illustrative round numbers. The model has 70 billion parameters in BF16, so 140 GB of weights, and its KV cache takes 0.25 MB per token. Each request has a 3,000-token prompt and a 1,000-token answer.",
+    "Round, illustrative numbers keep the arithmetic easy to follow. The model has 70 billion parameters in BF16, so 140 GB of weights, and its KV cache takes 0.25 MB per token. Each request has a 3,000-token prompt and a 1,000-token answer.",
     "Each GPU has 80 GB of memory, reads it at 3 TB/s and computes 1,000 TFLOP/s, roughly a recent data-centre GPU. Eight GPUs share a node, joined by fast links of 400 GB/s per GPU."
   ],
   svg() {

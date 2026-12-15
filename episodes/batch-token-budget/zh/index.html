@@ -633,15 +633,15 @@ return T(78,209,["LLM 推理中，组批和调度", "分别在优化什么？"],
 scene({
   id: "traffic", act: 0, title: "组批让多个请求共用一次前向",
   steps: [
-    "请求 A 在零时刻到达，输入两个 token。4 毫秒后请求 B 到达，输入六个。两条请求都要输出三个 token。",
-    "组批把多份工作放进一次前向，分摊开销，提高 GPU 利用率。调度决定这轮谁先跑，每条请求各跑多少。",
+    "这个取舍由组批和调度一起决定。组批把多份工作放进一次前向，分摊开销，让 GPU 一直有活干；调度决定每次前向里跑谁，各跑多少。",
+    "两条请求就够看清这个取舍。A 在零时刻到达，输入两个 token；4 毫秒后 B 带着六个输入 token 到达，这时 A 还在生成。两条请求都要输出三个 token。",
     "假设每轮固定用 2 毫秒，每处理一个输入 token 再用 1 毫秒。A 的预填充在第 4 毫秒结束，同时输出第一个 token。"
   ],
   svg() {
-return many(2,i=>reveal(0,tag(i,110,128+i*131)+mid(225,137+i*131,requests[i].t+' ms',26,'ink2')+
- many(requests[i].n,j=>tile(362+j*79,128+i*131,71,67,j+1,hue[i],25))+
- mid(973,137+i*131,'→   '+goal+' tokens',26),.32*i))+
- reveal(1,mid(364,378,"组批  ·  共用一次前向",28,'blue-ink')+mid(862,378,"调度  ·  谁跑、跑多少",27,'orange-ink'))+
+return G(tile(364,260,440,74,"组批  ·  共用一次前向",'blue',28)+tile(862,260,480,74,"调度  ·  谁跑、跑多少",'orange',27),{s:0,fx:'rise',m:1,my:-160})+
+ many(2,i=>reveal(1,tag(i,110,218+i*121)+mid(225,227+i*121,requests[i].t+' ms',26,'ink2')+
+ many(requests[i].n,j=>tile(362+j*79,218+i*121,71,67,j+1,hue[i],25))+
+ mid(973,227+i*121,'→   '+goal+' tokens',26),.32*i))+
  reveal(2,tile(600,480,757,78,'A    2 ms + 2 × 1 ms = '+sm.times[0][0]+' ms','blue',32));
   }
 });
@@ -698,6 +698,63 @@ return reveal(0,mid(600,65,'TTFT ≤ 12 ms     ·     TPOT ≤ 6 ms',30,'ink2')+
 
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次推理请求", "back": [["out", "ctx", "工具结果"]], "nodes": [{"id": "ctx", "label": ["上下文组装"]}, {"id": "sched", "label": ["排队与组批"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["模型输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["请求在队列里等着，由调度器组进 batch，并决定每一轮各跑多少个 token。", "一条回答还在生成，又来了一个新 prompt。是让新 prompt 早点开跑，还是保住正在生成的回答的节奏？"],
+  svg() { return jobMap(WHERE_JOB, ["sched"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["组批让每一轮更划算；调度好不好，要看有多少请求同时达到两项延迟目标。"],
+  svg() { return jobMap(WHERE_JOB, ["sched"], "take", ["组批让每一轮更划算；", "调度好不好，", "要看有多少请求同时达到两项延迟", "目标。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

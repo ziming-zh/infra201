@@ -646,11 +646,11 @@ scene({
 scene({
   id: "speed", act: 0, title: "A faster step buys more tokens per minute",
   steps: [
-    "Imagine training the same model on the same GPUs. Each step uses the same number of valid tokens. The original loop processes 100 thousand tokens a minute.",
-    "The new loop processes 120 thousand a minute. That's 20% more while it runs. What happens over a full hour?"
+    "To measure who falls behind, follow one simulated hour and count only the tokens whose updates reach the final checkpoint. The original loop processes 100 thousand tokens a minute.",
+    "The new loop trains the same model on the same GPUs, with the same tokens per step, at 120 thousand a minute. That's 20% more while it runs. What happens over the full hour?"
   ],
   svg() {
-    return G(speedTags(false),{s:0,fx:'rise'})+strips(0,baseRate)+G(B(78,342,250,96,"New loop",{k:'green',size:27,sub:rate(trialRate),ss:21}),{s:1,fx:'rise'})+strips(1,trialRate)+mid(600,91,"Same GPUs · same tokens per step",{s:0,size:29})+mid(770,517,'+'+gain+'%',{s:1,d:1,fx:'pop',size:40,col:'green-ink'});
+    return G(speedTags(false),{s:0,fx:'rise'})+strips(0,baseRate)+G(B(78,342,250,96,"New loop",{k:'green',size:27,sub:rate(trialRate),ss:21}),{s:1,fx:'rise'})+strips(1,trialRate)+mid(600,91,"Same GPUs · same tokens per step",{s:1,size:29})+mid(770,517,'+'+gain+'%',{s:1,d:1,fx:'pop',size:40,col:'green-ink'});
   }
 });
 
@@ -749,8 +749,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Recover lost time before buying more step speed",
   steps: [
-    "The faster steps finish later when interruptions erase more progress than the speedup adds. In our hour, cutting the loss to 15 minutes would only break even.",
-    "Measure what survives each interruption, then time both runs to the same quality target."
+    "Over this hour, the faster loop could lose 15 minutes and still tie. The failure cost it 20.",
+    "Time both runs to the same quality target to be sure. Faster steps finish the job later whenever interruptions erase more progress than the speedup adds."
   ],
   svg() {
     return target()+G(tokens(0,baseline)+tokens(1,actual),{s:0,fx:'grow-x'})+
@@ -760,12 +760,69 @@ scene({
 });
 
 const cn=SCENES[0].title.includes('训练'), r=k=>cn?k/10:k, q=k=>cn?k/10:k/1000;
-const expected=[ [[]],[[r(baseRate)],[r(trialRate),gain]],[[fixed],[baseMin,q(baseline)]],[[saveAt],[failAt,lost]],[[restore],[resume],[saveAt,tail,kept,missed]],[[kept,q(actual)],[q(baseline),drop]],[[q(baseline),r(trialRate)],[tie,budget],[missed,deficit]],[[],[]],[[budget],[]] ];
+const expected=[ [[]],[[r(baseRate)],[r(trialRate),gain]],[[fixed],[baseMin,q(baseline)]],[[saveAt],[failAt,lost]],[[restore],[resume],[saveAt,tail,kept,missed]],[[kept,q(actual)],[q(baseline),drop]],[[q(baseline),r(trialRate)],[tie,budget],[missed,deficit]],[[],[]],[[budget,missed],[]] ];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE LONG-RUNNING JOB", "back": [["resume", "run", "keep running"]], "nodes": [{"id": "run", "label": ["Run steps"]}, {"id": "copy", "label": ["Copy the", "state"]}, {"id": "commit", "label": ["Commit", "checkpoint"]}, {"id": "fail", "label": ["Failure"]}, {"id": "restore", "label": ["Restore", "state"]}, {"id": "resume", "label": ["Regroup and", "resume"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["When a machine fails, a long job rolls back to its last checkpoint, restores its state, and redoes the lost steps.", "Now one loop runs each step 20 percent faster but fails once within the hour. Can it still end up behind?"],
+  svg() { return jobMap(WHERE_JOB, ["fail", "restore"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "Back to the whole job",
+  steps: ["Judge a speedup by the progress that survives failures, not by the speed of each step."],
+  svg() { return jobMap(WHERE_JOB, ["fail", "restore"], "take", ["Judge a speedup by the progress that survives", "failures, not by the speed of each step."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

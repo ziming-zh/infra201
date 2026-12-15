@@ -63,7 +63,7 @@ scene({
 scene({
   id: "baseline", act: 0, title: "Time the same work on each device",
   steps: [
-    "Take one layer and replay the same input shape on two fictional devices. Keep the output layout and accuracy target fixed.",
+    "Real GPUs differ in many ways at once, which would blur the cost of scaling and packing. Devices A and B are made up to differ in that extra work alone. Follow one layer on both, with the input shape, output layout and accuracy target fixed.",
     "Time the original layer on each device. To make the comparison easy, both baselines take 10 time units in this example."
   ],
   svg() {
@@ -156,7 +156,7 @@ scene({
   id: "answer", act: 3, title: "Measure the full layer on the target device",
   steps: [
     "Lower precision helps when the time it saves exceeds the extra work on that device. If operations overlap, measure how much of that work actually delays the finish.",
-    "Repeat on representative shapes. Keep the accuracy check, then measure the full training step before changing the default."
+    "Before changing the default, repeat on representative shapes, keep the accuracy check, and time the full training step. On both devices the multiply got faster; the work around it decided which way the layer went."
   ],
   svg() {
     let s=lineTitle("Compare the complete layer");

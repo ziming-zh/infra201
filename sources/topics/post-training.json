@@ -4,220 +4,651 @@
   "lede": "Track the learning signal from an answer to a policy update, then follow the weights back to the sampler.",
   "lede_zh": "从回答中提取学习信号，检查策略更新是否稳定，再看新权重怎样交到采样端。",
   "poster": 0,
+  "map": {
+    "caption": "ONE RL POST-TRAINING LOOP",
+    "caption_zh": "一轮 RL 后训练",
+    "nodes": [
+      {
+        "id": "prompts",
+        "label": "Prompts",
+        "label_zh": "提示词"
+      },
+      {
+        "id": "rollout",
+        "label": "Rollout",
+        "label_zh": "rollout"
+      },
+      {
+        "id": "tools",
+        "label": "Tools",
+        "label_zh": "工具与环境"
+      },
+      {
+        "id": "reward",
+        "label": "Reward",
+        "label_zh": "奖励"
+      },
+      {
+        "id": "adv",
+        "label": "Advantage",
+        "label_zh": "优势"
+      },
+      {
+        "id": "loss",
+        "label": "Loss",
+        "label_zh": "loss"
+      },
+      {
+        "id": "update",
+        "label": "Policy update",
+        "label_zh": "更新策略"
+      }
+    ],
+    "back": [
+      [
+        "update",
+        "rollout",
+        "weight sync",
+        "权重同步"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "policy-gradient-no-env-backprop",
       "label": "Reward only at the end",
       "label_zh": "奖励只在最后才给",
+      "where": {
+        "nodes": [
+          "tools",
+          "loss"
+        ],
+        "steps": [
+          "In RL post-training, the model acts through tools, a reward arrives at the end, and the loss turns it into a gradient.",
+          "A shell or a test has no derivative. Must the gradient pass back through them?"
+        ],
+        "steps_zh": [
+          "RL 后训练里，模型通过工具做事，最后拿回一个奖励，再由 loss 把奖励变成梯度。",
+          "可 shell 和测试都没有导数。梯度还得穿过它们传回来吗？"
+        ]
+      },
+      "setup": {
+        "scene": "agent",
+        "steps": [
+          "Here a coding agent reads code, edits it and runs tests, each step run by a tool.",
+          "Only at the end does a reward R come back: plus one if the tests pass, minus one if not."
+        ],
+        "steps_zh": [
+          "这里有个 coding agent：读代码、改代码、跑测试，每一步都由工具执行。",
+          "直到最后才回来一个奖励 R：测试通过是正 1，不通过是负 1。"
+        ]
+      },
       "scene": "loss",
       "steps": [
-        "The rollout saved what the model saw and did. The reward arrived after step three, and it is just a number.",
-        "The loss is minus R times the sum of the steps' log-probabilities: one term per step, each scaled by R.",
-        "A sum, not a chain of derivatives through the tools: the environment stays outside the graph, and step one gets R directly."
+        "The run is saved as data. Training asks the current model for each saved action's log-probability now, and scales it by R.",
+        "The loss is minus R times their sum: one term per step.",
+        "Nothing passes through the shell or the tests, so step one gets R directly."
       ],
       "steps_zh": [
-        "rollout 存下了模型看到的和做出的动作。奖励在第三步之后才到，可它只是一个数。",
-        "loss 是负 R 乘以各步 log 概率之和：每步一项，每项都乘上 R。",
-        "是逐项相加，不是穿过工具的导数连乘：环境一直在计算图之外，第一步直接拿到 R。"
-      ]
+        "这一趟只存成数据。训练时让当前模型算出每个存下的动作现在的 log 概率，再乘上 R。",
+        "loss 就是负 R 乘以它们的和，每步一项。",
+        "哪一项都不经过 shell 和测试，第一步直接拿到 R。"
+      ],
+      "takeaway": "The gradient runs through the model's probabilities of its actions, never through the tools that ran them.",
+      "takeaway_zh": "梯度只走模型给自己动作的概率，从不穿过执行动作的工具。"
     },
     {
       "slug": "rollout-version-lag",
       "label": "Rollout version lag",
       "label_zh": "采样版本差",
-      "scene": "select",
+      "where": {
+        "nodes": [
+          "rollout",
+          "update"
+        ],
+        "steps": [
+          "Samplers generate rollouts with a fixed policy version, while the trainer keeps updating and picks finished rollouts to learn from.",
+          "Each rollout is checked for how many versions it lags. Why can two rollouts from one version lag differently?"
+        ],
+        "steps_zh": [
+          "采样端用固定的一版策略生成 rollout；训练端不停更新，从做完的 rollout 里挑数据来学。",
+          "每条 rollout 都要查落后了几版。同一版策略采出的两条，为什么落后的版本数不同？"
+        ]
+      },
+      "setup": {
+        "scene": "fork",
+        "steps": [
+          "Rollouts A and B both sample with policy version 7. A answers directly, B calls a tool.",
+          "While B waits, the trainer updates on other data and reaches version 8."
+        ],
+        "steps_zh": [
+          "rollout A 和 B 都用第 7 版策略采样。A 直接作答，B 调了一个工具。",
+          "B 等结果的时候，训练端用别的数据更新到了第 8 版。"
+        ]
+      },
+      "scene": "lag",
       "steps": [
-        "Both rollouts sample with policy v7. A finishes first, and the trainer selects it at v8.",
-        "B is still waiting on its tool when the trainer reaches v9.",
-        "So B is selected at v9. Lags of one and two, though both sampled from v7: a limit of one admits only A."
+        "The trainer selects A at version 8, and B only later, at version 9.",
+        "Lag is the trainer's version at selection minus the sampling version. For A, 8 minus 7 is 1.",
+        "For B, 9 minus 7 is 2: the trainer moved on while B waited. A limit of one admits only A."
       ],
       "steps_zh": [
-        "两条 rollout 都用 v7 采样。A 先完成，训练端在 v8 选了它。",
-        "训练端到了 v9，B 还在等工具。",
-        "于是 B 在 v9 被选中。一条落后一版，一条落后两版，可两条都是 v7 采的：上限设为一版，就只有 A 能通过。"
-      ]
+        "训练端在第 8 版选中 A，到第 9 版才选中 B。",
+        "落后几版，就是选中时训练端的版本减去采样用的版本。A 是 8 减 7，落后 1 版。",
+        "B 是 9 减 7，落后 2 版：B 等工具时，训练端又走了一步。上限设为 1，就只有 A 能通过。"
+      ],
+      "takeaway": "Version lag counts how far the trainer moved before picking a rollout, not which policy sampled it.",
+      "takeaway_zh": "版本差量的是训练端选中 rollout 之前走了多远，不是它用哪版策略采的。"
     },
     {
       "slug": "actor-critic",
       "label": "Actor and critic",
       "label_zh": "策略与价值",
-      "scene": "gradient",
+      "where": {
+        "nodes": [
+          "adv"
+        ],
+        "steps": [
+          "After rewards arrive, the trainer asks how much better each action did than expected. In PPO, a learned critic supplies that.",
+          "If the critic already knows how good a state is, why also train the actor, the policy that picks tokens?"
+        ],
+        "steps_zh": [
+          "奖励回来以后，训练端要看每个动作比预期好多少。PPO 里，这个预期由一个学出来的 critic 给。",
+          "critic 既然知道当前状态有多好，为什么还要训练 actor，也就是负责选 token 的策略？"
+        ]
+      },
+      "setup": {
+        "scene": "value",
+        "steps": [
+          "Here a reply starts with Yes or No. The actor picks Yes 75 percent of the time. Yes earns 8 points, No 4.",
+          "So the average is 7, and a critic that sees only the prompt learns to predict 7."
+        ],
+        "steps_zh": [
+          "这里的回答只能以“是”或“否”开头。actor 选“是”的概率是 75%。“是”最后得 8 分，“否”得 4 分。",
+          "按概率加权，平均 7 分。只看提示词的 critic，学的就是这个 7。"
+        ]
+      },
+      "scene": "advantage",
       "steps": [
-        "The actor chooses a token. The critic predicts a return before that choice.",
-        "Subtract that prediction to get an advantage. Here the two possible gradient estimates move closer together.",
-        "Their average stays the same. A good baseline can cut noise, while a state value alone cannot rank actions."
+        "That 7 is one number for the prompt, so it cannot pick a token. The actor samples, here No: 4 minus 7, minus 3.",
+        "Yes would get plus 1. With the critic as baseline, the update pushes No down and Yes up."
       ],
       "steps_zh": [
-        "actor 选动作，critic 估计做选择前能拿多少分。",
-        "用实际回报减去预测值，得到优势。这里两种样本算出的梯度更接近了。",
-        "平均梯度不变，波动小了。状态价值能当基线，单靠它却排不出动作的好坏。"
-      ]
+        "critic 的 7 对整个提示词只有一个数，选不出 token。选 token 靠 actor 抽样，这次抽到“否”：4 减 7，负 3。",
+        "抽到“是”就是正 1。拿 critic 当基线，更新就压低“否”、抬高“是”。"
+      ],
+      "takeaway": "A state-value critic cannot choose; it gives the actor a baseline that makes each update less noisy.",
+      "takeaway_zh": "预测状态价值的 critic 做不了选择，它给 actor 一个基线，让每次更新的波动小一些。"
     },
     {
       "slug": "kl-cross-entropy",
       "label": "Likelihood and KL",
       "label_zh": "似然、交叉熵与 KL",
+      "where": {
+        "nodes": [
+          "loss"
+        ],
+        "steps": [
+          "The loss compares the model's probabilities with a target: the data in fine-tuning, or a reference policy in a KL penalty.",
+          "Fine-tuning lowers cross-entropy, the penalty measures KL divergence. Why does lowering one lower the other?"
+        ],
+        "steps_zh": [
+          "loss 拿模型给的概率去跟一个目标比：微调时是数据，加 KL 惩罚时是参考策略。",
+          "微调压低的是交叉熵，惩罚项算的是 KL 散度。为什么一个降，另一个也跟着降？"
+        ]
+      },
+      "setup": {
+        "scene": "entropy",
+        "steps": [
+          "Take four coin flips, three heads and a tail. Predicting 75 percent heads loses about 0.415 bits per head and 2 per tail.",
+          "Averaged over the flips, its cross-entropy is about 0.811 bits: the data's own entropy, the least any model can pay."
+        ],
+        "steps_zh": [
+          "抛 4 次硬币，三正一反。猜正面 75%，抛出正面损失约 0.415 bit，反面损失 2 bit。",
+          "按这组数据平均，交叉熵约 0.811 bit。这就是数据本身的熵，哪个模型都没法更低。"
+        ]
+      },
       "scene": "gap",
       "steps": [
-        "Three heads in four flips give an empirical entropy near 0.81 bits. Guessing even odds costs one bit.",
-        "The difference is the KL divergence from the data to the model.",
-        "With fixed data, maximizing likelihood minimizes both cross-entropy and this divergence."
+        "A model guessing even odds loses 1 bit per flip, about 0.189 bits more.",
+        "That extra is the KL divergence from the data to the model.",
+        "So cross-entropy is a fixed entropy plus KL. Both bottom out at 75 percent, where KL is zero."
       ],
       "steps_zh": [
-        "四次抛出三次正面，经验熵约为 0.81 bit。猜正反各半，平均损失是 1 bit。",
-        "两者的差就是从数据到模型的 KL。",
-        "数据固定时，做最大似然，交叉熵和这个方向的 KL 就一起降到最低。"
-      ]
+        "模型要是猜正反各半，每次损失 1 bit，多出约 0.189 bit。",
+        "多出来的这部分，就是从数据到模型的 KL 散度。",
+        "所以交叉熵等于固定的熵加上 KL。猜 75% 时两个都到最低，KL 正好是零。"
+      ],
+      "takeaway": "With the data fixed, cross-entropy is a constant plus KL, so the same model minimizes both.",
+      "takeaway_zh": "数据固定时，交叉熵就是一个常数加上 KL，让两者最小的是同一个模型。"
     },
     {
       "slug": "reward-design",
       "label": "Designing rewards",
       "label_zh": "设计奖励",
-      "scene": "proxy",
+      "where": {
+        "nodes": [
+          "reward"
+        ],
+        "steps": [
+          "When a rollout ends, a reward function scores it, and that score is all the update learns about what went right.",
+          "Say a user asks an assistant to move a meeting to Friday, but to ask first. What should earn points?"
+        ],
+        "steps_zh": [
+          "rollout 结束时，奖励函数给它打分。哪里做对了，更新能知道的只有这个分数。",
+          "比如用户让助手把会改到周五，但要先问过他。助手做对什么才该得分？"
+        ]
+      },
+      "setup": {
+        "scene": "proxy",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "One point for a moved meeting gives no feedback along the way. So add a point whenever the assistant says it moved it.",
+          "Now three empty claims earn 3, more than a real update confirmed once, which earns 2."
+        ],
+        "steps_zh": [
+          "只在会改成时给 1 分，中间几步都没反馈。于是改成：助手每说一次“改好了”，就加 1 分。",
+          "结果日历没动、光说三遍就得 3 分，真改好再确认一次反而只有 2 分。"
+        ]
+      },
+      "scene": "gate",
       "steps": [
-        "Give a calendar assistant one point for moving a meeting and another every time it says it did.",
-        "Three empty claims beat a real change confirmed once.",
-        "Check the calendar, require permission before writing, and judge clarity separately."
+        "So score the calendar instead: the same event, in the approved slot, same guests, no duplicate. A repeated lookup earns nothing.",
+        "And have the tool check for approval before it writes, so no other points can buy a write without it."
       ],
       "steps_zh": [
-        "把会改好加一分，每说一次改好了也加一分，会怎样？",
-        "空口说三遍，居然比真改好再确认一次得分还高。",
-        "先核对授权，再看日历有没有改对。说得清不清楚另外评。"
-      ]
+        "所以按日历打分：还是原来那场会，落在用户同意的时段，参会人没变，也没多建一场。反复查空档不加分。",
+        "再让工具在写入前查授权。没有授权就写不进去，别的分再多也换不来。"
+      ],
+      "takeaway": "Reward what you can verify, not what the model claims, and enforce hard rules in the tool itself.",
+      "takeaway_zh": "按能在现实里核实的结果给分，不按模型自己说的；硬性规矩交给工具去拦。"
     },
     {
       "slug": "importance-vs-rejection",
       "label": "Sampling from a proposal",
       "label_zh": "两种采样",
-      "scene": "accept",
+      "where": {
+        "nodes": [
+          "rollout",
+          "loss"
+        ],
+        "steps": [
+          "Rollouts come from the sampler's policy, but the loss often needs an average under another one, such as the newer policy being trained.",
+          "One fix weights each sample, another discards some. How do importance and rejection sampling differ?"
+        ],
+        "steps_zh": [
+          "rollout 是采样端的策略采出来的，可 loss 常常要的是另一个分布下的平均，比如正在训练的新策略。",
+          "一种办法给样本加权，另一种扔掉一部分。重要性采样和拒绝采样差在哪？"
+        ]
+      },
+      "setup": {
+        "scene": "draw",
+        "steps": [
+          "Here the target gives stars and dots equal chances.",
+          "But our sampler, the proposal, draws a star only 25 percent of the time."
+        ],
+        "steps_zh": [
+          "这里的目标分布里，星星和圆点各占一半。",
+          "可手头的抽样器，也就是提议分布，只有 25% 的概率抽到星星。"
+        ]
+      },
+      "scene": "answer",
       "steps": [
-        "A sampler draws a star one quarter of the time. To get equal shares, keep every star and one third of the circles at random.",
-        "Rejection sampling gives us draws from the target. Importance sampling instead weights each draw to estimate a mean."
+        "To estimate an average, importance sampling keeps every draw and weights it by target over proposal: a star counts twice. Rare outcomes make it noisy.",
+        "To return draws from the target, rejection sampling keeps every star and one dot in three.",
+        "Filtering rollouts by reward, or keeping the best of several, follows neither rule."
       ],
       "steps_zh": [
-        "星星只占四分之一。想让两种图形各占一半，就收下全部星星，圆点随机收三分之一。",
-        "拒绝采样让收下来的样本服从目标分布。重要性采样给每次抽样加权，用来估计均值。"
-      ]
+        "要估计均值，就用重要性采样：样本全留下，按目标概率除以提议概率加权，星星算两倍。越难抽到的结果，估计越抖。",
+        "要拿到服从目标分布的样本，就用拒绝采样：星星全收，圆点三个里收一个。",
+        "按奖励过滤 rollout，或者几个里挑最好的，两种规则都不是。"
+      ],
+      "takeaway": "Weight samples to fix an average, reject samples to fix the samples, and know which one your filter does.",
+      "takeaway_zh": "加权修正的是平均值，拒绝修正的是样本本身；用过滤之前，先弄清它做的是哪一种。"
     },
     {
       "slug": "train-test-exploration",
       "label": "Search and learning",
       "label_zh": "探索与选择",
-      "scene": "choose",
+      "where": {
+        "nodes": [
+          "rollout",
+          "update"
+        ],
+        "steps": [
+          "In training, rollouts explore by sampling several answers, and the update turns what they found into weights for every later request.",
+          "A deployed model can also try many times, with frozen weights. What changes when exploring happens at test time?"
+        ],
+        "steps_zh": [
+          "训练时，rollout 一次采好几个回答去探索，更新再把找到的东西写进权重，之后每个请求都受益。",
+          "上线的模型也能多试几次，只是权重不动。探索挪到推理时，有什么不同？"
+        ]
+      },
+      "setup": {
+        "scene": "maze",
+        "steps": [
+          "Here a model proposes a route through a maze. Of four routes, A to D, only C reaches the exit.",
+          "Its policy gives each route 25 percent."
+        ],
+        "steps_zh": [
+          "让模型给出走出迷宫的路线。A 到 D 四条路线里，只有 C 能走到出口。",
+          "它的策略给每条路线 25% 的概率。"
+        ]
+      },
+      "scene": "answer",
       "steps": [
-        "Training can change the policy. With a fixed policy, four independent tries here give a good route about 68 percent of the time.",
-        "An accurate verifier can pick that route when it appears.",
-        "A poor score can favor a dead end. Measure both finding and choosing."
+        "Training rewards C and updates the weights. Say C rises to 40 percent, for every later request too.",
+        "At test time the weights stay fixed. Four tries contain C about 68 percent of the time, but a random pick still succeeds only 25 percent."
       ],
       "steps_zh": [
-        "训练能改变策略。固定策略试四次，这里约有百分之六十八的机会找到通路。",
-        "有了准确的验证器，只要出现通路就能选中。",
-        "打分不准也会选中死路。候选里有没有正确答案，最终能不能选对，要分开测。"
-      ]
+        "训练时给 C 奖励，再更新权重。假设 C 的概率升到 40%，以后的请求也用得上。",
+        "推理时权重不动。试四次，约 68% 的机会里有 C；可随机挑一条交上去，成功率还是 25%。"
+      ],
+      "takeaway": "Exploring in training improves every later request; exploring at test time helps only this one, and only if you can pick the right answer.",
+      "takeaway_zh": "训练时的探索让以后每个请求都受益；推理时的探索只帮这一次，而且得挑得出对的那个。"
     },
     {
       "slug": "rl-stability-check",
       "label": "Diagnosing instability",
       "label_zh": "稳定性排查",
+      "where": {
+        "nodes": [
+          "reward",
+          "adv"
+        ],
+        "steps": [
+          "GRPO scores several answers to each prompt, and an answer's advantage is its reward minus the group mean.",
+          "When training gets noisy, the reflex is to replace GRPO. What should we check first?"
+        ],
+        "steps_zh": [
+          "GRPO 每道题采一组回答，各自打分，每条回答的优势就是它的奖励减去组内均值。",
+          "训练曲线忽上忽下，第一反应往往是换掉 GRPO。在那之前，先查什么？"
+        ]
+      },
+      "setup": {
+        "scene": "group",
+        "steps": [
+          "Here an assistant uses a tool to look up a train. One question runs four times.",
+          "Right scores 1, wrong scores 0, and only the last is right.",
+          "Subtract the mean of a quarter: minus 0.25 for each miss, plus 0.75 for the hit."
+        ],
+        "steps_zh": [
+          "助手先用工具查列车时刻，再作答。同一个问题跑四次。",
+          "答对得 1 分，答错得 0 分。只有最后一次答对。",
+          "减去均值 0.25：答错的各得负 0.25，答对的得正 0.75。"
+        ]
+      },
       "scene": "odds",
       "steps": [
-        "Suppose each independent answer succeeds ten percent of the time.",
-        "Four misses or four hits give no contrast after subtracting the group mean.",
-        "Only about a third of groups give a contrast. Check this rate and replay the sampled context before changing the update."
+        "A group teaches only if its scores differ. Say each try succeeds 10 percent of the time.",
+        "Then all four miss about 66 percent of the time, giving every answer zero.",
+        "So only about a third of groups carry any signal, whatever the update rule."
       ],
       "steps_zh": [
-        "假设每次独立回答，答对的概率都是百分之十。",
-        "四次都错或都对，减去组均值后就全是零。",
-        "大概只有三分之一的组有分差。改算法前先查这个比例，再核对采样时的上下文。"
-      ]
+        "一组分数有高有低，才有东西可学。假设每次答对的概率是 10%。",
+        "那么四次全错的概率约 66%，每条回答的优势都是零。",
+        "所以只有大约三分之一的组带着信号，换什么更新规则都一样。"
+      ],
+      "takeaway": "Before changing the update rule, measure how often the reward actually tells answers apart.",
+      "takeaway_zh": "换更新规则之前，先量一量奖励有多少次真能把回答分出高下。"
     },
     {
       "slug": "ppo-grpo-advantage",
       "label": "Two baselines",
       "label_zh": "两种优势估计",
+      "where": {
+        "nodes": [
+          "adv"
+        ],
+        "steps": [
+          "Between reward and loss, the trainer gives each token an advantage: how much better it did than a baseline.",
+          "PPO gets the baseline from a learned critic, GRPO from other answers to the prompt. How does each assign credit?"
+        ],
+        "steps_zh": [
+          "从奖励到 loss 之间，训练端要给每个 token 算优势：它比基准好了多少。",
+          "PPO 的基准来自学出来的 critic，GRPO 的基准来自同一道题的其他回答。两者怎么分功劳？"
+        ]
+      },
+      "setup": {
+        "scene": "reward",
+        "steps": [
+          "Here a model answers one prompt four times. Only the last answer, D, is right: scores 0, 0, 0 and 1.",
+          "Follow two tokens of D, an earlier one and the final one."
+        ],
+        "steps_zh": [
+          "同一道题让模型答四次，只有最后一条 D 答对，得分是 0、0、0、1。",
+          "看 D 里的两个 token：靠前的一个，和最后一个。"
+        ]
+      },
       "scene": "answer",
       "steps": [
-        "With a learned critic, PPO can give two tokens in one answer different advantages, based on how the predicted return changes.",
-        "With just a final score, GRPO compares answers to one prompt. A tie leaves no reward contrast to normalize."
+        "PPO's critic predicts the return before each token, and GAE credits the changes: 0.65 for the earlier token, 0.3 for the final one.",
+        "GRPO compares D with the group mean of 0.25, scaled by the spread, so both tokens get 1.73. A tied group gives nothing."
       ],
       "steps_zh": [
-        "用价值模型做 PPO，回报预测沿途会变，同一回答里两个 token 的优势可以不同。",
-        "只看终局分数的 GRPO 拿同题回答做比较。整组打平，标准化也造不出分差。"
-      ]
+        "PPO 的 critic 在每个 token 之前预测回报，GAE 按预测的变化分功劳：靠前的 token 得 0.65，最后一个得 0.3。",
+        "GRPO 拿 D 跟组内均值 0.25 比，再按分数的离散程度缩放，两个 token 都得 1.73。四条同分，就什么也分不到。"
+      ],
+      "takeaway": "A critic can credit each token on its own; a group baseline scores whole answers, and only when they differ.",
+      "takeaway_zh": "critic 能给每个 token 分别记功；组内基线只给整条回答打分，而且组里得分得有差别。"
     },
     {
       "slug": "ppo-clip-cispo",
       "label": "Clipping and gradients",
       "label_zh": "裁剪与梯度",
+      "where": {
+        "nodes": [
+          "loss"
+        ],
+        "steps": [
+          "The policy loss weights each token by its advantage and by a ratio: how much likelier the trained policy makes it than the sampler did.",
+          "PPO clips that ratio to keep updates small, and sometimes a token's gradient drops to zero. When?"
+        ],
+        "steps_zh": [
+          "策略 loss 给每个 token 乘上它的优势，再乘一个比率：现在的策略比采样时更偏向它多少。",
+          "PPO 会裁剪这个比率，让每次更新别太大；有时一个 token 的梯度就这样归零了。什么时候？"
+        ]
+      },
+      "setup": {
+        "scene": "ratio",
+        "steps": [
+          "Here the sampler's old policy gave a token probability 0.2. At the same prefix, the current policy gives 0.3.",
+          "Current over old, the ratio is 1.5."
+        ],
+        "steps_zh": [
+          "采样用的旧策略给某个 token 的概率是 0.2。前缀不变，现在的策略给它 0.3。",
+          "现在除以原来，比率是 1.5。"
+        ]
+      },
       "scene": "answer",
       "steps": [
-        "PPO stops rewarding a probability increase past the upper bound for a positive advantage. A negative advantage has the opposite flat side.",
-        "CISPO caps the weight and holds it fixed during differentiation. Both tokens here keep a gradient, with some bias from clipping."
+        "PPO clips the ratio to between 0.8 and 1.2. With a positive advantage, 1.5 is past the top, so the gradient is zero.",
+        "With a negative advantage, a ratio of 0.5 is past the bottom and silenced too. CISPO caps the weight instead, keeping a gradient at some bias."
       ],
       "steps_zh": [
-        "正优势时，概率比超过上界，PPO 的这一项就没了梯度。负优势时，平坦区在下界外。",
-        "CISPO 截断权重再停梯度。图里的两个 token 都能继续贡献梯度，代价是可能引入偏差。"
-      ]
+        "PPO 把比率限制在 0.8 到 1.2 之间。优势为正时，1.5 已经越过上界，梯度归零。",
+        "优势为负时，比率 0.5 越过下界，同样归零。CISPO 改为给权重设上限，梯度保留下来，代价是可能有偏差。"
+      ],
+      "takeaway": "Clipping silences a token only after it has moved past the bound in the direction its advantage wants.",
+      "takeaway_zh": "只有 token 已经朝优势想要的方向越过边界，裁剪才会让它的梯度归零。"
     },
     {
       "slug": "grpo-reference-kl",
       "label": "Reference KL",
       "label_zh": "参考策略 KL",
+      "where": {
+        "nodes": [
+          "loss"
+        ],
+        "steps": [
+          "The policy loss compares the trained policy with the old policy that sampled the batch, and their ratio limits each step.",
+          "GRPO also keeps a frozen reference policy and penalizes drifting from it. Why both?"
+        ],
+        "steps_zh": [
+          "策略 loss 里，正在训练的策略要跟采出这批数据的旧策略比，两者的比率限制每一步走多远。",
+          "GRPO 另外还留着一份冻结的参考策略，偏离它要罚。为什么两个都要？"
+        ]
+      },
+      "setup": {
+        "scene": "policies",
+        "steps": [
+          "Say only tokens A and B can follow a prefix. The old policy that sampled this batch gives A 0.6.",
+          "A reference, fixed during these updates, gives A 0.5: the behavior we may want to stay near."
+        ],
+        "steps_zh": [
+          "假设某个前缀后面只能接 A 或 B。采出这批数据的旧策略给 A 0.6。",
+          "参考策略在这几次更新里不动，它给 A 0.5，这是我们可能想守住的行为。"
+        ]
+      },
       "scene": "answer",
       "steps": [
-        "A fresh batch can bring the probability ratio back to one, because the sampling policy has caught up.",
-        "The reference stays fixed. A KL penalty can still resist drift from that starting behavior."
+        "Training pushes A to 0.8. After a fresh batch, the old policy catches up: the ratio is back to 1, and clipping sees nothing.",
+        "The reference still gives A 0.5. Its KL, about 0.19 nats, keeps that drift visible, and a penalty can hold it back."
       ],
       "steps_zh": [
-        "重新采样后，采样策略跟上来，概率比可以回到一。",
-        "参考策略保持不动。要保留原来的行为，仍然可以用 KL 惩罚限制偏离。"
-      ]
+        "训练把 A 推到 0.8。重新采一批，旧策略跟上来，比率回到 1，裁剪什么也看不出。",
+        "参考策略给 A 的还是 0.5。到它的 KL 约 0.19 nats，偏离一直看得见，加上惩罚就能拉住它。"
+      ],
+      "takeaway": "The sampler's ratio limits each step; only a fixed reference sees how far all the steps have drifted.",
+      "takeaway_zh": "跟采样策略的比率只管每一步；累计偏离了多远，只有固定的参考策略看得出来。"
     },
     {
       "slug": "dpo-reward",
       "label": "Implicit reward",
       "label_zh": "隐式奖励",
-      "scene": "gap",
+      "where": {
+        "nodes": [
+          "reward",
+          "loss"
+        ],
+        "steps": [
+          "Usually a reward model scores rollouts and the loss chases high scores. DPO instead trains on recorded pairs of answers.",
+          "A pair only says which answer a reviewer preferred, with no score. Where does DPO get its reward?"
+        ],
+        "steps_zh": [
+          "通常是奖励模型给 rollout 打分，loss 再往高分推。DPO 不这么做，直接拿记录下来的成对回答训练。",
+          "一对回答只记着标注员更喜欢哪个，没有分数。那 DPO 的奖励从哪儿来？"
+        ]
+      },
+      "setup": {
+        "scene": "reference",
+        "steps": [
+          "Here a reviewer preferred answer A to B. A frozen reference model gives A 20 percent and B 40.",
+          "The policy being trained gives them 40 and 20 percent."
+        ],
+        "steps_zh": [
+          "这里标注员选了 A，没选 B。冻结的参考模型给 A 20%，给 B 40%。",
+          "正在训练的模型给它们的是 40% 和 20%。"
+        ]
+      },
+      "scene": "reward",
       "steps": [
-        "DPO scores each answer by its scaled log probability relative to a reference. Comparing answers cancels a shared offset.",
-        "The gap predicts a preference, not factual accuracy. Swap the answer lengths to test whether the model learned a shortcut."
+        "So the policy doubled A and halved B. DPO's reward is the log of that ratio, times a coefficient beta, plus an offset set by the prompt.",
+        "With beta 0.5, A gets about plus 0.35 and B minus 0.35. Comparing answers to one prompt cancels the offset."
       ],
       "steps_zh": [
-        "DPO 用相对参考模型的对数概率比乘上系数给回答打分。两条回答相减，同题常数抵消。",
-        "分差预测人会选谁。要知道模型会不会靠写得长而得分，可以交换答案的长短，再检查正确率。"
-      ]
+        "相对参考模型，策略把 A 翻了一倍，把 B 减了一半。DPO 的奖励就是这个比值取对数，乘上系数 beta，再加一个只跟题目有关的常数。",
+        "beta 取 0.5，A 约得正 0.35，B 约得负 0.35。同一道题的两个回答一比，常数就抵消了。"
+      ],
+      "takeaway": "In DPO the policy's shift from a fixed reference is the reward, so it learns whatever the labels favor, biases included.",
+      "takeaway_zh": "DPO 的奖励就是策略相对固定参考模型的偏移，标签偏向什么，它就学什么，偏差也一起学。"
     },
     {
       "slug": "tool-retry-rollout",
       "label": "Tool retries",
       "label_zh": "工具超时与重试",
-      "scene": "throughput",
+      "where": {
+        "nodes": [
+          "tools",
+          "reward"
+        ],
+        "steps": [
+          "During a rollout, the agent's actions go to real tools, and their results decide the reward.",
+          "When a tool times out, the action may or may not have happened. Can the rollout still train?"
+        ],
+        "steps_zh": [
+          "rollout 进行中，agent 的动作会发给真实的工具，工具的结果决定奖励。",
+          "工具一超时，动作可能做成了，也可能没有。这条 rollout 还能拿来训练吗？"
+        ]
+      },
+      "setup": {
+        "scene": "lost",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "Here rollout A asks a booking tool for a window seat, under action key K. The tool books it, storing K with the receipt.",
+          "Then the reply is lost, and the worker times out not knowing if the seat was booked."
+        ],
+        "steps_zh": [
+          "rollout A 向订座工具要一个靠窗座位，请求带着动作编号 K。工具订好座，把 K 和回执一起存下。",
+          "可回执在路上丢了。执行器等到超时，还是不知道订没订上。"
+        ]
+      },
+      "scene": "retry",
       "steps": [
-        "A timed-out rollout can still count. Recover the original receipt under the same action key. Six calls here include two retries.",
-        "Count each action once. Check the reward and sampling policy. C changed its request, and D is too old.",
-        "That leaves two usable rollouts in ten seconds, or zero point two per second."
+        "Resend the exact request with the same key K.",
+        "The tool matches it and returns the saved receipt without booking twice, so the action is scored on what happened.",
+        "A retry that changes the seat under K is refused. Unverifiable rollouts stay out of training."
       ],
       "steps_zh": [
-        "工具超时后，用原动作编号找回回执，这条轨迹还有机会用。这里六次请求里有两次重试。",
-        "同一动作只记一次分，再核对采样版本。C 改了请求内容，D 的版本太旧。",
-        "十秒里只有两条轨迹能训练，平均每秒零点二条。"
-      ]
+        "用同一个编号 K，把原请求原样再发一遍。",
+        "对得上，工具就交回存着的回执，不会再订一次。这个动作就能按真实结果记分。",
+        "要是重试还用 K 却换了座位，工具就拒绝。核实不了结果的 rollout，不进训练。"
+      ],
+      "takeaway": "Key every tool action so retries recover results instead of redoing them, and train only on verified outcomes.",
+      "takeaway_zh": "给每个工具动作一个编号，重试时找回原结果而不是再做一遍；只拿核实过的结果训练。"
     },
     {
       "slug": "rollout-handoff",
       "label": "Policy handoff",
       "label_zh": "采样权重切换",
-      "scene": "handoff",
+      "where": {
+        "nodes": [
+          "rollout",
+          "update"
+        ],
+        "steps": [
+          "After each update, the trainer sends new weights back to the samplers in shards, while they keep generating.",
+          "If one shard is still in transit, can rollout keep going, and on which weights?"
+        ],
+        "steps_zh": [
+          "每次更新完，训练端把新权重分成几片发回采样端，采样端这时还在生成。",
+          "还差一片没到，采样能继续吗？用哪套权重？"
+        ]
+      },
+      "setup": {
+        "scene": "probe",
+        "at": [
+          1,
+          2
+        ],
+        "steps": [
+          "Here the policy is split into 4 shards, all needed for every token. On one test input, the old shards add up to 10.",
+          "The new policy doubles every piece, so the same test should give 20."
+        ],
+        "steps_zh": [
+          "这里一版策略拆成 4 片，生成每个 token 都要用到全部 4 片。拿一个测试输入，旧版 4 片加起来是 10。",
+          "新版每片都翻倍，同一个测试应该得 20。"
+        ]
+      },
+      "scene": "separate",
       "steps": [
-        "Keep a complete policy for each answer. X started on the old policy.",
-        "After every shard passes verification, switch the group. Y can now use the new weights.",
-        "Keep the old buffer until X finishes. Check each answer's policy age at training time."
+        "Keep the old set whole and serving. Overwriting it piece by piece would mix versions into a policy nobody trained.",
+        "Three new shards have arrived, one is late. They wait in a second buffer, closed to readers.",
+        "When the last arrives and every shard checks out, all samplers switch together."
       ],
       "steps_zh": [
-        "一条回答始终用同一版策略。甲先读旧版。",
-        "等所有分片核验通过，整组一起切换。乙开始读新版。",
-        "等甲结束才能回收旧版。训练时还要检查每条回答落后了几版。"
-      ]
+        "让完整的旧版继续服务。要是新分片一片片盖上去，就会拼出一个谁也没训练过的策略。",
+        "新版到了 3 片，还差 1 片。它们先放进另一块 buffer，不让任何请求读。",
+        "最后一片到了、每片都核对无误，所有采样端一起切换。"
+      ],
+      "takeaway": "Serve only a complete, verified set of weights: stage the new one aside and switch all samplers at once.",
+      "takeaway_zh": "只用完整、核对过的权重：新版先放一边，收齐后所有采样端一起切换。"
     }
   ]
 }

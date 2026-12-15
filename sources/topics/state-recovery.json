@@ -4,100 +4,322 @@
   "lede": "Check a snapshot, replay an update, rejoin a replica and recover an interrupted agent task.",
   "lede_zh": "核验快照，重放更新，检查副本回归后的样本，再看沙箱断线后怎样恢复 Agent 任务。",
   "poster": 4,
+  "map": {
+    "caption": "ONE LONG-RUNNING JOB",
+    "caption_zh": "一个长时间运行的任务",
+    "nodes": [
+      {
+        "id": "run",
+        "label": "Run steps",
+        "label_zh": "逐步执行"
+      },
+      {
+        "id": "copy",
+        "label": "Copy the state",
+        "label_zh": "复制状态"
+      },
+      {
+        "id": "commit",
+        "label": "Commit checkpoint",
+        "label_zh": "提交检查点"
+      },
+      {
+        "id": "fail",
+        "label": "Failure",
+        "label_zh": "故障"
+      },
+      {
+        "id": "restore",
+        "label": "Restore state",
+        "label_zh": "恢复状态"
+      },
+      {
+        "id": "resume",
+        "label": "Regroup and resume",
+        "label_zh": "重组并继续"
+      }
+    ],
+    "back": [
+      [
+        "resume",
+        "run",
+        "keep running",
+        "继续运行"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "retained-progress",
       "label": "Retained progress",
       "label_zh": "有效进度",
+      "where": {
+        "nodes": [
+          "fail",
+          "restore"
+        ],
+        "steps": [
+          "When a machine fails, a long job rolls back to its last checkpoint, restores its state, and redoes the lost steps.",
+          "Now one loop runs each step 20 percent faster but fails once within the hour. Can it still end up behind?"
+        ],
+        "steps_zh": [
+          "机器一出故障，长时间运行的任务就得退回最近的检查点，恢复状态，再把丢掉的步骤重算一遍。",
+          "假设新方案每一步快 20%，可这一小时里出了一次故障。它会不会反而落后？"
+        ]
+      },
+      "setup": {
+        "scene": "recovery",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "In this hour the original loop keeps 5.4 million tokens of progress. The faster loop saves at minute 24, fails at 32, and restores for 12.",
+          "It must redo the lost work, so only its first 24 minutes and last 16 count: 40 minutes kept."
+        ],
+        "steps_zh": [
+          "这一小时里，原方案留下了 540 万个 token 的进度。新方案第 24 分钟存检查点，第 32 分钟出故障，又花 12 分钟恢复。",
+          "丢掉的那段得重算，所以只有开头 24 分钟和最后 16 分钟算数：一共保住 40 分钟。"
+        ]
+      },
       "scene": "retained",
       "steps": [
-        "Faster steps can still leave less progress. After a rollback and a restart, the faster loop keeps only 40 minutes at 120 thousand tokens a minute. That is 4.8 million tokens.",
-        "The original loop kept 5.4 million in the same hour. Count the updates that survive and confirm the same quality target."
+        "At 120 thousand tokens a minute, those 40 minutes hold 4.8 million tokens.",
+        "The original kept 5.4 million. Despite its faster steps, the new loop ends the hour 11.1 percent behind."
       ],
       "steps_zh": [
-        "单步更快，整小时留下的进度却可能更少。扣掉回滚和恢复，新方案只剩 40 分钟，每分钟 12 万个 token，合计 480 万个。",
-        "原方案在同一小时里留下了 540 万个。对比时先数保住的更新，再核对达到相同效果要花多久。"
-      ]
+        "按每分钟 12 万个 token 算，这 40 分钟只留下 480 万个。",
+        "原方案留下的是 540 万。单步虽然更快，新方案这一小时的进度反而少了 11.1%。"
+      ],
+      "takeaway": "Judge a speedup by the progress that survives failures, not by the speed of each step.",
+      "takeaway_zh": "衡量提速，要看扛过故障后留下的进度，而不是每一步有多快。"
     },
     {
       "slug": "checkpoint-commit",
       "label": "Checkpoint commit",
       "label_zh": "检查点提交",
+      "where": {
+        "nodes": [
+          "commit"
+        ],
+        "steps": [
+          "A checkpoint is where a restart begins. Each worker saves its own shard of the weights and optimizer state.",
+          "If a writer fails mid-save, the newest checkpoint is a shard short. Can the job restart from it?"
+        ],
+        "steps_zh": [
+          "重启要从检查点开始。保存时，每个进程各写自己那一片权重和优化器状态。",
+          "要是保存到一半有个写入进程坏了，最新的检查点就少了一片。还能从它恢复吗？"
+        ]
+      },
+      "setup": {
+        "scene": "interrupt",
+        "steps": [
+          "Here shards A to D of step 40 are committed. Step 41 writes a new set elsewhere.",
+          "The writer of shard D fails, so step 41 has only three.",
+          "Borrowing D from step 40 would mix two steps of training."
+        ],
+        "steps_zh": [
+          "这里第 40 步的 A 到 D 四片都已存好并提交。第 41 步的新文件写到另一个目录。",
+          "写 D 的进程出了故障，第 41 步只写完了三片。",
+          "从第 40 步借一片 D 来补，就把两个训练步混在了一起。"
+        ]
+      },
       "scene": "commit",
       "steps": [
-        "Here the shards hold distinct data. Step 41 is missing a shard, so we cannot restart there.",
-        "Only after every shard and the shared state pass verification does the writer publish a manifest in one atomic operation.",
-        "That leaves step 40 as the latest committed checkpoint. Load its entire set, then compare the next update with uninterrupted training."
+        "So a restart reads only a published manifest: one step's files and their checksums. Step 41 has none.",
+        "The writer publishes it in one atomic step, only after every shard is verified on storage.",
+        "So the newest committed checkpoint is still step 40: load that whole set."
       ],
       "steps_zh": [
-        "这里每片都存了独有的数据。第 41 步少了一片，不能从这一步恢复。",
-        "所有分片和公共状态都校验通过，写入端才会用一次原子操作发布完整清单。",
-        "所以最近提交的还是第 40 步。把这一整套状态读回来，再和连续训练对照下一次更新。"
-      ]
+        "所以恢复时只认已发布的清单，上面列着同一步的文件和校验值。第 41 步没有清单。",
+        "写入端要等每一片都落盘、校验通过，才用一次原子操作发布清单。",
+        "所以最近一次提交的还是第 40 步，把这一整套读回来。"
+      ],
+      "takeaway": "Restart only from a checkpoint whose every shard was verified and committed together.",
+      "takeaway_zh": "只从每一片都校验过、一起提交的检查点恢复。"
     },
     {
       "slug": "resume-reduction-order",
       "label": "Resuming on another machine",
       "label_zh": "换机恢复与归约顺序",
+      "where": {
+        "nodes": [
+          "restore",
+          "resume"
+        ],
+        "steps": [
+          "After a failure, the job loads the last committed checkpoint, often on other machines, and runs its first update.",
+          "The state loads exactly, yet the new machines compute a different first update."
+        ],
+        "steps_zh": [
+          "出故障后，任务读回最近提交的检查点，常常换了一批机器，再接着算第一次更新。",
+          "状态一项不差地读回来了，新机器算出的第一次更新却和原来不同。"
+        ]
+      },
+      "setup": {
+        "scene": "trees",
+        "steps": [
+          "Here four workers give the same gradient pieces in both runs: a large number M, one, minus M and zero. The old machines add M and one first.",
+          "The new machines sum in another tree, where M meets minus M first. Every addition rounds to single precision."
+        ],
+        "steps_zh": [
+          "这里两次运行里，四张卡算出的梯度完全相同：大数 M、1、负 M 和 0。原来的机器先把 M 和 1 相加。",
+          "新机器换了一棵归约树，先让 M 和负 M 相加。每做一次加法，都舍入到单精度。"
+        ]
+      },
       "scene": "order",
       "steps": [
-        "Two runs load identical weights and compute the same local gradients. Here a large number plus one rounds back to the large number. Cancellation leaves zero.",
-        "Pair the large terms first and the sum is one. A different reduction order can change an update even after a perfect restore."
+        "M is 2 to the power of 24. Single precision cannot hold M plus one, so it rounds back to M, then cancels to zero.",
+        "In the new tree the large numbers cancel first, so the one survives: the sum is 1. Same checkpoint, different update."
       ],
       "steps_zh": [
-        "两次恢复读到了相同权重，局部梯度也一致。这里大数加一又被舍回大数，接着正负抵消，结果为零。",
-        "让两个大数先抵消，一就保留下来了。即使恢复状态完全一致，归约顺序也可能改变下一次更新。"
-      ]
+        "M 是 2 的 24 次方，单精度存不下 M 加 1，舍入后还是 M，再和负 M 抵消，结果是 0。",
+        "新的树先让两个大数抵消，1 就留了下来，结果是 1。同一份检查点，更新却不一样。"
+      ],
+      "takeaway": "After a restore, check the first update too: summing in another order can change it.",
+      "takeaway_zh": "恢复以后，还要核对第一次更新：求和顺序一变，结果就可能变。"
     },
     {
       "slug": "async-snapshot",
-      "scene": "mixed",
       "label": "Asynchronous snapshots",
       "label_zh": "异步快照",
+      "where": {
+        "nodes": [
+          "run",
+          "copy"
+        ],
+        "steps": [
+          "Before a checkpoint is committed, the state is copied off the GPUs, often by a background worker while training runs on.",
+          "Every shard is written in full and passes its check. Do they still add up to one real step?"
+        ],
+        "steps_zh": [
+          "提交检查点之前，要先把状态从 GPU 上复制出来，常常交给后台 worker，训练照常往下跑。",
+          "每一片都完整写好，也都通过了校验。拼在一起，还是真实存在过的某一步吗？"
+        ]
+      },
+      "setup": {
+        "scene": "pair",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "Here a tiny model keeps one weight on each of two shards: 1 and 9.",
+          "Each update moves one unit from right to left, giving 2 and 8. So every committed pair adds up to 10."
+        ],
+        "steps_zh": [
+          "这里的模型很小，两个分片各放一个权重：1 和 9。",
+          "每次更新从右边挪 1 到左边，变成 2 和 8。所以每次提交的这一对，加起来都是 10。"
+        ]
+      },
+      "scene": "mixed",
       "steps": [
-        "A checkpoint worker copies 1 from the left shard.",
-        "Training updates both weights before the worker reads the right shard.",
-        "It reads 8. Both files finish, but they sum to 9. Every committed pair sums to 10. Protect both values at the same boundary."
+        "A background worker starts saving 1 and 9. It reads the left shard first: 1.",
+        "Training does not wait: the next update lands before the worker reaches the right shard.",
+        "So it reads 8. Both files are intact, yet 1 plus 8 is 9: a pair no step ever had."
       ],
       "steps_zh": [
-        "后台保存模型，先从左边读到 1。",
-        "还没读右边，训练就更新了两个权重。",
-        "右边读到 8。两片都写完了，和只有 9。每步提交后和都是 10，得把同一步的两个值一起保护好。"
-      ]
+        "后台 worker 开始保存 1 和 9，先读左边的分片，读到 1。",
+        "训练不会等它：还没读到右边，下一次更新就做完了。",
+        "于是右边读到 8。两个文件都完好，可 1 加 8 是 9，这一对从没在任何一步出现过。"
+      ],
+      "takeaway": "Copy every shard from the same step before training may change any of them.",
+      "takeaway_zh": "所有分片都得从同一步复制出来；复制完之前，不能让训练改动其中任何一片。"
     },
     {
       "slug": "replica-rejoin",
       "label": "Replica rejoin",
       "label_zh": "副本补回",
-      "scene": "overlap",
+      "where": {
+        "nodes": [
+          "resume"
+        ],
+        "steps": [
+          "Not every failure forces a restart. If one model replica fails, the others train on, and a replacement rejoins later.",
+          "Each replica trains on its own share of every batch, so the shares change when one rejoins."
+        ],
+        "steps_zh": [
+          "不是每次故障都得整体重启。几个模型副本里坏了一个，其余的接着训练，替补稍后再加入。",
+          "每个副本只算每个 batch 里属于自己的那一份。有副本加入，这些份额就得重新分。"
+        ]
+      },
+      "setup": {
+        "scene": "overlap",
+        "at": [
+          0,
+          1
+        ],
+        "steps": [
+          "Here the two replicas left, A and B, split each batch of six draws, three apiece.",
+          "Replacement D joins with a new split for three replicas, and asks for draws 17 and 18, which B already holds."
+        ],
+        "steps_zh": [
+          "这里剩下的两个副本 A 和 B，把每批 6 条样本一人分 3 条。",
+          "替补 D 加入，按三个副本的新分法要第 17 和第 18 条，可这两条已经归了 B。"
+        ]
+      },
+      "scene": "agree",
       "steps": [
-        "After a failure, replicas A and B each take three draws.",
-        "D joins using a new assignment. Its last two draws are already assigned to B.",
-        "Eight claims for six positions. Activate the new group and its input assignments together at one verified step."
+        "Two draws would count twice. So keep D's split pending, and plan the whole batch for A, B and D together.",
+        "Each replica confirms the last committed step and its draws.",
+        "Only then do the group and its split switch together, at step 42: two draws each, every draw once."
       ],
       "steps_zh": [
-        "副本掉线后，A 和 B 各取三条样本。",
-        "D 补回来，按新方案取最后两条。可 B 已经领了这两条。",
-        "六个位置被认领了八次。核对提交步号，让成员和数据分配同时切换。"
-      ]
+        "这两条会被算两遍。所以先别启用 D 的分法，给 A、B、D 一起重分整个 batch。",
+        "每个副本都确认上次提交的步号，和自己分到的样本。",
+        "都确认了，新成员组和新分法才在第 42 步一起生效：每个副本 2 条，每条只出现一次。"
+      ],
+      "takeaway": "Switch who trains and which data each one gets together, at one committed step.",
+      "takeaway_zh": "谁参与训练、谁拿哪些数据，要在同一个已提交的步骤一起切换。"
     },
     {
       "slug": "sandbox-recovery",
-      "scene": "receipt",
       "label": "Sandbox recovery",
       "label_zh": "沙箱恢复",
+      "where": {
+        "nodes": [
+          "fail",
+          "restore"
+        ],
+        "steps": [
+          "An agent task follows this cycle too: it works in a sandbox and recovers after a failure.",
+          "But this sandbox went silent right after sending a patch for review."
+        ],
+        "steps_zh": [
+          "Agent 任务也走这个循环：在沙箱里干活，出了故障就恢复。",
+          "可这个沙箱刚把补丁发出去评审，就断了线。"
+        ]
+      },
+      "setup": {
+        "scene": "lost",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "Here patch B passed its test. Before submitting, the runtime saved a request key K and the request outside the sandbox.",
+          "Then the connection dropped: either the request was lost, or the review was saved and only the reply lost."
+        ],
+        "steps_zh": [
+          "这里补丁 B 通过了测试。提交之前，运行时先在沙箱外存下请求编号 K 和完整的请求。",
+          "接着连接断了：可能请求丢了，也可能评审已经建好，丢的只是回执。"
+        ]
+      },
+      "scene": "receipt",
       "steps": [
-        "The sandbox disconnected after sending patch B. Look up request K at the review service.",
-        "A matching receipt means the review exists. Stop there.",
-        "If unresolved, retry the same request under K only while the service guarantees deduplication.",
-        "Otherwise pause and reconcile. Restoring a sandbox cannot prove that a write failed."
+        "A new sandbox cannot tell which. Ask the review service for key K and check that it matches B.",
+        "A matching receipt means the review exists: save it and stop.",
+        "If still unknown, resend the same request under K, only while the service drops duplicates.",
+        "Otherwise pause and reconcile: a new key could create a second review."
       ],
       "steps_zh": [
-        "沙箱发出补丁 B 后断线。先到评审服务查请求 K。",
-        "回执和请求匹配，评审就已经存在，到这里停。",
-        "结果未定，只有服务端仍保证去重，才能用 K 原样重试。",
-        "否则先停下核对。重建沙箱不能证明上次写入失败。"
-      ]
+        "新沙箱分辨不出是哪一种。拿编号 K 去问评审服务，核对它是不是补丁 B。",
+        "查到匹配的回执，评审就已经存在：存好回执，到此为止。",
+        "结果还不明，就用同一个 K 原样重发，前提是服务端还在去重。",
+        "否则先停下来核对：换个新编号，可能多建一份评审。"
+      ],
+      "takeaway": "Confirm a write where it landed: restoring the sender cannot prove it failed.",
+      "takeaway_zh": "写入成没成，要到接收方确认；把发送方恢复回来，证明不了它失败了。"
     }
   ]
 }

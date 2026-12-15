@@ -690,8 +690,8 @@ scene({
 scene({
   id: "lookup", act: 0, title: "分词器决定读权重的哪一行",
   steps: [
-    "假设有个小模型。输入猫或者狗，它就得回答这种动物怎么叫。",
-    "先看 A 版。分词器把猫转成编号 0，模型拿着这个编号去查权重表。",
+    "在线上服务的模型里，分词器先把每个词转成编号，模型再按编号读权重的某一行。分词器和权重是发布里两个分开的文件。为了能手算每一行，把模型缩成一个小分类器：输入猫或者狗，它回答这种动物怎么叫。",
+    "先看 A 版。分词器把猫转成编号 0，模型就去读 A 版权重的这一行。",
     "这一行的分数是 2。分数大于零就回答喵，其余情况回答汪。"
   ],
   svg() {
@@ -803,18 +803,18 @@ scene({
   id: "answer", act: 2, title: "回滚要切回一整套推理制品",
   steps: [
     "只回滚权重，文件能正常加载，词对应的含义却可能变了。",
-    "先准备好完整制品，核对文件，再验证实际效果。每条请求从头到尾都用同一版。",
-    "切换后，沿着线上请求的实际路径，既要查返回结果，也要核对真正生效的版本。"
+    "答对了，也看不出是哪一版处理的。每次切换后，都要沿着线上路径，既查返回结果，也核对真正生效的版本。",
+    "所以回滚要切回整套制品：先准备好，核对文件，实际测一遍，再让每条请求从头到尾只用同一版。"
   ],
   svg() {
     let v='';
-    ["token 编号与权重","整套制品","线上验证"].forEach((a,i)=>{
+    ["token 编号与权重","线上验证","整套制品"].forEach((a,i)=>{
       const y=121+165*i;
       const x=i===0?face(124,y,cat)+AR(178,y,258,y,{col:'red',sw:3,fx:''})+face(308,y,dog):
-        i===1?pieces.map((_,j)=>B(79+70*j,y-27,58,55,'A',{size:23,k:'blue'})).join(''):
+        i===2?pieces.map((_,j)=>B(79+70*j,y-27,58,55,'A',{size:23,k:'blue'})).join(''):
           B(79,y-31,274,62,'A   ·   '+cat+'  →  '+sound1,{k:'green',size:25});
       v+=G(x+T(400,y-2,a,{size:35,w:710,f:'disp'})+
-        T(400,y+40,["形状相同也可能出现错配。","每条请求都固定使用同一套制品。","核对版本和回答。"][i],{size:25,col:'ink2'}),{s:i,fx:'rise'});
+        T(400,y+40,["形状相同也可能出现错配。","核对版本和回答。","每条请求都固定使用同一套制品。"][i],{size:25,col:'ink2'}),{s:i,fx:'rise'});
     });
     return v;
   }
@@ -828,6 +828,63 @@ scene({
     if(JSON.stringify(digits)!==JSON.stringify(expected[sc.id][i])) throw Error(sc.id+' '+i+' '+digits);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次模型发布", "back": [["gate", "bundle", "回滚"]], "nodes": [{"id": "train", "label": ["训练新模型"]}, {"id": "eval", "label": ["离线评测"]}, {"id": "bundle", "label": ["打包制品"]}, {"id": "canary", "label": ["灰度放量"]}, {"id": "gate", "label": ["放行判断"]}, {"id": "full", "label": ["全量上线"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["回滚，就是让服务退回上一个版本：分词器、权重、运行时和配置，这几样是一起测过的。", "假如只回滚了权重。文件都能加载，服务也有回应，答案却错了。"],
+  svg() { return jobMap(WHERE_JOB, ["bundle"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["回滚要回到一起测过的整套制品，不能只换其中一个文件。"],
+  svg() { return jobMap(WHERE_JOB, ["bundle"], "take", ["回滚要回到一起测过的整套制品，", "不能只换其中一个文件。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

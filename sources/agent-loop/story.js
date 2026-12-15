@@ -24,11 +24,11 @@ const average=m=>total(losses.map((x,i)=>x*m[i]))/total(m);
 const first=average(maskA),second=average(maskB),wrong=sum/n;
 const cellX=i=>394+i*155;
 const equation=divisor=>sum+' ÷ '+divisor+' = '+sum/divisor;
-function row(vals,y,label,step,mask=false,o={}){
+function row(vals,y,label,step,mask=false,o={},d0=0){
  return G(cap(208,y+8,label)+vals.map((v,i)=>B(cellX(i)-65,y-43,130,86,String(v),
-    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,i*.12,'pop'))})).join(''),o);
+    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,d0+i*.12,'pop'))})).join(''),o);
 }
-function numbers(step=null){return row(losses,127,"Loss",step)}
+function numbers(step=null,d0=0){return row(losses,127,"Loss",step,false,step==null?{}:entry(step,d0),d0)}
 function marks(m,s=null,o={}){return row(m,245,"Mask",s,true,o)}
 function countPath(m,s,d=0){
  return m.map((v,i)=>v?G(circ(cellX(i),300,8,{col:'green'}),{s,d:d+i*.1,m:s,mx:881+i*46-cellX(i),my:29,md:d+.26+i*.1}):'').join('');
@@ -53,11 +53,11 @@ scene({
 scene({
   id: "batch", act: 0, title: "The test expects a mean of 6",
   steps: [
-    "Suppose a training test checks the mean loss. The first two positions hold 4 and 8. The last two are padding.",
+    "An agent is a model that keeps calling tools until its task is done. Give it a bug in an average of four numbers, small enough that every call can be checked: a training test checks the mean loss, where the first two positions hold 4 and 8 and the last two are padding.",
     "Only two positions count, so the test expects 6. The function divides by all four positions and returns 3."
   ],
   svg() {
-    return numbers(0)+G(marks(maskA,0),entry(0,.58))+
+    return numbers(0,2.5)+G(marks(maskA,0),entry(0,3.08))+
      G(report(),entry(1,1.15))+node(600,393,305,equation(countA),'green',"Valid only",entry(1,.16))+
      node(958,393,305,equation(n),'orange',"All positions",entry(1,.65))+
      hint("Padding changed the divisor",1,1.55,'orange-ink');
@@ -126,7 +126,7 @@ scene({
   steps: [
     "In Python, LangChain provides a ready-made agent loop. Supply the model and tools, and the model can select a different call on each pass.",
     "That agent runs on LangGraph. Its graph connects the model and the tool runner, and carries state between them.",
-    "To require a test after every edit, you can wire that route explicitly in LangGraph. The model still chooses how to fix a failed test."
+    "To require a test after every edit, wire that route explicitly in LangGraph. The model still picks every other tool the same way: from the result of the last call."
   ],
   svg() {
     return node(600,115,515,'LangChain','blue','create_agent(model, tools)',{...entry(),sf:'mono'})+

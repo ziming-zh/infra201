@@ -37,7 +37,7 @@ return T(78,209,["Does FP8 KV cache", "make prefill twice as fast?"],{f:'disp',s
 });
 scene({
   id: "bytes", act: 0, title: "FP8 halves the bytes in the KV values",
-  steps: ["Take one prompt. Suppose its keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
+  steps: ["What FP8 surely changes is the size of what prefill writes. Suppose one prompt's keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
   svg() {
 function stripe(y,size,i){
  const count=16*size/unit;
@@ -100,16 +100,16 @@ return G(compare(),{m:0,my:-418})+reveal(0,mid(600,221,"Latency reduction"+'    
 });
 scene({
   cont: true, id: "measure", act: 2, title: "Benchmark the same prompts on both paths",
-  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Measure prefill separately from queueing and decode. Compare latency distributions, peak memory and answer quality before choosing the format."],
+  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Time prefill apart from queueing and decode, and check peak memory and answer quality. FP8 halves the cache, not the prefill: in this simulation the whole pass is only 8 percent faster."],
   svg() {
 return G(tile(600,450,947,84,"Attention share   ·   kernel speed   ·   extra cost",'orange',30),{m:0,my:-364})+
  reveal(0,tile(225,282,269,117,"Same tokens",'blue',28),.34)+
  many(2,i=>arr(371,283,481,219+122*i,0,.68)+reveal(0,tile(650,219+122*i,302,74,i?'FP8':'BF16',i?'green':'blue',30),.88+.15*i))+
  reveal(1,tile(1001,282,271,187,["Prefill p50 / p95","Peak memory","Quality"],'green',26))+
- reveal(1,mid(600,486,"Check queueing and decode separately",29,'blue-ink'),.52);
+ reveal(1,mid(600,486,"Cache halved, prefill only "+cut+"% faster",30,'green-ink'),.52);
   }
 });
-const expected=[[[]],[[unit/1024,wide],[narrow,small]],[[],[]],[[],[]],[[total],[att,rest]],[[rest,att,total],[extra,storage],[fast,extra,optimized]],[[total,optimized,cut,factor],[]],[[],[]]];
+const expected=[[[]],[[unit/1024,wide],[narrow,small]],[[],[]],[[],[]],[[total],[att,rest]],[[rest,att,total],[extra,storage],[fast,extra,optimized]],[[total,optimized,cut,factor],[]],[[],[cut]]];
 SCENES.forEach((sc,i)=>sc.steps.forEach((s,j)=>{
  const nums=s.replace('single byte','1 byte').replace('百分之八','8 percent').replace('eight percent','8 percent').replace(/FP8|BF16|FlashAttention 3/g,'').match(/\d+(?:\.\d+)?/g)||[];
  if(sc.id==="bytes")nums.sort((a,b)=>a-b);

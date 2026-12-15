@@ -342,6 +342,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -387,22 +403,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -639,8 +639,8 @@ function average(vs,y,o={}){
  return G(B(332,y,536,79,"("+vs.join(" + ")+") ÷ "+workers+"  =  "+mean(vs),{k:"green",f:"disp",size:30}),o);
 }
 function localFrame(){
- return workersRow({s:0})+B(450,36,300,64,"θ  =  "+theta,{k:"tile",size:28,s:0})+
-   losses({s:1,fx:"rise"})+mid(xpos(0),225,"Lₐ = θ",26,"blue-ink",{s:1})+mid(xpos(1),225,"Lᵦ = "+slopes[1]+"θ",26,"blue-ink",{s:1})+
+ return workersRow({s:0})+B(430,36,340,64,"权重 w  =  "+theta,{k:"tile",size:28,s:0})+
+   losses({s:1,fx:"rise"})+mid(xpos(0),225,"loss = w",26,"blue-ink",{s:1})+mid(xpos(1),225,"loss = "+slopes[1]+"w",26,"blue-ink",{s:1})+
    down(257,343,"green",{s:2})+deriv(slopes,368,{s:2,d:.5,fx:"rise"});
 }
 function baselineFrame(){
@@ -714,11 +714,11 @@ scene( {
 });
 
 scene( {
-  id: "local", act : 0, title: "先看两张卡各自的 loss",
+  id: "local", act : 0, title: "把模型缩成一个权重",
   steps: [
-    "两张卡用同一个标量参数，当前值是 2。两边样本数相同。",
-    "假设第一张卡的 loss 就等于参数本身，第二张卡是参数的三倍。算出来分别是 2 和 6。",
-    "对参数求导，得到 1 和 3。把这两个梯度跟上面的 loss 数值分开记。"
+    "为了每个数都能手算，把模型缩成一个权重 w，取值 2。两张卡都持有它，样本数也相同。",
+    "假设卡 A 的 loss 正好等于 w，卡 B 的是 w 的三倍。两边的 loss 分别是 2 和 6。",
+    "对 w 求导，得到 1 和 3。这是梯度，不是 loss，两组数要分开记。"
   ],
   svg() { return localFrame(); }
 });
@@ -795,6 +795,63 @@ if (theta!==2 || workers!==2 || loss.join()!=="2,6" || grad!==2 || once[0]!==8 |
 const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
 const expected = [[], [2], [2, 6], [1, 3], [], [1, 3, 2, 2], [], [2, 6, 8, 4], [2], [8], [16, 8], [2], [4], [4, 4, 4], [2], [0, 5, 1, 5], [1, 2], [], [], [], [], []];
 if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["每张卡对自己那份 batch 算出 loss，反向传播再把这个 loss 变成梯度，拿去更新参数。", "为了记日志，loss 还要做一次 all-reduce。要是代码又多归约了一次，这次更新会变吗？"],
+  svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["日志副本多归约一次，只改日志；反向用的 loss 变了，更新才变。"],
+  svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "take", ["日志副本多归约一次，只改日志；", "反向用的 loss 变了，更新才变。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -823,7 +880,7 @@ scene( {
 scene( {
   id: "split", act : 0, title: "每张卡都分到同样多的图块",
   steps: [
-    "假设我们把图片切成小块来训练。两张卡各分到 8 块。",
+    "每个图块是图片上的一小块方格，模型把它当成一个 token 来读。把 batch 缩到每个图块都画得下：A、B 两张卡，各 8 个图块。",
     "看 A 卡，前 7 块来自同一张图，另一张图只有 1 块。",
     "B 卡上也有 2 张图，每张各占 4 块。分法不同，计算量会差多少？"
   ],
@@ -1050,6 +1107,63 @@ function drawTakeaways() {
     if (String(found) !== String((expected[sc.id] || [])[k] || [])) throw Error(sc.id+'-'+k+' narration mismatch');
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["算 loss 之前，batch 先分到各张卡上，每张卡对自己那份做前向计算。最慢的那张卡决定整步的快慢。", "把一批图片切成图块，每张卡分到的图块数一样多，可还是有一张卡要等另一张。为什么？"],
+  svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["给各卡分活，要按每份输入的计算量来分，不能只数输入的个数。"],
+  svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "take", ["给各卡分活，", "要按每份输入的计算量来分，", "不能只数输入的个数。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1197,7 +1311,7 @@ scene( {
 scene( {
   id: "tokens", act : 0, title: "只看梯度的一个分量",
   steps: [
-    "假设要对所有有效 token 的损失取平均，每个 token 权重相同。",
+    "正确的结果，是对整个 batch 的所有有效 token 取平均，每个 token 权重相同。用六个 token 就够检验了。",
     "只看梯度的一个分量，六个 token 分别贡献 9、5、4、3、2 和 1。"
   ],
   svg() { return tokensFrame(); }
@@ -1280,6 +1394,63 @@ if (n!==6 || sum(values)!==24 || reference!==4 || even.means.join()!=="6,2" || e
 const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
 const expected = [[], [], [9, 5, 4, 3, 2, 1], [24], [6, 4], [4], [6, 2], [4], [], [9, 3], [6], [6], [], [], [9, 15], [1, 5, 6], [24, 6, 4], [], [], [], [], [4]];
 if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["反向传播之后，各卡对梯度做 all-reduce，让每张卡都按整个 batch 的梯度走同一步。", "每张卡先对自己的 token 求平均，all-reduce 再把这些均值平均一次。各卡的 token 数不一样时，这样还对吗？"],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["跨卡求平均，要把和与个数分别加起来，最后只除一次。"],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["跨卡求平均，", "要把和与个数分别加起来，", "最后只除一次。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1414,7 +1585,7 @@ scene( {
 scene( {
   id: "pack", act : 0, title: "先让两套实现拿到完全相同的输入",
   steps: [
-    "把同一个模型接到另一套训练代码里。这里做监督微调，约定只给回答部分算 loss。",
+    "两套实现吃进同样的样本：每条先是提示，再是回答，只有回答算分。样本取得足够小，每个概率都能直接读出来。",
     "用一个只有两种 token 的小词表。把样本 A 和 B 拼在一行。每条都有一小段提示，回答只有一个 token。",
     "固定这批数据，先核对分词后的编号。每条样本单独编位置，注意力也限制在各自的样本里。"
   ],
@@ -1580,19 +1751,19 @@ scene( {
 scene( {
   id: "answer", act : 2, title: "接入新模型时，把第一次更新也对一遍",
   steps: [
-    "会。初始概率相等时，换掉参与计算的目标，就可能在 loss 不变的情况下，反转更新方向。",
     "实际迁移时，固定初始状态，控制好随机性。先对齐输入编号、样本边界、目标位置和前向分数，再查梯度和更新后的权重。",
-    "事先约好数值误差范围。换几种样本长度，再做一段短训练，检查通过后再上规模。首步对齐只是第一关。"
+    "事先约好数值误差范围。换几种样本长度，再做一段短训练，检查通过后再上规模。",
+    "所以会：初始概率相等时，换掉参与计算的目标，就可能在 loss 不变的情况下，反转更新方向。"
   ],
   svg() {
     const rows=[
-      ["loss ≈ "+round3(ref.loss),"比较第一次参数更新","掩码移错位置，梯度就可能反向"],
-      ["y = ["+ref.labels.join(', ')+"]","定位最早出现的差异","输入、边界、标签、掩码、前向分数"],
-      ["w′ = "+signed(fixed.weight),"放大规模前再验证","多种长度、短训练、约定的误差范围"]
+      ["y = ["+ref.labels.join(', ')+"]","定位最早出现的差异","输入、边界、标签、掩码、前向分数",'blue'],
+      ["w′ = "+signed(fixed.weight),"放大规模前再验证","多种长度、短训练、约定的误差范围",'green'],
+      ["loss ≈ "+round3(ref.loss),"比较第一次参数更新","掩码移错位置，梯度就可能反向",'orange']
     ];
-    return rows.map(([n,title,sub],i)=>{
+    return rows.map(([n,title,sub,k],i)=>{
       const y=122+165*i;
-      return G(B(75,y-54,301,108,n,{k:['panel','blue','green'][i],size:31})+
+      return G(B(75,y-54,301,108,n,{k,size:31})+
         T(421,y-4,title,{size:33,w:730,f:'disp'})+T(421,y+38,sub,{size:24,col:'ink2'}),{s:i,fx:'rise'});
     }).join("");
   }
@@ -1620,6 +1791,63 @@ scene( {
     if(JSON.stringify(nums)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+nums);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["loss 拿每个预测去对下一个 token 打分，再用掩码挑出哪些目标算数：微调时只算回答。", "换成新实现后，loss 和原实现一模一样。第一次更新还会不一样吗？"],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["loss 对上了还不够：还要核对算分的目标和首次更新。"],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["loss 对上了还不够：", "还要核对算分的目标和首次更新。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1724,7 +1952,7 @@ scene( {
 scene( {
   cont: true, id: "forward", act : 0, title: "冻结的权重依然影响预测",
   steps: [
-    "把这条链路缩成一个算例，只看一个特征。编码器输出 2。",
+    "把这条链路缩到每一环只剩一个数，每一步都能心算。只看一个特征：编码器输出 2。",
     "适配器把特征乘上自己的权重。权重初值是 1，乘完还是 2。",
     "把冻结的语言模型简化成乘以 3，得到的预测值是 6。"
   ],
@@ -1838,16 +2066,16 @@ scene( {
 scene( {
   id: "answer", act : 2, title: "冻住权重，保留回到适配器的反向路径",
   steps: [
-    "适配器要拿到语言模型的输入梯度。只冻结语言模型的权重，这条路依然通着。",
-    "核对适配器的梯度，再看走完一步，哪些权重真的变了。前向一致也可能漏掉断开的反向路径。",
-    "还要用真实批次量一遍峰值显存。冻结的模型要算输入梯度，有些中间结果仍然得留着。"
+    "在真实模型里，核对适配器的梯度，再看走完一步，哪些权重真的变了。前向一致也可能漏掉断开的反向路径。",
+    "还要用真实批次量一遍峰值显存。冻结的模型要算输入梯度，有些中间结果仍然得留着。",
+    "所以要穿过它反向传播：适配器要拿到语言模型的输入梯度。只冻结语言模型的权重，这条路依然通着。"
   ],
   svg() {
-    return chain()+seed({s:0})+backwards(3,0)+backwards(2,0,{d:.6})+
+    return chain()+seed({s:2})+backwards(3,2)+backwards(2,2,{d:.6})+
      G(mid(loc[1],273,'a   '+initial+' → '+updated,{col:'green-ink'})+
      mid(loc[2],273,weight+' → '+weight,{col:'blue-ink'})+
-     gradBox(),{s:1,fx:'rise'})+
-     G(B(634,431,463,56,"实测激活占用的显存峰值",{k:'orange',size:23,r:28}),{s:2,fx:'pop'});
+     gradBox(),{s:0,fx:'rise'})+
+     G(B(634,431,463,56,"实测激活占用的显存峰值",{k:'orange',size:23,r:28}),{s:1,fx:'pop'});
   }
 });
 
@@ -1861,6 +2089,63 @@ SCENES.forEach(sc=>sc.steps.forEach((line,j)=>{
   const said=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(said)!==JSON.stringify(expected[sc.id][j])) throw Error(sc.id+'-'+j+' '+said+' vs '+expected[sc.id][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["反向传播从 loss 出发，把梯度一层层往回传，送到要更新的权重上。", "在图文多模态模型里，只训练中间的小适配器，后面的语言模型冻住不动。反向传播为什么还要穿过它？"],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["冻结只是让权重不变，梯度照样要从它中间穿过去。"],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["冻结只是让权重不变，", "梯度照样要从它中间穿过去。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1928,14 +2213,19 @@ scene( {
 scene( {
   id: "state", act : 0, title: "这套 Adam 配置每个参数常驻 16 字节",
   steps: [
-    "假设在单卡训练，模型不分片。每个参数的权重占 2 字节，梯度缓冲区提前分配，和权重一样大。",
+    "整步的显存峰值，是前向、反向和 Adam 更新这一路上，任一时刻同时占用的最大值。就在一张模拟的卡上算，模型不分片，每个字节都在这张卡上。",
+    "先看整步都常驻的部分。每个参数的权重占 2 字节，梯度缓冲区提前分配，和权重一样大。",
     "这里的 Adam 还保留一份高精度主权重和两份矩估计，各占 4 字节。加起来每个参数 16 字节，换一种存储方式就要重算。"
   ],
   svg() {
-    return topLine("每个参数的显存占用",rise())+
-      G(state(),{s:0,x:1})+B(335,137,801,115,'',{k:'panel',s:0,x:1,r:8})+G(state(),rise(1))+
-      txt(204,321,'BF16',{...rise(0),col:'blue-ink'})+txt(733,321,'FP32',{...rise(1),col:'orange-ink'})+
-      foot(groups.join(' + ')+'   =   '+byteCount+' B',1);
+    return topLine("一个训练步",rise(0,0,1))+
+      ["前向计算","反向传播","参数更新"].map((p,i)=>tile(265+i*336,290,260,84,p,i===2?'orange':'blue',rise(0,.3+i*.35,1))).join('')+
+      [0,1].map(i=>AR(401+i*336,290,465+i*336,290,{sw:3,col:'ink3',s:0,d:.5+i*.35,x:1})).join('')+
+      foot("整步峰值 = 任一时刻总占用的最大值",0,1.3,'blue-ink',1)+
+      topLine("每个参数的显存占用",rise(1))+
+      G(state(),{s:1,x:2})+B(335,137,801,115,'',{k:'panel',s:1,x:2,r:8})+G(state(),rise(2))+
+      txt(204,321,'BF16',{...rise(1),col:'blue-ink'})+txt(733,321,'FP32',{...rise(2),col:'orange-ink'})+
+      foot(groups.join(' + ')+'   =   '+byteCount+' B',2);
   }
 });
 
@@ -2025,13 +2315,13 @@ scene( {
   steps: [
     "先预热，让优化器把状态建好。同步设备后重置峰值计数，完整跑一个训练步，再同步一次。",
     "读出张量占用峰值，对照分配器预留峰值。用显存快照定位峰值出现在哪个阶段。设备总量还可能包含 PyTorch 之外的分配。",
-    "用同一批数据对照显存峰值、单步时间和更新结果。这次因为参数更新占用高，整步只省了 0.5 GiB。"
+    "按整步来量，峰值只从 19 GiB 降到 18.5 GiB：现在定峰值的是 Adam 更新，不再是反向传播。"
   ],
   svg() {
     return floorLine()+tile(600,179,880,72,'torch.cuda.reset_peak_memory_stats()','card',{f:'mono',size:26,...rise()})+
       G(phases.map((p,i)=>tile(265+i*336,285,300,67,p,i===2?'orange':'blue',rise(0,.3+i*.3))).join(''),{s:0})+
       tile(600,394,880,72,'max_memory_allocated()   ·   max_memory_reserved()','green',{size:24,f:'mono',...rise(1)})+
-      foot(change(labelGi(high),labelGi(low))+'    ·    '+"单步耗时与更新结果",2);
+      foot(change(labelGi(high),labelGi(low))+'    ·    '+"峰值由参数更新决定",2);
   }
 });
 
@@ -2039,20 +2329,77 @@ scene( {
 (()=>{
   const expected={
     "start":[[]],
-    "state":[[prec],[4,byteCount]],
+    "state":[[],[prec],[4,byteCount]],
     "floor":[[2,30,byteCount,baseMem],[]],
     "tensor":[[b,slen,h],[prec,single]],
     "live":[[layers,copies,acts],[]],
     "peak":[[acts],[work,bwd],[update]],
     "recompute":[[acts,stack],[work,redo]],
     "shift":[[high,redo],[low],[saved,diff]],
-    "answer":[[],[],[diff]]
+    "answer":[[],[],[high,low]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
     if(JSON.stringify(got)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+got);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["反向传播要用前向存下的激活值；之后的优化器更新，也要占一块自己的临时显存。", "改成重算激活值、不再全存，反向占的显存少了，整步的显存峰值却几乎没降。为什么？"],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "opt"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "回到整个任务",
+  steps: ["显存峰值要看整个训练步：压低一个阶段，次高的阶段就成了新峰值。"],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "opt"], "take", ["显存峰值要看整个训练步：", "压低一个阶段，", "次高的阶段就成了新峰值。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2083,13 +2430,13 @@ function ledger(steady=false){
  const tone=['blue','orange','green'];
  const keys=['a','r','d'];
  return topLine("同一张卡 · 同一个统计窗口")+
-  txt(642,157,"反向传播",{size:25})+txt(959,157,"申请前",{size:25})+
-  arrow(750,148,816,148,steady?0:1,.06,'ink3')+
+  G(txt(642,157,"反向传播",{size:25})+txt(959,157,"申请前",{size:25}),steady?{}:{s:1})+
+  arrow(750,148,816,148,steady?0:2,.06,'ink3')+
   labels.map((v,i)=>{
    const y=218+i*104;
-   return tile(289,y,400,85,v,'card',{sub:subs[i],ss:21,size:29,f:'mono',...(steady?{}:rise(i))})+
+   return tile(289,y,400,85,v,'card',{sub:subs[i],ss:21,size:29,f:'mono',...(steady?{}:rise(0,.3+i*.25))})+
     hist.map((h,j)=>tile(642+317*j,y,250,85,giB(h[keys[i]]),i===0&&j===0||i>0&&j===1?tone[i]:'panel',
-    {size:32,...(steady?{}:pop(Math.max(i,j),.28+j*.16))})).join('');
+    {size:32,...(steady?{}:pop(Math.max(i,j)+1,.28+j*.16))})).join('');
   }).join('');
 }
 function strip(layout,y,opt={},x=105,w=990,height=84){
@@ -2126,14 +2473,16 @@ scene( {
 scene( {
   id: "ledger", act : 0, title: "两个峰值和一次采样",
   steps: [
+    "分配器从驱动那里成段拿显存，每次申请都要从一整块连续的空闲块里切出来，释放的块留着复用。跟着一张模拟的卡，找出这 4 GiB 空闲在哪。",
     "反向传播时，存活的张量占到 19 GiB。这是重置统计后，本进程在这张卡上的张量显存峰值。",
     "稍后，张量只占 18 GiB，分配器持有的显存却升到了 22 GiB。这个预留峰值已经包含了张量占用。",
     "这时整张卡读到 24 GiB。这个数是采样当下的用量，其他进程也算在内。"
   ],
   svg() {
-    return ledger()+foot('max allocated   =   '+giB(maxA)+'      ·      max_memory_allocated()',0,.32,'blue-ink',1)+
-      foot('max reserved   =   '+giB(maxR)+'      ·      max_memory_reserved()',1,.32,'orange-ink',2)+
-      foot('device used   =   '+giB(t.d)+'      ·      device_memory_used()',2,.32,'green-ink');
+    return ledger()+foot("每次申请都要一整块连续的空闲块",0,1.1,'ink2',1)+
+      foot('max allocated   =   '+giB(maxA)+'      ·      max_memory_allocated()',1,.32,'blue-ink',2)+
+      foot('max reserved   =   '+giB(maxR)+'      ·      max_memory_reserved()',2,.32,'orange-ink',3)+
+      foot('device used   =   '+giB(t.d)+'      ·      device_memory_used()',3,.32,'green-ink');
   }
 });
 
@@ -2266,14 +2615,14 @@ scene( {
 scene( {
   cont: true, id: "retest", act : 2, title: "重放同一组申请",
   steps: [
-    "用相同顺序重放同一批数据。这里最大的空闲块从 2 GiB 变成了 4 GiB，原来失败的申请成功了。",
-    "对照整轮的失败次数和重试增量。只比较能跑完的步骤，核对耗时和输出。"
+    "按原顺序重放同一批数据，同时数一下失败次数和分配重试。最大的空闲块从 2 GiB 变成了 4 GiB，申请成功了。",
+    "所以，缓存里空着 4 GiB，申请照样失败：空闲分成了两块，各 2 GiB，而这 3 GiB 必须放进同一块。"
   ],
   svg() {
     return topLine("按原顺序重放相同批次")+
       matchRow(islands,136,0)+matchRow(neighbors,252,0)+
-      txt(600,406,"失败次数"+'   '+change(1,0)+'      ·      Δ num_alloc_retries',{size:28,...rise(1)})+
-      foot("跑完的步骤再对照耗时和输出",1,.8,'green-ink');
+      txt(600,386,"失败次数"+'   '+change(1,0)+'      ·      Δ num_alloc_retries',{size:28,...rise(0,.8)})+
+      foot("空闲合计"+'   '+giB(gap)+'     ·     '+"最大空闲块"+'   '+giB(largest(islands))+'  <  '+giB(ask),1,.3);
   }
 });
 
@@ -2281,7 +2630,7 @@ scene( {
 (()=>{
   const expected={
     "start":[[4,3]],
-    "ledger":[[19],[18,22],[24]],
+    "ledger":[[gap],[maxA],[t.a,maxR],[t.d]],
     "compare":[[3],[22,18,4]],
     "outside":[[2],[]],
     "split":[[16,6],[2]],
@@ -2290,13 +2639,70 @@ scene( {
     "release":[[],[6]],
     "chunk":[[2,1],[3,2]],
     "shapes":[[],[]],
-    "retest":[[2,4],[]]
+    "retest":[[largest(islands),largest(neighbors)],[gap,largest(islands),ask]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
     if(JSON.stringify(got)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+got);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["反向传播时，保存的激活值、梯度和临时缓冲区同时占着显存。PyTorch 的缓存分配器从自己预留的显存里给它们分块。", "这时申请 3 GiB 失败了，可缓存里明明还空着 4 GiB。怎么回事？"],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "回到整个任务",
+  steps: ["一次申请要一整块够大的显存：要看最大的空闲块，不是空闲总量。"],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["一次申请要一整块够大的显存：", "要看最大的空闲块，", "不是空闲总量。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -2330,6 +2736,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -2371,48 +2784,194 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "模型训练",
   steps: ["对 loss 多做一次 all-reduce，会改变梯度吗？", "两张卡的图块总数相同，为什么还有一张卡要等？", "每张卡先求平均，合起来还是整个 batch 的梯度吗？", "微调时，loss 相同，为什么更新方向却相反？", "大模型都冻住了，为什么还要穿过它反向传播？", "反向传播少存了激活，为什么显存峰值只降了一点？", "缓存里还有 4 GiB，为什么申请 3 GiB 会失败？"],
   svg() { return openCard("INFRA 201 · 速览", ["模型训练"], [["对 loss 多做一次 all-reduce，", "会改变梯度吗？"], ["两张卡的图块总数相同，", "为什么还有一张卡要等？"], ["每张卡先求平均，", "合起来还是整个 batch 的梯度吗？"], ["微调时，loss 相同，", "为什么更新方向却相反？"], ["大模型都冻住了，", "为什么还要穿过它反向传播？"], ["反向传播少存了激活，", "为什么显存峰值只降了一点？"], ["缓存里还有 4 GiB，", "为什么申请 3 GiB 会失败？"]], "播放速览", [["medium", "中等"], ["easy", "简单"], ["easy", "简单"], ["medium", "中等"], ["medium", "中等"], ["medium", "中等"], ["medium", "中等"]], true); }
 });
+const JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
 scene({
   id: "q1", act: 0, title: "对 loss 多做一次 all-reduce，会改变梯度吗？",
-  steps: ["对日志副本求和两次，数据算重了。这里记录的均值翻倍，梯度还是 2。", "反传前给训练用的 loss 多除一次，梯度才减半。先看哪条路径连到优化器。"],
-  svg() { return SRC[0].find(s => s.id === "answer").svg(); }
+  steps: ["每张卡对自己那份 batch 算出 loss，反向传播再把这个 loss 变成梯度，拿去更新参数。", "为了记日志，loss 还要做一次 all-reduce。要是代码又多归约了一次，这次更新会变吗？"],
+  svg() { return jobMap(JOB, ["loss", "bwd"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "对 loss 多做一次 all-reduce，会改变梯度吗？",
+  steps: ["这里 A、B 两张卡的 loss 是 2 和 6。日志拿的是断开梯度的副本：求和得 8，再除以 2，平均是 4。", "反向传播用的是 loss 本身，两张卡平均下来，梯度是 2。"],
+  svg() { return atFrame(SRC[0].find(s => s.id === "log").svg(), [1, 2]); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "对 loss 多做一次 all-reduce，会改变梯度吗？",
+  steps: ["副本再求和一次，两边得 16，日志报出 8，是真实均值的两倍。梯度还是 2：副本根本到不了反向传播。", "可要是反传之前给训练用的 loss 多除一次 2，梯度就降到 1。"],
+  svg() { return atFrame(SRC[0].find(s => s.id === "answer").svg(), null); }
+});
+scene({
+  id: "q1-take", act: 0, title: "对 loss 多做一次 all-reduce，会改变梯度吗？",
+  steps: ["日志副本多归约一次，只改日志；反向用的 loss 变了，更新才变。"],
+  svg() { return jobMap(JOB, ["loss", "bwd"], "take", ["日志副本多归约一次，只改日志；", "反向用的 loss 变了，更新才变。"], "记住这一句"); }
 });
 scene({
   id: "q2", act: 1, title: "两张卡的图块总数相同，为什么还有一张卡要等？",
-  steps: ["两张卡各有八个图块，可图内注意力按图块数的平方涨：A 卡 7 块和 1 块的两张图是 50 对。B 卡的每张图有 4 块。", "每个方块 16 对，B 卡一共 32 对，所以到了同步点 B 要等 A。均衡时要看每张图图块数的平方和。"],
-  svg() { return SRC[1].find(s => s.id === "compare").svg(); }
+  steps: ["算 loss 之前，batch 先分到各张卡上，每张卡对自己那份做前向计算。最慢的那张卡决定整步的快慢。", "把一批图片切成图块，每张卡分到的图块数一样多，可还是有一张卡要等另一张。为什么？"],
+  svg() { return jobMap(JOB, ["batch", "fwd"], "where"); }
+});
+scene({
+  id: "q2-setup", act: 1, title: "两张卡的图块总数相同，为什么还有一张卡要等？",
+  steps: ["这里 A 卡和 B 卡各分到 8 个图块。", "A 卡上，7 块来自同一张图，另一张图只有 1 块。", "B 卡上是两张图，各 4 块。"],
+  svg() { return atFrame(SRC[1].find(s => s.id === "split").svg(), null); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "两张卡的图块总数相同，为什么还有一张卡要等？",
+  steps: ["注意力让每个图块和本图的每个图块各配一对：7 乘 7 是 49 对，A 卡一共 50 对。", "B 卡每张图 16 对，一共 32 对。所以 B 卡先算完，只能等 A 卡。"],
+  svg() { return atFrame(SRC[1].find(s => s.id === "compare").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "两张卡的图块总数相同，为什么还有一张卡要等？",
+  steps: ["给各卡分活，要按每份输入的计算量来分，不能只数输入的个数。"],
+  svg() { return jobMap(JOB, ["batch", "fwd"], "take", ["给各卡分活，", "要按每份输入的计算量来分，", "不能只数输入的个数。"], "记住这一句"); }
 });
 scene({
   id: "q3", act: 2, title: "每张卡先求平均，合起来还是整个 batch 的梯度吗？",
-  steps: ["六个 token 平均是 4；可一张卡只剩一个 token 时，两个均值再平均，会让它占一半权重。改成把和相加：9 和 15。", "个数也相加：1 加 5 是 6。", "最后只除一次：24 除以 6 是 4，怎么切都一样。"],
-  svg() { return SRC[2].find(s => s.id === "combine").svg(); }
+  steps: ["反向传播之后，各卡对梯度做 all-reduce，让每张卡都按整个 batch 的梯度走同一步。", "每张卡先对自己的 token 求平均，all-reduce 再把这些均值平均一次。各卡的 token 数不一样时，这样还对吗？"],
+  svg() { return jobMap(JOB, ["sync"], "where"); }
+});
+scene({
+  id: "q3-setup", act: 2, title: "每张卡先求平均，合起来还是整个 batch 的梯度吗？",
+  steps: ["这里六个 token 给梯度的同一项分别贡献 9、5、4、3、2、1，整个 batch 的均值是 4。A 卡只分到第一个 token。", "于是 A 卡的均值是 9，B 卡五个 token 的均值是 3。"],
+  svg() { return atFrame(SRC[2].find(s => s.id === "shift").svg(), [0, 1]); }
+});
+scene({
+  id: "q3-answer", act: 2, title: "每张卡先求平均，合起来还是整个 batch 的梯度吗？",
+  steps: ["两个均值再平均得 6：落单的那个 token 占了一半权重。应该把和相加：9 和 15。", "token 个数也相加：1 和 5。", "最后只除一次：24 除以 6 是 4，正是 batch 均值，怎么切都一样。"],
+  svg() { return atFrame(SRC[2].find(s => s.id === "combine").svg(), null); }
+});
+scene({
+  id: "q3-take", act: 2, title: "每张卡先求平均，合起来还是整个 batch 的梯度吗？",
+  steps: ["跨卡求平均，要把和与个数分别加起来，最后只除一次。"],
+  svg() { return jobMap(JOB, ["sync"], "take", ["跨卡求平均，", "要把和与个数分别加起来，", "最后只除一次。"], "记住这一句"); }
 });
 scene({
   id: "q4", act: 3, title: "微调时，loss 相同，为什么更新方向却相反？",
-  steps: ["loss 一样，梯度却可能相反。两边都从零出发，学习率是零点二。", "只给回答算分，梯度为负，参数升到正零点一。", "掩码提前一格，选中提示的末尾，参数反而降到负零点一。"],
-  svg() { return SRC[3].find(s => s.id === "update").svg(); }
+  steps: ["loss 拿每个预测去对下一个 token 打分，再用掩码挑出哪些目标算数：微调时只算回答。", "换成新实现后，loss 和原实现一模一样。第一次更新还会不一样吗？"],
+  svg() { return jobMap(JOB, ["loss"], "where"); }
+});
+scene({
+  id: "q4-setup", act: 3, title: "微调时，loss 相同，为什么更新方向却相反？",
+  steps: ["这里每条回答都是 token 1，新实现的掩码却早了一格，选中提示末尾的 token 0。模型只有一个权重，给两个 token 的概率各是一半。", "不管选中哪个，每个目标的 loss 都约是 0.693。", "所以两边报出的 loss 一样。"],
+  svg() { return atFrame(SRC[3].find(s => s.id === "loss").svg(), null); }
+});
+scene({
+  id: "q4-answer", act: 3, title: "微调时，loss 相同，为什么更新方向却相反？",
+  steps: ["可梯度是概率减去目标：选回答是负 0.5，选提示是正 0.5。", "学习率 0.2，原实现一步把权重从 0 推到 0.1。", "新实现却把它拉到负 0.1：loss 一样，更新方向相反。"],
+  svg() { return atFrame(SRC[3].find(s => s.id === "update").svg(), null); }
+});
+scene({
+  id: "q4-take", act: 3, title: "微调时，loss 相同，为什么更新方向却相反？",
+  steps: ["loss 对上了还不够：还要核对算分的目标和首次更新。"],
+  svg() { return jobMap(JOB, ["loss"], "take", ["loss 对上了还不够：", "还要核对算分的目标和首次更新。"], "记住这一句"); }
 });
 scene({
   id: "q5", act: 4, title: "大模型都冻住了，为什么还要穿过它反向传播？",
-  steps: ["冻结的语言模型做了一次乘三。传回来的梯度从二变成了六。", "适配器的权重乘的是图像特征二。", "所以这份权重的梯度是十二。锁住模型权重，也要留着反向路径。"],
-  svg() { return SRC[4].find(s => s.id === "chain").svg(); }
+  steps: ["反向传播从 loss 出发，把梯度一层层往回传，送到要更新的权重上。", "在图文多模态模型里，只训练中间的小适配器，后面的语言模型冻住不动。反向传播为什么还要穿过它？"],
+  svg() { return jobMap(JOB, ["bwd"], "where"); }
+});
+scene({
+  id: "q5-setup", act: 4, title: "大模型都冻住了，为什么还要穿过它反向传播？",
+  steps: ["缩成一个小算例：视觉编码器给出特征 2，适配器的权重是 1，冻结的语言模型就是乘以 3。预测是 6，目标是 4。", "损失在这里的斜率是 2，这就是往回传的梯度。"],
+  svg() { return atFrame(SRC[4].find(s => s.id === "loss").svg(), [0, 2]); }
+});
+scene({
+  id: "q5-answer", act: 4, title: "大模型都冻住了，为什么还要穿过它反向传播？",
+  steps: ["这个 2 穿过冻结的模型，被乘上 3，到适配器输出处就是 6。", "适配器的权重乘的是特征 2。", "所以权重的梯度是 6 乘 2，等于 12。切断穿过冻结模型的路径，它就一点梯度也拿不到。"],
+  svg() { return atFrame(SRC[4].find(s => s.id === "chain").svg(), null); }
+});
+scene({
+  id: "q5-take", act: 4, title: "大模型都冻住了，为什么还要穿过它反向传播？",
+  steps: ["冻结只是让权重不变，梯度照样要从它中间穿过去。"],
+  svg() { return jobMap(JOB, ["bwd"], "take", ["冻结只是让权重不变，", "梯度照样要从它中间穿过去。"], "记住这一句"); }
 });
 scene({
   id: "q6", act: 5, title: "反向传播少存了激活，为什么显存峰值只降了一点？",
-  steps: ["重算激活值，反向显存从 19 GiB 降到 17.5 GiB。", "优化器更新还要 18.5 GiB。整步峰值转移到了这里。", "要量完整的训练步。少存 1.5 GiB 的激活值，峰值只降了 0.5 GiB。"],
-  svg() { return SRC[5].find(s => s.id === "shift").svg(); }
+  steps: ["反向传播要用前向存下的激活值；之后的优化器更新，也要占一块自己的临时显存。", "改成重算激活值、不再全存，反向占的显存少了，整步的显存峰值却几乎没降。为什么？"],
+  svg() { return jobMap(JOB, ["bwd", "opt"], "where"); }
+});
+scene({
+  id: "q6-setup", act: 5, title: "反向传播少存了激活，为什么显存峰值只降了一点？",
+  steps: ["这里权重、梯度和 Adam 状态整步常驻 16 GiB；加上保存的激活值，前向结束时到 18。", "反向一开始，再加上临时缓冲区，到了 19。", "Adam 更新时激活值已经释放，但要占 2.5 GiB 临时空间：18.5。"],
+  svg() { return atFrame(SRC[5].find(s => s.id === "peak").svg(), null); }
+});
+scene({
+  id: "q6-answer", act: 5, title: "反向传播少存了激活，为什么显存峰值只降了一点？",
+  steps: ["改成重算激活值，少存 1.5 GiB，反向的峰值降到 17.5。", "可 Adam 更新还要 18.5，现在它成了整步的峰值。", "所以峰值只从 19 降到 18.5：少存 1.5 GiB，只换来 0.5 GiB。"],
+  svg() { return atFrame(SRC[5].find(s => s.id === "shift").svg(), null); }
+});
+scene({
+  id: "q6-take", act: 5, title: "反向传播少存了激活，为什么显存峰值只降了一点？",
+  steps: ["显存峰值要看整个训练步：压低一个阶段，次高的阶段就成了新峰值。"],
+  svg() { return jobMap(JOB, ["bwd", "opt"], "take", ["显存峰值要看整个训练步：", "压低一个阶段，", "次高的阶段就成了新峰值。"], "记住这一句"); }
 });
 scene({
   id: "q7", act: 6, title: "缓存里还有 4 GiB，为什么申请 3 GiB 会失败？",
-  steps: ["这次需要一整块 3 GiB 的空间。最大的空闲块只有 2 GiB，申请失败了。", "重新跑一遍，改变分配顺序。相邻的空闲块合成了 4 GiB，同样的申请就能成功。", "申请前的各项总量都没变。决定成败的是空闲块的位置。"],
-  svg() { return SRC[6].find(s => s.id === "fit").svg(); }
+  steps: ["反向传播时，保存的激活值、梯度和临时缓冲区同时占着显存。PyTorch 的缓存分配器从自己预留的显存里给它们分块。", "这时申请 3 GiB 失败了，可缓存里明明还空着 4 GiB。怎么回事？"],
+  svg() { return jobMap(JOB, ["bwd"], "where"); }
 });
-const ZOOM = {"q1": "../../../episodes/loss-all-reduce/zh/#answer", "q2": "../../../episodes/patch-count-imbalance/zh/#compare", "q3": "../../../episodes/token-weighted-gradients/zh/#combine", "q4": "../../../episodes/finetune-parity/zh/#update", "q5": "../../../episodes/frozen-backward/zh/#chain", "q6": "../../../episodes/training-memory-peak/zh/#shift", "q7": "../../../episodes/allocator-fragmentation/zh/#fit"};
-const LVL = {"q1": ["medium", "中等"], "q2": ["easy", "简单"], "q3": ["easy", "简单"], "q4": ["medium", "中等"], "q5": ["medium", "中等"], "q6": ["medium", "中等"], "q7": ["medium", "中等"]};
+scene({
+  id: "q7-setup", act: 6, title: "缓存里还有 4 GiB，为什么申请 3 GiB 会失败？",
+  steps: ["这里 16 GiB 正在使用，驱动已经没有空闲显存。分配器手里还有一段 6 GiB。", "段里一块 2 GiB 的预取缓冲区还在用，把两块各 2 GiB 的空闲块隔开了：空闲一共 4 GiB。"],
+  svg() { return atFrame(SRC[6].find(s => s.id === "split").svg(), null); }
+});
+scene({
+  id: "q7-answer", act: 6, title: "缓存里还有 4 GiB，为什么申请 3 GiB 会失败？",
+  steps: ["这次要一整块 3 GiB。最大的空闲块只有 2 GiB，所以失败。", "换个分配顺序重跑，两块空闲挨在一起，合成 4 GiB，同样的申请就成功了。", "两次的空闲总量都是 4 GiB，变的只是布局。"],
+  svg() { return atFrame(SRC[6].find(s => s.id === "fit").svg(), null); }
+});
+scene({
+  id: "q7-take", act: 6, title: "缓存里还有 4 GiB，为什么申请 3 GiB 会失败？",
+  steps: ["一次申请要一整块够大的显存：要看最大的空闲块，不是空闲总量。"],
+  svg() { return jobMap(JOB, ["bwd"], "take", ["一次申请要一整块够大的显存：", "要看最大的空闲块，", "不是空闲总量。"], "记住这一句"); }
+});
+const ZOOM = {"q1": "../../../episodes/loss-all-reduce/zh/#where", "q1-setup": "../../../episodes/loss-all-reduce/zh/#log", "q1-answer": "../../../episodes/loss-all-reduce/zh/#answer", "q1-take": "../../../episodes/loss-all-reduce/zh/#take", "q2": "../../../episodes/patch-count-imbalance/zh/#where", "q2-setup": "../../../episodes/patch-count-imbalance/zh/#split", "q2-answer": "../../../episodes/patch-count-imbalance/zh/#compare", "q2-take": "../../../episodes/patch-count-imbalance/zh/#take", "q3": "../../../episodes/token-weighted-gradients/zh/#where", "q3-setup": "../../../episodes/token-weighted-gradients/zh/#shift", "q3-answer": "../../../episodes/token-weighted-gradients/zh/#combine", "q3-take": "../../../episodes/token-weighted-gradients/zh/#take", "q4": "../../../episodes/finetune-parity/zh/#where", "q4-setup": "../../../episodes/finetune-parity/zh/#loss", "q4-answer": "../../../episodes/finetune-parity/zh/#update", "q4-take": "../../../episodes/finetune-parity/zh/#take", "q5": "../../../episodes/frozen-backward/zh/#where", "q5-setup": "../../../episodes/frozen-backward/zh/#loss", "q5-answer": "../../../episodes/frozen-backward/zh/#chain", "q5-take": "../../../episodes/frozen-backward/zh/#take", "q6": "../../../episodes/training-memory-peak/zh/#where", "q6-setup": "../../../episodes/training-memory-peak/zh/#peak", "q6-answer": "../../../episodes/training-memory-peak/zh/#shift", "q6-take": "../../../episodes/training-memory-peak/zh/#take", "q7": "../../../episodes/allocator-fragmentation/zh/#where", "q7-setup": "../../../episodes/allocator-fragmentation/zh/#split", "q7-answer": "../../../episodes/allocator-fragmentation/zh/#fit", "q7-take": "../../../episodes/allocator-fragmentation/zh/#take"};
+const LVL = {"q1": ["medium", "中等"], "q1-setup": ["medium", "中等"], "q1-answer": ["medium", "中等"], "q1-take": ["medium", "中等"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3": ["easy", "简单"], "q3-setup": ["easy", "简单"], "q3-answer": ["easy", "简单"], "q3-take": ["easy", "简单"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5": ["medium", "中等"], "q5-setup": ["medium", "中等"], "q5-answer": ["medium", "中等"], "q5-take": ["medium", "中等"], "q6": ["medium", "中等"], "q6-setup": ["medium", "中等"], "q6-answer": ["medium", "中等"], "q6-take": ["medium", "中等"], "q7": ["medium", "中等"], "q7-setup": ["medium", "中等"], "q7-answer": ["medium", "中等"], "q7-take": ["medium", "中等"]};
 
 /* ---------- the player ---------- */
 (function () {
@@ -2823,7 +3382,7 @@ const LVL = {"q1": ["medium", "中等"], "q2": ["easy", "简单"], "q3": ["easy"
     }
     if (actx.state === "suspended") actx.resume();
     if (!mbuf) {
-      mload = mload || infra201Music("../music.m4a").then(r => r.arrayBuffer())
+      mload = mload || infra201Music("music.m4a").then(r => r.arrayBuffer())
         .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
       await mload;
       if (!mbuf || !mwant || !voiceOn) return;

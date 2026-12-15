@@ -105,7 +105,7 @@ scene({
 scene({
   id: "idle", act: 0, title: "The request is for a group in one rack",
   steps: [
-    "Imagine a cluster with 8 idle GPUs. The striped slots are busy running other jobs.",
+    "Idle GPUs sit scattered across a cluster's racks, between slots that other jobs keep busy. A cluster small enough to draw shows it: the striped slots are busy, and the other 8 GPUs are idle.",
     "Our training job needs 4 workers to start together. Each needs a GPU, and this job requires the whole group in the same rack."
   ],
   svg() {
@@ -208,17 +208,17 @@ scene({
   id: "answer", act: 2, title: "Check quota, location and health before counting capacity",
   steps: [
     "A cluster can have enough idle GPUs and still lack a group the job is allowed to use.",
-    "Check the quota, then count healthy GPUs inside each allowed placement. Apply the actual job's constraints.",
-    "Record reservation time and the first completed update separately. That tells you whether to investigate the queue or the workers."
+    "Record reservation time and the first completed update separately. That tells you whether to investigate the queue or the workers.",
+    "So check the quota, then count healthy GPUs inside each placement the job allows. That count, not the idle total, decides whether it can start."
   ],
   svg() {
     let v="";
-    ["Idle capacity","A feasible group","Time to first update"].forEach((label,i)=>{
+    ["Idle capacity","Time to first update","A feasible group"].forEach((label,i)=>{
       const y=120+160*i;
-      const icon=i===0?initialSlots.join(" + "):i===1?cleared.most+" ≥ "+needed:minutes(finished);
-      v+=G(mid(207,y+12,icon,{size:35,col:i===1?"green-ink":"blue-ink",f:"mono"})+
+      const icon=i===0?initialSlots.join(" + "):i===2?cleared.most+" ≥ "+needed:minutes(finished);
+      v+=G(mid(207,y+12,icon,{size:35,col:i===2?"green-ink":"blue-ink",f:"mono"})+
         T(377,y-2,label,{size:35,w:720,f:"disp"})+
-        T(377,y+40,["Count each rack separately.","Check quota and device health.","Separate queue, startup and training."][i],{size:25,col:"ink2"}),{s:i,fx:"rise"});
+        T(377,y+40,["Count each rack separately.","Separate queue, startup and training.","Check quota and device health."][i],{size:25,col:"ink2"}),{s:i,fx:"rise"});
     });
     return v;
   }

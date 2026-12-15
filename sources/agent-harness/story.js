@@ -50,13 +50,13 @@ scene({
 scene({
   id: "patch", act: 0, title: "The passing result belongs to patch A",
   steps: [
-    "Suppose a coding agent is fixing a mean that includes padding. Patch A passes the test. The test runner records exactly which revision it checked.",
+    "Every tool call the model makes runs through its harness, the software around the model that carries out the call. Whether a write is safe depends on what the harness checks first. A coding agent is fixing a mean that counted padding: patch A passes the test, and the test runner records exactly which revision it checked.",
     "Then the agent edits the code again. The working copy is now B, and the only passing result still says A."
   ],
   svg() {
-    return G(patch(230,272,revs[0])+cap(230,140,"Tested patch"),{s:0,x:1})+
-     wire(323,272,527,272,0,.24,'green',{x:1})+
-     G(node(758,272,425,"Passed",'green',"Revision A")+badge(966,222,23,'ok'),entry(0,.64))+
+    return G(patch(230,272,revs[0])+cap(230,140,"Tested patch"),{...entry(0,1.5),x:1})+
+     wire(323,272,527,272,0,1.74,'green',{x:1})+
+     G(node(758,272,425,"Passed",'green',"Revision A")+badge(966,222,23,'ok'),entry(0,2.14))+
      G(titleB(),{s:1})+target(entry(1,.1,'pop'))+
      G(L(321,272,528,272,{sw:4,col:'orange',dash:true})+XX(426,272,42,'red',{sw:6}),entry(1,.57))+
      hint("Only A has been tested",1,.95,'orange-ink');
@@ -103,7 +103,7 @@ scene({
 scene({
   cont: true, id: "gate", act: 2, title: "The harness checks evidence against the proposed action",
   steps: [
-    "The harness is the software around the model. It prepares context, runs tools and records outcomes. Here it checks trusted test records before allowing a write.",
+    "Besides running tools, the harness prepares context and records outcomes. Here it checks trusted test records before allowing a write.",
     "B is waiting. The record says A. The harness blocks the call and sends the mismatch back to the model.",
     "Run the test on B. It passes, but approval for this exact change is still missing.",
     "Once the reviewer approves B, the harness forwards the request for B. The service checks access and returns a receipt."

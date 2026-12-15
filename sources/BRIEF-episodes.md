@@ -15,6 +15,8 @@ You are one of several workers, each building one or two Infra 201 episodes at t
 
 - A narrated animated talk in English (`episodes/<slug>/index.html`) with a Chinese version (`episodes/<slug>/zh/index.html`), voice in both, and music. No article.
 - The opening scene asks the episode's question and nothing else. The last scene answers it.
+- Big picture first, then zoom in, then back out. Right after the question, `scripts/where.py` adds a scene that shows the whole job with this question's stage lit and pushes the camera into it; after the last scene, it adds the takeaway on the whole job. Propose their lines in your report: which stage of the chapter's map (`map` in `sources/topics/<topic>.json`), what that stage does, what goes wrong there, and one takeaway sentence the reader can apply elsewhere. Your first scene after them introduces the case: what it stands for and why it is small, before any number or symbol ("To check every number by hand, shrink the model to a single weight").
+- Symbols must read as what they are: in the mono font θ looks like 0. Use a word or a plain letter, with names that match the labels on screen.
 - One running example, carried through the whole talk. Build up from what an engineer who knows the basics already knows; a concept the episode needs gets its own scene before it is used.
 - Scenes grow out of each other (`cont: true`, a carried element, a first narration sentence that links back). Only the opening and the answer may cut.
 - Every number on the stage or in the narration is computed in `story.js` from its inputs.
@@ -33,6 +35,7 @@ Think each answer through before drawing. The outline you are given is a startin
 ```bash
 python3 sources/<slug>/build.py
 python3 $AT/scripts/make_zh.py --src episodes/<slug>/index.html --narr sources/<slug>/zh/narration.json --strings sources/<slug>/zh/strings.json
+python3 scripts/where.py <slug>    # the lead adds the chapter's where/takeaway lines first; until then it changes nothing
 python3 $AT/scripts/check_scenes.py episodes/<slug>/index.html episodes/<slug>/zh/index.html
 python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html [--say sources/<slug>/say.json]
 python3 $AT/scripts/make_voice.py --page episodes/<slug>/index.html --lang zh [--say sources/<slug>/zh/say.json]

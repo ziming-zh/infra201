@@ -37,7 +37,7 @@ function coin(i,x,y,r,o={}){
     mid(x,y+r*.34,face[i],r,col+'-ink'),o);
 }
 function flips(live){
-  return obs.map((v,i)=>coin(v,294+i*204,308,56,beat(live,0,i*.27-.7,'pop'))).join('')+
+  return obs.map((v,i)=>coin(v,294+i*204,308,56,beat(live,0,i*.27+1.6,'pop'))).join('')+
     pair(i=>block(352+i*496,473,447,'p('+face[i]+') = '+count[i]+' / '+n+' = '+pct(p[i]),colors[i],beat(live,1,.35*i)));
 }
 function dial(x,y,a,o){
@@ -112,11 +112,11 @@ scene({
 scene({
   id: "flips", act: 0, title: "The sample fixes the empirical distribution",
   steps: [
-    "Suppose we flip a coin 4 times independently. We see heads, heads, tails, heads. Keep this exact sequence for the whole calculation.",
+    "Fine-tuning scores each token of the data by the probability the model gave it. With a vocabulary of just two, heads and tails, the data can be 4 independent coin flips: heads, heads, tails, heads, in this order throughout.",
     "Heads appeared 3 times and tails once. Those frequencies give our empirical distribution, 75% and 25%. The coin’s true bias is still unknown."
   ],
   svg() {
-    return mid(600,134,"Observed order",35,'ink2',{s:0,fx:'rise'})+flips(true);
+    return mid(600,134,"Observed order",35,'ink2',{s:0,d:2.2,fx:'rise'})+flips(true);
   }
 });
 
@@ -191,7 +191,7 @@ scene({
   id: "answer", act: 2, title: "Fixed data makes entropy constant",
   steps: [
     "For fixed data, cross-entropy equals the data entropy plus forward KL. Only the second term changes as we fit the model. Both losses therefore pick the same best fit.",
-    "Check who supplies the weights. In reinforcement learning, a KL penalty from a changing policy to a reference model averages under the policy. Its entropy can change too."
+    "A KL penalty in reinforcement learning is different: the changing policy supplies the weights, so its entropy moves too. With the data fixed, entropy stays put, and every bit cut from cross-entropy is a bit cut from KL."
   ],
   svg() {
     return mid(600,104,'H(p, q) = H(p) + Dₖₗ(p ‖ q)',48,'ink',{s:0,fx:'rise'})+

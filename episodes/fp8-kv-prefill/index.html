@@ -328,6 +328,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -373,22 +389,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -615,7 +615,7 @@ return T(78,209,["Does FP8 KV cache", "make prefill twice as fast?"],{f:'disp',s
 });
 scene({
   id: "bytes", act: 0, title: "FP8 halves the bytes in the KV values",
-  steps: ["Take one prompt. Suppose its keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
+  steps: ["What FP8 surely changes is the size of what prefill writes. Suppose one prompt's keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
   svg() {
 function stripe(y,size,i){
  const count=16*size/unit;
@@ -678,22 +678,78 @@ return G(compare(),{m:0,my:-418})+reveal(0,mid(600,221,"Latency reduction"+'    
 });
 scene({
   cont: true, id: "measure", act: 2, title: "Benchmark the same prompts on both paths",
-  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Measure prefill separately from queueing and decode. Compare latency distributions, peak memory and answer quality before choosing the format."],
+  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Time prefill apart from queueing and decode, and check peak memory and answer quality. FP8 halves the cache, not the prefill: in this simulation the whole pass is only 8 percent faster."],
   svg() {
 return G(tile(600,450,947,84,"Attention share   ·   kernel speed   ·   extra cost",'orange',30),{m:0,my:-364})+
  reveal(0,tile(225,282,269,117,"Same tokens",'blue',28),.34)+
  many(2,i=>arr(371,283,481,219+122*i,0,.68)+reveal(0,tile(650,219+122*i,302,74,i?'FP8':'BF16',i?'green':'blue',30),.88+.15*i))+
  reveal(1,tile(1001,282,271,187,["Prefill p50 / p95","Peak memory","Quality"],'green',26))+
- reveal(1,mid(600,486,"Check queueing and decode separately",29,'blue-ink'),.52);
+ reveal(1,mid(600,486,"Cache halved, prefill only "+cut+"% faster",30,'green-ink'),.52);
   }
 });
-const expected=[[[]],[[unit/1024,wide],[narrow,small]],[[],[]],[[],[]],[[total],[att,rest]],[[rest,att,total],[extra,storage],[fast,extra,optimized]],[[total,optimized,cut,factor],[]],[[],[]]];
+const expected=[[[]],[[unit/1024,wide],[narrow,small]],[[],[]],[[],[]],[[total],[att,rest]],[[rest,att,total],[extra,storage],[fast,extra,optimized]],[[total,optimized,cut,factor],[]],[[],[cut]]];
 SCENES.forEach((sc,i)=>sc.steps.forEach((s,j)=>{
  const nums=s.replace('single byte','1 byte').replace('百分之八','8 percent').replace('eight percent','8 percent').replace(/FP8|BF16|FlashAttention 3/g,'').match(/\d+(?:\.\d+)?/g)||[];
  if(sc.id==="bytes")nums.sort((a,b)=>a-b);
 
  if(JSON.stringify(nums.map(Number))!==JSON.stringify(expected[i][j])||cut!==8)throw Error(sc.id+' '+nums);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["Prefill runs the whole prompt through the model and writes each token's keys and values into the KV cache.", "Storing that cache in FP8 uses one byte per number instead of two. Does prefill then run twice as fast?"],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "Back to the whole job",
+  steps: ["A smaller format speeds up only the part of the time it touches; measure the whole phase."],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "take", ["A smaller format speeds up only the part of the time", "it touches; measure the whole phase."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
 
 /* ---------- the player ---------- */
 (function () {

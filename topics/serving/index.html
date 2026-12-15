@@ -342,6 +342,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -387,22 +403,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -806,9 +806,9 @@ scene( {
 scene( {
   id: "pools", act : 0, title: "One model, served by two pools of GPUs",
   steps: [
-    "Take one model, served by two pools of GPUs. The prefill pool reads the whole prompt in one pass, builds its KV cache, the keys and values of every prompt token, and produces the first output token. The decode pool takes that cache over and writes the rest of the answer, one token at a time.",
+    "Take one model, served by two such pools. Prefill also builds the KV cache, the keys and values of every prompt token, and produces the first output token. The decode pool takes that cache over and writes the rest of the answer.",
     "Each pool has its own latency target. Prefill sets the time to first token. Decode sets the time per output token after that. Because the pools are separate, each one can be split across GPUs in its own way.",
-    "The numbers in this example are illustrative round numbers. The model has 70 billion parameters in BF16, so 140 GB of weights, and its KV cache takes 0.25 MB per token. Each request has a 3,000-token prompt and a 1,000-token answer.",
+    "Round, illustrative numbers keep the arithmetic easy to follow. The model has 70 billion parameters in BF16, so 140 GB of weights, and its KV cache takes 0.25 MB per token. Each request has a 3,000-token prompt and a 1,000-token answer.",
     "Each GPU has 80 GB of memory, reads it at 3 TB/s and computes 1,000 TFLOP/s, roughly a recent data-centre GPU. Eight GPUs share a node, joined by fast links of 400 GB/s per GPU."
   ],
   svg() {
@@ -1122,6 +1122,62 @@ scene( {
   if (!(W > MEM && W / 2 < MEM && seqs(DEC_TP) > BAL && seqs(4) < BAL)) bad.push('fit claims');
   if (bad.length) { if (typeof window === "undefined") throw new Error('narration disagrees: ' + bad.join("; ")); else console.error('narration disagrees:', bad); }
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Each request runs in two phases: prefill reads the whole prompt at once, then decode writes the answer one token at a time.", "With a GPU pool for each phase, over how many GPUs should each pool split the model?"],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "decode"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 5, title: "Back to the whole job",
+  steps: ["Size each pool from its own bottleneck: compute for prefill, memory for decode."],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "decode"], "take", ["Size each pool from its own bottleneck: compute for", "prefill, memory for decode."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
 
 
 return SCENES;
@@ -1200,13 +1256,18 @@ scene( {
 scene( {
   id: "window", act : 0, title: "Start with a fixed bill and a fixed window",
   steps: [
-    "Suppose an assistant completes 20 different requests in 10 seconds. The whole window costs 8 credits, including idle time and retries.",
-    "Every request returns an answer. At 2 completions a second, how many replies feel fast enough?"
+    "A service turns those two waits into targets: a limit on the time to the first token, and on the average gap between later tokens. A reply is good only if it meets both.",
+    "Goodput is counted over a window of time and the bill for it. In one simulated window, an assistant completes 20 different requests in 10 seconds, and the window costs 8 credits, idle time and retries included.",
+    "Every request returns an answer. At 2 completions a second, how many of them meet both targets?"
   ],
   svg() {
-    let s=G(tickets(),{s:0})+G(title(countR+" completed"),{s:0,fx:'rise'});
-    for(let i=0;i<countR;i++)s+=G(card(i),{s:0,d:.16+.065*i,fx:'pop'});
-    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" requests / s",{s:1,fx:'rise',size:31});
+    let s=G(title("Two targets per reply")+
+      B(150,225,420,130,"First token",{sub:"Wait from arrival",k:'blue',size:31,ss:22})+
+      B(630,225,420,130,"Later tokens",{sub:"Mean gap",k:'blue',size:31,ss:22})+
+      mid(600,450,"Good reply  =  both met",{size:32,col:'green-ink'}),{s:0,x:1,fx:'rise'});
+    s+=G(tickets(),{s:1})+G(title(countR+" completed"),{s:1,fx:'rise'});
+    for(let i=0;i<countR;i++)s+=G(card(i),{s:1,d:.16+.065*i,fx:'pop'});
+    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" requests / s",{s:2,fx:'rise',size:31});
   }
 });
 
@@ -1297,7 +1358,7 @@ scene( {
   id: "answer", act : 3, title: "Count the replies that meet both targets",
   steps: [
     "The original budget bought 9 replies that met both targets. A quick first token alone would have counted 11.",
-    "Divide the full bill by the number that pass. If none pass, report zero goodput and leave the unit cost undefined."
+    "Divide the full bill by those 9, not by all 20: about 0.89 credits for each reply that meets both targets."
   ],
   svg() {
     return tickets()+title("Original queue")+G(ids()+row(a,0)+row(a,1),{s:0,fx:'rise'})+
@@ -1305,14 +1366,71 @@ scene( {
   }
 });
 
-const expected=[[[]],[[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[]]];
-if(SCENES[0].title.includes('预算'))expected[1][0]=[seconds,countR,spend];
+const expected=[[[]],[[],[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[hits,countR,unit(hits)]]];
+if(SCENES[0].title.includes('预算'))expected[1][1]=[seconds,countR,spend];
 if(SCENES[0].title.includes('预算'))expected[7][1]=[limit,slots(big)];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["The user sees the reply stream back token by token, and judges it twice: the wait for the first token, and the gaps after it.", "A service can finish every request yet keep many users waiting too long. How many replies did the money really buy?"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Count only the requests that meet every latency target, and divide the whole bill by them."],
+  svg() { return jobMap(WHERE_JOB, ["out"], "take", ["Count only the requests that meet every latency", "target, and divide the whole bill by them."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1381,15 +1499,15 @@ scene( {
 scene( {
   id: "baseline", act : 0, title: "Time the first token at the client",
   steps: [
-    "Replay 100 simulated requests on the same hardware and model. Keep the prompts, output lengths and arrival times fixed. Warm up both versions.",
-    "Start a clock when the client sends a request. Stop at the first token. That delay includes queueing and prompt processing.",
+    "To see what the faster kernel buys the user, time the first token at the client: start a clock when a request is sent and stop it at the first token, so queueing and prompt processing count too.",
+    "A fair comparison replays the same 100 simulated requests on both versions: the same hardware and model, the same prompts, output lengths and arrival times, both warmed up.",
     "Track the average gap between later tokens for each reply separately. Faster first tokens can still leave the rest of the reply slow."
   ],
   svg() {
-    return topLine("Matched requests"+'    × '+n,rise())+
+    return topLine("Matched requests"+'    × '+n,rise(1))+
       G(seq(8).map(i=>B(103+i*36,145,29,51,'',{r:6,k:'blue',s:0,d:.065*i,fx:'rise'})).join('')+
       txt(244,249,"Prompt")+arrow(415,172,758,172,0,.6)+tile(855,171,150,60,"First token",'orange',{size:23}),rise())+
-      G(L(103,316,855,316,{sw:4,col:'orange'})+txt(479,375,"Time to first token"+'   ·   TTFT'),rise(1))+
+      G(L(103,316,855,316,{sw:4,col:'orange'})+txt(479,375,"Time to first token"+'   ·   TTFT'),rise(0,1))+
       G(seq(3).map(i=>tile(977+59*i,171,42,60,'','green',pop(2,i*.26))).join('')+
       L(855,423,1095,423,{sw:4,col:'green'})+txt(976,475,"Mean gap"+'   ·   TPOT',{size:24}),rise(2));
   }
@@ -1522,7 +1640,7 @@ scene( {
   steps: [
     "The middle run goes from 100 to 92 milliseconds. Each simulated pair saves 8 milliseconds, even as queueing varies.",
     "The next-token gap stays at 12 milliseconds at the same percentile. Outputs match the reference within tolerance. We have evidence for faster first tokens on this workload.",
-    "Throughput needs its own load test. Count completed replies per second under the same latency targets, with errors and timeouts included in the report."
+    "The kernel saved 10 milliseconds, the user 8: only time cut from the branch that finishes last reaches the user."
   ],
   svg() {
     return topLine(pLabel)+
@@ -1531,7 +1649,7 @@ scene( {
       txt(600,342,'−'+pctSaved+'%',{col:'green-ink',size:53,s:0,d:.8,count:pctSaved,fmt:'−{}%'})+
       G(tile(340,422,412,68,'TPOT     '+change(ms(gap),ms(gap)),'blue')+
         tile(861,422,461,68,"Output within tolerance",'green'),rise(1))+
-      foot("Throughput needs a load test",2);
+      foot("Only the last branch to finish counts",2);
   }
 });
 
@@ -1539,7 +1657,7 @@ scene( {
 (()=>{
   const expected={
     "start":[[]],
-    "baseline":[[n],[],[]],
+    "baseline":[[],[n],[]],
     "rank":[[n],[pct,rank,before]],
     "timeline":[[wait,rest],[slow],[host]],
     "profile":[[],[ops,bytes,intensity]],
@@ -1548,13 +1666,70 @@ scene( {
     "join":[[prefix,before],[quick,host,after],[hidden,gain]],
     "ceiling":[[held],[quick,tied]],
     "replay":[[host,n],[rank,before,after]],
-    "answer":[[before,after,gain],[gap],[]]
+    "answer":[[before,after,gain],[gap],[saveK,gain]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
     if(JSON.stringify(got)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+got);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Before the first token, a request queues, then prefill runs GPU kernels on the prompt while the CPU readies the response.", "One of those GPU kernels is made twice as fast. How much sooner does the first token arrive?"],
+  svg() { return jobMap(WHERE_JOB, ["sched", "prefill"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Speeding up one branch helps only until another branch becomes the one that finishes last."],
+  svg() { return jobMap(WHERE_JOB, ["sched", "prefill"], "take", ["Speeding up one branch helps only until another", "branch becomes the one that finishes last."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1613,12 +1788,12 @@ return T(78,209,["What do batching and scheduling", "each optimize in LLM servin
 });
 scene( {
   id: "traffic", act : 0, title: "Batching shares a forward pass",
-  steps: ["Request A arrives at zero with two prompt tokens. B arrives four milliseconds later with six. Each wants three output tokens.", "Batching groups work into a forward pass to share overhead and keep the GPU busy. Scheduling picks who runs now and how much work each gets.", "Use a simple timing model. Each round costs two milliseconds plus one per input token processed. A finishes prefill and emits its first token at four milliseconds."],
+  steps: ["Batching and scheduling settle that together. Batching groups work into one forward pass, to share its overhead and keep the GPU busy. Scheduling picks who runs in each pass, and how much work each gets.", "Two requests are enough to show the trade. A arrives at zero with two prompt tokens; B arrives four milliseconds later with six, while A is still writing. Each wants three output tokens.", "Use a simple timing model. Each round costs two milliseconds plus one per input token processed. A finishes prefill and emits its first token at four milliseconds."],
   svg() {
-return many(2,i=>reveal(0,tag(i,110,128+i*131)+mid(225,137+i*131,requests[i].t+' ms',26,'ink2')+
- many(requests[i].n,j=>tile(362+j*79,128+i*131,71,67,j+1,hue[i],25))+
- mid(973,137+i*131,'→   '+goal+' tokens',26),.32*i))+
- reveal(1,mid(364,378,"Batching  ·  shared work",28,'blue-ink')+mid(862,378,"Scheduling  ·  who and how much",27,'orange-ink'))+
+return G(tile(364,260,440,74,"Batching  ·  shared work",'blue',28)+tile(862,260,480,74,"Scheduling  ·  who and how much",'orange',27),{s:0,fx:'rise',m:1,my:-160})+
+ many(2,i=>reveal(1,tag(i,110,218+i*121)+mid(225,227+i*121,requests[i].t+' ms',26,'ink2')+
+ many(requests[i].n,j=>tile(362+j*79,218+i*121,71,67,j+1,hue[i],25))+
+ mid(973,227+i*121,'→   '+goal+' tokens',26),.32*i))+
  reveal(2,tile(600,480,757,78,'A    2 ms + 2 × 1 ms = '+sm.times[0][0]+' ms','blue',32));
   }
 });
@@ -1661,6 +1836,63 @@ return reveal(0,mid(600,65,'TTFT ≤ 12 ms     ·     TPOT ≤ 6 ms',30,'ink2')+
 
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Requests wait in a queue until the scheduler batches them, choosing how many tokens of each run in every round.", "A new prompt arrives while another reply is still being written. Start the prompt sooner, or keep the running reply smooth?"],
+  svg() { return jobMap(WHERE_JOB, ["sched"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Batching makes each round cheaper; judge the scheduler by how many requests meet both latency targets."],
+  svg() { return jobMap(WHERE_JOB, ["sched"], "take", ["Batching makes each round cheaper; judge the", "scheduler by how many requests meet both latency", "targets."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1702,7 +1934,7 @@ return T(78,209,["How much KV cache", "does one request need?"],{f:'disp',size:5
 });
 scene( {
   id: "tokens", act : 0, title: "Each token leaves a key and a value",
-  steps: ["Take a prompt with three tokens. Focus on a single layer of a causal decoder.", "Each position produces a key and a value. A later query compares against the keys, then uses those scores to mix the values."],
+  steps: ["Serving keeps this cache so that each new token does not redo the whole prompt. Three tokens in one layer of a causal decoder are enough to see why.", "Each position produces a key and a value. A later query compares against the keys, then uses those scores to mix the values."],
   svg() {
 return mid(600,52,"One layer",25,'ink2')+many(3,i=>reveal(0,tok(i),.17*i)+reveal(1,down(i)+pair(i),.23*i))+
  reveal(1,mid(600,449,"K   Key     ·     V   Value",33,'blue-ink'),.88);
@@ -1761,13 +1993,13 @@ return G(formula(),{m:0,my:-377})+
 });
 scene( {
   cont: true, id: "capacity", act : 2, title: "8,192 stored positions take 1 GiB",
-  steps: ["Start with 4,096 cached tokens. Multiply by the cost per token and the payload reaches half a gibibyte.", "Double the length to 8,192. One request now needs 1 GiB of KV data.", "That covers keys and values across the model. To budget device memory, check the actual shards, replicas and partly filled blocks."],
+  steps: ["Start with 4,096 cached tokens. Multiply by the cost per token and the payload reaches half a gibibyte.", "Double the length to 8,192. One request now needs 1 GiB of KV data, summed over the whole model, before it is split across GPUs.", "So size it per token: keys and values, times layers, KV heads, head width and bytes per number. One request needs that times the tokens it keeps."],
   svg() {
 const row=(y,n,s,k)=>reveal(s,mid(202,y+9,n.toLocaleString('en-US')+" tokens",27)+
  tile(339+(n/len)*300,y,(n/len)*600,78,'',k,26,{s,fx:'grow-x',d:.15})+
  mid(1042,y+10,(n/len*gib)+' GiB',31,k+'-ink'),.12);
 return G(one(),{m:0,my:-366})+row(232,len/2,0,'blue')+row(358,len,1,'green')+
- reveal(2,mid(600,503,"Per GPU   ·   shards, replicas and block padding",28,'ink2'));
+ reveal(2,tile(600,500,1040,76,"2 × layers × KV heads × head width × bytes × tokens",'green',29));
   }
 });
 function check(id,step,values){
@@ -1776,6 +2008,62 @@ function check(id,step,values){
 }
 check('heads',1,[q,h,h,h]);check('layer',0,[dim,width]);check('layer',1,[h,layer]);
 check('stack',0,[layers]);check('stack',1,[rate]);check('capacity',0,[len/2]);check('capacity',1,[len,gib]);
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Prefill leaves a key and a value for every token at every layer: the KV cache. Decode reads all of it for each new token.", "That cache stays in GPU memory until the request ends, and it grows with every token. How much does one request need?"],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Size the KV cache per token from layers, KV heads, head width and bytes, then multiply by the tokens kept."],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["Size the KV cache per token from layers, KV heads,", "head width and bytes, then multiply by the tokens", "kept."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
 
 
 return SCENES;
@@ -1839,7 +2127,7 @@ scene( {
 scene( {
   id: "holes", act : 0, title: "The longest gap fits only four tokens",
   steps: [
-    "In this example, the GPU stores keys and values in blocks. Each block holds 4 tokens.",
+    "Such a pool is cut into blocks of equal size, each holding the keys and values of a few tokens. Shrunk to 6 blocks of 4 tokens, with other requests holding most of them, every slot fits on screen.",
     "Request A needs room for 7 tokens. The pool has 8 free slots.",
     "Try reserving a single continuous range. The largest gap has just 4 slots. Other requests separate the gaps."
   ],
@@ -1968,13 +2256,70 @@ scene( {
 if(gap>=n||capacity<n||new Set(finalIds).size!==finalIds.length||
    finalIds.flatMap((_,i)=>chunk(i,next)).length!==next) throw Error('pool');
 const spare=ids.length*width-n, refs=peers.length;
-const numbers=[[[]],[[width],[n,capacity],[gap]],[[n,width,n-width],ids,[]],
+const numbers=[[[]],[[owners.length,width],[n,capacity],[gap]],[[n,width,n-width],ids,[]],
  [[query,width,slot+1],[target,slot+1]],[[spare,capacity],[next]],
  [[shared,refs],[refs-1],[refs-2]],[[refs-2],[shared]],[[shared,next],finalIds]];
 SCENES.forEach((sc,i)=>sc.steps.forEach((step,j)=>{
   const said=(step.match(/\d+/g)||[]).map(Number);
   if(JSON.stringify(said)!==JSON.stringify(numbers[i][j])) throw Error(sc.id+'-'+j+' '+said);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Running requests share one pool of GPU memory for their KV caches. As they come and go, free space scatters.", "A new request needs more room than any free stretch, though enough is free in total. Can it start?"],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Allocate the KV cache in fixed-size blocks behind a table, so free memory counts wherever it sits."],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["Allocate the KV cache in fixed-size blocks behind a", "table, so free memory counts wherever it sits."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2053,7 +2398,7 @@ scene( {
 scene( {
   id: "prompts", act : 0, title: "Two questions start with the same instructions",
   steps: [
-    "Imagine a prompt with 8 tokens. Each letter stands for a token ID. During prefill, the model processes the prompt and saves keys and values at each layer.",
+    "Long shared instructions open many prompts. Cut one down to 8 tokens, one letter per token ID, and every attention pair can be counted. Its keys and values are already in the cache.",
     "A second question comes in. It starts with the same instructions, but the last 2 tokens have changed."
   ],
   svg() {
@@ -2175,8 +2520,8 @@ scene( {
 scene( {
   id: "answer", act : 3, title: "Prefix reuse saves prefill work and preserves the context",
   steps: [
-    "Prefill drops from 36 pairs to 15 in this example. The new queries still use the prefix, and the next decode row still has 9 pairs.",
-    "These counts describe attention dependencies. To find the actual time saved, measure prefill and decode separately on the same prompts and output tokens."
+    "Counted in attention pairs, prefill drops from 36 to 15, and the next decode row still has 9.",
+    "So a hit skips the queries of the cached prefix, but not its keys and values: every new query, in prefill and in decode, still attends to the whole prefix."
   ],
   svg() {
     function chart(cx,reuse){
@@ -2193,7 +2538,7 @@ scene( {
     }
     return chart(346,false)+chart(854,true)+
      AR(532,260,664,260,{s:0,d:1.2,col:'green',sw:4})+
-     mid(600,539,"Time prefill and decode separately",{size:25,col:'ink2',...up(1)});
+     mid(600,536,"Prefix queries skipped  ·  prefix keys still used",{size:28,col:'green-ink',...up(1)});
   }
 });
 
@@ -2203,6 +2548,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j]))throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Prefill stores each prompt's keys and values. A prefix cache keeps them, so a later prompt with the same start can skip that part.", "Many requests share long instructions. After a hit, what attention work does prefill still have to do?"],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["A prefix hit skips the cached tokens' own queries, but every new token still attends to the whole prefix."],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "take", ["A prefix hit skips the cached tokens' own queries,", "but every new token still attends to the whole", "prefix."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2235,7 +2637,7 @@ return T(78,209,["What does linear attention keep", "between prefill and decode?
 });
 scene( {
   id: "layers", act : 0, title: "Look at each layer separately",
-  steps: ["A hybrid model can mix full attention and linear attention. Give both layers the same four token positions.", "Full causal attention caches a key and value per position. A recurrent linear layer can summarize the past in a fixed shape state."],
+  steps: ["Models with linear attention are often hybrids that keep some full attention layers too. Feed one layer of each kind the same four tokens, few enough to follow every number.", "On those four tokens, the full layer has cached four key and value pairs. The linear layer has folded them into one state matrix, S, whose shape stays fixed."],
   svg() {
 return reveal(0,vals())+reveal(0,mid(164,272,"Full attention",27)+mid(167,426,"Linear attention",27))+
  many(4,i=>arr(nx(i),157,nx(i),214,0,i*.14+.32))+
@@ -2282,7 +2684,7 @@ return reveal(0,mid(364,92,'Prefill',27,'ink2')+tile(220,241,214,80,'1, 2   → 
 });
 scene( {
   id: "profile", act : 2, title: "A fixed shape still costs bandwidth",
-  steps: ["A real state can be a large matrix per head. If it lives in high bandwidth memory, measure bytes read and written per update.", "Check reductions and, for exponential gates, special function unit use. With small batches, kernel launches may also dominate.", "Measure the two phases separately. Prefill carries state across chunks. Decode updates it in place when safe, and full attention still needs its cache."],
+  steps: ["A real state can be a large matrix per head. If it lives in high bandwidth memory, measure bytes read and written per update.", "Check reductions and, for exponential gates, special function unit use. With small batches, kernel launches may also dominate.", "Profile the two phases separately. What prefill hands decode does not change: the last state of each linear layer, the same size for any prompt, and the cache of each full attention layer, which grows with the prompt."],
   svg() {
 return reveal(0,mid(600,80,"Decode   /   one head",28,'ink2'))+
  reveal(0,tile(200,212,214,102,'HBM','blue',33)+tile(1000,212,214,102,'HBM','blue',33))+
@@ -2290,10 +2692,67 @@ return reveal(0,mid(600,80,"Decode   /   one head",28,'ink2'))+
  reveal(0,mid(396,177,"Read",23)+mid(806,177,"Write",23),.33)+
  many(32,i=>reveal(0,tile(499+i%8*29,168+Math.floor(i/8)*29,25,25,'','green',20,{r:4}),.32+i*.013))+
  reveal(1,tile(254,388,304,90,"Reduction", 'card',28)+tile(602,388,312,90,"Gate  ·  SFU", 'orange',28)+tile(945,388,312,90,"Kernel launch", 'card',28))+
- reveal(2,mid(600,519,"Profile prefill and decode separately",30,'blue-ink'));
+ reveal(2,mid(600,519,"Handed to decode   ·   last state  +  KV cache",30,'green-ink'));
 
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Between prefill and decode, each attention layer keeps the past: full attention keeps a key and a value for every token.", "Linear attention layers keep a summary of fixed size instead. What exactly must prefill hand to decode?"],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["A linear attention layer hands decode one fixed-size state; full attention layers still keep a growing cache."],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["A linear attention layer hands decode one fixed-size", "state; full attention layers still keep a growing", "cache."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2407,7 +2866,7 @@ return base()+reveal(0,path(320,true,saved),.12)+reveal(1,path(420,true,saved+1)
 });
 scene( {
   cont: true, id: "choose", act : 2, title: "Choose the format after measuring the bottleneck",
-  steps: ["If weight reads dominate, time the fused path. If matrix work dominates, test a supported weight and activation format together.", "If long histories fill the device, test the KV cache first. Check latency and answer quality again on the same requests."],
+  steps: ["If weight reads dominate, time the fused path. If matrix work dominates, test a supported weight and activation format together.", "If long histories fill the device, test the KV cache first, then recheck latency and answer quality on the same requests. Each time, quantize whatever limits the step: weight reads, matrix math or cache space."],
   svg() {
 return G(legend(),{m:0,my:-8,x:1})+many(3,i=>reveal(i===2?1:0,
  tile(289,175+i*119,360,78,rows[i],colors[i],31)+arr(485,175+i*119,571,175+i*119,i===2?1:0,.15)+
@@ -2417,6 +2876,62 @@ return G(legend(),{m:0,my:-8,x:1})+many(3,i=>reveal(i===2?1:0,
 });
 const expected=[[[]],[[],[]],[[],[],[]],[[n,width,full],[bits,codes,scale],[readBytes]],[[],[]],[[oldRead,math],[newRead,convert,newRead+convert+math]],[[saved,saved,oldRead+math],[saved+1],[]],[[],[]]];
 SCENES.forEach((sc,i)=>sc.steps.forEach((s,j)=>{if(JSON.stringify((s.match(/\d+/g)||[]).map(Number))!==JSON.stringify(expected[i][j]))throw Error(sc.id);}));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Each decode step reads the model's weights and the KV cache from GPU memory to make one token per request.", "Quantization stores numbers in fewer bits, so there is less to read, but they must be unpacked before use. Which part is worth it?"],
+  svg() { return jobMap(WHERE_JOB, ["decode"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Quantize the data that limits the step, and only while the time it saves beats the unpacking it adds."],
+  svg() { return jobMap(WHERE_JOB, ["decode"], "take", ["Quantize the data that limits the step, and only", "while the time it saves beats the unpacking it adds."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
 
 
 return SCENES;
@@ -2461,7 +2976,7 @@ return T(78,209,["Does FP8 KV cache", "make prefill twice as fast?"],{f:'disp',s
 });
 scene( {
   id: "bytes", act : 0, title: "FP8 halves the bytes in the KV values",
-  steps: ["Take one prompt. Suppose its keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
+  steps: ["What FP8 surely changes is the size of what prefill writes. Suppose one prompt's keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
   svg() {
 function stripe(y,size,i){
  const count=16*size/unit;
@@ -2524,22 +3039,78 @@ return G(compare(),{m:0,my:-418})+reveal(0,mid(600,221,"Latency reduction"+'    
 });
 scene( {
   cont: true, id: "measure", act : 2, title: "Benchmark the same prompts on both paths",
-  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Measure prefill separately from queueing and decode. Compare latency distributions, peak memory and answer quality before choosing the format."],
+  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Time prefill apart from queueing and decode, and check peak memory and answer quality. FP8 halves the cache, not the prefill: in this simulation the whole pass is only 8 percent faster."],
   svg() {
 return G(tile(600,450,947,84,"Attention share   ·   kernel speed   ·   extra cost",'orange',30),{m:0,my:-364})+
  reveal(0,tile(225,282,269,117,"Same tokens",'blue',28),.34)+
  many(2,i=>arr(371,283,481,219+122*i,0,.68)+reveal(0,tile(650,219+122*i,302,74,i?'FP8':'BF16',i?'green':'blue',30),.88+.15*i))+
  reveal(1,tile(1001,282,271,187,["Prefill p50 / p95","Peak memory","Quality"],'green',26))+
- reveal(1,mid(600,486,"Check queueing and decode separately",29,'blue-ink'),.52);
+ reveal(1,mid(600,486,"Cache halved, prefill only "+cut+"% faster",30,'green-ink'),.52);
   }
 });
-const expected=[[[]],[[unit/1024,wide],[narrow,small]],[[],[]],[[],[]],[[total],[att,rest]],[[rest,att,total],[extra,storage],[fast,extra,optimized]],[[total,optimized,cut,factor],[]],[[],[]]];
+const expected=[[[]],[[unit/1024,wide],[narrow,small]],[[],[]],[[],[]],[[total],[att,rest]],[[rest,att,total],[extra,storage],[fast,extra,optimized]],[[total,optimized,cut,factor],[]],[[],[cut]]];
 SCENES.forEach((sc,i)=>sc.steps.forEach((s,j)=>{
  const nums=s.replace('single byte','1 byte').replace('百分之八','8 percent').replace('eight percent','8 percent').replace(/FP8|BF16|FlashAttention 3/g,'').match(/\d+(?:\.\d+)?/g)||[];
  if(sc.id==="bytes")nums.sort((a,b)=>a-b);
 
  if(JSON.stringify(nums.map(Number))!==JSON.stringify(expected[i][j])||cut!==8)throw Error(sc.id+' '+nums);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Prefill runs the whole prompt through the model and writes each token's keys and values into the KV cache.", "Storing that cache in FP8 uses one byte per number instead of two. Does prefill then run twice as fast?"],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["A smaller format speeds up only the part of the time it touches; measure the whole phase."],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "take", ["A smaller format speeds up only the part of the time", "it touches; measure the whole phase."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
 
 
 return SCENES;
@@ -2639,8 +3210,8 @@ scene( {
 scene( {
   id: "pair", act : 0, title: "The same prompt gets a different answer",
   steps: [
-    "Imagine a store that accepts returns on this item. Given the policy and the question, our reference model picks yes.",
-    "Quantization stores numbers using fewer bits. Replay the exact tokens and pick the higher scoring answer again. Now the model says no."
+    "Quantization stores the model’s numbers in fewer bits: its weights, the intermediate values it computes, and its cached keys and values. Rounding moves each one a little. A simulated model that answers one yes-or-no question has few enough numbers to follow each move. The store’s policy allows this return, and at full precision the reference model says yes.",
+    "Replay the exact same tokens through the quantized model and again pick the higher scoring answer. Now it says no."
   ],
   svg() {
     let z=G(promptCard(),up())+mid(600,505,"Simulated case",22,'ink3',up());
@@ -2757,6 +3328,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
  if(JSON.stringify(got)!==JSON.stringify(expected[i][j]))throw Error(sc.id+' '+j+' '+got);
 }));
 if(totals.map(x=>x.join('')).join()!=='42,34,44,44')throw Error('held-out test');
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["The model, now quantized, picks each token of the reply from its scores.", "Now a question the full-precision model answered yes gets no. Where did the error start, and how do we fix it?"],
+  svg() { return jobMap(WHERE_JOB, ["decode", "out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Find where the error starts, give those numbers a range that fits, and confirm on fresh prompts."],
+  svg() { return jobMap(WHERE_JOB, ["decode", "out"], "take", ["Find where the error starts, give those numbers a", "range that fits, and confirm on fresh prompts."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2877,8 +3505,8 @@ scene( {
 scene( {
   id: "question", act : 0, title: "A wrong count could come from several places",
   steps: [
-    "Suppose you ask an assistant how many boxes of paper are left. It says 13.",
-    "The inventory scan clearly says 18. Did the model change the number, or did it receive the wrong text?"
+    "In a simulated stock assistant, the index holds scanned inventory sheets, and each answer is built from the passages a search finds there. Asked how many boxes of paper are left, it answers 13: one number, easy to check at every step on the way.",
+    "The sheet itself says 18. Either the model changed the number, or the passage put into its prompt was already wrong."
   ],
   svg() {
     return callout(600, 102, "How many boxes of paper?", { s: 0, fx: "rise" }) +
@@ -2994,7 +3622,7 @@ scene( {
   id: "answer", act : 2, title: "Keep a regression case at the first mismatch",
   steps: [
     "Here the parser first changed the count. Trace the request back to the original page, then isolate that change in a replay.",
-    "Save a synthetic scan with the same layout as a regression test. Check the extracted count, the authorized passage and the answer separately."
+    "Save a synthetic scan with the same layout as a regression test that checks the extracted count, the authorized passage and the answer separately. If a count goes wrong again, the first check that fails points to the step that changed."
   ],
   svg() {
     return proof({s:0,fx:"rise"}) + tile(1,focusY,after,{s:0,d:0.4,m:0,mx:195,md:0.05,x:1}) +
@@ -3026,6 +3654,63 @@ scene( {
     if (JSON.stringify(said) !== JSON.stringify(expected[sc.id][k])) throw Error(sc.id + '/' + k + ' ' + said);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Before the model answers, the service fills the prompt with passages it finds by searching an index of documents.", "An assistant says 13 boxes of paper are left; the scanned page says 18. Which change caused that?"],
+  svg() { return jobMap(WHERE_JOB, ["ctx"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Trace a wrong answer to the first step whose output differs, then replay changing only that step."],
+  svg() { return jobMap(WHERE_JOB, ["ctx"], "take", ["Trace a wrong answer to the first step whose output", "differs, then replay changing only that step."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3056,11 +3741,11 @@ const average=m=>total(losses.map((x,i)=>x*m[i]))/total(m);
 const first=average(maskA),second=average(maskB),wrong=sum/n;
 const cellX=i=>394+i*155;
 const equation=divisor=>sum+' ÷ '+divisor+' = '+sum/divisor;
-function row(vals,y,label,step,mask=false,o={}){
+function row(vals,y,label,step,mask=false,o={},d0=0){
  return G(cap(208,y+8,label)+vals.map((v,i)=>B(cellX(i)-65,y-43,130,86,String(v),
-    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,i*.12,'pop'))})).join(''),o);
+    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,d0+i*.12,'pop'))})).join(''),o);
 }
-function numbers(step=null){return row(losses,127,"Loss",step)}
+function numbers(step=null,d0=0){return row(losses,127,"Loss",step,false,step==null?{}:entry(step,d0),d0)}
 function marks(m,s=null,o={}){return row(m,245,"Mask",s,true,o)}
 function countPath(m,s,d=0){
  return m.map((v,i)=>v?G(circ(cellX(i),300,8,{col:'green'}),{s,d:d+i*.1,m:s,mx:881+i*46-cellX(i),my:29,md:d+.26+i*.1}):'').join('');
@@ -3085,11 +3770,11 @@ scene( {
 scene( {
   id: "batch", act : 0, title: "The test expects a mean of 6",
   steps: [
-    "Suppose a training test checks the mean loss. The first two positions hold 4 and 8. The last two are padding.",
+    "An agent is a model that keeps calling tools until its task is done. Give it a bug in an average of four numbers, small enough that every call can be checked: a training test checks the mean loss, where the first two positions hold 4 and 8 and the last two are padding.",
     "Only two positions count, so the test expects 6. The function divides by all four positions and returns 3."
   ],
   svg() {
-    return numbers(0)+G(marks(maskA,0),entry(0,.58))+
+    return numbers(0,2.5)+G(marks(maskA,0),entry(0,3.08))+
      G(report(),entry(1,1.15))+node(600,393,305,equation(countA),'green',"Valid only",entry(1,.16))+
      node(958,393,305,equation(n),'orange',"All positions",entry(1,.65))+
      hint("Padding changed the divisor",1,1.55,'orange-ink');
@@ -3158,7 +3843,7 @@ scene( {
   steps: [
     "In Python, LangChain provides a ready-made agent loop. Supply the model and tools, and the model can select a different call on each pass.",
     "That agent runs on LangGraph. Its graph connects the model and the tool runner, and carries state between them.",
-    "To require a test after every edit, you can wire that route explicitly in LangGraph. The model still chooses how to fix a failed test."
+    "To require a test after every edit, wire that route explicitly in LangGraph. The model still picks every other tool the same way: from the result of the last call."
   ],
   svg() {
     return node(600,115,515,'LangChain','blue','create_agent(model, tools)',{...entry(),sf:'mono'})+
@@ -3179,6 +3864,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const actual = (line.match(/\d+(?:\.\d+)?/g) || []).map(Number);
   if (JSON.stringify(want) !== JSON.stringify(actual)) throw Error(sc.id + '-' + i + ' expected ' + want + ', got ' + actual);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["When a model's reply is a tool call, the runtime runs the tool and adds the result to the model's next request.", "A coding agent sees a test fail. With no fixed script, how does it pick its next tool?"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Each tool result goes back to the model and shapes its next call, until a check passes."],
+  svg() { return jobMap(WHERE_JOB, ["out"], "take", ["Each tool result goes back to the model and shapes", "its next call, until a check passes."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3235,13 +3977,13 @@ scene( {
 scene( {
   id: "patch", act : 0, title: "The passing result belongs to patch A",
   steps: [
-    "Suppose a coding agent is fixing a mean that includes padding. Patch A passes the test. The test runner records exactly which revision it checked.",
+    "Every tool call the model makes runs through its harness, the software around the model that carries out the call. Whether a write is safe depends on what the harness checks first. A coding agent is fixing a mean that counted padding: patch A passes the test, and the test runner records exactly which revision it checked.",
     "Then the agent edits the code again. The working copy is now B, and the only passing result still says A."
   ],
   svg() {
-    return G(patch(230,272,revs[0])+cap(230,140,"Tested patch"),{s:0,x:1})+
-     wire(323,272,527,272,0,.24,'green',{x:1})+
-     G(node(758,272,425,"Passed",'green',"Revision A")+badge(966,222,23,'ok'),entry(0,.64))+
+    return G(patch(230,272,revs[0])+cap(230,140,"Tested patch"),{...entry(0,1.5),x:1})+
+     wire(323,272,527,272,0,1.74,'green',{x:1})+
+     G(node(758,272,425,"Passed",'green',"Revision A")+badge(966,222,23,'ok'),entry(0,2.14))+
      G(titleB(),{s:1})+target(entry(1,.1,'pop'))+
      G(L(321,272,528,272,{sw:4,col:'orange',dash:true})+XX(426,272,42,'red',{sw:6}),entry(1,.57))+
      hint("Only A has been tested",1,.95,'orange-ink');
@@ -3288,7 +4030,7 @@ scene( {
 scene( {
   cont: true, id: "gate", act : 2, title: "The harness checks evidence against the proposed action",
   steps: [
-    "The harness is the software around the model. It prepares context, runs tools and records outcomes. Here it checks trusted test records before allowing a write.",
+    "Besides running tools, the harness prepares context and records outcomes. Here it checks trusted test records before allowing a write.",
     "B is waiting. The record says A. The harness blocks the call and sends the mismatch back to the model.",
     "Run the test on B. It passes, but approval for this exact change is still missing.",
     "Once the reviewer approves B, the harness forwards the request for B. The service checks access and returns a receipt."
@@ -3332,6 +4074,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const actual = (line.match(/\d+(?:\.\d+)?/g) || []).map(Number);
   if (JSON.stringify(want) !== JSON.stringify(actual)) throw Error(sc.id + '-' + i + ' expected ' + want + ', got ' + actual);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Some tool calls change things beyond the model: they write files or submit code for review.", "The agent has a working submit tool. Is that enough to let it submit a patch?"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Before a tool call writes, check that its test and approval cover exactly what it writes."],
+  svg() { return jobMap(WHERE_JOB, ["out"], "take", ["Before a tool call writes, check that its test and", "approval cover exactly what it writes."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3362,11 +4161,11 @@ const average=m=>total(losses.map((x,i)=>x*m[i]))/total(m);
 const first=average(maskA),second=average(maskB),wrong=sum/n;
 const cellX=i=>394+i*155;
 const equation=divisor=>sum+' ÷ '+divisor+' = '+sum/divisor;
-function row(vals,y,label,step,mask=false,o={}){
+function row(vals,y,label,step,mask=false,o={},d0=0){
  return G(cap(208,y+8,label)+vals.map((v,i)=>B(cellX(i)-65,y-43,130,86,String(v),
-    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,i*.12,'pop'))})).join(''),o);
+    {k:mask?(v?'green':'ghost'):'blue',size:37,f:'mono',dash:mask&&!v,r:15,...(step==null?{}:entry(step,d0+i*.12,'pop'))})).join(''),o);
 }
-function numbers(step=null){return row(losses,127,"Loss",step)}
+function numbers(step=null,d0=0){return row(losses,127,"Loss",step,false,step==null||!d0?{}:entry(step,d0),d0)}
 function marks(m,s=null,o={}){return row(m,245,"Mask",s,true,o)}
 function countPath(m,s,d=0){
  return m.map((v,i)=>v?G(circ(cellX(i),300,8,{col:'green'}),{s,d:d+i*.1,m:s,mx:881+i*46-cellX(i),my:29,md:d+.26+i*.1}):'').join('');
@@ -3391,11 +4190,11 @@ scene( {
 scene( {
   id: "old", act : 0, title: "Last time, every zero was padding",
   steps: [
-    "In a simulated training batch the losses are 4, 8, 0 and 0. A mask marks the first two positions as valid.",
-    "An agent drops the zeros and gets 6. That shortcut happens to agree with the mask on this batch."
+    "A memory is a record the agent saved, such as a fact, a past result or a method, that a later task can retrieve into its context. Take an earlier task short enough to redo mentally: in a simulated training batch the losses are 4, 8, 0 and 0, and a mask marks the first two positions as valid.",
+    "The agent drops the zeros and gets 6. That shortcut happens to agree with the mask on this batch."
   ],
   svg() {
-    return numbers(0)+G(marks(maskA,0),entry(0,.55))+
+    return numbers(0,2.5)+G(marks(maskA,0),entry(0,3.05))+
      oldFact(entry(1,.49))+G([2,3].map(i=>XX(cellX(i),127,69,'orange',{sw:6})).join(''),entry(1,.03))+
      node(911,413,339,"Drop all zeros",'orange',equation(countA),entry(1,.22))+
      tx(600,430,'=',59,'ink2',entry(1,.78))+
@@ -3482,6 +4281,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const actual = (line.match(/\d+(?:\.\d+)?/g) || []).map(Number);
   if (JSON.stringify(want) !== JSON.stringify(actual)) throw Error(sc.id + '-' + i + ' expected ' + want + ', got ' + actual);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Before each model call, the agent's context is assembled again, and it can include memories saved from earlier tasks.", "A memory that worked last time can mislead on a task that only looks the same. Which memories should it reuse?"],
+  svg() { return jobMap(WHERE_JOB, ["ctx"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Carry procedures across tasks, and recompute every answer from the current inputs."],
+  svg() { return jobMap(WHERE_JOB, ["ctx"], "take", ["Carry procedures across tasks, and recompute every", "answer from the current inputs."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -3515,6 +4371,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -3556,88 +4419,354 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "Serving",
   steps: ["Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?", "How many requests meet both latency targets on this budget?", "Did a faster GPU kernel get the first token out sooner?", "What do batching and scheduling each optimize in LLM serving?", "How much KV cache does one request need?", "Can scattered KV blocks fit one request?", "What does attention still compute after a prefix cache hit?", "What does linear attention keep between prefill and decode?", "Which part of inference should you quantize?", "Does FP8 KV cache make prefill twice as fast?", "How do you recover accuracy after quantization?", "Which change made the assistant give a wrong answer?", "A test failed. How does an agent choose its next tool?", "The tool is available. Can the agent submit the patch?", "Which memories should an agent reuse on a new task?"],
   svg() { return openCard("INFRA 201 · OVERVIEW", ["Serving"], [["Prefill and decode on separate", "GPUs: how do you choose tensor,", "data and expert parallel sizes for", "each?"], ["How many requests meet both", "latency targets on this budget?"], ["Did a faster GPU kernel get the", "first token out sooner?"], ["What do batching and scheduling", "each optimize in LLM serving?"], ["How much KV cache does one request", "need?"], ["Can scattered KV blocks fit one", "request?"], ["What does attention still compute", "after a prefix cache hit?"], ["What does linear attention keep", "between prefill and decode?"], ["Which part of inference should you", "quantize?"], ["Does FP8 KV cache make prefill", "twice as fast?"], ["How do you recover accuracy after", "quantization?"], ["Which change made the assistant", "give a wrong answer?"], ["A test failed. How does an agent", "choose its next tool?"], ["The tool is available. Can the", "agent submit the patch?"], ["Which memories should an agent", "reuse on a new task?"]], "Play the overview", [["hard", "Hard"], ["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"], ["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"], ["hard", "Hard"], ["medium", "Medium"], ["medium", "Medium"], ["medium", "Medium"], ["easy", "Easy"], ["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"]], false); }
 });
+const JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
 scene({
   id: "q1", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
-  steps: ["Prefill and decode read the same weights, and this GPU balances at 333 FLOPs per byte.", "Prefill uses each weight for 3,000 prompt tokens: compute-bound, so it takes the smallest TP that meets the first-token target.", "Decode does one FLOP per byte per sequence: memory-bound, so it takes a TP that leaves room for a big batch."],
-  svg() { return SRC[0].find(s => s.id === "bound").svg(); }
+  steps: ["Each request runs in two phases: prefill reads the whole prompt at once, then decode writes the answer one token at a time.", "With a GPU pool for each phase, over how many GPUs should each pool split the model?"],
+  svg() { return jobMap(JOB, ["prefill", "decode"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
+  steps: ["This GPU does 333 operations in the time it reads one byte. Prefill uses each weight byte for 3,000, so compute limits it.", "Decode does one operation per byte for each sequence, so it waits on memory."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "bound").svg(), [1, 2]); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
+  steps: ["So prefill uses the fewest GPUs that get the first token out in time: 2. Decode needs a big batch, so it uses 8, leaving memory for 500 sequences.", "More traffic adds copies: at 50 requests a second, about 23 GPUs of prefill and 26 of decode."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "ratio").svg(), [0, 1]); }
+});
+scene({
+  id: "q1-take", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
+  steps: ["Size each pool from its own bottleneck: compute for prefill, memory for decode."],
+  svg() { return jobMap(JOB, ["prefill", "decode"], "take", ["Size each pool from its own bottleneck: compute for", "prefill, memory for decode."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "How many requests meet both latency targets on this budget?",
-  steps: ["The budget buys 9 replies that pass both tests. Of 20 requests, 11 produce a first token within 500 milliseconds.", "For later tokens, 16 stay within 50 milliseconds on average.", "Match the rows by request. Only 9 pass both, so divide the whole bill by 9."],
-  svg() { return SRC[1].find(s => s.id === "intersection").svg(); }
+  steps: ["The user sees the reply stream back token by token, and judges it twice: the wait for the first token, and the gaps after it.", "A service can finish every request yet keep many users waiting too long. How many replies did the money really buy?"],
+  svg() { return jobMap(JOB, ["out"], "where"); }
+});
+scene({
+  id: "q2-setup", act: 1, title: "How many requests meet both latency targets on this budget?",
+  steps: ["Here 20 replies cost 8 credits in 10 seconds. Each must show its first token within 500 milliseconds and average at most 50 per later token.", "Reply 5 starts in 400 milliseconds, but its later tokens average 65. It misses."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "later").svg(), null); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "How many requests meet both latency targets on this budget?",
+  steps: ["Line up all 20 by request. 11 show the first token in time.", "16 keep the later tokens fast enough.", "Only 9 pass both. The 8 credits bought 9 good replies, not 20."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "intersection").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "How many requests meet both latency targets on this budget?",
+  steps: ["Count only the requests that meet every latency target, and divide the whole bill by them."],
+  svg() { return jobMap(JOB, ["out"], "take", ["Count only the requests that meet every latency", "target, and divide the whole bill by them."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "Did a faster GPU kernel get the first token out sooner?",
-  steps: ["A simulated request spends 80 milliseconds before two branches start. It ends at 100 milliseconds.", "The GPU now takes 10 milliseconds. The CPU still takes 12. The request ends at 92.", "Only 8 milliseconds reach the client. Replay the same traffic and check the full distribution."],
-  svg() { return SRC[2].find(s => s.id === "join").svg(); }
+  steps: ["Before the first token, a request queues, then prefill runs GPU kernels on the prompt while the CPU readies the response.", "One of those GPU kernels is made twice as fast. How much sooner does the first token arrive?"],
+  svg() { return jobMap(JOB, ["sched", "prefill"], "where"); }
+});
+scene({
+  id: "q3-setup", act: 2, title: "Did a faster GPU kernel get the first token out sooner?",
+  steps: ["Here a slow request queues for 30 milliseconds, then does 50 of other serial work.", "Then a GPU kernel runs for 20 while the CPU prepares the response for 12. The first token leaves at 100."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "timeline").svg(), [0, 2]); }
+});
+scene({
+  id: "q3-answer", act: 2, title: "Did a faster GPU kernel get the first token out sooner?",
+  steps: ["Before the change, the GPU branch finishes last, at 100 milliseconds.", "The new kernel takes 10. But the CPU still needs 12, so the first token now leaves at 92.", "The kernel saved 10 milliseconds; the user gains only 8. The last 2 hide behind the CPU."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "join").svg(), null); }
+});
+scene({
+  id: "q3-take", act: 2, title: "Did a faster GPU kernel get the first token out sooner?",
+  steps: ["Speeding up one branch helps only until another branch becomes the one that finishes last."],
+  svg() { return jobMap(JOB, ["sched", "prefill"], "take", ["Speeding up one branch helps only until another", "branch becomes the one that finishes last."], "TAKEAWAY"); }
 });
 scene({
   id: "q4", act: 3, title: "What do batching and scheduling each optimize in LLM serving?",
-  steps: ["Batching shares a forward pass. The scheduler sets a budget of four tokens per round. A needs one for decode, leaving three for B.", "Chunked prefill splits the six prompt tokens of B into two groups of three. A keeps generating during both rounds.", "With continuous batching, B joins while A runs, then A leaves as soon as it finishes. B uses the next two rounds alone."],
-  svg() { return SRC[3].find(s => s.id === "budget").svg(); }
+  steps: ["Requests wait in a queue until the scheduler batches them, choosing how many tokens of each run in every round.", "A new prompt arrives while another reply is still being written. Start the prompt sooner, or keep the running reply smooth?"],
+  svg() { return jobMap(JOB, ["sched"], "where"); }
+});
+scene({
+  id: "q4-setup", act: 3, title: "What do batching and scheduling each optimize in LLM serving?",
+  steps: ["Here A is decoding when B arrives with a six-token prompt. Each round runs four tokens: A's next one and three of B's prompt.", "So B's prompt takes two rounds, and A keeps writing in both."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "budget").svg(), [0, 1]); }
+});
+scene({
+  id: "q4-answer", act: 3, title: "What do batching and scheduling each optimize in LLM serving?",
+  steps: ["Targets: a first token within 12 milliseconds, and later gaps averaging at most 6. With four per round, both requests pass.", "With seven, B's prompt runs at once, but A's gaps average 6.5, so A fails. Good requests drop from about 91 a second to 50."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "score").svg(), [0, 2]); }
+});
+scene({
+  id: "q4-take", act: 3, title: "What do batching and scheduling each optimize in LLM serving?",
+  steps: ["Batching makes each round cheaper; judge the scheduler by how many requests meet both latency targets."],
+  svg() { return jobMap(JOB, ["sched"], "take", ["Batching makes each round cheaper; judge the", "scheduler by how many requests meet both latency", "targets."], "TAKEAWAY"); }
 });
 scene({
   id: "q5", act: 4, title: "How much KV cache does one request need?",
-  steps: ["In this example 32 layers each store 8 key and value heads of width 128. In BF16 that costs 128 KiB per token.", "At 8,192 tokens, the cache holds 1 GiB of keys and values.", "Account for sharding, replication and padding when sizing each device."],
-  svg() { return SRC[4].find(s => s.id === "capacity").svg(); }
+  steps: ["Prefill leaves a key and a value for every token at every layer: the KV cache. Decode reads all of it for each new token.", "That cache stays in GPU memory until the request ends, and it grows with every token. How much does one request need?"],
+  svg() { return jobMap(JOB, ["kv"], "where"); }
+});
+scene({
+  id: "q5-setup", act: 4, title: "How much KV cache does one request need?",
+  steps: ["Here, at each layer, a token stores 8 keys and 8 values, each 128 numbers of 2 bytes.", "That is 4,096 bytes per token in one layer."],
+  svg() { return atFrame(SRC[4].find(s => s.id === "layer").svg(), null); }
+});
+scene({
+  id: "q5-answer", act: 4, title: "How much KV cache does one request need?",
+  steps: ["The model has 32 layers, so each token costs 128 kibibytes. 4,096 cached tokens take half a gibibyte.", "At 8,192 tokens, one request needs 1 gibibyte, across the whole model.", "So size it per token, then multiply by the tokens kept."],
+  svg() { return atFrame(SRC[4].find(s => s.id === "capacity").svg(), null); }
+});
+scene({
+  id: "q5-take", act: 4, title: "How much KV cache does one request need?",
+  steps: ["Size the KV cache per token from layers, KV heads, head width and bytes, then multiply by the tokens kept."],
+  svg() { return jobMap(JOB, ["kv"], "take", ["Size the KV cache per token from layers, KV heads,", "head width and bytes, then multiply by the tokens", "kept."], "TAKEAWAY"); }
 });
 scene({
   id: "q6", act: 5, title: "Can scattered KV blocks fit one request?",
-  steps: ["Request A needs 7 slots. Two separate blocks have 4 slots each. A contiguous allocation fails.", "Take blocks 2 and 5 from the free list. The block table records their order for A.", "PagedAttention follows that table to read the keys and values. A can start with one slot left in its last block."],
-  svg() { return SRC[5].find(s => s.id === "map").svg(); }
+  steps: ["Running requests share one pool of GPU memory for their KV caches. As they come and go, free space scatters.", "A new request needs more room than any free stretch, though enough is free in total. Can it start?"],
+  svg() { return jobMap(JOB, ["kv"], "where"); }
+});
+scene({
+  id: "q6-setup", act: 5, title: "Can scattered KV blocks fit one request?",
+  steps: ["Here GPU memory holds keys and values in blocks of 4 tokens. Request A needs room for 7, and 8 slots are free.", "But they sit in two blocks with other requests between, so no free run is longer than 4."],
+  svg() { return atFrame(SRC[5].find(s => s.id === "holes").svg(), [1, 2]); }
+});
+scene({
+  id: "q6-answer", act: 5, title: "Can scattered KV blocks fit one request?",
+  steps: ["So split A's 7 tokens into two logical blocks, of 4 and 3.", "Take blocks 2 and 5 from the free list, and record them in order in A's block table.", "Attention follows the table, so A starts now and nothing moves."],
+  svg() { return atFrame(SRC[5].find(s => s.id === "map").svg(), null); }
+});
+scene({
+  id: "q6-take", act: 5, title: "Can scattered KV blocks fit one request?",
+  steps: ["Allocate the KV cache in fixed-size blocks behind a table, so free memory counts wherever it sits."],
+  svg() { return jobMap(JOB, ["kv"], "take", ["Allocate the KV cache in fixed-size blocks behind a", "table, so free memory counts wherever it sits."], "TAKEAWAY"); }
 });
 scene({
   id: "q7", act: 6, title: "What does attention still compute after a prefix cache hit?",
-  steps: ["An 8-token prompt has 36 visible query and key pairs per head in full causal attention. A cache hit on the first 6 tokens skips 21 pairs.", "Query 7 still compares against the 6 cached keys and its own key.", "Query 8 sees all 8 positions. Together those queries still need 15 pairs."],
-  svg() { return SRC[6].find(s => s.id === "hit").svg(); }
+  steps: ["Prefill stores each prompt's keys and values. A prefix cache keeps them, so a later prompt with the same start can skip that part.", "Many requests share long instructions. After a hit, what attention work does prefill still have to do?"],
+  svg() { return jobMap(JOB, ["prefill", "kv"], "where"); }
+});
+scene({
+  id: "q7-setup", act: 6, title: "What does attention still compute after a prefix cache hit?",
+  steps: ["Here a new 8-token prompt shares its first 6 tokens with a cached one. Each query is scored against its own key and every earlier key.", "Without the cache, one attention head scores 36 query and key pairs."],
+  svg() { return atFrame(SRC[6].find(s => s.id === "miss").svg(), [0, 2]); }
+});
+scene({
+  id: "q7-answer", act: 6, title: "What does attention still compute after a prefix cache hit?",
+  steps: ["With the hit, the first 6 queries are skipped: 21 pairs fewer.", "But query 7 still scores all 6 cached keys plus its own.", "With query 8, prefill still computes 15 pairs, and 12 of them use cached keys."],
+  svg() { return atFrame(SRC[6].find(s => s.id === "hit").svg(), null); }
+});
+scene({
+  id: "q7-take", act: 6, title: "What does attention still compute after a prefix cache hit?",
+  steps: ["A prefix hit skips the cached tokens' own queries, but every new token still attends to the whole prefix."],
+  svg() { return jobMap(JOB, ["prefill", "kv"], "take", ["A prefix hit skips the cached tokens' own queries,", "but every new token still attends to the whole", "prefix."], "TAKEAWAY"); }
 });
 scene({
   id: "q8", act: 7, title: "What does linear attention keep between prefill and decode?",
-  steps: ["A chunked linear attention prefill computes local contributions in parallel and propagates state between chunks. Here the last state is 10.", "Decode streams one token at a time. With unit key and query, the next value of 5 updates the state to 15 and the query returns 15.", "The linear layer still holds one state. In a hybrid model, the full attention layer now holds five KV pairs."],
-  svg() { return SRC[7].find(s => s.id === "stream").svg(); }
+  steps: ["Between prefill and decode, each attention layer keeps the past: full attention keeps a key and a value for every token.", "Linear attention layers keep a summary of fixed size instead. What exactly must prefill hand to decode?"],
+  svg() { return jobMap(JOB, ["kv"], "where"); }
+});
+scene({
+  id: "q8-setup", act: 7, title: "What does linear attention keep between prefill and decode?",
+  steps: ["Here each token adds its key times its value into a state, and the query reads that state.", "With keys and queries of 1 and values 1 to 4, the state is a running sum."],
+  svg() { return atFrame(SRC[7].find(s => s.id === "rule").svg(), [0, 1]); }
+});
+scene({
+  id: "q8-answer", act: 7, title: "What does linear attention keep between prefill and decode?",
+  steps: ["Prefill runs the four tokens in chunks, passing the state across, and ends at 10.", "Decode adds the next value, 5: the state becomes 15, and the query reads 15.", "The linear layer keeps one state; a full attention layer beside it now keeps five key and value pairs."],
+  svg() { return atFrame(SRC[7].find(s => s.id === "stream").svg(), null); }
+});
+scene({
+  id: "q8-take", act: 7, title: "What does linear attention keep between prefill and decode?",
+  steps: ["A linear attention layer hands decode one fixed-size state; full attention layers still keep a growing cache."],
+  svg() { return jobMap(JOB, ["kv"], "take", ["A linear attention layer hands decode one fixed-size", "state; full attention layers still keep a growing", "cache."], "TAKEAWAY"); }
 });
 scene({
   id: "q9", act: 8, title: "Which part of inference should you quantize?",
-  steps: ["In this example, packed weights cut read time from 8 units to 3. Spend 5 on conversion and the saving disappears.", "Spend 6 and the smaller weights take longer.", "Check where time goes. Low precision activations may help matrix work, while smaller caches fit more history."],
-  svg() { return SRC[8].find(s => s.id === "cost").svg(); }
+  steps: ["Each decode step reads the model's weights and the KV cache from GPU memory to make one token per request.", "Quantization stores numbers in fewer bits, so there is less to read, but they must be unpacked before use. Which part is worth it?"],
+  svg() { return jobMap(JOB, ["decode"], "where"); }
+});
+scene({
+  id: "q9-setup", act: 8, title: "Which part of inference should you quantize?",
+  steps: ["Here, in a simulation, a decode step reads 16-bit weights for 8 time units, then multiplies for 2.", "With 4-bit weights, the read takes 3 units, unpacking adds 2, and the step takes 7."],
+  svg() { return atFrame(SRC[8].find(s => s.id === "time").svg(), null); }
+});
+scene({
+  id: "q9-answer", act: 8, title: "Which part of inference should you quantize?",
+  steps: ["The packed read saves 5 units. If unpacking took 5, both paths would take 10.", "At 6, the smaller weights finish later.", "So quantize what limits the step, here weight reads, and only while unpacking costs less than the 5 units saved."],
+  svg() { return atFrame(SRC[8].find(s => s.id === "cost").svg(), null); }
+});
+scene({
+  id: "q9-take", act: 8, title: "Which part of inference should you quantize?",
+  steps: ["Quantize the data that limits the step, and only while the time it saves beats the unpacking it adds."],
+  svg() { return jobMap(JOB, ["decode"], "take", ["Quantize the data that limits the step, and only", "while the time it saves beats the unpacking it adds."], "TAKEAWAY"); }
 });
 scene({
   id: "q10", act: 9, title: "Does FP8 KV cache make prefill twice as fast?",
-  steps: ["Simulate a 100 millisecond prefill, with 20 spent on attention and cache writes.", "FP8 halves the stored bytes. Add 2 milliseconds of conversion alone and prefill takes 102.", "Halve the attention time too, and the total becomes 92. Measure the actual backend."],
-  svg() { return SRC[9].find(s => s.id === "timing").svg(); }
+  steps: ["Prefill runs the whole prompt through the model and writes each token's keys and values into the KV cache.", "Storing that cache in FP8 uses one byte per number instead of two. Does prefill then run twice as fast?"],
+  svg() { return jobMap(JOB, ["prefill", "kv"], "where"); }
+});
+scene({
+  id: "q10-setup", act: 9, title: "Does FP8 KV cache make prefill twice as fast?",
+  steps: ["Here FP8 halves one prompt's cache to 512 mebibytes. The whole prefill takes 100 milliseconds.", "Only 20 of those go to attention and writing the cache. The other 80 are projections, feed-forward layers and other work."],
+  svg() { return atFrame(SRC[9].find(s => s.id === "base").svg(), null); }
+});
+scene({
+  id: "q10-answer", act: 9, title: "Does FP8 KV cache make prefill twice as fast?",
+  steps: ["FP8 can only change those 20 milliseconds.", "If storing FP8 just adds 2 milliseconds of conversion, prefill takes 102.", "If attention also runs in FP8 and drops to 10, the total is 92: 8 percent faster, not twice."],
+  svg() { return atFrame(SRC[9].find(s => s.id === "timing").svg(), null); }
+});
+scene({
+  id: "q10-take", act: 9, title: "Does FP8 KV cache make prefill twice as fast?",
+  steps: ["A smaller format speeds up only the part of the time it touches; measure the whole phase."],
+  svg() { return jobMap(JOB, ["prefill", "kv"], "take", ["A smaller format speeds up only the part of the time", "it touches; measure the whole phase."], "TAKEAWAY"); }
 });
 scene({
   id: "q11", act: 10, title: "How do you recover accuracy after quantization?",
-  steps: ["Restore precision one component at a time. In this simulation the error comes from clipping activations. The narrow range loses half the long prompts.", "Widen the range and the long prompts recover, but a short one now fails.", "Separate scales for different groups of activations recover both sets here. Test on unseen prompts and check the cost."],
-  svg() { return SRC[10].find(s => s.id === "compare").svg(); }
+  steps: ["The model, now quantized, picks each token of the reply from its scores.", "Now a question the full-precision model answered yes gets no. Where did the error start, and how do we fix it?"],
+  svg() { return jobMap(JOB, ["decode", "out"], "where"); }
+});
+scene({
+  id: "q11-setup", act: 10, title: "How do you recover accuracy after quantization?",
+  steps: ["Restoring only the activations fixes it. Here yes needs an activation in group B above 4, and it is 5.6.", "But the quantizer's four levels stop at 3, so 5.6 is clipped to 3, and the answer flips to no."],
+  svg() { return atFrame(SRC[10].find(s => s.id === "clip").svg(), null); }
+});
+scene({
+  id: "q11-answer", act: 10, title: "How do you recover accuracy after quantization?",
+  steps: ["Widen the range to 6 and yes returns. But another question breaks: its 0.9, in group A, rounds to zero.", "Group A only reaches 3, so give each group its own scale. Then 0.9 rounds to 1, and both answers are right.", "Then confirm on fresh prompts."],
+  svg() { return atFrame(SRC[10].find(s => s.id === "split").svg(), null); }
+});
+scene({
+  id: "q11-take", act: 10, title: "How do you recover accuracy after quantization?",
+  steps: ["Find where the error starts, give those numbers a range that fits, and confirm on fresh prompts."],
+  svg() { return jobMap(JOB, ["decode", "out"], "take", ["Find where the error starts, give those numbers a", "range that fits, and confirm on fresh prompts."], "TAKEAWAY"); }
 });
 scene({
   id: "q12", act: 11, title: "Which change made the assistant give a wrong answer?",
-  steps: ["The parser first misread the count. Watch the same scanned page travel through a test copy of the system. Parser B reads 18 as 13.", "Keep the question, model and permissions fixed. Switch only the parser and rebuild the index. Now the answer is 18.", "The first difference is in the extracted text. Check that text and the final answer on the next release."],
-  svg() { return SRC[11].find(s => s.id === "replay").svg(); }
+  steps: ["Before the model answers, the service fills the prompt with passages it finds by searching an index of documents.", "An assistant says 13 boxes of paper are left; the scanned page says 18. Which change caused that?"],
+  svg() { return jobMap(JOB, ["ctx"], "where"); }
+});
+scene({
+  id: "q12-setup", act: 11, title: "Which change made the assistant give a wrong answer?",
+  steps: ["The trace shows the passage the model was given. It came from the index and already says 13.", "This index was built with a new parser, B, which turns scans into text. The old one used parser A."],
+  svg() { return atFrame(SRC[11].find(s => s.id === "snapshot").svg(), [0, 1]); }
+});
+scene({
+  id: "q12-answer", act: 11, title: "Which change made the assistant give a wrong answer?",
+  steps: ["Replay the scan in a test copy, changing nothing else. Parser B reads 18 as 13, and every later step repeats it.", "Switch only to parser A and rebuild: the text and the answer both say 18.", "So the first difference, and the cause, is the parser."],
+  svg() { return atFrame(SRC[11].find(s => s.id === "replay").svg(), null); }
+});
+scene({
+  id: "q12-take", act: 11, title: "Which change made the assistant give a wrong answer?",
+  steps: ["Trace a wrong answer to the first step whose output differs, then replay changing only that step."],
+  svg() { return jobMap(JOB, ["ctx"], "take", ["Trace a wrong answer to the first step whose output", "differs, then replay changing only that step."], "TAKEAWAY"); }
 });
 scene({
   id: "q13", act: 12, title: "A test failed. How does an agent choose its next tool?",
-  steps: ["A test reports a wrong mean. The model asks to inspect the divisor. The runtime checks the request and runs the tool.", "The tool returns 4. That observation becomes part of the next model input.", "The model now proposes counting only valid positions. In an agent loop, results guide the next call until a stop condition is met."],
-  svg() { return SRC[12].find(s => s.id === "cycle").svg(); }
+  steps: ["When a model's reply is a tool call, the runtime runs the tool and adds the result to the model's next request.", "A coding agent sees a test fail. With no fixed script, how does it pick its next tool?"],
+  svg() { return jobMap(JOB, ["out"], "where"); }
+});
+scene({
+  id: "q13-setup", act: 12, title: "A test failed. How does an agent choose its next tool?",
+  steps: ["Here a function averages losses 4, 8, 0 and 0, but a mask counts only the first two.", "The test expects 6 and gets 3."],
+  svg() { return atFrame(SRC[12].find(s => s.id === "batch").svg(), null); }
+});
+scene({
+  id: "q13-answer", act: 12, title: "A test failed. How does an agent choose its next tool?",
+  steps: ["Given the failed result, the model asks to read the code that divides. The runtime checks the request and runs the tool.", "The tool finds a divisor of 4, and that observation joins the next model input.", "So the model now proposes counting only valid positions. Each result shapes the next call."],
+  svg() { return atFrame(SRC[12].find(s => s.id === "cycle").svg(), null); }
+});
+scene({
+  id: "q13-take", act: 12, title: "A test failed. How does an agent choose its next tool?",
+  steps: ["Each tool result goes back to the model and shapes its next call, until a check passes."],
+  svg() { return jobMap(JOB, ["out"], "take", ["Each tool result goes back to the model and shapes", "its next call, until a check passes."], "TAKEAWAY"); }
 });
 scene({
   id: "q14", act: 13, title: "The tool is available. Can the agent submit the patch?",
-  steps: ["An agent wants to submit patch B. MCP describes how to call the tool. A skill explains the review procedure.", "The harness checks the test record. It belongs to A, so the call stops.", "Test B and ask for approval on B.", "Only then does this harness forward B for an access check and a receipt."],
-  svg() { return SRC[13].find(s => s.id === "gate").svg(); }
+  steps: ["Some tool calls change things beyond the model: they write files or submit code for review.", "The agent has a working submit tool. Is that enough to let it submit a patch?"],
+  svg() { return jobMap(JOB, ["out"], "where"); }
+});
+scene({
+  id: "q14-setup", act: 13, title: "The tool is available. Can the agent submit the patch?",
+  steps: ["Here a coding agent's patch A passes the test, and the test runner records that revision.", "Then the agent edits the code again. It now wants to submit B, but the only passing test is for A."],
+  svg() { return atFrame(SRC[13].find(s => s.id === "patch").svg(), null); }
+});
+scene({
+  id: "q14-answer", act: 13, title: "The tool is available. Can the agent submit the patch?",
+  steps: ["The harness, the software around the model, checks trusted records first.", "The record says A, not B, so it holds the call and tells the model why.", "B is tested and passes, but no one has approved B yet.", "Once a reviewer approves B, the call goes through, and the service returns a receipt."],
+  svg() { return atFrame(SRC[13].find(s => s.id === "gate").svg(), null); }
+});
+scene({
+  id: "q14-take", act: 13, title: "The tool is available. Can the agent submit the patch?",
+  steps: ["Before a tool call writes, check that its test and approval cover exactly what it writes."],
+  svg() { return jobMap(JOB, ["out"], "take", ["Before a tool call writes, check that its test and", "approval cover exactly what it writes."], "TAKEAWAY"); }
 });
 scene({
   id: "q15", act: 14, title: "Which memories should an agent reuse on a new task?",
-  steps: ["A previous batch gave a mean of 6 after dropping zeros. That memory records one success.", "The new values look identical, but the mask now counts one zero as real.", "Reusing the procedure means reading today’s mask. Divide 12 by 3 to get 4."],
-  svg() { return SRC[14].find(s => s.id === "compare").svg(); }
+  steps: ["Before each model call, the agent's context is assembled again, and it can include memories saved from earlier tasks.", "A memory that worked last time can mislead on a task that only looks the same. Which memories should it reuse?"],
+  svg() { return jobMap(JOB, ["ctx"], "where"); }
 });
-const ZOOM = {"q1": "../../episodes/pd-disaggregation-parallelism/#bound", "q2": "../../episodes/serving-goodput/#intersection", "q3": "../../episodes/inference-latency/#join", "q4": "../../episodes/batch-token-budget/#budget", "q5": "../../episodes/kv-cache-size/#capacity", "q6": "../../episodes/paged-kv-allocation/#map", "q7": "../../episodes/prefix-cache-attention/#hit", "q8": "../../episodes/linear-attention-state/#stream", "q9": "../../episodes/inference-quantization/#cost", "q10": "../../episodes/fp8-kv-prefill/#timing", "q11": "../../episodes/quantization-regression/#compare", "q12": "../../episodes/answer-lineage/#replay", "q13": "../../episodes/agent-loop/#cycle", "q14": "../../episodes/agent-harness/#gate", "q15": "../../episodes/agent-memory/#compare"};
-const LVL = {"q1": ["hard", "Hard"], "q2": ["easy", "Easy"], "q3": ["medium", "Medium"], "q4": ["medium", "Medium"], "q5": ["easy", "Easy"], "q6": ["medium", "Medium"], "q7": ["medium", "Medium"], "q8": ["hard", "Hard"], "q9": ["medium", "Medium"], "q10": ["medium", "Medium"], "q11": ["medium", "Medium"], "q12": ["easy", "Easy"], "q13": ["easy", "Easy"], "q14": ["medium", "Medium"], "q15": ["medium", "Medium"]};
+scene({
+  id: "q15-setup", act: 14, title: "Which memories should an agent reuse on a new task?",
+  steps: ["Here an earlier batch had losses 4, 8, 0 and 0, and a mask counting only the first two.", "The agent dropped the zeros and got the right mean, 6. That success went into memory."],
+  svg() { return atFrame(SRC[14].find(s => s.id === "old").svg(), null); }
+});
+scene({
+  id: "q15-answer", act: 14, title: "Which memories should an agent reuse on a new task?",
+  steps: ["A new batch has the same numbers. Repeating the shortcut, dropping every zero, still gives 6.", "But today's mask counts the first zero as a real loss.", "So the mean is 12 over 3, which is 4. Reuse the procedure, reading today's mask, not the old answer."],
+  svg() { return atFrame(SRC[14].find(s => s.id === "compare").svg(), null); }
+});
+scene({
+  id: "q15-take", act: 14, title: "Which memories should an agent reuse on a new task?",
+  steps: ["Carry procedures across tasks, and recompute every answer from the current inputs."],
+  svg() { return jobMap(JOB, ["ctx"], "take", ["Carry procedures across tasks, and recompute every", "answer from the current inputs."], "TAKEAWAY"); }
+});
+const ZOOM = {"q1": "../../episodes/pd-disaggregation-parallelism/#where", "q1-setup": "../../episodes/pd-disaggregation-parallelism/#bound", "q1-answer": "../../episodes/pd-disaggregation-parallelism/#ratio", "q1-take": "../../episodes/pd-disaggregation-parallelism/#take", "q2": "../../episodes/serving-goodput/#where", "q2-setup": "../../episodes/serving-goodput/#later", "q2-answer": "../../episodes/serving-goodput/#intersection", "q2-take": "../../episodes/serving-goodput/#take", "q3": "../../episodes/inference-latency/#where", "q3-setup": "../../episodes/inference-latency/#timeline", "q3-answer": "../../episodes/inference-latency/#join", "q3-take": "../../episodes/inference-latency/#take", "q4": "../../episodes/batch-token-budget/#where", "q4-setup": "../../episodes/batch-token-budget/#budget", "q4-answer": "../../episodes/batch-token-budget/#score", "q4-take": "../../episodes/batch-token-budget/#take", "q5": "../../episodes/kv-cache-size/#where", "q5-setup": "../../episodes/kv-cache-size/#layer", "q5-answer": "../../episodes/kv-cache-size/#capacity", "q5-take": "../../episodes/kv-cache-size/#take", "q6": "../../episodes/paged-kv-allocation/#where", "q6-setup": "../../episodes/paged-kv-allocation/#holes", "q6-answer": "../../episodes/paged-kv-allocation/#map", "q6-take": "../../episodes/paged-kv-allocation/#take", "q7": "../../episodes/prefix-cache-attention/#where", "q7-setup": "../../episodes/prefix-cache-attention/#miss", "q7-answer": "../../episodes/prefix-cache-attention/#hit", "q7-take": "../../episodes/prefix-cache-attention/#take", "q8": "../../episodes/linear-attention-state/#where", "q8-setup": "../../episodes/linear-attention-state/#rule", "q8-answer": "../../episodes/linear-attention-state/#stream", "q8-take": "../../episodes/linear-attention-state/#take", "q9": "../../episodes/inference-quantization/#where", "q9-setup": "../../episodes/inference-quantization/#time", "q9-answer": "../../episodes/inference-quantization/#cost", "q9-take": "../../episodes/inference-quantization/#take", "q10": "../../episodes/fp8-kv-prefill/#where", "q10-setup": "../../episodes/fp8-kv-prefill/#base", "q10-answer": "../../episodes/fp8-kv-prefill/#timing", "q10-take": "../../episodes/fp8-kv-prefill/#take", "q11": "../../episodes/quantization-regression/#where", "q11-setup": "../../episodes/quantization-regression/#clip", "q11-answer": "../../episodes/quantization-regression/#split", "q11-take": "../../episodes/quantization-regression/#take", "q12": "../../episodes/answer-lineage/#where", "q12-setup": "../../episodes/answer-lineage/#snapshot", "q12-answer": "../../episodes/answer-lineage/#replay", "q12-take": "../../episodes/answer-lineage/#take", "q13": "../../episodes/agent-loop/#where", "q13-setup": "../../episodes/agent-loop/#batch", "q13-answer": "../../episodes/agent-loop/#cycle", "q13-take": "../../episodes/agent-loop/#take", "q14": "../../episodes/agent-harness/#where", "q14-setup": "../../episodes/agent-harness/#patch", "q14-answer": "../../episodes/agent-harness/#gate", "q14-take": "../../episodes/agent-harness/#take", "q15": "../../episodes/agent-memory/#where", "q15-setup": "../../episodes/agent-memory/#old", "q15-answer": "../../episodes/agent-memory/#compare", "q15-take": "../../episodes/agent-memory/#take"};
+const LVL = {"q1": ["hard", "Hard"], "q1-setup": ["hard", "Hard"], "q1-answer": ["hard", "Hard"], "q1-take": ["hard", "Hard"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"], "q5": ["easy", "Easy"], "q5-setup": ["easy", "Easy"], "q5-answer": ["easy", "Easy"], "q5-take": ["easy", "Easy"], "q6": ["medium", "Medium"], "q6-setup": ["medium", "Medium"], "q6-answer": ["medium", "Medium"], "q6-take": ["medium", "Medium"], "q7": ["medium", "Medium"], "q7-setup": ["medium", "Medium"], "q7-answer": ["medium", "Medium"], "q7-take": ["medium", "Medium"], "q8": ["hard", "Hard"], "q8-setup": ["hard", "Hard"], "q8-answer": ["hard", "Hard"], "q8-take": ["hard", "Hard"], "q9": ["medium", "Medium"], "q9-setup": ["medium", "Medium"], "q9-answer": ["medium", "Medium"], "q9-take": ["medium", "Medium"], "q10": ["medium", "Medium"], "q10-setup": ["medium", "Medium"], "q10-answer": ["medium", "Medium"], "q10-take": ["medium", "Medium"], "q11": ["medium", "Medium"], "q11-setup": ["medium", "Medium"], "q11-answer": ["medium", "Medium"], "q11-take": ["medium", "Medium"], "q12": ["easy", "Easy"], "q12-setup": ["easy", "Easy"], "q12-answer": ["easy", "Easy"], "q12-take": ["easy", "Easy"], "q13": ["easy", "Easy"], "q13-setup": ["easy", "Easy"], "q13-answer": ["easy", "Easy"], "q13-take": ["easy", "Easy"], "q14": ["medium", "Medium"], "q14-setup": ["medium", "Medium"], "q14-answer": ["medium", "Medium"], "q14-take": ["medium", "Medium"], "q15": ["medium", "Medium"], "q15-setup": ["medium", "Medium"], "q15-answer": ["medium", "Medium"], "q15-take": ["medium", "Medium"]};
 
 /* ---------- the player ---------- */
 (function () {

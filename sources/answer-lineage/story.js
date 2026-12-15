@@ -114,8 +114,8 @@ scene({
 scene({
   id: "question", act: 0, title: "A wrong count could come from several places",
   steps: [
-    "Suppose you ask an assistant how many boxes of paper are left. It says 13.",
-    "The inventory scan clearly says 18. Did the model change the number, or did it receive the wrong text?"
+    "In a simulated stock assistant, the index holds scanned inventory sheets, and each answer is built from the passages a search finds there. Asked how many boxes of paper are left, it answers 13: one number, easy to check at every step on the way.",
+    "The sheet itself says 18. Either the model changed the number, or the passage put into its prompt was already wrong."
   ],
   svg() {
     return callout(600, 102, "How many boxes of paper?", { s: 0, fx: "rise" }) +
@@ -231,7 +231,7 @@ scene({
   id: "answer", act: 2, title: "Keep a regression case at the first mismatch",
   steps: [
     "Here the parser first changed the count. Trace the request back to the original page, then isolate that change in a replay.",
-    "Save a synthetic scan with the same layout as a regression test. Check the extracted count, the authorized passage and the answer separately."
+    "Save a synthetic scan with the same layout as a regression test that checks the extracted count, the authorized passage and the answer separately. If a count goes wrong again, the first check that fails points to the step that changed."
   ],
   svg() {
     return proof({s:0,fx:"rise"}) + tile(1,focusY,after,{s:0,d:0.4,m:0,mx:195,md:0.05,x:1}) +

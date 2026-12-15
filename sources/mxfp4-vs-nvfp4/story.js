@@ -112,7 +112,7 @@ scene({
 scene({
   id: "fp4", act: 0, title: "Both formats store each value as E2M1: eight magnitudes",
   steps: [
-    "Both formats store each value in E2M1: one sign bit, two exponent bits and one mantissa bit. It's an ordinary floating-point number, just a very small one.",
+    "Each weight or activation, in either format, becomes a tiny floating-point number. Its layout, called E2M1, is one sign bit, two exponent bits and one mantissa bit.",
     "That gives only eight magnitudes: zero, a half, one, one and a half, two, three, four and six. The steps grow as the values grow, and six is the largest."
   ],
   svg() {
@@ -136,7 +136,7 @@ scene({
 scene({
   cont: true, id: "scale", act: 0, title: "Divide a block by a scale so its largest value lands on 6",
   steps: [
-    "Real values have to be fitted onto these eight points. Take one block of values. Its largest is 7.",
+    "Real values have to be fitted onto these eight points. Take a few values from one block, including its largest, 7.",
     "Divide the block by a scale chosen so that the largest value lands exactly on 6. Here that ideal scale is 7 over 6, about 1.17.",
     "Each value then rounds to the nearest grid point. What's stored is one grid point per value, plus one scale for the block. Both formats work this way. They differ in how the scale is stored, and in how many values share it."
   ],
@@ -303,7 +303,7 @@ scene({
   steps: [
     "So, back to the question. Both formats store the same four bits, but NVFP4's block scale has three mantissa bits, so a block's largest value lands close to 6. MXFP4's power-of-two scale either clips it or leaves the top of the grid unused.",
     "And NVFP4's blocks are half as long, so an outlier coarsens only the 16 values in its block, not 32.",
-    "The price is a quarter of a bit per value, plus a per-tensor FP32 scale. That per-tensor scale has a side effect of its own, which the next episode takes up."
+    "The price is a quarter of a bit per value, plus one FP32 scale per tensor. The four bits of each value are the same in both formats; all the difference is in the scale."
   ],
   svg() {
     let s = "";

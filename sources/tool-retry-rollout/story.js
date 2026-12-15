@@ -87,9 +87,9 @@ scene({
 scene({
   id: "seat", act: 0, title: "The agent chooses a booking action",
   steps: [
-    "Suppose we're training an agent to book a window seat in a simulator. One run through the task is a rollout.",
+    "Tool actions change things outside the model, so doing one twice can be a mistake. Take an agent learning to book a window seat in a simulator. One run through the task is a rollout.",
     "For rollout A, policy version 8 chooses a seat. Save the input, the action and its log probability under that policy.",
-    "The worker assigns this action a key, K. It sends the key and the seat to the booking tool."
+    "The worker running this rollout gives the action a unique key, K. It sends the key and the seat to the booking tool."
   ],
   svg() {
     return G(B(99,189,463,121,"A window seat, please.",{k:"card",size:30,sub:"Simulated request"})+
@@ -226,7 +226,7 @@ scene({
   steps: [
     "Yes, a rollout can survive a timeout. Recover the original result under the same action key, or hold it for review.",
     "Use the saved evidence to score the action once. Keep the policy that actually chose it.",
-    "Apply the learner's freshness rule at selection. Measure how many distinct rollouts pass all these checks per second."
+    "Measure how many distinct rollouts pass all these checks per second. At selection, apply the learner's freshness rule. A rollout that hit a timeout trains only if its outcome is verified and its policy is recent enough."
   ],
   svg() {
     const rows=[

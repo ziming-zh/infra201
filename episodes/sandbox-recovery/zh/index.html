@@ -711,6 +711,23 @@ scene({
   }
 });
 
+scene({
+  id: "answer", act: 2, title: "查到匹配的回执，才能证明补丁交上去了",
+  steps: [
+    "那补丁 B 到底交上去没有？沙箱答不上来，断线的不行，恢复的也不行：它存着的是工作，不是这次请求的结果。",
+    "结果在评审服务那里。拿编号 K 去查：查到和补丁 B 匹配的回执，补丁就是交上去了。"
+  ],
+  svg() {
+    return node(300,196,420,"恢复后的沙箱",'ghost',"补丁 B · 测试结果",entry())+
+     tx(300,318,"结果不明",28,'orange-ink',entry(0,.45))+
+     L(600,140,600,380,{sw:2,col:'line2',...entry(1,0,'')})+
+     node(900,196,420,"评审服务",'card',"查询 K",entry(1,.15))+
+     wire(900,252,900,300,1,.45,'green')+
+     tag(900,340,340,"补丁 B 的回执",'green',entry(1,.7))+stamp(1070,340,'ok',1,.95)+
+     hint("回执匹配 → 补丁已交上",1,1.2,'green-ink');
+  }
+});
+
 // Match the scripted measurements to the same inputs used to draw them.
 for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const rule = (/[一-龥]/.test(line) && zhNumbers[sc.id]) || numberCheck[sc.id];
@@ -718,6 +735,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const actual = (line.match(/\d+(?:\.\d+)?/g) || []).map(Number);
   if (JSON.stringify(want) !== JSON.stringify(actual)) throw Error(sc.id + '-' + i + ' expected ' + want + ', got ' + actual);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个长时间运行的任务", "back": [["resume", "run", "继续运行"]], "nodes": [{"id": "run", "label": ["逐步执行"]}, {"id": "copy", "label": ["复制状态"]}, {"id": "commit", "label": ["提交检查点"]}, {"id": "fail", "label": ["故障"]}, {"id": "restore", "label": ["恢复状态"]}, {"id": "resume", "label": ["重组并继续"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["Agent 任务也走这个循环：在沙箱里干活，出了故障就恢复。", "可这个沙箱刚把补丁发出去评审，就断了线。"],
+  svg() { return jobMap(WHERE_JOB, ["fail", "restore"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["写入成没成，要到接收方确认；把发送方恢复回来，证明不了它失败了。"],
+  svg() { return jobMap(WHERE_JOB, ["fail", "restore"], "take", ["写入成没成，要到接收方确认；", "把发送方恢复回来，", "证明不了它失败了。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

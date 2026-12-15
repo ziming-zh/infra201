@@ -108,11 +108,20 @@ def check():
                 missing = [i for i in ids if not (top / v / f"{i}-0.m4a").is_file()]
                 if missing:
                     bad.append(f"overview {spec.stem}: {len(missing)} scene(s) without a clip in {v}/ (run make_voice.py), e.g. {missing[0]}")
-                for i in ids:   # one page per question, about 30 s: the voice of its steps, plus a short pause after each
-                    clips = sorted((top / v).glob(f"{i}-*.m4a"))
-                    sec = sum(m4a_seconds(c) + 0.6 for c in clips)
-                    if i != "start" and sec > 32:
-                        bad.append(f"overview {spec.stem}/{v} page {i} runs {sec:.0f} s; keep each question near 30 s (shorten its steps)")
+                # a question (q<n>, and its -setup, -answer and -take scenes) runs about a minute: the voice of
+                # its steps, plus a short pause after each
+                per = {}
+                for i in ids:
+                    q = i.split("-")[0]
+                    if q == "start":
+                        continue
+                    clips = [c for c in (top / v).glob(f"{i}-*.m4a") if re.fullmatch(re.escape(i) + r"-\d+\.m4a", c.name)]
+                    per[q] = per.get(q, 0) + sum(m4a_seconds(c) + 0.6 for c in clips)
+                # the Chinese voice reads the same content about a tenth slower (median 67 s against 61 s)
+                cap = 77 if v.startswith("zh") else 70
+                for q, sec in per.items():
+                    if sec > cap:
+                        bad.append(f"overview {spec.stem}/{v} question {q} runs {sec:.0f} s; keep each question near a minute (shorten its lines)")
         covered = {c["slug"] for c in t["chapters"]}
         for e in d["episodes"]:
             if e["topic"] == spec.stem and e["slug"] not in covered:
@@ -130,9 +139,8 @@ HOME = {
     "en": {"html_lang": "en", "root": "", "page_title": "Infra 201: AI infrastructure, animated",
            "description": "Short narrated animations that explain problems in AI infrastructure work, in ten chapters from the data pipeline to serving, plus the GPU fleet, parallelism, kernels and recovery.",
            "h1": "Infra 201",
-           "lede": "Short narrated animations that explain the problems you meet in AI infrastructure work. Ten chapters follow a model from its data to serving, then the shared ground under it: the GPU fleet, parallelism, kernels and recovery.",
-           "how": "Each chapter opens with an overview: one page per question, about half a minute each. Zoom in to watch the full episode.",
-           "foot": "Narrated animations, English and Chinese.",
+           "lede": "Short narrated animations on how AI models are trained and served, one infrastructure problem at a time.",
+           "how": "Ten chapters follow a model from its data to serving, then the shared ground under it: the GPU fleet, parallelism, kernels and recovery. Each opens with an overview that answers its questions in about a minute each; zoom in on any of them to watch the full episode.",
            "chapter": "Chapter {n:02d} · overview", "play": "Watch the overview", "min": "≈ {m} min",
            "count": "{n} episodes · overview ≈ {m} min", "count1": "1 episode · overview ≈ {m} min",
            "zoom": "Zoom in ↗", "interactive": "Interactive version",
@@ -140,9 +148,8 @@ HOME = {
     "zh": {"html_lang": "zh-CN", "root": "../", "page_title": "Infra 201：用动画讲 AI infra",
            "description": "用配音小动画讲清楚 AI infra 工作里常碰到的问题，十章从数据管道一直到在线推理，再加上集群、并行、算子和恢复。",
            "h1": "Infra 201",
-           "lede": "用配音小动画讲清楚 AI infra 工作里常碰到的问题。十章按一个模型从数据到上线的环节排列，再讲下面共用的底座：集群调度、并行与通信、算子与数值、状态与恢复。",
-           "how": "每一章先看速览：一个问题一页，每页半分钟左右讲清楚。想细看，就放大进去看完整的一集。",
-           "foot": "配音动画，中英文两版。",
+           "lede": "用带配音的短动画，讲 AI 模型怎么训练、怎么上线，一次讲清一个基础设施问题。",
+           "how": "十章按一个模型从数据到上线的环节排列，再讲下面共用的底座：集群调度、并行与通信、算子与数值、状态与恢复。每一章先看速览，一个问题一分钟左右；想细看，就放大进去看完整的一集。",
            "chapter": "第 {n} 章 · 速览", "play": "看速览", "min": "约 {m} 分钟",
            "count": "{n} 集 · 速览约 {m} 分钟", "count1": "1 集 · 速览约 {m} 分钟",
            "zoom": "放大看 ↗", "interactive": "交互版",
@@ -217,7 +224,7 @@ def home(lang, d, specs):
     sys.dont_write_bytecode = True
     from overview import entry
     vals = dict(H, overview=entry(z), lang_nav=nav, chapters="\n".join(blocks))
-    for k in ("page_title", "description", "h1", "lede", "how", "foot"):
+    for k in ("page_title", "description", "h1", "lede", "how"):
         vals[k] = e(vals[k])
     for k, v in vals.items():
         page = page.replace("{{" + k + "}}", str(v))

@@ -705,7 +705,7 @@ scene( {
 scene( {
   id: "idle", act : 0, title: "The request is for a group in one rack",
   steps: [
-    "Imagine a cluster with 8 idle GPUs. The striped slots are busy running other jobs.",
+    "Idle GPUs sit scattered across a cluster's racks, between slots that other jobs keep busy. A cluster small enough to draw shows it: the striped slots are busy, and the other 8 GPUs are idle.",
     "Our training job needs 4 workers to start together. Each needs a GPU, and this job requires the whole group in the same rack."
   ],
   svg() {
@@ -808,17 +808,17 @@ scene( {
   id: "answer", act : 2, title: "Check quota, location and health before counting capacity",
   steps: [
     "A cluster can have enough idle GPUs and still lack a group the job is allowed to use.",
-    "Check the quota, then count healthy GPUs inside each allowed placement. Apply the actual job's constraints.",
-    "Record reservation time and the first completed update separately. That tells you whether to investigate the queue or the workers."
+    "Record reservation time and the first completed update separately. That tells you whether to investigate the queue or the workers.",
+    "So check the quota, then count healthy GPUs inside each placement the job allows. That count, not the idle total, decides whether it can start."
   ],
   svg() {
     let v="";
-    ["Idle capacity","A feasible group","Time to first update"].forEach((label,i)=>{
+    ["Idle capacity","Time to first update","A feasible group"].forEach((label,i)=>{
       const y=120+160*i;
-      const icon=i===0?initialSlots.join(" + "):i===1?cleared.most+" ≥ "+needed:minutes(finished);
-      v+=G(mid(207,y+12,icon,{size:35,col:i===1?"green-ink":"blue-ink",f:"mono"})+
+      const icon=i===0?initialSlots.join(" + "):i===2?cleared.most+" ≥ "+needed:minutes(finished);
+      v+=G(mid(207,y+12,icon,{size:35,col:i===2?"green-ink":"blue-ink",f:"mono"})+
         T(377,y-2,label,{size:35,w:720,f:"disp"})+
-        T(377,y+40,["Count each rack separately.","Check quota and device health.","Separate queue, startup and training."][i],{size:25,col:"ink2"}),{s:i,fx:"rise"});
+        T(377,y+40,["Count each rack separately.","Separate queue, startup and training.","Check quota and device health."][i],{size:25,col:"ink2"}),{s:i,fx:"rise"});
     });
     return v;
   }
@@ -837,6 +837,63 @@ scene( {
     if(JSON.stringify(ns)!==JSON.stringify(checks[sc.id][i])) throw Error(sc.id+' '+i+' '+ns);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE SHARED GPU CLUSTER", "back": [["health", "place", "drain or readmit"]], "nodes": [{"id": "arrive", "label": ["Incoming", "work"]}, {"id": "admit", "label": ["Admission"]}, {"id": "queue", "label": ["Wait queue"]}, {"id": "place", "label": ["Placement"]}, {"id": "run", "label": ["Running on", "GPUs"]}, {"id": "health", "label": ["Health", "checks"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["A submitted job waits in the queue until its quota and the free GPUs let the scheduler place all its workers at once.", "Eight GPUs sit idle, yet a training job that needs four keeps waiting. Why?"],
+  svg() { return jobMap(WHERE_JOB, ["queue", "place"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Count the healthy GPUs inside each placement the job allows, not the idle GPUs in the cluster."],
+  svg() { return jobMap(WHERE_JOB, ["queue", "place"], "take", ["Count the healthy GPUs inside each placement the job", "allows, not the idle GPUs in the cluster."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -952,7 +1009,7 @@ scene( {
 scene( {
   id: "trace", act : 0, title: "The slowest worker sets the finish time",
   steps: [
-    "Imagine two nodes working on the same training step. Node A finishes a short batch in 100 milliseconds.",
+    "Pausing a node only helps if the delay belongs to the node, not to the work it was given. To tell which, follow two of the job's nodes, A and D, through one training step. Node A finishes a short batch in 100 milliseconds.",
     "Node D gets a long batch and takes 210 milliseconds. Both workers have to finish before training can advance.",
     "That leaves A waiting for 110 milliseconds. How much of the delay comes from the batch itself?"
   ],
@@ -1074,9 +1131,9 @@ scene( {
 scene( {
   id: "answer", act : 2, title: "Pause on repeated evidence and reopen after a clean retest",
   steps: [
-    "Swap the work and repeat a controlled comparison. Pause new assignments when the slowdown stays with the node and crosses the agreed limit.",
-    "Let existing work finish safely. Use counter changes to guide diagnosis, then repeat the original test before readmission.",
-    "Record how much capacity was unavailable, and verify that the next job runs normally."
+    "Swap the work, then rerun the same reference batch beside matched peers, with the limit agreed before the test.",
+    "Let existing work finish safely, retest before readmission, and count the capacity held out until the next job runs normally.",
+    "So stop giving a node new work when the slowdown stays with the node, run after run, past that limit."
   ],
   svg() {
     let v="";
@@ -1086,9 +1143,9 @@ scene( {
         i===1?machine(193,y,3,'green')+badge(260,y-43,19,"ok"):
           mid(205,y+11,gpuHours+" GPU·h",{size:35,f:'mono',col:'orange-ink'});
       v+=G(icon+T(405,y-3,t,{f:'disp',size:33,w:720})+
-        T(405,y+39,["Use comparable peers and a clear limit.","Resume scheduling after a clean retest.","Track downtime and the next live job."][i],{size:24,col:'ink2'}),{s:i,fx:'rise'});
+        T(405,y+39,["Use comparable peers and a clear limit.","Resume scheduling after a clean retest.","Track downtime and the next live job."][i],{size:24,col:'ink2'}),{s:Math.min(i,1),d:i===2?0.6:0,fx:'rise'});
     });
-    return v;
+    return v+B(925,92,230,56,"Stop new work",{k:'red',size:23,r:28,s:2,fx:'pop'});
   }
 });
 (() => {
@@ -1104,6 +1161,63 @@ scene( {
     if(JSON.stringify(ns)!==JSON.stringify(nums[sc.id][i])) throw Error(sc.id+' '+i+' '+ns);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE SHARED GPU CLUSTER", "back": [["health", "place", "drain or readmit"]], "nodes": [{"id": "arrive", "label": ["Incoming", "work"]}, {"id": "admit", "label": ["Admission"]}, {"id": "queue", "label": ["Wait queue"]}, {"id": "place", "label": ["Placement"]}, {"id": "run", "label": ["Running on", "GPUs"]}, {"id": "health", "label": ["Health", "checks"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["A job's workers run each training step together, and health checks decide which nodes keep getting work.", "One node keeps finishing late, and the others wait for it. When should it stop taking new work?"],
+  svg() { return jobMap(WHERE_JOB, ["run", "health"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Pause a node when identical work stays slow on it in repeated runs, past a preset limit."],
+  svg() { return jobMap(WHERE_JOB, ["run", "health"], "take", ["Pause a node when identical work stays slow on it in", "repeated runs, past a preset limit."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1195,7 +1309,7 @@ scene( {
 scene( {
   id: "pool", act : 0, title: "Start with the workers that will stay",
   steps: [
-    "Imagine 3 permanent workers handling identical tasks. Each worker can finish 4 tasks per second.",
+    "Tasks wait in one queue: the admission controller sits at its entrance, and GPU workers take tasks from the other end. With identical tasks, say inference requests of the same size, every task can be counted. 3 permanent workers each finish 4 tasks per second.",
     "Together they finish at most 12 per second. Assume a steady flow and an empty queue at the start."
   ],
   svg() {
@@ -1209,7 +1323,7 @@ scene( {
   cont: true, id: "warm", act : 0, title: "A short burst of capacity changes the estimate",
   steps: [
     "Keep the permanent workers and add 2 temporary ones during warmup. Total capacity reaches 20 tasks per second.",
-    "New work now arrives at 16 tasks per second. A controller looks at the bigger pool and lets everything in.",
+    "New work now arrives at 16 tasks per second. The admission controller looks at the bigger pool and lets everything in.",
     "There is still room for 4 more per second, but only while the temporary workers stay."
   ],
   svg() {
@@ -1314,15 +1428,16 @@ scene( {
   id: "answer", act : 3, title: "Use steady capacity and reserve a margin to drain",
   steps: [
     "Temporary workers made the pool look bigger. A delayed admission change created the queue.",
-    "Equal rates hold the queue steady. A temporary gap between capacity and admission lets it shrink.",
-    "Track the age of waiting tasks on both sides. Count rejections separately before claiming recovery."
+    "Admitting less than capacity drains it. Track the age of the tasks held outside the gate too, and count refusals separately before claiming recovery.",
+    "So the queue stayed full because admission only matched the workers that remained. Equal rates hold a backlog; it shrinks only while fewer tasks enter than the workers finish."
   ],
   svg() {
     return cap("Plan for the capacity that stays",{s:0})+
      G(scaleTag(demand,base)+axes()+chart(qs,'red'),{s:0,d:.44,x:1})+
      G(scaleTag(gate,base)+axes(),{s:1})+
      chart(ds,'green',i=>({s:1,d:i*.13,fx:'rise'}))+
-     B(685,186,414,108,"Check outside the gate",{k:'orange',size:24,ss:20,sub:"Age · deferrals · refusals",s:2,fx:'rise'});
+     B(685,186,414,108,"Check outside the gate",{k:'orange',size:24,ss:20,sub:"Age · deferrals · refusals",s:1,d:.9,fx:'rise'})+
+     mid(600,128,"Fewer in than out  ·  the queue shrinks",{s:2,size:26,col:'green-ink',fx:'rise'});
   }
 });
 
@@ -1332,6 +1447,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE SHARED GPU CLUSTER", "back": [["health", "place", "drain or readmit"]], "nodes": [{"id": "arrive", "label": ["Incoming", "work"]}, {"id": "admit", "label": ["Admission"]}, {"id": "queue", "label": ["Wait queue"]}, {"id": "place", "label": ["Placement"]}, {"id": "run", "label": ["Running on", "GPUs"]}, {"id": "health", "label": ["Health", "checks"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Capacity changes as workers join and leave. An admission controller lets work into the queue at the rate it thinks the workers can take.", "Borrowed workers made the pool look bigger. They have left, yet the queue stays full. Why?"],
+  svg() { return jobMap(WHERE_JOB, ["admit", "queue"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Matching admission to capacity freezes a backlog; draining it takes capacity to spare."],
+  svg() { return jobMap(WHERE_JOB, ["admit", "queue"], "take", ["Matching admission to capacity freezes a backlog;", "draining it takes capacity to spare."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -1365,6 +1537,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -1406,28 +1585,114 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "GPU fleet",
   steps: ["Why can a job wait with eight GPUs idle?", "When should a slow node stop taking new work?", "Why is the queue still full after the extra workers leave?"],
   svg() { return openCard("INFRA 201 · OVERVIEW", ["GPU fleet"], [["Why can a job wait with eight GPUs", "idle?"], ["When should a slow node stop", "taking new work?"], ["Why is the queue still full after", "the extra workers leave?"]], "Play the overview", [["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"]], false); }
 });
+const JOB = {"caption": "ONE SHARED GPU CLUSTER", "back": [["health", "place", "drain or readmit"]], "nodes": [{"id": "arrive", "label": ["Incoming", "work"]}, {"id": "admit", "label": ["Admission"]}, {"id": "queue", "label": ["Wait queue"]}, {"id": "place", "label": ["Placement"]}, {"id": "run", "label": ["Running on", "GPUs"]}, {"id": "health", "label": ["Health", "checks"]}]};
 scene({
   id: "q1", act: 0, title: "Why can a job wait with eight GPUs idle?",
-  steps: ["Eight idle GPUs can leave a job waiting. This job needs four healthy GPUs in the same rack, and the only rack with four has a faulty device.", "A fresh health check clears that device. The rack now meets the job's requirement.", "The scheduler can finally reserve the whole group. Startup and the first training step still take time."],
-  svg() { return SRC[0].find(s => s.id === "place").svg(); }
+  steps: ["A submitted job waits in the queue until its quota and the free GPUs let the scheduler place all its workers at once.", "Eight GPUs sit idle, yet a training job that needs four keeps waiting. Why?"],
+  svg() { return jobMap(JOB, ["queue", "place"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "Why can a job wait with eight GPUs idle?",
+  steps: ["Here the 8 idle GPUs sit in three racks: 3, 3 and 2.", "The job's 4 workers must start together, all in the same rack."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "idle").svg(), null); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "Why can a job wait with eight GPUs idle?",
+  steps: ["No rack has 4, so the job waits. By minute 5, the quota allows 4, and rack A has 4 idle.", "But the GPU that just came free failed a health check. It stays out until a retest passes.", "So rack A has only 3 usable GPUs. Eight are idle, and the job still waits."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "health").svg(), null); }
+});
+scene({
+  id: "q1-take", act: 0, title: "Why can a job wait with eight GPUs idle?",
+  steps: ["Count the healthy GPUs inside each placement the job allows, not the idle GPUs in the cluster."],
+  svg() { return jobMap(JOB, ["queue", "place"], "take", ["Count the healthy GPUs inside each placement the job", "allows, not the idle GPUs in the cluster."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "When should a slow node stop taking new work?",
-  steps: ["Check whether the slowdown follows the machine under identical work. Here the median time on comparable peers is 100 milliseconds.", "Our example flags a node after three consecutive runs above 120 milliseconds.", "All three runs exceed the limit. Pause new assignments and let existing work finish safely."],
-  svg() { return SRC[1].find(s => s.id === "reference").svg(); }
+  steps: ["A job's workers run each training step together, and health checks decide which nodes keep getting work.", "One node keeps finishing late, and the others wait for it. When should it stop taking new work?"],
+  svg() { return jobMap(JOB, ["run", "health"], "where"); }
+});
+scene({
+  id: "q2-setup", act: 1, title: "When should a slow node stop taking new work?",
+  steps: ["Here nodes A and D share a step. A finishes a short batch in 100 milliseconds.", "D gets a long batch and takes 210, so A waits 110. Is D slow, or just its batch?"],
+  svg() { return atFrame(SRC[1].find(s => s.id === "trace").svg(), [0, 2]); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "When should a slow node stop taking new work?",
+  steps: ["Take the batch out: time one short batch on similar idle nodes. Their median is 100 milliseconds.", "Set the limit first: three runs in a row above 120 milliseconds, 20 percent over that median.", "D takes 148, 150 and 152: all over. Stop giving D new work, and let running jobs finish."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "reference").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "When should a slow node stop taking new work?",
+  steps: ["Pause a node when identical work stays slow on it in repeated runs, past a preset limit."],
+  svg() { return jobMap(JOB, ["run", "health"], "take", ["Pause a node when identical work stays slow on it in", "repeated runs, past a preset limit."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "Why is the queue still full after the extra workers leave?",
-  steps: ["The temporary workers leave. Matching admission to capacity stops growth but leaves 16 tasks waiting. Admit only 8 per second.", "At 12 completions per second, the queue shrinks by 4 each second.", "It clears in 4 seconds. Count tasks still waiting upstream too."],
-  svg() { return SRC[2].find(s => s.id === "drain").svg(); }
+  steps: ["Capacity changes as workers join and leave. An admission controller lets work into the queue at the rate it thinks the workers can take.", "Borrowed workers made the pool look bigger. They have left, yet the queue stays full. Why?"],
+  svg() { return jobMap(JOB, ["admit", "queue"], "where"); }
 });
-const ZOOM = {"q1": "../../episodes/gpu-placement/#place", "q2": "../../episodes/fleet-health/#reference", "q3": "../../episodes/queue-drain/#drain"};
-const LVL = {"q1": ["easy", "Easy"], "q2": ["medium", "Medium"], "q3": ["medium", "Medium"]};
+scene({
+  id: "q3-setup", act: 2, title: "Why is the queue still full after the extra workers leave?",
+  steps: ["After the borrowed workers leave, the rest finish 12 tasks a second. For 4 seconds, the controller still admits 16.", "Each second adds 4 to the queue, so after 4 seconds, 16 tasks are waiting."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "build").svg(), null); }
+});
+scene({
+  id: "q3-answer", act: 2, title: "Why is the queue still full after the extra workers leave?",
+  steps: ["Now the controller admits 12 a second, exactly what the workers finish.", "The oldest tasks leave, but new ones take their place. The queue stays at 16.", "Equal rates only stop the growth. The queue shrinks only while fewer tasks enter than the workers finish."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "steady").svg(), null); }
+});
+scene({
+  id: "q3-take", act: 2, title: "Why is the queue still full after the extra workers leave?",
+  steps: ["Matching admission to capacity freezes a backlog; draining it takes capacity to spare."],
+  svg() { return jobMap(JOB, ["admit", "queue"], "take", ["Matching admission to capacity freezes a backlog;", "draining it takes capacity to spare."], "TAKEAWAY"); }
+});
+const ZOOM = {"q1": "../../episodes/gpu-placement/#where", "q1-setup": "../../episodes/gpu-placement/#idle", "q1-answer": "../../episodes/gpu-placement/#health", "q1-take": "../../episodes/gpu-placement/#take", "q2": "../../episodes/fleet-health/#where", "q2-setup": "../../episodes/fleet-health/#trace", "q2-answer": "../../episodes/fleet-health/#reference", "q2-take": "../../episodes/fleet-health/#take", "q3": "../../episodes/queue-drain/#where", "q3-setup": "../../episodes/queue-drain/#build", "q3-answer": "../../episodes/queue-drain/#steady", "q3-take": "../../episodes/queue-drain/#take"};
+const LVL = {"q1": ["easy", "Easy"], "q1-setup": ["easy", "Easy"], "q1-answer": ["easy", "Easy"], "q1-take": ["easy", "Easy"], "q2": ["medium", "Medium"], "q2-setup": ["medium", "Medium"], "q2-answer": ["medium", "Medium"], "q2-take": ["medium", "Medium"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"]};
 
 /* ---------- the player ---------- */
 (function () {

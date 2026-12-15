@@ -663,14 +663,19 @@ scene({
 scene({
   id: "state", act: 0, title: "This Adam setup keeps 16 bytes per parameter",
   steps: [
-    "Take a simulated single GPU training run with no sharding. Each parameter has a 2 byte weight and a preallocated gradient of the same size.",
+    "The step's peak is the most memory live at any one moment, across forward, backward and the Adam update. Add it up on one simulated GPU with no sharding, so every byte sits on that one device.",
+    "Start with what stays all step. Each parameter has a 2 byte weight and a preallocated gradient of the same size.",
     "Our Adam implementation also keeps a full precision master weight and two moment estimates. Each uses 4 bytes. The total is 16 bytes per parameter. Different layouts change that number."
   ],
   svg() {
-    return topLine("Memory per parameter",rise())+
-      G(state(),{s:0,x:1})+B(335,137,801,115,'',{k:'panel',s:0,x:1,r:8})+G(state(),rise(1))+
-      txt(204,321,'BF16',{...rise(0),col:'blue-ink'})+txt(733,321,'FP32',{...rise(1),col:'orange-ink'})+
-      foot(groups.join(' + ')+'   =   '+byteCount+' B',1);
+    return topLine("One training step",rise(0,0,1))+
+      ["Forward pass","Backward pass","Adam update"].map((p,i)=>tile(265+i*336,290,260,84,p,i===2?'orange':'blue',rise(0,.3+i*.35,1))).join('')+
+      [0,1].map(i=>AR(401+i*336,290,465+i*336,290,{sw:3,col:'ink3',s:0,d:.5+i*.35,x:1})).join('')+
+      foot("Step peak = the highest total at any moment",0,1.3,'blue-ink',1)+
+      topLine("Memory per parameter",rise(1))+
+      G(state(),{s:1,x:2})+B(335,137,801,115,'',{k:'panel',s:1,x:2,r:8})+G(state(),rise(2))+
+      txt(204,321,'BF16',{...rise(1),col:'blue-ink'})+txt(733,321,'FP32',{...rise(2),col:'orange-ink'})+
+      foot(groups.join(' + ')+'   =   '+byteCount+' B',2);
   }
 });
 
@@ -760,13 +765,13 @@ scene({
   steps: [
     "Warm up until the optimizer state exists. Synchronize the device, reset the peak counter, run a full step, then synchronize again.",
     "Read the peak allocated tensor memory and compare with the allocator’s reserved peak. Check a memory snapshot for the peak phase. Device totals can include allocations outside PyTorch.",
-    "Compare peak memory, step time and the resulting update on the same batch. Here the update limited our saving to 0.5 gibibytes."
+    "Measured over the whole step, the peak falls only from 19 to 18.5 gibibytes: the Adam update, not backward, now sets it."
   ],
   svg() {
     return floorLine()+tile(600,179,880,72,'torch.cuda.reset_peak_memory_stats()','card',{f:'mono',size:26,...rise()})+
       G(phases.map((p,i)=>tile(265+i*336,285,300,67,p,i===2?'orange':'blue',rise(0,.3+i*.3))).join(''),{s:0})+
       tile(600,394,880,72,'max_memory_allocated()   ·   max_memory_reserved()','green',{size:24,f:'mono',...rise(1)})+
-      foot(change(labelGi(high),labelGi(low))+'    ·    '+"Step time + update check",2);
+      foot(change(labelGi(high),labelGi(low))+'    ·    '+"Peak set by the Adam update",2);
   }
 });
 
@@ -774,20 +779,77 @@ scene({
 (()=>{
   const expected={
     "start":[[]],
-    "state":[[prec],[4,byteCount]],
+    "state":[[],[prec],[4,byteCount]],
     "floor":[[2,30,byteCount,baseMem],[]],
     "tensor":[[b,slen,h],[prec,single]],
     "live":[[layers,copies,acts],[]],
     "peak":[[acts],[work,bwd],[update]],
     "recompute":[[acts,stack],[work,redo]],
     "shift":[[high,redo],[low],[saved,diff]],
-    "answer":[[],[],[diff]]
+    "answer":[[],[],[high,low]]
   };
   SCENES.forEach(sc=>sc.steps.forEach((line,i)=>{
     const got=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
     if(JSON.stringify(got)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+got);
   }));
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["Backward needs the activations that forward saved, and the optimizer step after it needs scratch memory of its own.", "Recomputing activations instead of saving them cuts what backward holds, yet the step's peak memory barely drops. Why?"],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "opt"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "Back to the whole job",
+  steps: ["Peak memory is the highest point of the whole step: lower one stage, and the next highest sets the peak."],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "opt"], "take", ["Peak memory is the highest point of the whole step:", "lower one stage, and the next highest sets the peak."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

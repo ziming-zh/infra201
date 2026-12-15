@@ -158,7 +158,7 @@ scene({
 scene({
   id: "kernel", act: 0, title: "Each block reads one panel of X and one of W",
   steps: [
-    "Take a matrix multiply from inference: 512 tokens of activations, X, times an 8192 by 8192 weight, W, in FP16. The output, Y, is cut into 8 rows and 64 columns of tiles, one thread block per tile.",
+    "The kernel here is the matrix multiply of a linear layer, the kind that does most of a model step's math: the activations of a batch of tokens, X, times the layer's weight, W. In this inference step, that is 512 tokens times an 8192 by 8192 weight, in FP16. The output, Y, is cut into 8 rows and 64 columns of tiles, one thread block per tile.",
     "Each block reads its row panel of X, 1 MiB, and its column panel of W, 2 MiB, through the L2 cache. Over all 512 blocks, that is 1,536 MiB of reads requested from L2.",
     "Say the profiler reports an L2 hit rate of 66 percent for these reads. Can it go higher?"
   ],

@@ -708,8 +708,8 @@ scene( {
 scene( {
   id: "bill", act : 0, title: "同样六条请求，账单变贵了",
   steps: [
-    "假设有个文档问答服务。我们在一个测试窗口里发出 6 条请求，每条都收到回答，总共花了 6 个计费单位。",
-    "发布新版本时，重放相同的输入。还是 6 条全部成功，账单却涨到 9 个单位。多出来的钱花在哪儿了？"
+    "一个文档问答服务按计费单位收钱。一个测试窗口只发 6 条请求，每笔收费都能核对：每条都收到回答，账单是 6 个单位。",
+    "发布新版本时，按同样的时间重放同样的输入。6 条又都成功了，账单却是 9 个单位，多了 3 个。"
   ],
   svg() {
     let s=header("到达时间和输入都相同",{s:0})+idRow({s:0,fx:'pop',d:.25});
@@ -833,23 +833,80 @@ scene( {
 scene( {
   id: "answer", act : 3, title: "全部成功的背后，还有重试的账单",
   steps: [
-    "每个用户都拿到了答案。账单上涨，是因为第一次尝试超过时限，又触发了一轮计算。",
-    "把请求编号、每次尝试的时间和版本放在一起看。每条回答只算一次，同一窗口里所有收费的尝试都要入账。"
+    "把请求编号、每次尝试的时间和版本放进同一个窗口对齐，每一次收费的尝试都记到它所属的回答上。",
+    "这样就清楚了：9 次收费买到 6 条回答。每个用户都拿到了答案，可第一次尝试超时的请求，都付了两次钱。"
   ],
   svg() {
     return header("用请求编号去重",{s:0})+idRow({s:0,fx:'rise'})+
      G(attempts(),{s:0,d:.8,fx:'pop'})+
      mid(600,465,totalCost+' ÷ '+count+' = '+amount(costPerReply),{s:1,size:33})+
-     mid(600,523,"请求编号  ·  尝试时间  ·  版本",{s:1,d:.56,size:24,col:'ink2'});
+     mid(600,523,"请求编号  ·  尝试时间  ·  版本",{s:0,d:1.2,size:24,col:'ink2'});
   }
 });
 
-const expected=[[[]],[[count,count*credit],[count,totalCost]],[[credit],[totalCost]],[[queueNew],[compute,newTime]],[[timeout],[queueOld,compute,sample.latency],[overlap]],[[count-rollout,oldTime],[rollout]],[[totalCost,count,costPerReply,premium],[limit,targetCount,costPerTarget]],[[],[count,count,count*credit]],[[queueNew,queueOld],[oldTime]],[[],[]]];
+const expected=[[[]],[[count,count*credit],[count,totalCost,totalCost-count*credit]],[[credit],[totalCost]],[[queueNew],[compute,newTime]],[[timeout],[queueOld,compute,sample.latency],[overlap]],[[count-rollout,oldTime],[rollout]],[[totalCost,count,costPerReply,premium],[limit,targetCount,costPerTarget]],[[],[count,count,count*credit]],[[queueNew,queueOld],[oldTime]],[[],[totalCost,count]]];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次线上排查", "back": [["test", "live", "上线修复"]], "nodes": [{"id": "live", "label": ["线上运行"]}, {"id": "totals", "label": ["账单与指标"]}, {"id": "traces", "label": ["追踪与日志"]}, {"id": "align", "label": ["对齐事件"]}, {"id": "cause", "label": ["定位原因"]}, {"id": "test", "label": ["改一处再测"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["线上服务会报出总数，比如账单。调用追踪记下每条请求的每次尝试，用来解释这些总数。", "发布新版后，同样 6 条请求又都成功了，账单却从 6 个单位涨到 9 个。多付的钱花在哪儿了？"],
+  svg() { return jobMap(WHERE_JOB, ["totals", "traces"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "回到整个任务",
+  steps: ["把每笔收费记到它所属的请求上；成功的回答也可能付过两次钱。"],
+  svg() { return jobMap(WHERE_JOB, ["totals", "traces"], "take", ["把每笔收费记到它所属的请求上；", "成功的回答也可能付过两次钱。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -943,8 +1000,8 @@ scene( {
 scene( {
   id: "trace", act : 0, title: "一张卡上的长耗时",
   steps: [
-    "四张卡一起训练，要把各自的梯度加起来，每张卡都拿到总和。这次操作叫 All-Reduce。",
-    "先看 A 卡，从进入这次操作到结束，用了 10 毫秒。",
+    "All-Reduce 做完后，每张卡都拿到同一份梯度总和，所以所有卡的数据没到齐，谁也完成不了。只用四张卡，时间都取整毫秒，每一段都好算。",
+    "A 卡自己的追踪记录里，它在 All-Reduce 里的时间只是一整块：从进入操作到结束，10 毫秒。",
     "整步在第 12 毫秒结束。刚才那段时间里，A 卡到底等了别的卡多久？"
   ],
   svg() {
@@ -1075,14 +1132,14 @@ scene( {
   id: "answer", act : 3, title: "耗时最长的卡可能最早到达",
   steps: [
     "第一次拖慢全组的是 D。A 上面那段长耗时里，包含了等 D 的时间。",
-    "找出谁最晚到达，再看前面的数据准备、计算和日志写入。",
-    "如果各张卡到得一样早，就去测交换本身。最后看整步到底缩短了多少。"
+    "如果各张卡到得一样早，耗时就在交换本身：单独测它，再看整步缩短了多少。",
+    "否则，先找最晚到达的那张卡，查它之前的数据准备、计算和日志写入。"
   ],
   svg() {
     return conclusion([
      [B(88,117,175,52,ms(lag.wait[0]),{size:21,k:'orange'})+B(268,117,62,52,''+lag.cost,{size:21,k:'green'}),"第一次是 D 拖慢了全组","A 来得早，只能等。"],
-     [B(91,274,58,51,'',{k:'blue'})+B(155,274,166,51,"写日志",{k:'red',size:21}),"从最后到达的卡往前查","检查它在通信前做了哪些工作。"],
-     [B(90,432,229,52,ms(slow.cost),{k:'green',size:22}),"单独测试交换耗时","改完再量一次整步耗时。"]
+     [B(90,274,229,52,ms(slow.cost),{k:'green',size:22}),"单独测试交换耗时","改完再量一次整步耗时。"],
+     [B(91,432,58,51,'',{k:'blue'})+B(155,432,166,51,"写日志",{k:'red',size:21}),"从最后到达的卡往前查","检查它在通信前做了哪些工作。"]
     ]);
   }
 });
@@ -1096,6 +1153,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const values=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(values)!==JSON.stringify(expected[i][j]))throw Error(sc.id+'-'+j+' '+values+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次线上排查", "back": [["test", "live", "上线修复"]], "nodes": [{"id": "live", "label": ["线上运行"]}, {"id": "totals", "label": ["账单与指标"]}, {"id": "traces", "label": ["追踪与日志"]}, {"id": "align", "label": ["对齐事件"]}, {"id": "cause", "label": ["定位原因"]}, {"id": "test", "label": ["改一处再测"]}]};
+scene( {
+  id: "where", act : 0, title: "先看整个任务",
+  steps: ["不同机器的追踪记录，要先对齐到同一个时钟上，才看得出谁在等谁。", "训练的每一步，四张 GPU 要用 All-Reduce 把梯度加起来。A 卡在这次操作里待了 10 毫秒。是哪张卡拖住了它？"],
+  svg() { return jobMap(WHERE_JOB, ["align", "cause"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "回到整个任务",
+  steps: ["集合通信里，待得最久的卡往往是在等；先查最后到达的那张卡。"],
+  svg() { return jobMap(WHERE_JOB, ["align", "cause"], "take", ["集合通信里，", "待得最久的卡往往是在等；", "先查最后到达的那张卡。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -1129,6 +1243,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -1170,23 +1291,94 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "线上反馈",
   steps: ["请求都成功了，为什么每条回答更贵了？", "哪张卡拖慢了这次 All-Reduce？"],
   svg() { return openCard("INFRA 201 · 速览", ["线上反馈"], [["请求都成功了，", "为什么每条回答更贵了？"], ["哪张卡拖慢了这次 All-Reduce？"]], "播放速览", [["easy", "简单"], ["medium", "中等"]], true); }
 });
+const JOB = {"caption": "一次线上排查", "back": [["test", "live", "上线修复"]], "nodes": [{"id": "live", "label": ["线上运行"]}, {"id": "totals", "label": ["账单与指标"]}, {"id": "traces", "label": ["追踪与日志"]}, {"id": "align", "label": ["对齐事件"]}, {"id": "cause", "label": ["定位原因"]}, {"id": "test", "label": ["改一处再测"]}]};
 scene({
   id: "q1", act: 0, title: "请求都成功了，为什么每条回答更贵了？",
-  steps: ["六条请求都成功了，可三次超时又触发了三次收费的重试。九笔费用换来六条回答，每条平均花一点五个单位。", "要在一百五十毫秒内收到回答，只有三条达标。把九个单位分摊到这三条上，每条达标回答就要花三个单位。"],
-  svg() { return SRC[0].find(s => s.id === "unit").svg(); }
+  steps: ["线上服务会报出总数，比如账单。调用追踪记下每条请求的每次尝试，用来解释这些总数。", "发布新版后，同样 6 条请求又都成功了，账单却从 6 个单位涨到 9 个。多付的钱花在哪儿了？"],
+  svg() { return jobMap(JOB, ["totals", "traces"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "请求都成功了，为什么每条回答更贵了？",
+  steps: ["这里每次尝试一启动就收 1 个单位。每条请求有固定编号，重试时也带着。", "按编号对账，请求 D、E、F 各试了两次，一共 9 个单位。"],
+  svg() { return atFrame(SRC[0].find(s => s.id === "attempts").svg(), null); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "请求都成功了，为什么每条回答更贵了？",
+  steps: ["跟着 D 看。新版让它排队 80 毫秒，再算 50 毫秒，可客户端只等 100 毫秒。", "到第 100 毫秒，客户端改发旧版重试，第 170 毫秒拿到回答。这次尝试也要收费。", "第一次尝试又多跑了 30 毫秒。D 成功了，却付了两次钱，E 和 F 也一样。"],
+  svg() { return atFrame(SRC[0].find(s => s.id === "deadline").svg(), null); }
+});
+scene({
+  id: "q1-take", act: 0, title: "请求都成功了，为什么每条回答更贵了？",
+  steps: ["把每笔收费记到它所属的请求上；成功的回答也可能付过两次钱。"],
+  svg() { return jobMap(JOB, ["totals", "traces"], "take", ["把每笔收费记到它所属的请求上；", "成功的回答也可能付过两次钱。"], "记住这一句"); }
 });
 scene({
   id: "q2", act: 1, title: "哪张卡拖慢了这次 All-Reduce？",
-  steps: ["算例里，第 10 毫秒才到齐，交换用 2 毫秒。", "A 来得早，等了 8 毫秒。", "D 在操作里用时最短，却因为晚到，拖慢了其他卡。"],
-  svg() { return SRC[1].find(s => s.id === "split").svg(); }
+  steps: ["不同机器的追踪记录，要先对齐到同一个时钟上，才看得出谁在等谁。", "训练的每一步，四张 GPU 要用 All-Reduce 把梯度加起来。A 卡在这次操作里待了 10 毫秒。是哪张卡拖住了它？"],
+  svg() { return jobMap(JOB, ["align", "cause"], "where"); }
 });
-const ZOOM = {"q1": "../../../episodes/retry-cost/zh/#unit", "q2": "../../../episodes/collective-wait/zh/#split"};
-const LVL = {"q1": ["easy", "简单"], "q2": ["medium", "中等"]};
+scene({
+  id: "q2-setup", act: 1, title: "哪张卡拖慢了这次 All-Reduce？",
+  steps: ["对齐时钟后，A、B、C 三张卡都在第 2 毫秒进入 All-Reduce。", "D 到第 10 毫秒才进入，前面的工作还没做完。", "这个例子里，四张卡到齐后才开始交换数据。"],
+  svg() { return atFrame(SRC[1].find(s => s.id === "arrival").svg(), null); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "哪张卡拖慢了这次 All-Reduce？",
+  steps: ["所以交换从第 10 毫秒做到第 12 毫秒，只用了 2 毫秒。", "A 在操作里的前 8 毫秒都在等 D，B 和 C 也一样。", "D 在操作里待得最短，却因为来得最晚，拖住了其他所有卡。"],
+  svg() { return atFrame(SRC[1].find(s => s.id === "split").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "哪张卡拖慢了这次 All-Reduce？",
+  steps: ["集合通信里，待得最久的卡往往是在等；先查最后到达的那张卡。"],
+  svg() { return jobMap(JOB, ["align", "cause"], "take", ["集合通信里，", "待得最久的卡往往是在等；", "先查最后到达的那张卡。"], "记住这一句"); }
+});
+const ZOOM = {"q1": "../../../episodes/retry-cost/zh/#where", "q1-setup": "../../../episodes/retry-cost/zh/#attempts", "q1-answer": "../../../episodes/retry-cost/zh/#deadline", "q1-take": "../../../episodes/retry-cost/zh/#take", "q2": "../../../episodes/collective-wait/zh/#where", "q2-setup": "../../../episodes/collective-wait/zh/#arrival", "q2-answer": "../../../episodes/collective-wait/zh/#split", "q2-take": "../../../episodes/collective-wait/zh/#take"};
+const LVL = {"q1": ["easy", "简单"], "q1-setup": ["easy", "简单"], "q1-answer": ["easy", "简单"], "q1-take": ["easy", "简单"], "q2": ["medium", "中等"], "q2-setup": ["medium", "中等"], "q2-answer": ["medium", "中等"], "q2-take": ["medium", "中等"]};
 
 /* ---------- the player ---------- */
 (function () {

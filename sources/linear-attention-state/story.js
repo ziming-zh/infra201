@@ -26,7 +26,7 @@ return T(78,209,["What does linear attention keep", "between prefill and decode?
 });
 scene({
   id: "layers", act: 0, title: "Look at each layer separately",
-  steps: ["A hybrid model can mix full attention and linear attention. Give both layers the same four token positions.", "Full causal attention caches a key and value per position. A recurrent linear layer can summarize the past in a fixed shape state."],
+  steps: ["Models with linear attention are often hybrids that keep some full attention layers too. Feed one layer of each kind the same four tokens, few enough to follow every number.", "On those four tokens, the full layer has cached four key and value pairs. The linear layer has folded them into one state matrix, S, whose shape stays fixed."],
   svg() {
 return reveal(0,vals())+reveal(0,mid(164,272,"Full attention",27)+mid(167,426,"Linear attention",27))+
  many(4,i=>arr(nx(i),157,nx(i),214,0,i*.14+.32))+
@@ -73,7 +73,7 @@ return reveal(0,mid(364,92,'Prefill',27,'ink2')+tile(220,241,214,80,'1, 2   → 
 });
 scene({
   id: "profile", act: 2, title: "A fixed shape still costs bandwidth",
-  steps: ["A real state can be a large matrix per head. If it lives in high bandwidth memory, measure bytes read and written per update.", "Check reductions and, for exponential gates, special function unit use. With small batches, kernel launches may also dominate.", "Measure the two phases separately. Prefill carries state across chunks. Decode updates it in place when safe, and full attention still needs its cache."],
+  steps: ["A real state can be a large matrix per head. If it lives in high bandwidth memory, measure bytes read and written per update.", "Check reductions and, for exponential gates, special function unit use. With small batches, kernel launches may also dominate.", "Profile the two phases separately. What prefill hands decode does not change: the last state of each linear layer, the same size for any prompt, and the cache of each full attention layer, which grows with the prompt."],
   svg() {
 return reveal(0,mid(600,80,"Decode   /   one head",28,'ink2'))+
  reveal(0,tile(200,212,214,102,'HBM','blue',33)+tile(1000,212,214,102,'HBM','blue',33))+
@@ -81,7 +81,7 @@ return reveal(0,mid(600,80,"Decode   /   one head",28,'ink2'))+
  reveal(0,mid(396,177,"Read",23)+mid(806,177,"Write",23),.33)+
  many(32,i=>reveal(0,tile(499+i%8*29,168+Math.floor(i/8)*29,25,25,'','green',20,{r:4}),.32+i*.013))+
  reveal(1,tile(254,388,304,90,"Reduction", 'card',28)+tile(602,388,312,90,"Gate  ·  SFU", 'orange',28)+tile(945,388,312,90,"Kernel launch", 'card',28))+
- reveal(2,mid(600,519,"Profile prefill and decode separately",30,'blue-ink'));
+ reveal(2,mid(600,519,"Handed to decode   ·   last state  +  KV cache",30,'green-ink'));
 
   }
 });

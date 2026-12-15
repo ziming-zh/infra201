@@ -694,7 +694,7 @@ scene({
 scene({
   id: "speed", act: 0, title: "新方案每一步都省时间",
   steps: [
-    "同一模型，同一批设备，每步训练的有效 token 数也一样。原方案每步用 1 秒。",
+    "公平的比较，是把同一个候选模型训练两遍：同一批设备，每步的有效 token 数也一样。两次训练都缩得很短，每一步、每次评测都跟得上。原方案每步用 1 秒。",
     "改用另一种数值格式，新方案每步只用 0.8 秒，单步耗时降了 20%。",
     "可是计算精度变了，每次更新也可能变。要比较两次训练，还得看模型各自学到了什么。"
   ],
@@ -802,29 +802,86 @@ scene({
 scene({
   id: "answer", act: 2, title: "多跑的步数能抵消每步省下的时间",
   steps: [
-    "按最初的评测间隔，新方案要 104 秒才能达到原方案 100 秒就达到的目标。",
-    "比较前先约定评测间隔，还有要连续通过几次。到截止点还没达标，就记为尚未确认。",
-    "再换几组随机种子，每组都跑新旧两套，看看差距波动多大。算实际交付时间时，还要加上评测和其他等待。"
+    "单步耗时少了 20%，新方案却多跑了 30 步，到 104 秒才达标，比原方案的 100 秒还晚。",
+    "两次训练要用同样的方法量：同一个评测间隔和停止规则，成对的随机种子，评测时间也算进总时长。",
+    "所以，单步更快不等于提速，要看能不能更早达到同一个目标。比的是达标时间，不是每步时间。"
   ],
   svg() {
     return G(target()+pair(),{s:0})+
      G(B(108,186,455,113,seconds(time[0]),{k:'blue',size:39,sub:nSteps(finish[0]),ss:23})+
      B(638,186,455,113,seconds(time[1]),{k:'orange',size:39,sub:nSteps(finish[1]),ss:23}),{s:0,d:.45,fx:'rise'})+
-     mid(600,382,"固定评测间隔与停止条件",{s:1,fx:'rise',size:28})+
-     note("成对重复试验 · 记录完整用时",{s:2,d:.2,fx:'pop',col:'green-ink'});
+     mid(600,382,"同样的评测 · 成对的种子 · 评测时间计入",{s:1,fx:'rise',size:28})+
+     note("比达标时间，不比单步时间",{s:2,d:.2,fx:'pop',col:'green-ink'});
   }
 });
 
 const expected={
  start:[[saving]],speed:[[sec[0]],[sec[1],saving],[]],rule:[[goal],[checkEvery]],early:[[early],[elapsed(1,early),elapsed(0,early)],[]],
  later:[[goal,finish[0]],[scoreAt(1,finish[0])],[finish[1],extra]],clock:[[sec[0],finish[0],time[0]],[sec[1],finish[1],time[1]],[gapSecs]],
- budget:[[time[0],sec[1]],[limit],[prev,next]],cadence:[[coarse],[sparse[0],sparse[1]],[elapsed(1,sparse[1])]],answer:[[time[1],time[0]],[],[]]
+ budget:[[time[0],sec[1]],[limit],[prev,next]],cadence:[[coarse],[sparse[0],sparse[1]],[elapsed(1,sparse[1])]],answer:[[saving,extra,time[1],time[0]],[],[]]
 };
 
 SCENES.forEach(sc=>sc.steps.forEach((line,j)=>{
   const said=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(said)!==JSON.stringify(expected[sc.id][j])) throw Error(sc.id+'-'+j+' '+said+' vs '+expected[sc.id][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一次模型发布", "back": [["gate", "bundle", "回滚"]], "nodes": [{"id": "train", "label": ["训练新模型"]}, {"id": "eval", "label": ["离线评测"]}, {"id": "bundle", "label": ["打包制品"]}, {"id": "canary", "label": ["灰度放量"]}, {"id": "gate", "label": ["放行判断"]}, {"id": "full", "label": ["全量上线"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["发布之前，候选模型要先训练，再用留出的评测集判断它什么时候达到要求的质量。", "换一种数值格式，每步训练从 1 秒降到 0.8 秒。模型会更早达到同样的质量吗？"],
+  svg() { return jobMap(WHERE_JOB, ["train", "eval"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["提速要看多久达到同一质量，而不是每一步多快。"],
+  svg() { return jobMap(WHERE_JOB, ["train", "eval"], "take", ["提速要看多久达到同一质量，", "而不是每一步多快。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

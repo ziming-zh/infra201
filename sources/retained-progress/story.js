@@ -68,11 +68,11 @@ scene({
 scene({
   id: "speed", act: 0, title: "A faster step buys more tokens per minute",
   steps: [
-    "Imagine training the same model on the same GPUs. Each step uses the same number of valid tokens. The original loop processes 100 thousand tokens a minute.",
-    "The new loop processes 120 thousand a minute. That's 20% more while it runs. What happens over a full hour?"
+    "To measure who falls behind, follow one simulated hour and count only the tokens whose updates reach the final checkpoint. The original loop processes 100 thousand tokens a minute.",
+    "The new loop trains the same model on the same GPUs, with the same tokens per step, at 120 thousand a minute. That's 20% more while it runs. What happens over the full hour?"
   ],
   svg() {
-    return G(speedTags(false),{s:0,fx:'rise'})+strips(0,baseRate)+G(B(78,342,250,96,"New loop",{k:'green',size:27,sub:rate(trialRate),ss:21}),{s:1,fx:'rise'})+strips(1,trialRate)+mid(600,91,"Same GPUs · same tokens per step",{s:0,size:29})+mid(770,517,'+'+gain+'%',{s:1,d:1,fx:'pop',size:40,col:'green-ink'});
+    return G(speedTags(false),{s:0,fx:'rise'})+strips(0,baseRate)+G(B(78,342,250,96,"New loop",{k:'green',size:27,sub:rate(trialRate),ss:21}),{s:1,fx:'rise'})+strips(1,trialRate)+mid(600,91,"Same GPUs · same tokens per step",{s:1,size:29})+mid(770,517,'+'+gain+'%',{s:1,d:1,fx:'pop',size:40,col:'green-ink'});
   }
 });
 
@@ -171,8 +171,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Recover lost time before buying more step speed",
   steps: [
-    "The faster steps finish later when interruptions erase more progress than the speedup adds. In our hour, cutting the loss to 15 minutes would only break even.",
-    "Measure what survives each interruption, then time both runs to the same quality target."
+    "Over this hour, the faster loop could lose 15 minutes and still tie. The failure cost it 20.",
+    "Time both runs to the same quality target to be sure. Faster steps finish the job later whenever interruptions erase more progress than the speedup adds."
   ],
   svg() {
     return target()+G(tokens(0,baseline)+tokens(1,actual),{s:0,fx:'grow-x'})+
@@ -182,7 +182,7 @@ scene({
 });
 
 const cn=SCENES[0].title.includes('训练'), r=k=>cn?k/10:k, q=k=>cn?k/10:k/1000;
-const expected=[ [[]],[[r(baseRate)],[r(trialRate),gain]],[[fixed],[baseMin,q(baseline)]],[[saveAt],[failAt,lost]],[[restore],[resume],[saveAt,tail,kept,missed]],[[kept,q(actual)],[q(baseline),drop]],[[q(baseline),r(trialRate)],[tie,budget],[missed,deficit]],[[],[]],[[budget],[]] ];
+const expected=[ [[]],[[r(baseRate)],[r(trialRate),gain]],[[fixed],[baseMin,q(baseline)]],[[saveAt],[failAt,lost]],[[restore],[resume],[saveAt,tail,kept,missed]],[[kept,q(actual)],[q(baseline),drop]],[[q(baseline),r(trialRate)],[tie,budget],[missed,deficit]],[[],[]],[[budget,missed],[]] ];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);

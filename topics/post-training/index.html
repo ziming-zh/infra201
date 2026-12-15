@@ -342,6 +342,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -387,22 +403,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -703,7 +703,7 @@ scene( {
 scene( {
   id: "agent", act : 0, title: "A coding agent is rewarded only at the end",
   steps: [
-    "Take a coding agent fixing a bug. It reads the code, edits it, and runs the tests. The model writes each step as text, and a tool such as the shell carries it out.",
+    "Take a coding agent fixing a bug, cut to three steps so each one can be followed: it reads the code, edits it, and runs the tests. The model writes each step as text, and a tool such as the shell carries it out.",
     "Only at the end does a number come back: plus one if the tests pass, minus one if they fail. Training should make the steps that led to plus one more likely."
   ],
   svg() {
@@ -963,6 +963,63 @@ scene( {
     return s;
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["In RL post-training, the model acts through tools, a reward arrives at the end, and the loss turns it into a gradient.", "A shell or a test has no derivative. Must the gradient pass back through them?"],
+  svg() { return jobMap(WHERE_JOB, ["tools", "loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["The gradient runs through the model's probabilities of its actions, never through the tools that ran them."],
+  svg() { return jobMap(WHERE_JOB, ["tools", "loss"], "take", ["The gradient runs through the model's probabilities", "of its actions, never through the tools that ran", "them."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1053,11 +1110,11 @@ scene( {
 scene( {
   id: "pin", act : 0, title: "Both rollouts keep the same sampling policy",
   steps: [
-    "Say an agent can answer a question directly or call a tool. Its policy gives each action a probability.",
-    "We sample 2 sequences of actions, called rollouts. Each uses policy v7 from start to finish."
+    "Rollouts take different amounts of time, and the trainer waits for none of them. Follow two, from an agent with only two actions: answer directly or call a tool. The trainer's policy, now v7, gives each action a probability.",
+    "Rollouts A and B each copy v7 at the start and keep it to the end, however far the trainer moves on."
   ],
   svg() {
-    let s = mid(116,121,"Policy",{s:0}) + version(sampleV,{s:0,fx:"pop"});
+    let s = mid(116,121,"Trainer",{s:0}) + version(sampleV,{s:0,fx:"pop"});
     const x = vx(sampleV);
     ["Answer","Tool call"].forEach((msg,i)=>{
       s+=ARC([x+64,113,590,113,580,74+104*i,735,74+104*i],{s:0,d:0.3,col:"blue",x:1}) +
@@ -1175,7 +1232,7 @@ scene( {
   steps: [
     "The rollouts have different lags because the trainer moved ahead between selections. Both still sampled from v7.",
     "With a limit of 1 only A passes. At 2 both pass.",
-    "Passing this check tells you the version gap is allowed. Check the learning algorithm separately before using the data."
+    "Passing only says the gap is allowed; whether the algorithm can learn from B is a separate check. B lags more for one reason: the trainer selected it later."
   ],
   svg() {
     let s="";
@@ -1197,7 +1254,7 @@ scene( {
 (function checkNarration(){
   const [a,b]=runs, [lo,hi]=limits;
   const expected={
-    pin:[[],[runs.length,sampleV]],fork:[[],[a.picked]],select:[[a.picked],[b.picked],[sampleV,b.picked]],
+    pin:[[sampleV],[sampleV]],fork:[[],[a.picked]],select:[[a.picked],[b.picked],[sampleV,b.picked]],
     lag:[[],[a.picked,sampleV,a.lag],[b.picked,sampleV,b.lag]],limit:[[lo],[]],replay:[[hi],[]],
     distance:[[sampleV,b.picked],[],[]],takeaways:[[sampleV],[lo,hi],[]]
   };
@@ -1208,6 +1265,63 @@ scene( {
   });
   if(limits.map(n=>runs.filter(r=>allowed(r,n)).length).join()!=='1,2') throw new Error('gate changed');
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Samplers generate rollouts with a fixed policy version, while the trainer keeps updating and picks finished rollouts to learn from.", "Each rollout is checked for how many versions it lags. Why can two rollouts from one version lag differently?"],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Version lag counts how far the trainer moved before picking a rollout, not which policy sampled it."],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "take", ["Version lag counts how far the trainer moved before", "picking a rollout, not which policy sampled it."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1340,8 +1454,8 @@ scene( {
 scene( {
   id: "policy", act : 0, title: "The actor assigns probabilities to tokens",
   steps: [
-    "Suppose a language model must start its reply with either Yes or No. The prompt is the state. The next token is the action.",
-    "The actor is the policy we sample from. Here it gives Yes 75% and No 25%."
+    "In PPO, the actor is the policy model being trained, and the critic is a second model that predicts how much reward a state will earn. Shrink a reply to its first token, Yes or No: the prompt is the state, and the token is the action.",
+    "Replies are sampled from the actor. Here it gives Yes 75% and No 25%."
   ],
   svg() {
     return tree(true)+mid(602,154,"Next token",36,'ink',{s:0,fx:'rise'})+
@@ -1438,13 +1552,13 @@ scene( {
   id: "answer", act : 2, title: "The actor chooses and the critic estimates",
   steps: [
     "We train the actor to decide how likely each token should be. A state-value critic gives one prediction for the whole prefix and cannot rank those tokens on its own.",
-    "A useful critic can reduce gradient noise. You can also train directly from sampled returns, or act greedily if you have action values."
+    "So the critic does not replace the actor; it serves it. Subtract the critic's prediction from each return, and the actor's update gets less noisy without changing on average."
   ],
   svg() {
     return G(tree(false),{s:0,d:.15,fx:'rise',m:0,my:-163})+
       mid(601,97,"Actor   ·   token probabilities",39,'blue-ink',{s:0,fx:'rise'})+
       mid(600,404,"Critic   ·   expected return"+'     V(s) = '+V,32,'green-ink',{s:0,d:.95,fx:'rise'})+
-      pair(i=>block(335+i*532,501,496,i?"Greedy   ·   argmax Q":"Training   ·   G or G − V",'tile',{s:1,d:i*.26,fx:'rise'}));
+      block(600,501,640,"Actor update   ·   weight  G − V",'tile',{s:1,fx:'rise'});
   }
 });
 if(mean(raw)!==mean(centered)||variance(raw)<=variance(centered)||mean(slope)!==0||mean([1,1])!==1)throw Error('policy identities');
@@ -1461,6 +1575,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const wanted = ((expected[sc.id]||[])[i]||[]).map(Math.abs).sort((a,b)=>a-b);
   if (JSON.stringify(values)!==JSON.stringify(wanted)) throw Error(sc.id+' '+i+' / '+values+' vs '+wanted);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["After rewards arrive, the trainer asks how much better each action did than expected. In PPO, a learned critic supplies that.", "If the critic already knows how good a state is, why also train the actor, the policy that picks tokens?"],
+  svg() { return jobMap(WHERE_JOB, ["adv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["A state-value critic cannot choose; it gives the actor a baseline that makes each update less noisy."],
+  svg() { return jobMap(WHERE_JOB, ["adv"], "take", ["A state-value critic cannot choose; it gives the", "actor a baseline that makes each update less noisy."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1504,7 +1675,7 @@ function coin(i,x,y,r,o={}){
     mid(x,y+r*.34,face[i],r,col+'-ink'),o);
 }
 function flips(live){
-  return obs.map((v,i)=>coin(v,294+i*204,308,56,beat(live,0,i*.27-.7,'pop'))).join('')+
+  return obs.map((v,i)=>coin(v,294+i*204,308,56,beat(live,0,i*.27+1.6,'pop'))).join('')+
     pair(i=>block(352+i*496,473,447,'p('+face[i]+') = '+count[i]+' / '+n+' = '+pct(p[i]),colors[i],beat(live,1,.35*i)));
 }
 function dial(x,y,a,o){
@@ -1579,11 +1750,11 @@ scene( {
 scene( {
   id: "flips", act : 0, title: "The sample fixes the empirical distribution",
   steps: [
-    "Suppose we flip a coin 4 times independently. We see heads, heads, tails, heads. Keep this exact sequence for the whole calculation.",
+    "Fine-tuning scores each token of the data by the probability the model gave it. With a vocabulary of just two, heads and tails, the data can be 4 independent coin flips: heads, heads, tails, heads, in this order throughout.",
     "Heads appeared 3 times and tails once. Those frequencies give our empirical distribution, 75% and 25%. The coin’s true bias is still unknown."
   ],
   svg() {
-    return mid(600,134,"Observed order",35,'ink2',{s:0,fx:'rise'})+flips(true);
+    return mid(600,134,"Observed order",35,'ink2',{s:0,d:2.2,fx:'rise'})+flips(true);
   }
 });
 
@@ -1658,7 +1829,7 @@ scene( {
   id: "answer", act : 2, title: "Fixed data makes entropy constant",
   steps: [
     "For fixed data, cross-entropy equals the data entropy plus forward KL. Only the second term changes as we fit the model. Both losses therefore pick the same best fit.",
-    "Check who supplies the weights. In reinforcement learning, a KL penalty from a changing policy to a reference model averages under the policy. Its entropy can change too."
+    "A KL penalty in reinforcement learning is different: the changing policy supplies the weights, so its entropy moves too. With the data fixed, entropy stays put, and every bit cut from cross-entropy is a bit cut from KL."
   ],
   svg() {
     return mid(600,104,'H(p, q) = H(p) + Dₖₗ(p ‖ q)',48,'ink',{s:0,fx:'rise'})+
@@ -1686,6 +1857,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const wanted = ((expected[sc.id]||[])[i]||[]).map(Math.abs).sort((a,b)=>a-b);
   if (JSON.stringify(values)!==JSON.stringify(wanted)) throw Error(sc.id+' '+i+' / '+values+' vs '+wanted);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["The loss compares the model's probabilities with a target: the data in fine-tuning, or a reference policy in a KL penalty.", "Fine-tuning lowers cross-entropy, the penalty measures KL divergence. Why does lowering one lower the other?"],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["With the data fixed, cross-entropy is a constant plus KL, so the same model minimizes both."],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["With the data fixed, cross-entropy is a constant", "plus KL, so the same model minimizes both."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1823,7 +2051,7 @@ scene( {
 scene( {
   id: "request", act : 0, title: "The request includes a condition",
   steps: [
-    "Suppose a user asks an assistant to move a meeting from Tuesday to Friday. Find an open slot, then ask me before changing it.",
+    "Tasks like this take several turns and tool calls, and carry rules the assistant must keep; the reward has to judge all of it. The meeting is on Tuesday, the user wants Friday, and nothing may change until the user approves the new slot.",
     "The assistant checks the calendar, proposes Friday morning, and waits. Only after the user agrees should it update the meeting."
   ],
   svg() {
@@ -1927,7 +2155,7 @@ scene( {
   id: "answer", act : 2, title: "Reward the requested outcome and enforce permission",
   steps: [
     "Reward the outcome the user authorized. Verify it against the calendar, enforce permission at the tool, and use the action record to locate failed steps.",
-    "Use preferences for qualities like clarity. Track tool costs, and check that higher scores still mean more tasks completed correctly on new conversations."
+    "Clarity and tool cost only adjust that score. The points still come from what the calendar shows, not from what the assistant says."
   ],
   svg() {
     return calendar(212,183,0,'blue',{s:0,fx:'pop'})+
@@ -1957,6 +2185,63 @@ for (const sc of SCENES) sc.steps.forEach((line, i) => {
   const wanted = ((expected[sc.id]||[])[i]||[]).map(Math.abs).sort((a,b)=>a-b);
   if (JSON.stringify(values)!==JSON.stringify(wanted)) throw Error(sc.id+' '+i+' / '+values+' vs '+wanted);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["When a rollout ends, a reward function scores it, and that score is all the update learns about what went right.", "Say a user asks an assistant to move a meeting to Friday, but to ask first. What should earn points?"],
+  svg() { return jobMap(WHERE_JOB, ["reward"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Reward what you can verify, not what the model claims, and enforce hard rules in the tool itself."],
+  svg() { return jobMap(WHERE_JOB, ["reward"], "take", ["Reward what you can verify, not what the model", "claims, and enforce hard rules in the tool itself."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2066,8 +2351,8 @@ scene( {
 scene( {
   id: "draw", act : 0, title: "The sampler draws too few stars",
   steps: [
-    "Suppose we want to estimate how often we get a star. Our target distribution gives stars and dots equal chances.",
-    "But our sampler draws a star only 25% of the time. We call the distribution it actually draws from the proposal."
+    "Rollouts can come out in countless ways; here there are only two, a star or a dot, so each distribution fits on one bar. The target, the policy being trained, gives them equal chances, and the goal is to estimate how often it yields a star.",
+    "But the sampler, the older policy that produced the rollouts, draws a star only 25% of the time. The distribution it actually draws from is called the proposal."
   ],
   svg() {
     return G(pool(198,target,"Target p"),reveal(0,.1))+G(sampler(),reveal(1,.15));
@@ -2213,6 +2498,63 @@ beats.forEach((line,i)=>{
   const nums = (line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if (JSON.stringify(nums)!==JSON.stringify(spoken[i])) throw Error('spoken values at step '+i+' '+nums);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Rollouts come from the sampler's policy, but the loss often needs an average under another one, such as the newer policy being trained.", "One fix weights each sample, another discards some. How do importance and rejection sampling differ?"],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Weight samples to fix an average, reject samples to fix the samples, and know which one your filter does."],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "loss"], "take", ["Weight samples to fix an average, reject samples to", "fix the samples, and know which one your filter", "does."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2306,7 +2648,7 @@ scene( {
 scene( {
   id: "maze", act : 0, title: "A policy puts probabilities on routes",
   steps: [
-    "Imagine asking a model for a route through a maze. Of the 4 routes it can propose, only one reaches the exit.",
+    "Put one task through both kinds of exploring. Its answers are routes through a small maze, few enough to count: of the 4 routes the model can propose, only one reaches the exit.",
     "Say the model gives each route the same probability. This distribution is its policy for the maze. A single try succeeds 25% of the time."
   ],
   svg() {
@@ -2433,7 +2775,7 @@ scene( {
   id: "answer", act : 3, title: "Check what survives the request",
   steps: [
     "Training uses feedback from exploration to update parameters. That can change the odds on future requests.",
-    "With a frozen model, inference spends a budget on search and selection for this request. Track both the chance of finding a solution and how often the selected answer works."
+    "With a frozen model, inference spends its budget on search and selection for this request alone. The tries pay off only when the selection picks a route that works."
   ],
   svg() {
     let s=G(mapBoard(),reveal(0,.1))+trace(finish,0,.52,"green");
@@ -2458,6 +2800,63 @@ beats.forEach((line,i)=>{
   const nums = (line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if (JSON.stringify(nums)!==JSON.stringify(spoken[i])) throw Error('spoken values at step '+i+' '+nums);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["In training, rollouts explore by sampling several answers, and the update turns what they found into weights for every later request.", "A deployed model can also try many times, with frozen weights. What changes when exploring happens at test time?"],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Exploring in training improves every later request; exploring at test time helps only this one, and only if you can pick the right answer."],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "take", ["Exploring in training improves every later request;", "exploring at test time helps only this one, and only", "if you can pick the right answer."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2597,7 +2996,7 @@ scene( {
 scene( {
   id: "group", act : 0, title: "One prompt, four attempts",
   steps: [
-    "Imagine an assistant that uses a tool to look up a train and then gives an answer. We run the same question four times.",
+    "Start with what GRPO learns from: one group of answers to one prompt. An assistant uses a tool to look up a train, then answers, and the same question runs four times.",
     "Give a correct answer one point and a wrong answer zero. Say only the last attempt succeeds.",
     "GRPO compares these attempts with each other. Subtract the group mean of one quarter to see who did better."
   ],
@@ -2678,7 +3077,7 @@ scene( {
   id: "answer", act : 2, title: "Choose the update after checking the data",
   steps: [
     "Before changing GRPO, ask whether the reward separates attempts and whether training sees the same actions in the same context.",
-    "Then test which update keeps learning reliable at the same budget. A stable run can still optimize the wrong reward."
+    "Only when both checks pass is it worth comparing update rules, at the same budget, on held-out quality and reliability."
   ],
   svg() { return answerFrame(); }
 });
@@ -2690,6 +3089,63 @@ if(g!==4 || p!==.1 || mean(example)!==.25 || !close(mixed,.3438) || !close(sd,.1
 const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
 const expected = [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []];
 if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["GRPO scores several answers to each prompt, and an answer's advantage is its reward minus the group mean.", "When training gets noisy, the reflex is to replace GRPO. What should we check first?"],
+  svg() { return jobMap(WHERE_JOB, ["reward", "adv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Before changing the update rule, measure how often the reward actually tells answers apart."],
+  svg() { return jobMap(WHERE_JOB, ["reward", "adv"], "take", ["Before changing the update rule, measure how often", "the reward actually tells answers apart."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2867,8 +3323,8 @@ scene( {
 scene( {
   id: "reward", act : 0, title: "A score needs a baseline",
   steps: [
-    "Say a model answers the same question four times. Only the last answer is right, so the scores are 0, 0, 0 and 1.",
-    "Follow the correct answer. To tell how much better a token did than expected, we need a baseline. That difference is its advantage."
+    "In the loss, a positive advantage makes a token likelier and a negative one less likely. To follow both methods by hand, take one question answered four times. Only the last answer is right, so the scores are 0, 0, 0 and 1.",
+    "Follow the correct answer. All its tokens share one score, and the baseline decides how much of that credit each one gets."
   ],
   svg() { return rewardFrame(); }
 });
@@ -2961,6 +3417,63 @@ for(const sc of SCENES) {
   const expected = sc.steps.map((_,i)=>(narrated[sc.id]||[])[i]||[]);
   if(JSON.stringify(vals)!==JSON.stringify(expected)) throw Error('narration '+sc.id);
 }
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Between reward and loss, the trainer gives each token an advantage: how much better it did than a baseline.", "PPO gets the baseline from a learned critic, GRPO from other answers to the prompt. How does each assign credit?"],
+  svg() { return jobMap(WHERE_JOB, ["adv"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["A critic can credit each token on its own; a group baseline scores whole answers, and only when they differ."],
+  svg() { return jobMap(WHERE_JOB, ["adv"], "take", ["A critic can credit each token on its own; a group", "baseline scores whole answers, and only when they", "differ."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3174,7 +3687,7 @@ scene( {
 scene( {
   id: "ratio", act : 0, title: "A ratio compares the same token at the same prefix",
   steps: [
-    "Suppose the old policy sampled a token with probability 0.2. At that same prefix the current policy gives it 0.3.",
+    "A ratio is needed because each batch is reused for several updates, so the policy being trained drifts from the one that sampled it. Clipping acts token by token, so follow one sampled token. The old policy gave it probability 0.2. At that same prefix, the current policy gives it 0.3.",
     "Divide current by old. The ratio is 1.5. A ratio above 1 means this token has become more likely."
   ],
   svg() { return ratioFrame(); }
@@ -3247,7 +3760,7 @@ scene( {
   id: "answer", act : 2, title: "PPO flattens the objective where CISPO caps a weight",
   steps: [
     "PPO cuts off this token’s gradient when positive advantage meets a ratio above the ceiling, or negative advantage meets a ratio below the floor.",
-    "With a positive weight and nonzero advantage, CISPO keeps a log probability gradient in both cases. Capping the weight can bias the estimate."
+    "With a nonzero advantage, CISPO keeps a gradient in both cases, though capping the weight can bias the estimate. Both PPO cases are one rule: a token’s gradient stops only once its ratio is past the bound its advantage pushes toward."
   ],
   svg() { return answerFrame(); }
 });
@@ -3268,6 +3781,63 @@ for(const sc of SCENES) {
   const expected = sc.steps.map((_,i)=>(narrated[sc.id]||[])[i]||[]);
   if(JSON.stringify(vals)!==JSON.stringify(expected)) throw Error('narration '+sc.id);
 }
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["The policy loss weights each token by its advantage and by a ratio: how much likelier the trained policy makes it than the sampler did.", "PPO clips that ratio to keep updates small, and sometimes a token's gradient drops to zero. When?"],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Clipping silences a token only after it has moved past the bound in the direction its advantage wants."],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["Clipping silences a token only after it has moved", "past the bound in the direction its advantage wants."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3432,8 +4002,8 @@ scene( {
 scene( {
   id: "policies", act : 0, title: "The sampler and the reference have different jobs",
   steps: [
-    "Suppose only two tokens can follow a prefix. The old policy sampled this batch. It gives token A probability 0.6 and token B the rest.",
-    "Keep a separate reference policy fixed during these updates. It gives A probability 0.5. This is the behavior we might want to stay close to."
+    "The old policy is the copy of the weights that sampled this batch during rollout; each weight sync replaces it. Suppose only two tokens, A and B, can follow a prefix, so one number describes each policy. The old policy gives A probability 0.6 and B the rest.",
+    "The reference is a separate copy, often the model training started from. It generates nothing and stays fixed during these updates; only the loss reads it. It gives A probability 0.5, the behavior we might want to stay close to."
   ],
   svg() { return policiesFrame(); }
 });
@@ -3505,7 +4075,7 @@ scene( {
   id: "answer", act : 2, title: "The old policy tracks a batch, the reference tracks drift",
   steps: [
     "The old policy tells us how likely a sampled token was when we collected it. After a refresh its ratio can be 1.",
-    "Reference KL measures how far the current distribution has moved from the behavior we chose to preserve. Whether to penalize that drift depends on the task."
+    "Whether to penalize drift depends on the task. Measuring it takes the reference: its KL shows how far the current distribution has moved, across every batch, from the behavior we chose to preserve."
   ],
   svg() { return answerFrame(); }
 });
@@ -3523,6 +4093,63 @@ for(const sc of SCENES) {
   const expected = sc.steps.map((_,i)=>(narrated[sc.id]||[])[i]||[]);
   if(JSON.stringify(vals)!==JSON.stringify(expected)) throw Error('narration '+sc.id);
 }
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["The policy loss compares the trained policy with the old policy that sampled the batch, and their ratio limits each step.", "GRPO also keeps a frozen reference policy and penalizes drifting from it. Why both?"],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["The sampler's ratio limits each step; only a fixed reference sees how far all the steps have drifted."],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["The sampler's ratio limits each step; only a fixed", "reference sees how far all the steps have drifted."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3606,8 +4233,8 @@ scene( {
 scene( {
   id: "pair", act : 0, title: "A preference tells us which answer won",
   steps: [
-    "Take a simple prompt. What's 8 plus 7? One answer explains the sum and gets 15. The other just says 16.",
-    "A reviewer prefers the explanation. We record which answer won. There's no numerical reward in this label."
+    "Standard DPO samples no rollouts and trains no reward model: a fixed set of recorded answer pairs stands in for both. Take one pair whose right answer anyone can check. What's 8 plus 7? One answer explains the sum and gets 15. The other just says 16.",
+    "A reviewer prefers the explanation. The pair is stored as A over B, and nothing else."
   ],
   svg() {
     let s=G(promptLine(),reveal(0,.1));
@@ -3731,7 +4358,7 @@ scene( {
   id: "answer", act : 2, title: "The reward is implicit in the policy comparison",
   steps: [
     "DPO gets its training signal from labeled comparisons. The policy's scaled log probability ratio against a reference acts as the reward, and only the difference matters for each pair.",
-    "That lets us skip a separate reward model. Biased comparisons can still reward the wrong behavior, so test the skill independently."
+    "That lets us skip a separate reward model. Test the skill independently, though: a bias in the comparisons becomes a bias in the reward."
   ],
   svg() {
     let s=label(600,99,"DPO",29,"blue-ink",reveal(0,.1));
@@ -3756,6 +4383,63 @@ beats.forEach((line,i)=>{
   const nums = (line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if (JSON.stringify(nums)!==JSON.stringify(spoken[i])) throw Error('spoken values at step '+i+' '+nums);
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Usually a reward model scores rollouts and the loss chases high scores. DPO instead trains on recorded pairs of answers.", "A pair only says which answer a reviewer preferred, with no score. Where does DPO get its reward?"],
+  svg() { return jobMap(WHERE_JOB, ["reward", "loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["In DPO the policy's shift from a fixed reference is the reward, so it learns whatever the labels favor, biases included."],
+  svg() { return jobMap(WHERE_JOB, ["reward", "loss"], "take", ["In DPO the policy's shift from a fixed reference is", "the reward, so it learns whatever the labels favor,", "biases included."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3849,9 +4533,9 @@ scene( {
 scene( {
   id: "seat", act : 0, title: "The agent chooses a booking action",
   steps: [
-    "Suppose we're training an agent to book a window seat in a simulator. One run through the task is a rollout.",
+    "Tool actions change things outside the model, so doing one twice can be a mistake. Take an agent learning to book a window seat in a simulator. One run through the task is a rollout.",
     "For rollout A, policy version 8 chooses a seat. Save the input, the action and its log probability under that policy.",
-    "The worker assigns this action a key, K. It sends the key and the seat to the booking tool."
+    "The worker running this rollout gives the action a unique key, K. It sends the key and the seat to the booking tool."
   ],
   svg() {
     return G(B(99,189,463,121,"A window seat, please.",{k:"card",size:30,sub:"Simulated request"})+
@@ -3988,7 +4672,7 @@ scene( {
   steps: [
     "Yes, a rollout can survive a timeout. Recover the original result under the same action key, or hold it for review.",
     "Use the saved evidence to score the action once. Keep the policy that actually chose it.",
-    "Apply the learner's freshness rule at selection. Measure how many distinct rollouts pass all these checks per second."
+    "Measure how many distinct rollouts pass all these checks per second. At selection, apply the learner's freshness rule. A rollout that hit a timeout trains only if its outcome is verified and its policy is recent enough."
   ],
   svg() {
     const rows=[
@@ -4017,6 +4701,63 @@ scene( {
     if(JSON.stringify(nums)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+nums);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["During a rollout, the agent's actions go to real tools, and their results decide the reward.", "When a tool times out, the action may or may not have happened. Can the rollout still train?"],
+  svg() { return jobMap(WHERE_JOB, ["tools", "reward"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Key every tool action so retries recover results instead of redoing them, and train only on verified outcomes."],
+  svg() { return jobMap(WHERE_JOB, ["tools", "reward"], "take", ["Key every tool action so retries recover results", "instead of redoing them, and train only on verified", "outcomes."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -4094,7 +4835,7 @@ scene( {
 scene( {
   id: "probe", act : 0, title: "Test a complete policy with a simple input",
   steps: [
-    "A training worker sends model weights to a sampler that generates answers. Split the policy into 4 shards. The sampler needs them all to produce a token.",
+    "A sampler's answers rarely show which weights made them, so use a toy policy whose numbers do. It has 4 shards, and the sampler needs all of them to produce a token.",
     "For a tiny test, add one contribution from each shard. The old policy scores 10 on this input.",
     "The trainer publishes a new policy. Every contribution doubles, so the same test now gives 20."
   ],
@@ -4220,7 +4961,7 @@ scene( {
   steps: [
     "If a shard is missing, serve from a complete eligible version and keep the partial one hidden.",
     "Switch new readers together. Keep old readers pinned until they finish. If memory is tight, drain before replacing the weights.",
-    "Finally, check the policy age where training consumes the answer. Count the answers that survive both tests."
+    "Finally, check the policy age where training consumes the answer. Keep only answers made by one complete policy that is still recent enough."
   ],
   svg() {
     return label("Can the sampler keep going?",{s:0})+
@@ -4240,6 +4981,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["After each update, the trainer sends new weights back to the samplers in shards, while they keep generating.", "If one shard is still in transit, can rollout keep going, and on which weights?"],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Serve only a complete, verified set of weights: stage the new one aside and switch all samplers at once."],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "update"], "take", ["Serve only a complete, verified set of weights:", "stage the new one aside and switch all samplers at", "once."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -4273,6 +5071,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -4314,83 +5119,334 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "Post-training",
   steps: ["If the reward comes only at the end, must the gradient flow back through the environment?", "How can two rollouts from the same policy have different version lags?", "Why train an actor when we have a critic?", "Why does minimizing cross-entropy also minimize KL divergence?", "What should a multi-turn assistant get rewarded for?", "How do importance sampling and rejection sampling differ?", "What changes when a model explores at test time?", "What should we check before changing GRPO?", "How do PPO and GRPO estimate advantage?", "When does PPO clipping silence a token’s gradient?", "Why does GRPO use a reference policy as well as an old policy?", "Where does DPO get its reward?", "Can a rollout survive a tool timeout?", "Can rollout continue while one weight shard is missing?"],
   svg() { return openCard("INFRA 201 · OVERVIEW", ["Post-training"], [["If the reward comes only at the", "end, must the gradient flow back", "through the environment?"], ["How can two rollouts from the same", "policy have different version", "lags?"], ["Why train an actor when we have a", "critic?"], ["Why does minimizing cross-entropy", "also minimize KL divergence?"], ["What should a multi-turn assistant", "get rewarded for?"], ["How do importance sampling and", "rejection sampling differ?"], ["What changes when a model explores", "at test time?"], ["What should we check before", "changing GRPO?"], ["How do PPO and GRPO estimate", "advantage?"], ["When does PPO clipping silence a", "token’s gradient?"], ["Why does GRPO use a reference", "policy as well as an old policy?"], ["Where does DPO get its reward?"], ["Can a rollout survive a tool", "timeout?"], ["Can rollout continue while one", "weight shard is missing?"]], "Play the overview", [["medium", "Medium"], ["medium", "Medium"], ["medium", "Medium"], ["medium", "Medium"], ["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"], ["hard", "Hard"], ["medium", "Medium"], ["hard", "Hard"], ["hard", "Hard"], ["hard", "Hard"], ["medium", "Medium"], ["medium", "Medium"]], false); }
 });
+const JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
 scene({
   id: "q1", act: 0, title: "If the reward comes only at the end, must the gradient flow back through the environment?",
-  steps: ["The rollout saved what the model saw and did. The reward arrived after step three, and it is just a number.", "The loss is minus R times the sum of the steps' log-probabilities: one term per step, each scaled by R.", "A sum, not a chain of derivatives through the tools: the environment stays outside the graph, and step one gets R directly."],
-  svg() { return SRC[0].find(s => s.id === "loss").svg(); }
+  steps: ["In RL post-training, the model acts through tools, a reward arrives at the end, and the loss turns it into a gradient.", "A shell or a test has no derivative. Must the gradient pass back through them?"],
+  svg() { return jobMap(JOB, ["tools", "loss"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "If the reward comes only at the end, must the gradient flow back through the environment?",
+  steps: ["Here a coding agent reads code, edits it and runs tests, each step run by a tool.", "Only at the end does a reward R come back: plus one if the tests pass, minus one if not."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "agent").svg(), null); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "If the reward comes only at the end, must the gradient flow back through the environment?",
+  steps: ["The run is saved as data. Training asks the current model for each saved action's log-probability now, and scales it by R.", "The loss is minus R times their sum: one term per step.", "Nothing passes through the shell or the tests, so step one gets R directly."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "loss").svg(), null); }
+});
+scene({
+  id: "q1-take", act: 0, title: "If the reward comes only at the end, must the gradient flow back through the environment?",
+  steps: ["The gradient runs through the model's probabilities of its actions, never through the tools that ran them."],
+  svg() { return jobMap(JOB, ["tools", "loss"], "take", ["The gradient runs through the model's probabilities", "of its actions, never through the tools that ran", "them."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "How can two rollouts from the same policy have different version lags?",
-  steps: ["Both rollouts sample with policy v7. A finishes first, and the trainer selects it at v8.", "B is still waiting on its tool when the trainer reaches v9.", "So B is selected at v9. Lags of one and two, though both sampled from v7: a limit of one admits only A."],
-  svg() { return SRC[1].find(s => s.id === "select").svg(); }
+  steps: ["Samplers generate rollouts with a fixed policy version, while the trainer keeps updating and picks finished rollouts to learn from.", "Each rollout is checked for how many versions it lags. Why can two rollouts from one version lag differently?"],
+  svg() { return jobMap(JOB, ["rollout", "update"], "where"); }
+});
+scene({
+  id: "q2-setup", act: 1, title: "How can two rollouts from the same policy have different version lags?",
+  steps: ["Rollouts A and B both sample with policy version 7. A answers directly, B calls a tool.", "While B waits, the trainer updates on other data and reaches version 8."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "fork").svg(), null); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "How can two rollouts from the same policy have different version lags?",
+  steps: ["The trainer selects A at version 8, and B only later, at version 9.", "Lag is the trainer's version at selection minus the sampling version. For A, 8 minus 7 is 1.", "For B, 9 minus 7 is 2: the trainer moved on while B waited. A limit of one admits only A."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "lag").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "How can two rollouts from the same policy have different version lags?",
+  steps: ["Version lag counts how far the trainer moved before picking a rollout, not which policy sampled it."],
+  svg() { return jobMap(JOB, ["rollout", "update"], "take", ["Version lag counts how far the trainer moved before", "picking a rollout, not which policy sampled it."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "Why train an actor when we have a critic?",
-  steps: ["The actor chooses a token. The critic predicts a return before that choice.", "Subtract that prediction to get an advantage. Here the two possible gradient estimates move closer together.", "Their average stays the same. A good baseline can cut noise, while a state value alone cannot rank actions."],
-  svg() { return SRC[2].find(s => s.id === "gradient").svg(); }
+  steps: ["After rewards arrive, the trainer asks how much better each action did than expected. In PPO, a learned critic supplies that.", "If the critic already knows how good a state is, why also train the actor, the policy that picks tokens?"],
+  svg() { return jobMap(JOB, ["adv"], "where"); }
+});
+scene({
+  id: "q3-setup", act: 2, title: "Why train an actor when we have a critic?",
+  steps: ["Here a reply starts with Yes or No. The actor picks Yes 75 percent of the time. Yes earns 8 points, No 4.", "So the average is 7, and a critic that sees only the prompt learns to predict 7."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "value").svg(), null); }
+});
+scene({
+  id: "q3-answer", act: 2, title: "Why train an actor when we have a critic?",
+  steps: ["That 7 is one number for the prompt, so it cannot pick a token. The actor samples, here No: 4 minus 7, minus 3.", "Yes would get plus 1. With the critic as baseline, the update pushes No down and Yes up."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "advantage").svg(), null); }
+});
+scene({
+  id: "q3-take", act: 2, title: "Why train an actor when we have a critic?",
+  steps: ["A state-value critic cannot choose; it gives the actor a baseline that makes each update less noisy."],
+  svg() { return jobMap(JOB, ["adv"], "take", ["A state-value critic cannot choose; it gives the", "actor a baseline that makes each update less noisy."], "TAKEAWAY"); }
 });
 scene({
   id: "q4", act: 3, title: "Why does minimizing cross-entropy also minimize KL divergence?",
-  steps: ["Three heads in four flips give an empirical entropy near 0.81 bits. Guessing even odds costs one bit.", "The difference is the KL divergence from the data to the model.", "With fixed data, maximizing likelihood minimizes both cross-entropy and this divergence."],
-  svg() { return SRC[3].find(s => s.id === "gap").svg(); }
+  steps: ["The loss compares the model's probabilities with a target: the data in fine-tuning, or a reference policy in a KL penalty.", "Fine-tuning lowers cross-entropy, the penalty measures KL divergence. Why does lowering one lower the other?"],
+  svg() { return jobMap(JOB, ["loss"], "where"); }
+});
+scene({
+  id: "q4-setup", act: 3, title: "Why does minimizing cross-entropy also minimize KL divergence?",
+  steps: ["Take four coin flips, three heads and a tail. Predicting 75 percent heads loses about 0.415 bits per head and 2 per tail.", "Averaged over the flips, its cross-entropy is about 0.811 bits: the data's own entropy, the least any model can pay."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "entropy").svg(), null); }
+});
+scene({
+  id: "q4-answer", act: 3, title: "Why does minimizing cross-entropy also minimize KL divergence?",
+  steps: ["A model guessing even odds loses 1 bit per flip, about 0.189 bits more.", "That extra is the KL divergence from the data to the model.", "So cross-entropy is a fixed entropy plus KL. Both bottom out at 75 percent, where KL is zero."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "gap").svg(), null); }
+});
+scene({
+  id: "q4-take", act: 3, title: "Why does minimizing cross-entropy also minimize KL divergence?",
+  steps: ["With the data fixed, cross-entropy is a constant plus KL, so the same model minimizes both."],
+  svg() { return jobMap(JOB, ["loss"], "take", ["With the data fixed, cross-entropy is a constant", "plus KL, so the same model minimizes both."], "TAKEAWAY"); }
 });
 scene({
   id: "q5", act: 4, title: "What should a multi-turn assistant get rewarded for?",
-  steps: ["Give a calendar assistant one point for moving a meeting and another every time it says it did.", "Three empty claims beat a real change confirmed once.", "Check the calendar, require permission before writing, and judge clarity separately."],
-  svg() { return SRC[4].find(s => s.id === "proxy").svg(); }
+  steps: ["When a rollout ends, a reward function scores it, and that score is all the update learns about what went right.", "Say a user asks an assistant to move a meeting to Friday, but to ask first. What should earn points?"],
+  svg() { return jobMap(JOB, ["reward"], "where"); }
+});
+scene({
+  id: "q5-setup", act: 4, title: "What should a multi-turn assistant get rewarded for?",
+  steps: ["One point for a moved meeting gives no feedback along the way. So add a point whenever the assistant says it moved it.", "Now three empty claims earn 3, more than a real update confirmed once, which earns 2."],
+  svg() { return atFrame(SRC[4].find(s => s.id === "proxy").svg(), [0, 2]); }
+});
+scene({
+  id: "q5-answer", act: 4, title: "What should a multi-turn assistant get rewarded for?",
+  steps: ["So score the calendar instead: the same event, in the approved slot, same guests, no duplicate. A repeated lookup earns nothing.", "And have the tool check for approval before it writes, so no other points can buy a write without it."],
+  svg() { return atFrame(SRC[4].find(s => s.id === "gate").svg(), null); }
+});
+scene({
+  id: "q5-take", act: 4, title: "What should a multi-turn assistant get rewarded for?",
+  steps: ["Reward what you can verify, not what the model claims, and enforce hard rules in the tool itself."],
+  svg() { return jobMap(JOB, ["reward"], "take", ["Reward what you can verify, not what the model", "claims, and enforce hard rules in the tool itself."], "TAKEAWAY"); }
 });
 scene({
   id: "q6", act: 5, title: "How do importance sampling and rejection sampling differ?",
-  steps: ["A sampler draws a star one quarter of the time. To get equal shares, keep every star and one third of the circles at random.", "Rejection sampling gives us draws from the target. Importance sampling instead weights each draw to estimate a mean."],
-  svg() { return SRC[5].find(s => s.id === "accept").svg(); }
+  steps: ["Rollouts come from the sampler's policy, but the loss often needs an average under another one, such as the newer policy being trained.", "One fix weights each sample, another discards some. How do importance and rejection sampling differ?"],
+  svg() { return jobMap(JOB, ["rollout", "loss"], "where"); }
+});
+scene({
+  id: "q6-setup", act: 5, title: "How do importance sampling and rejection sampling differ?",
+  steps: ["Here the target gives stars and dots equal chances.", "But our sampler, the proposal, draws a star only 25 percent of the time."],
+  svg() { return atFrame(SRC[5].find(s => s.id === "draw").svg(), null); }
+});
+scene({
+  id: "q6-answer", act: 5, title: "How do importance sampling and rejection sampling differ?",
+  steps: ["To estimate an average, importance sampling keeps every draw and weights it by target over proposal: a star counts twice. Rare outcomes make it noisy.", "To return draws from the target, rejection sampling keeps every star and one dot in three.", "Filtering rollouts by reward, or keeping the best of several, follows neither rule."],
+  svg() { return atFrame(SRC[5].find(s => s.id === "answer").svg(), null); }
+});
+scene({
+  id: "q6-take", act: 5, title: "How do importance sampling and rejection sampling differ?",
+  steps: ["Weight samples to fix an average, reject samples to fix the samples, and know which one your filter does."],
+  svg() { return jobMap(JOB, ["rollout", "loss"], "take", ["Weight samples to fix an average, reject samples to", "fix the samples, and know which one your filter", "does."], "TAKEAWAY"); }
 });
 scene({
   id: "q7", act: 6, title: "What changes when a model explores at test time?",
-  steps: ["Training can change the policy. With a fixed policy, four independent tries here give a good route about 68 percent of the time.", "An accurate verifier can pick that route when it appears.", "A poor score can favor a dead end. Measure both finding and choosing."],
-  svg() { return SRC[6].find(s => s.id === "choose").svg(); }
+  steps: ["In training, rollouts explore by sampling several answers, and the update turns what they found into weights for every later request.", "A deployed model can also try many times, with frozen weights. What changes when exploring happens at test time?"],
+  svg() { return jobMap(JOB, ["rollout", "update"], "where"); }
+});
+scene({
+  id: "q7-setup", act: 6, title: "What changes when a model explores at test time?",
+  steps: ["Here a model proposes a route through a maze. Of four routes, A to D, only C reaches the exit.", "Its policy gives each route 25 percent."],
+  svg() { return atFrame(SRC[6].find(s => s.id === "maze").svg(), null); }
+});
+scene({
+  id: "q7-answer", act: 6, title: "What changes when a model explores at test time?",
+  steps: ["Training rewards C and updates the weights. Say C rises to 40 percent, for every later request too.", "At test time the weights stay fixed. Four tries contain C about 68 percent of the time, but a random pick still succeeds only 25 percent."],
+  svg() { return atFrame(SRC[6].find(s => s.id === "answer").svg(), null); }
+});
+scene({
+  id: "q7-take", act: 6, title: "What changes when a model explores at test time?",
+  steps: ["Exploring in training improves every later request; exploring at test time helps only this one, and only if you can pick the right answer."],
+  svg() { return jobMap(JOB, ["rollout", "update"], "take", ["Exploring in training improves every later request;", "exploring at test time helps only this one, and only", "if you can pick the right answer."], "TAKEAWAY"); }
 });
 scene({
   id: "q8", act: 7, title: "What should we check before changing GRPO?",
-  steps: ["Suppose each independent answer succeeds ten percent of the time.", "Four misses or four hits give no contrast after subtracting the group mean.", "Only about a third of groups give a contrast. Check this rate and replay the sampled context before changing the update."],
-  svg() { return SRC[7].find(s => s.id === "odds").svg(); }
+  steps: ["GRPO scores several answers to each prompt, and an answer's advantage is its reward minus the group mean.", "When training gets noisy, the reflex is to replace GRPO. What should we check first?"],
+  svg() { return jobMap(JOB, ["reward", "adv"], "where"); }
+});
+scene({
+  id: "q8-setup", act: 7, title: "What should we check before changing GRPO?",
+  steps: ["Here an assistant uses a tool to look up a train. One question runs four times.", "Right scores 1, wrong scores 0, and only the last is right.", "Subtract the mean of a quarter: minus 0.25 for each miss, plus 0.75 for the hit."],
+  svg() { return atFrame(SRC[7].find(s => s.id === "group").svg(), null); }
+});
+scene({
+  id: "q8-answer", act: 7, title: "What should we check before changing GRPO?",
+  steps: ["A group teaches only if its scores differ. Say each try succeeds 10 percent of the time.", "Then all four miss about 66 percent of the time, giving every answer zero.", "So only about a third of groups carry any signal, whatever the update rule."],
+  svg() { return atFrame(SRC[7].find(s => s.id === "odds").svg(), null); }
+});
+scene({
+  id: "q8-take", act: 7, title: "What should we check before changing GRPO?",
+  steps: ["Before changing the update rule, measure how often the reward actually tells answers apart."],
+  svg() { return jobMap(JOB, ["reward", "adv"], "take", ["Before changing the update rule, measure how often", "the reward actually tells answers apart."], "TAKEAWAY"); }
 });
 scene({
   id: "q9", act: 8, title: "How do PPO and GRPO estimate advantage?",
-  steps: ["With a learned critic, PPO can give two tokens in one answer different advantages, based on how the predicted return changes.", "With just a final score, GRPO compares answers to one prompt. A tie leaves no reward contrast to normalize."],
-  svg() { return SRC[8].find(s => s.id === "answer").svg(); }
+  steps: ["Between reward and loss, the trainer gives each token an advantage: how much better it did than a baseline.", "PPO gets the baseline from a learned critic, GRPO from other answers to the prompt. How does each assign credit?"],
+  svg() { return jobMap(JOB, ["adv"], "where"); }
+});
+scene({
+  id: "q9-setup", act: 8, title: "How do PPO and GRPO estimate advantage?",
+  steps: ["Here a model answers one prompt four times. Only the last answer, D, is right: scores 0, 0, 0 and 1.", "Follow two tokens of D, an earlier one and the final one."],
+  svg() { return atFrame(SRC[8].find(s => s.id === "reward").svg(), null); }
+});
+scene({
+  id: "q9-answer", act: 8, title: "How do PPO and GRPO estimate advantage?",
+  steps: ["PPO's critic predicts the return before each token, and GAE credits the changes: 0.65 for the earlier token, 0.3 for the final one.", "GRPO compares D with the group mean of 0.25, scaled by the spread, so both tokens get 1.73. A tied group gives nothing."],
+  svg() { return atFrame(SRC[8].find(s => s.id === "answer").svg(), null); }
+});
+scene({
+  id: "q9-take", act: 8, title: "How do PPO and GRPO estimate advantage?",
+  steps: ["A critic can credit each token on its own; a group baseline scores whole answers, and only when they differ."],
+  svg() { return jobMap(JOB, ["adv"], "take", ["A critic can credit each token on its own; a group", "baseline scores whole answers, and only when they", "differ."], "TAKEAWAY"); }
 });
 scene({
   id: "q10", act: 9, title: "When does PPO clipping silence a token’s gradient?",
-  steps: ["PPO stops rewarding a probability increase past the upper bound for a positive advantage. A negative advantage has the opposite flat side.", "CISPO caps the weight and holds it fixed during differentiation. Both tokens here keep a gradient, with some bias from clipping."],
-  svg() { return SRC[9].find(s => s.id === "answer").svg(); }
+  steps: ["The policy loss weights each token by its advantage and by a ratio: how much likelier the trained policy makes it than the sampler did.", "PPO clips that ratio to keep updates small, and sometimes a token's gradient drops to zero. When?"],
+  svg() { return jobMap(JOB, ["loss"], "where"); }
+});
+scene({
+  id: "q10-setup", act: 9, title: "When does PPO clipping silence a token’s gradient?",
+  steps: ["Here the sampler's old policy gave a token probability 0.2. At the same prefix, the current policy gives 0.3.", "Current over old, the ratio is 1.5."],
+  svg() { return atFrame(SRC[9].find(s => s.id === "ratio").svg(), null); }
+});
+scene({
+  id: "q10-answer", act: 9, title: "When does PPO clipping silence a token’s gradient?",
+  steps: ["PPO clips the ratio to between 0.8 and 1.2. With a positive advantage, 1.5 is past the top, so the gradient is zero.", "With a negative advantage, a ratio of 0.5 is past the bottom and silenced too. CISPO caps the weight instead, keeping a gradient at some bias."],
+  svg() { return atFrame(SRC[9].find(s => s.id === "answer").svg(), null); }
+});
+scene({
+  id: "q10-take", act: 9, title: "When does PPO clipping silence a token’s gradient?",
+  steps: ["Clipping silences a token only after it has moved past the bound in the direction its advantage wants."],
+  svg() { return jobMap(JOB, ["loss"], "take", ["Clipping silences a token only after it has moved", "past the bound in the direction its advantage wants."], "TAKEAWAY"); }
 });
 scene({
   id: "q11", act: 10, title: "Why does GRPO use a reference policy as well as an old policy?",
-  steps: ["A fresh batch can bring the probability ratio back to one, because the sampling policy has caught up.", "The reference stays fixed. A KL penalty can still resist drift from that starting behavior."],
-  svg() { return SRC[10].find(s => s.id === "answer").svg(); }
+  steps: ["The policy loss compares the trained policy with the old policy that sampled the batch, and their ratio limits each step.", "GRPO also keeps a frozen reference policy and penalizes drifting from it. Why both?"],
+  svg() { return jobMap(JOB, ["loss"], "where"); }
+});
+scene({
+  id: "q11-setup", act: 10, title: "Why does GRPO use a reference policy as well as an old policy?",
+  steps: ["Say only tokens A and B can follow a prefix. The old policy that sampled this batch gives A 0.6.", "A reference, fixed during these updates, gives A 0.5: the behavior we may want to stay near."],
+  svg() { return atFrame(SRC[10].find(s => s.id === "policies").svg(), null); }
+});
+scene({
+  id: "q11-answer", act: 10, title: "Why does GRPO use a reference policy as well as an old policy?",
+  steps: ["Training pushes A to 0.8. After a fresh batch, the old policy catches up: the ratio is back to 1, and clipping sees nothing.", "The reference still gives A 0.5. Its KL, about 0.19 nats, keeps that drift visible, and a penalty can hold it back."],
+  svg() { return atFrame(SRC[10].find(s => s.id === "answer").svg(), null); }
+});
+scene({
+  id: "q11-take", act: 10, title: "Why does GRPO use a reference policy as well as an old policy?",
+  steps: ["The sampler's ratio limits each step; only a fixed reference sees how far all the steps have drifted."],
+  svg() { return jobMap(JOB, ["loss"], "take", ["The sampler's ratio limits each step; only a fixed", "reference sees how far all the steps have drifted."], "TAKEAWAY"); }
 });
 scene({
   id: "q12", act: 11, title: "Where does DPO get its reward?",
-  steps: ["DPO scores each answer by its scaled log probability relative to a reference. Comparing answers cancels a shared offset.", "The gap predicts a preference, not factual accuracy. Swap the answer lengths to test whether the model learned a shortcut."],
-  svg() { return SRC[11].find(s => s.id === "gap").svg(); }
+  steps: ["Usually a reward model scores rollouts and the loss chases high scores. DPO instead trains on recorded pairs of answers.", "A pair only says which answer a reviewer preferred, with no score. Where does DPO get its reward?"],
+  svg() { return jobMap(JOB, ["reward", "loss"], "where"); }
+});
+scene({
+  id: "q12-setup", act: 11, title: "Where does DPO get its reward?",
+  steps: ["Here a reviewer preferred answer A to B. A frozen reference model gives A 20 percent and B 40.", "The policy being trained gives them 40 and 20 percent."],
+  svg() { return atFrame(SRC[11].find(s => s.id === "reference").svg(), null); }
+});
+scene({
+  id: "q12-answer", act: 11, title: "Where does DPO get its reward?",
+  steps: ["So the policy doubled A and halved B. DPO's reward is the log of that ratio, times a coefficient beta, plus an offset set by the prompt.", "With beta 0.5, A gets about plus 0.35 and B minus 0.35. Comparing answers to one prompt cancels the offset."],
+  svg() { return atFrame(SRC[11].find(s => s.id === "reward").svg(), null); }
+});
+scene({
+  id: "q12-take", act: 11, title: "Where does DPO get its reward?",
+  steps: ["In DPO the policy's shift from a fixed reference is the reward, so it learns whatever the labels favor, biases included."],
+  svg() { return jobMap(JOB, ["reward", "loss"], "take", ["In DPO the policy's shift from a fixed reference is", "the reward, so it learns whatever the labels favor,", "biases included."], "TAKEAWAY"); }
 });
 scene({
   id: "q13", act: 12, title: "Can a rollout survive a tool timeout?",
-  steps: ["A timed-out rollout can still count. Recover the original receipt under the same action key. Six calls here include two retries.", "Count each action once. Check the reward and sampling policy. C changed its request, and D is too old.", "That leaves two usable rollouts in ten seconds, or zero point two per second."],
-  svg() { return SRC[12].find(s => s.id === "throughput").svg(); }
+  steps: ["During a rollout, the agent's actions go to real tools, and their results decide the reward.", "When a tool times out, the action may or may not have happened. Can the rollout still train?"],
+  svg() { return jobMap(JOB, ["tools", "reward"], "where"); }
+});
+scene({
+  id: "q13-setup", act: 12, title: "Can a rollout survive a tool timeout?",
+  steps: ["Here rollout A asks a booking tool for a window seat, under action key K. The tool books it, storing K with the receipt.", "Then the reply is lost, and the worker times out not knowing if the seat was booked."],
+  svg() { return atFrame(SRC[12].find(s => s.id === "lost").svg(), [0, 2]); }
+});
+scene({
+  id: "q13-answer", act: 12, title: "Can a rollout survive a tool timeout?",
+  steps: ["Resend the exact request with the same key K.", "The tool matches it and returns the saved receipt without booking twice, so the action is scored on what happened.", "A retry that changes the seat under K is refused. Unverifiable rollouts stay out of training."],
+  svg() { return atFrame(SRC[12].find(s => s.id === "retry").svg(), null); }
+});
+scene({
+  id: "q13-take", act: 12, title: "Can a rollout survive a tool timeout?",
+  steps: ["Key every tool action so retries recover results instead of redoing them, and train only on verified outcomes."],
+  svg() { return jobMap(JOB, ["tools", "reward"], "take", ["Key every tool action so retries recover results", "instead of redoing them, and train only on verified", "outcomes."], "TAKEAWAY"); }
 });
 scene({
   id: "q14", act: 13, title: "Can rollout continue while one weight shard is missing?",
-  steps: ["Keep a complete policy for each answer. X started on the old policy.", "After every shard passes verification, switch the group. Y can now use the new weights.", "Keep the old buffer until X finishes. Check each answer's policy age at training time."],
-  svg() { return SRC[13].find(s => s.id === "handoff").svg(); }
+  steps: ["After each update, the trainer sends new weights back to the samplers in shards, while they keep generating.", "If one shard is still in transit, can rollout keep going, and on which weights?"],
+  svg() { return jobMap(JOB, ["rollout", "update"], "where"); }
 });
-const ZOOM = {"q1": "../../episodes/policy-gradient-no-env-backprop/#loss", "q2": "../../episodes/rollout-version-lag/#select", "q3": "../../episodes/actor-critic/#gradient", "q4": "../../episodes/kl-cross-entropy/#gap", "q5": "../../episodes/reward-design/#proxy", "q6": "../../episodes/importance-vs-rejection/#accept", "q7": "../../episodes/train-test-exploration/#choose", "q8": "../../episodes/rl-stability-check/#odds", "q9": "../../episodes/ppo-grpo-advantage/#answer", "q10": "../../episodes/ppo-clip-cispo/#answer", "q11": "../../episodes/grpo-reference-kl/#answer", "q12": "../../episodes/dpo-reward/#gap", "q13": "../../episodes/tool-retry-rollout/#throughput", "q14": "../../episodes/rollout-handoff/#handoff"};
-const LVL = {"q1": ["medium", "Medium"], "q2": ["medium", "Medium"], "q3": ["medium", "Medium"], "q4": ["medium", "Medium"], "q5": ["easy", "Easy"], "q6": ["medium", "Medium"], "q7": ["medium", "Medium"], "q8": ["hard", "Hard"], "q9": ["medium", "Medium"], "q10": ["hard", "Hard"], "q11": ["hard", "Hard"], "q12": ["hard", "Hard"], "q13": ["medium", "Medium"], "q14": ["medium", "Medium"]};
+scene({
+  id: "q14-setup", act: 13, title: "Can rollout continue while one weight shard is missing?",
+  steps: ["Here the policy is split into 4 shards, all needed for every token. On one test input, the old shards add up to 10.", "The new policy doubles every piece, so the same test should give 20."],
+  svg() { return atFrame(SRC[13].find(s => s.id === "probe").svg(), [1, 2]); }
+});
+scene({
+  id: "q14-answer", act: 13, title: "Can rollout continue while one weight shard is missing?",
+  steps: ["Keep the old set whole and serving. Overwriting it piece by piece would mix versions into a policy nobody trained.", "Three new shards have arrived, one is late. They wait in a second buffer, closed to readers.", "When the last arrives and every shard checks out, all samplers switch together."],
+  svg() { return atFrame(SRC[13].find(s => s.id === "separate").svg(), null); }
+});
+scene({
+  id: "q14-take", act: 13, title: "Can rollout continue while one weight shard is missing?",
+  steps: ["Serve only a complete, verified set of weights: stage the new one aside and switch all samplers at once."],
+  svg() { return jobMap(JOB, ["rollout", "update"], "take", ["Serve only a complete, verified set of weights:", "stage the new one aside and switch all samplers at", "once."], "TAKEAWAY"); }
+});
+const ZOOM = {"q1": "../../episodes/policy-gradient-no-env-backprop/#where", "q1-setup": "../../episodes/policy-gradient-no-env-backprop/#agent", "q1-answer": "../../episodes/policy-gradient-no-env-backprop/#loss", "q1-take": "../../episodes/policy-gradient-no-env-backprop/#take", "q2": "../../episodes/rollout-version-lag/#where", "q2-setup": "../../episodes/rollout-version-lag/#fork", "q2-answer": "../../episodes/rollout-version-lag/#lag", "q2-take": "../../episodes/rollout-version-lag/#take", "q3": "../../episodes/actor-critic/#where", "q3-setup": "../../episodes/actor-critic/#value", "q3-answer": "../../episodes/actor-critic/#advantage", "q3-take": "../../episodes/actor-critic/#take", "q4": "../../episodes/kl-cross-entropy/#where", "q4-setup": "../../episodes/kl-cross-entropy/#entropy", "q4-answer": "../../episodes/kl-cross-entropy/#gap", "q4-take": "../../episodes/kl-cross-entropy/#take", "q5": "../../episodes/reward-design/#where", "q5-setup": "../../episodes/reward-design/#proxy", "q5-answer": "../../episodes/reward-design/#gate", "q5-take": "../../episodes/reward-design/#take", "q6": "../../episodes/importance-vs-rejection/#where", "q6-setup": "../../episodes/importance-vs-rejection/#draw", "q6-answer": "../../episodes/importance-vs-rejection/#answer", "q6-take": "../../episodes/importance-vs-rejection/#take", "q7": "../../episodes/train-test-exploration/#where", "q7-setup": "../../episodes/train-test-exploration/#maze", "q7-answer": "../../episodes/train-test-exploration/#answer", "q7-take": "../../episodes/train-test-exploration/#take", "q8": "../../episodes/rl-stability-check/#where", "q8-setup": "../../episodes/rl-stability-check/#group", "q8-answer": "../../episodes/rl-stability-check/#odds", "q8-take": "../../episodes/rl-stability-check/#take", "q9": "../../episodes/ppo-grpo-advantage/#where", "q9-setup": "../../episodes/ppo-grpo-advantage/#reward", "q9-answer": "../../episodes/ppo-grpo-advantage/#answer", "q9-take": "../../episodes/ppo-grpo-advantage/#take", "q10": "../../episodes/ppo-clip-cispo/#where", "q10-setup": "../../episodes/ppo-clip-cispo/#ratio", "q10-answer": "../../episodes/ppo-clip-cispo/#answer", "q10-take": "../../episodes/ppo-clip-cispo/#take", "q11": "../../episodes/grpo-reference-kl/#where", "q11-setup": "../../episodes/grpo-reference-kl/#policies", "q11-answer": "../../episodes/grpo-reference-kl/#answer", "q11-take": "../../episodes/grpo-reference-kl/#take", "q12": "../../episodes/dpo-reward/#where", "q12-setup": "../../episodes/dpo-reward/#reference", "q12-answer": "../../episodes/dpo-reward/#reward", "q12-take": "../../episodes/dpo-reward/#take", "q13": "../../episodes/tool-retry-rollout/#where", "q13-setup": "../../episodes/tool-retry-rollout/#lost", "q13-answer": "../../episodes/tool-retry-rollout/#retry", "q13-take": "../../episodes/tool-retry-rollout/#take", "q14": "../../episodes/rollout-handoff/#where", "q14-setup": "../../episodes/rollout-handoff/#probe", "q14-answer": "../../episodes/rollout-handoff/#separate", "q14-take": "../../episodes/rollout-handoff/#take"};
+const LVL = {"q1": ["medium", "Medium"], "q1-setup": ["medium", "Medium"], "q1-answer": ["medium", "Medium"], "q1-take": ["medium", "Medium"], "q2": ["medium", "Medium"], "q2-setup": ["medium", "Medium"], "q2-answer": ["medium", "Medium"], "q2-take": ["medium", "Medium"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"], "q5": ["easy", "Easy"], "q5-setup": ["easy", "Easy"], "q5-answer": ["easy", "Easy"], "q5-take": ["easy", "Easy"], "q6": ["medium", "Medium"], "q6-setup": ["medium", "Medium"], "q6-answer": ["medium", "Medium"], "q6-take": ["medium", "Medium"], "q7": ["medium", "Medium"], "q7-setup": ["medium", "Medium"], "q7-answer": ["medium", "Medium"], "q7-take": ["medium", "Medium"], "q8": ["hard", "Hard"], "q8-setup": ["hard", "Hard"], "q8-answer": ["hard", "Hard"], "q8-take": ["hard", "Hard"], "q9": ["medium", "Medium"], "q9-setup": ["medium", "Medium"], "q9-answer": ["medium", "Medium"], "q9-take": ["medium", "Medium"], "q10": ["hard", "Hard"], "q10-setup": ["hard", "Hard"], "q10-answer": ["hard", "Hard"], "q10-take": ["hard", "Hard"], "q11": ["hard", "Hard"], "q11-setup": ["hard", "Hard"], "q11-answer": ["hard", "Hard"], "q11-take": ["hard", "Hard"], "q12": ["hard", "Hard"], "q12-setup": ["hard", "Hard"], "q12-answer": ["hard", "Hard"], "q12-take": ["hard", "Hard"], "q13": ["medium", "Medium"], "q13-setup": ["medium", "Medium"], "q13-answer": ["medium", "Medium"], "q13-take": ["medium", "Medium"], "q14": ["medium", "Medium"], "q14-setup": ["medium", "Medium"], "q14-answer": ["medium", "Medium"], "q14-take": ["medium", "Medium"]};
 
 /* ---------- the player ---------- */
 (function () {

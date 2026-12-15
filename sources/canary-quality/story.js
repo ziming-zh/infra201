@@ -98,7 +98,7 @@ scene({
 scene({
   id: "canary", act: 0, title: "Only a small share gets the new model",
   steps: [
-    "Imagine an assistant. Version A answers every live request. Each block stands for an equal share of traffic.",
+    "The model under release is an assistant that answers questions about documents. Version A answers every live request; each block stands for an equal share of traffic.",
     "Route 5% to version B. That's a canary release. We can test the change while limiting how many users it reaches.",
     "Before looking at scores, set two rules. The overall pass rate must hold, and long documents can lose at most 2 percentage points."
   ],

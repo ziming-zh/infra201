@@ -706,7 +706,7 @@ scene({
 scene({
   id: "pack", act: 0, title: "先让两套实现拿到完全相同的输入",
   steps: [
-    "把同一个模型接到另一套训练代码里。这里做监督微调，约定只给回答部分算 loss。",
+    "两套实现吃进同样的样本：每条先是提示，再是回答，只有回答算分。样本取得足够小，每个概率都能直接读出来。",
     "用一个只有两种 token 的小词表。把样本 A 和 B 拼在一行。每条都有一小段提示，回答只有一个 token。",
     "固定这批数据，先核对分词后的编号。每条样本单独编位置，注意力也限制在各自的样本里。"
   ],
@@ -872,19 +872,19 @@ scene({
 scene({
   id: "answer", act: 2, title: "接入新模型时，把第一次更新也对一遍",
   steps: [
-    "会。初始概率相等时，换掉参与计算的目标，就可能在 loss 不变的情况下，反转更新方向。",
     "实际迁移时，固定初始状态，控制好随机性。先对齐输入编号、样本边界、目标位置和前向分数，再查梯度和更新后的权重。",
-    "事先约好数值误差范围。换几种样本长度，再做一段短训练，检查通过后再上规模。首步对齐只是第一关。"
+    "事先约好数值误差范围。换几种样本长度，再做一段短训练，检查通过后再上规模。",
+    "所以会：初始概率相等时，换掉参与计算的目标，就可能在 loss 不变的情况下，反转更新方向。"
   ],
   svg() {
     const rows=[
-      ["loss ≈ "+round3(ref.loss),"比较第一次参数更新","掩码移错位置，梯度就可能反向"],
-      ["y = ["+ref.labels.join(', ')+"]","定位最早出现的差异","输入、边界、标签、掩码、前向分数"],
-      ["w′ = "+signed(fixed.weight),"放大规模前再验证","多种长度、短训练、约定的误差范围"]
+      ["y = ["+ref.labels.join(', ')+"]","定位最早出现的差异","输入、边界、标签、掩码、前向分数",'blue'],
+      ["w′ = "+signed(fixed.weight),"放大规模前再验证","多种长度、短训练、约定的误差范围",'green'],
+      ["loss ≈ "+round3(ref.loss),"比较第一次参数更新","掩码移错位置，梯度就可能反向",'orange']
     ];
-    return rows.map(([n,title,sub],i)=>{
+    return rows.map(([n,title,sub,k],i)=>{
       const y=122+165*i;
-      return G(B(75,y-54,301,108,n,{k:['panel','blue','green'][i],size:31})+
+      return G(B(75,y-54,301,108,n,{k,size:31})+
         T(421,y-4,title,{size:33,w:730,f:'disp'})+T(421,y+38,sub,{size:24,col:'ink2'}),{s:i,fx:'rise'});
     }).join("");
   }
@@ -912,6 +912,63 @@ scene({
     if(JSON.stringify(nums)!==JSON.stringify(expected[sc.id][i]))throw Error(sc.id+'/'+i+' '+nums);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "一个训练步", "back": [["opt", "batch", "下一步"]], "nodes": [{"id": "batch", "label": ["每卡 batch"]}, {"id": "fwd", "label": ["前向计算"]}, {"id": "loss", "label": ["计算 loss"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["梯度同步"]}, {"id": "opt", "label": ["优化器更新"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["loss 拿每个预测去对下一个 token 打分，再用掩码挑出哪些目标算数：微调时只算回答。", "换成新实现后，loss 和原实现一模一样。第一次更新还会不一样吗？"],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["loss 对上了还不够：还要核对算分的目标和首次更新。"],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["loss 对上了还不够：", "还要核对算分的目标和首次更新。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

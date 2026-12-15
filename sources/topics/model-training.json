@@ -4,114 +4,361 @@
   "lede": "Check the targets and gradients behind an update, including the path through a frozen language model.",
   "lede_zh": "沿着损失核对标签和更新方向，看多卡分工和冻结语言模型怎样影响反向计算。",
   "poster": 4,
+  "map": {
+    "caption": "ONE TRAINING STEP",
+    "caption_zh": "一个训练步",
+    "nodes": [
+      {
+        "id": "batch",
+        "label": "Batch per GPU",
+        "label_zh": "每卡 batch"
+      },
+      {
+        "id": "fwd",
+        "label": "Forward pass",
+        "label_zh": "前向计算"
+      },
+      {
+        "id": "loss",
+        "label": "Loss",
+        "label_zh": "计算 loss"
+      },
+      {
+        "id": "bwd",
+        "label": "Backward pass",
+        "label_zh": "反向传播"
+      },
+      {
+        "id": "sync",
+        "label": "Gradient all-reduce",
+        "label_zh": "梯度同步"
+      },
+      {
+        "id": "opt",
+        "label": "Optimizer step",
+        "label_zh": "优化器更新"
+      }
+    ],
+    "back": [
+      [
+        "opt",
+        "batch",
+        "next step",
+        "下一步"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "loss-all-reduce",
       "label": "Loss reduction",
       "label_zh": "重复归约",
+      "where": {
+        "nodes": [
+          "loss",
+          "bwd"
+        ],
+        "steps": [
+          "Each GPU computes a loss on its share of the batch, and backward turns that loss into the gradients for the update.",
+          "The loss is also all-reduced for the logs. If the code reduces it a second time, does the update change?"
+        ],
+        "steps_zh": [
+          "每张卡对自己那份 batch 算出 loss，反向传播再把这个 loss 变成梯度，拿去更新参数。",
+          "为了记日志，loss 还要做一次 all-reduce。要是代码又多归约了一次，这次更新会变吗？"
+        ]
+      },
+      "setup": {
+        "scene": "log",
+        "at": [
+          1,
+          2
+        ],
+        "steps": [
+          "Here GPU workers A and B have losses of two and six. A detached copy for the logs is summed to eight, then divided by two: four.",
+          "Backward uses the losses themselves, and the averaged gradient is two."
+        ],
+        "steps_zh": [
+          "这里 A、B 两张卡的 loss 是 2 和 6。日志拿的是断开梯度的副本：求和得 8，再除以 2，平均是 4。",
+          "反向传播用的是 loss 本身，两张卡平均下来，梯度是 2。"
+        ]
+      },
       "scene": "answer",
       "steps": [
-        "Summing logging copies twice counts the same data again. The metric doubles here, but the gradient stays at two.",
-        "Divide the training loss again before backward and the gradient halves. Follow the tensor that reaches the optimizer."
+        "Summing that copy again gives sixteen, so the log reads eight, twice the true mean. The gradient stays two: the copy never reaches backward.",
+        "Divide the training loss by two before backward, though, and the gradient drops to one."
       ],
       "steps_zh": [
-        "对日志副本求和两次，数据算重了。这里记录的均值翻倍，梯度还是 2。",
-        "反传前给训练用的 loss 多除一次，梯度才减半。先看哪条路径连到优化器。"
-      ]
+        "副本再求和一次，两边得 16，日志报出 8，是真实均值的两倍。梯度还是 2：副本根本到不了反向传播。",
+        "可要是反传之前给训练用的 loss 多除一次 2，梯度就降到 1。"
+      ],
+      "takeaway": "A reduction on a logged copy changes the metric; only the loss behind backward changes the update.",
+      "takeaway_zh": "日志副本多归约一次，只改日志；反向用的 loss 变了，更新才变。"
     },
     {
       "slug": "patch-count-imbalance",
       "label": "Patch imbalance",
       "label_zh": "图块与负载",
+      "where": {
+        "nodes": [
+          "batch",
+          "fwd"
+        ],
+        "steps": [
+          "Before any loss, the batch is split across the GPUs, and each runs the forward pass on its share. The slowest GPU sets the pace.",
+          "Cut a batch of images into patches and give every GPU the same number of them. One GPU still waits for the other. Why?"
+        ],
+        "steps_zh": [
+          "算 loss 之前，batch 先分到各张卡上，每张卡对自己那份做前向计算。最慢的那张卡决定整步的快慢。",
+          "把一批图片切成图块，每张卡分到的图块数一样多，可还是有一张卡要等另一张。为什么？"
+        ]
+      },
+      "setup": {
+        "scene": "split",
+        "steps": [
+          "Here GPUs A and B get 8 patches each.",
+          "On A, 7 patches come from one image, and 1 from another.",
+          "B holds two images of 4 patches each."
+        ],
+        "steps_zh": [
+          "这里 A 卡和 B 卡各分到 8 个图块。",
+          "A 卡上，7 块来自同一张图，另一张图只有 1 块。",
+          "B 卡上是两张图，各 4 块。"
+        ]
+      },
       "scene": "compare",
       "steps": [
-        "Both GPUs hold eight patches, but attention within an image grows with its square: GPU A's images of 7 and 1 make 50 pairs. On GPU B, each image has 4 patches.",
-        "Each square holds 16: 32 pairs on B, so B waits for A at the next sync. Balance by the sum of squared image sizes."
+        "Attention pairs every patch with every patch of its own image: 7 times 7 is 49 pairs, so A has 50.",
+        "B's images make 16 pairs each, 32 in all. So B finishes first and waits for A."
       ],
       "steps_zh": [
-        "两张卡各有八个图块，可图内注意力按图块数的平方涨：A 卡 7 块和 1 块的两张图是 50 对。B 卡的每张图有 4 块。",
-        "每个方块 16 对，B 卡一共 32 对，所以到了同步点 B 要等 A。均衡时要看每张图图块数的平方和。"
-      ]
+        "注意力让每个图块和本图的每个图块各配一对：7 乘 7 是 49 对，A 卡一共 50 对。",
+        "B 卡每张图 16 对，一共 32 对。所以 B 卡先算完，只能等 A 卡。"
+      ],
+      "takeaway": "Balance GPUs by the work each input costs, not by how many inputs they hold.",
+      "takeaway_zh": "给各卡分活，要按每份输入的计算量来分，不能只数输入的个数。"
     },
     {
       "slug": "token-weighted-gradients",
       "label": "Gradient weighting",
       "label_zh": "梯度加权",
+      "where": {
+        "nodes": [
+          "sync"
+        ],
+        "steps": [
+          "After backward, the GPUs all-reduce their gradients, so every GPU steps with the gradient of the whole batch.",
+          "Each GPU averages the loss over its own tokens, and the all-reduce averages those means. Is that right when token counts differ?"
+        ],
+        "steps_zh": [
+          "反向传播之后，各卡对梯度做 all-reduce，让每张卡都按整个 batch 的梯度走同一步。",
+          "每张卡先对自己的 token 求平均，all-reduce 再把这些均值平均一次。各卡的 token 数不一样时，这样还对吗？"
+        ]
+      },
+      "setup": {
+        "scene": "shift",
+        "at": [
+          0,
+          1
+        ],
+        "steps": [
+          "Here six tokens add 9, 5, 4, 3, 2 and 1 to one gradient entry, so the batch mean is 4. GPU A gets just the first token.",
+          "A's mean is then 9, and B's five tokens average 3."
+        ],
+        "steps_zh": [
+          "这里六个 token 给梯度的同一项分别贡献 9、5、4、3、2、1，整个 batch 的均值是 4。A 卡只分到第一个 token。",
+          "于是 A 卡的均值是 9，B 卡五个 token 的均值是 3。"
+        ]
+      },
       "scene": "combine",
       "steps": [
-        "Six tokens average 4, but with one token alone on a GPU, averaging the two means gives that token half the weight. Instead, add the sums: 9 and 15.",
-        "Add the counts too: 1 and 5 make 6.",
-        "Then divide once: 24 over 6 is 4, for any split."
+        "Averaging those means gives 6, because the lone token gets half the weight. Instead, add the sums: 9 and 15.",
+        "Add the token counts too: 1 and 5.",
+        "Then divide once: 24 over 6 is 4, the batch mean, however the tokens are split."
       ],
       "steps_zh": [
-        "六个 token 平均是 4；可一张卡只剩一个 token 时，两个均值再平均，会让它占一半权重。改成把和相加：9 和 15。",
-        "个数也相加：1 加 5 是 6。",
-        "最后只除一次：24 除以 6 是 4，怎么切都一样。"
-      ]
+        "两个均值再平均得 6：落单的那个 token 占了一半权重。应该把和相加：9 和 15。",
+        "token 个数也相加：1 和 5。",
+        "最后只除一次：24 除以 6 是 4，正是 batch 均值，怎么切都一样。"
+      ],
+      "takeaway": "To average across GPUs, add the sums and the counts separately, then divide once.",
+      "takeaway_zh": "跨卡求平均，要把和与个数分别加起来，最后只除一次。"
     },
     {
       "slug": "finetune-parity",
       "label": "Fine-tuning parity",
       "label_zh": "微调更新对齐",
+      "where": {
+        "nodes": [
+          "loss"
+        ],
+        "steps": [
+          "The loss scores each prediction against the next token, and a mask picks which targets count: in fine-tuning, the answers.",
+          "A new training loop matches the reference loop's loss exactly. Can its first update still differ?"
+        ],
+        "steps_zh": [
+          "loss 拿每个预测去对下一个 token 打分，再用掩码挑出哪些目标算数：微调时只算回答。",
+          "换成新实现后，loss 和原实现一模一样。第一次更新还会不一样吗？"
+        ]
+      },
+      "setup": {
+        "scene": "loss",
+        "steps": [
+          "Here each answer is token 1, but the new loop's mask, one position early, picks prompt token 0. A one-weight model gives each token one half.",
+          "Either way, each target costs about 0.693.",
+          "So both loops report the same loss."
+        ],
+        "steps_zh": [
+          "这里每条回答都是 token 1，新实现的掩码却早了一格，选中提示末尾的 token 0。模型只有一个权重，给两个 token 的概率各是一半。",
+          "不管选中哪个，每个目标的 loss 都约是 0.693。",
+          "所以两边报出的 loss 一样。"
+        ]
+      },
       "scene": "update",
       "steps": [
-        "Identical losses can hide opposite gradients. Both loops start at zero, with a learning rate of zero point two.",
-        "Scoring the answers gives a negative gradient, so the weight rises to positive zero point one.",
-        "Moving the mask one token early scores the prompts. The same weight falls to negative zero point one."
+        "But the gradient is the probability minus the target: minus 0.5 for the answers, plus 0.5 for the prompts.",
+        "At a learning rate of 0.2, the reference loop's weight moves from 0 up to 0.1.",
+        "The new loop's moves down to minus 0.1: the same loss, the opposite update."
       ],
       "steps_zh": [
-        "loss 一样，梯度却可能相反。两边都从零出发，学习率是零点二。",
-        "只给回答算分，梯度为负，参数升到正零点一。",
-        "掩码提前一格，选中提示的末尾，参数反而降到负零点一。"
-      ]
+        "可梯度是概率减去目标：选回答是负 0.5，选提示是正 0.5。",
+        "学习率 0.2，原实现一步把权重从 0 推到 0.1。",
+        "新实现却把它拉到负 0.1：loss 一样，更新方向相反。"
+      ],
+      "takeaway": "A matching loss is not enough: compare the scored targets and the first update.",
+      "takeaway_zh": "loss 对上了还不够：还要核对算分的目标和首次更新。"
     },
     {
       "slug": "frozen-backward",
       "label": "Frozen weights",
       "label_zh": "冻结与反传",
+      "where": {
+        "nodes": [
+          "bwd"
+        ],
+        "steps": [
+          "From the loss, backward carries the gradient back through every layer to the weights that will be updated.",
+          "In a vision-language model, only a small adapter trains; the language model after it is frozen. Why backpropagate through it?"
+        ],
+        "steps_zh": [
+          "反向传播从 loss 出发，把梯度一层层往回传，送到要更新的权重上。",
+          "在图文多模态模型里，只训练中间的小适配器，后面的语言模型冻住不动。反向传播为什么还要穿过它？"
+        ]
+      },
+      "setup": {
+        "scene": "loss",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "Here in miniature, the image encoder gives a feature of 2, the adapter's weight is 1, and the frozen model multiplies by 3. It predicts 6, against a target of 4.",
+          "Its slope there, 2, is the gradient sent back."
+        ],
+        "steps_zh": [
+          "缩成一个小算例：视觉编码器给出特征 2，适配器的权重是 1，冻结的语言模型就是乘以 3。预测是 6，目标是 4。",
+          "损失在这里的斜率是 2，这就是往回传的梯度。"
+        ]
+      },
       "scene": "chain",
       "steps": [
-        "A frozen language model multiplies by three. A gradient of two comes back through it as six.",
-        "The adapter multiplies its weight by an image feature of two.",
-        "Its weight gets a gradient of twelve. Keep the path through the frozen model open."
+        "That 2 crosses the frozen model, which multiplies it by 3: 6 arrives at the adapter's output.",
+        "The adapter multiplied its weight by the feature, 2.",
+        "So its weight gets 6 times 2, a gradient of 12. Cut the frozen model's path, and it gets none."
       ],
       "steps_zh": [
-        "冻结的语言模型做了一次乘三。传回来的梯度从二变成了六。",
-        "适配器的权重乘的是图像特征二。",
-        "所以这份权重的梯度是十二。锁住模型权重，也要留着反向路径。"
-      ]
+        "这个 2 穿过冻结的模型，被乘上 3，到适配器输出处就是 6。",
+        "适配器的权重乘的是特征 2。",
+        "所以权重的梯度是 6 乘 2，等于 12。切断穿过冻结模型的路径，它就一点梯度也拿不到。"
+      ],
+      "takeaway": "Freezing a model stops its weights from changing, not the gradients that pass through it.",
+      "takeaway_zh": "冻结只是让权重不变，梯度照样要从它中间穿过去。"
     },
     {
       "slug": "training-memory-peak",
       "label": "Peak training memory",
       "label_zh": "训练显存峰值",
+      "where": {
+        "nodes": [
+          "bwd",
+          "opt"
+        ],
+        "steps": [
+          "Backward needs the activations that forward saved, and the optimizer step after it needs scratch memory of its own.",
+          "Recomputing activations instead of saving them cuts what backward holds, yet the step's peak memory barely drops. Why?"
+        ],
+        "steps_zh": [
+          "反向传播要用前向存下的激活值；之后的优化器更新，也要占一块自己的临时显存。",
+          "改成重算激活值、不再全存，反向占的显存少了，整步的显存峰值却几乎没降。为什么？"
+        ]
+      },
+      "setup": {
+        "scene": "peak",
+        "steps": [
+          "Here weights, gradients and Adam state hold 16 gibibytes all step. With saved activations, forward ends at 18.",
+          "Backward starts at 19, with temporary buffers on top.",
+          "The Adam update frees the activations but takes 2.5 of scratch space: 18.5."
+        ],
+        "steps_zh": [
+          "这里权重、梯度和 Adam 状态整步常驻 16 GiB；加上保存的激活值，前向结束时到 18。",
+          "反向一开始，再加上临时缓冲区，到了 19。",
+          "Adam 更新时激活值已经释放，但要占 2.5 GiB 临时空间：18.5。"
+        ]
+      },
       "scene": "shift",
       "steps": [
-        "Recomputing activations lowers backward memory from 19 to 17.5 gibibytes.",
-        "The optimizer update still uses 18.5 gibibytes. That is now the highest point.",
-        "Measure the whole step. Saving 1.5 gibibytes of activations saves only 0.5 at peak."
+        "Recomputing activations saves 1.5 gibibytes, so backward now peaks at 17.5.",
+        "But the Adam update still needs 18.5, and that is now the step's peak.",
+        "So the peak falls from 19 to 18.5: saving 1.5 gibibytes bought only 0.5."
       ],
       "steps_zh": [
-        "重算激活值，反向显存从 19 GiB 降到 17.5 GiB。",
-        "优化器更新还要 18.5 GiB。整步峰值转移到了这里。",
-        "要量完整的训练步。少存 1.5 GiB 的激活值，峰值只降了 0.5 GiB。"
-      ]
+        "改成重算激活值，少存 1.5 GiB，反向的峰值降到 17.5。",
+        "可 Adam 更新还要 18.5，现在它成了整步的峰值。",
+        "所以峰值只从 19 降到 18.5：少存 1.5 GiB，只换来 0.5 GiB。"
+      ],
+      "takeaway": "Peak memory is the highest point of the whole step: lower one stage, and the next highest sets the peak.",
+      "takeaway_zh": "显存峰值要看整个训练步：压低一个阶段，次高的阶段就成了新峰值。"
     },
     {
       "slug": "allocator-fragmentation",
       "label": "GPU memory fragmentation",
       "label_zh": "显存碎片",
+      "where": {
+        "nodes": [
+          "bwd"
+        ],
+        "steps": [
+          "In backward, activations, gradients and scratch buffers are live at once, served by PyTorch's caching allocator from memory it keeps reserved.",
+          "Then a 3 gibibyte request fails with 4 gibibytes free in the cache. How?"
+        ],
+        "steps_zh": [
+          "反向传播时，保存的激活值、梯度和临时缓冲区同时占着显存。PyTorch 的缓存分配器从自己预留的显存里给它们分块。",
+          "这时申请 3 GiB 失败了，可缓存里明明还空着 4 GiB。怎么回事？"
+        ]
+      },
+      "setup": {
+        "scene": "split",
+        "steps": [
+          "Here 16 gibibytes are in use and the driver has nothing left. The allocator holds one more segment of 6.",
+          "Inside it, a live prefetch buffer of 2 sits between two free blocks of 2: 4 free in all."
+        ],
+        "steps_zh": [
+          "这里 16 GiB 正在使用，驱动已经没有空闲显存。分配器手里还有一段 6 GiB。",
+          "段里一块 2 GiB 的预取缓冲区还在用，把两块各 2 GiB 的空闲块隔开了：空闲一共 4 GiB。"
+        ]
+      },
       "scene": "fit",
       "steps": [
-        "We need a single block of 3 gibibytes. The largest free block holds only 2. The request fails.",
-        "Change the allocation order in a fresh run. The free neighbors merge into 4 gibibytes. The same request now fits.",
-        "The totals stayed the same. The layout made the difference."
+        "The request needs 3 gibibytes in one block. The largest free block holds 2, so it fails.",
+        "Run again with another allocation order: the free blocks sit side by side, merge into 4, and the request fits.",
+        "The free total was 4 both times; only the layout changed."
       ],
       "steps_zh": [
-        "这次需要一整块 3 GiB 的空间。最大的空闲块只有 2 GiB，申请失败了。",
-        "重新跑一遍，改变分配顺序。相邻的空闲块合成了 4 GiB，同样的申请就能成功。",
-        "申请前的各项总量都没变。决定成败的是空闲块的位置。"
-      ]
+        "这次要一整块 3 GiB。最大的空闲块只有 2 GiB，所以失败。",
+        "换个分配顺序重跑，两块空闲挨在一起，合成 4 GiB，同样的申请就成功了。",
+        "两次的空闲总量都是 4 GiB，变的只是布局。"
+      ],
+      "takeaway": "A request needs one block big enough: watch the largest free block, not the free total.",
+      "takeaway_zh": "一次申请要一整块够大的显存：要看最大的空闲块，不是空闲总量。"
     }
   ]
 }

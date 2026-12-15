@@ -328,6 +328,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -373,22 +389,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
 </style><!-- /infra201 theme -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -690,7 +690,7 @@ scene({
 scene({
   id: "fp4", act: 0, title: "两种格式都把值存成 E2M1：只有 8 个大小",
   steps: [
-    "两种格式都把每个值存成 E2M1：1 位符号、2 位指数、1 位尾数。它就是一个普通的浮点数，只是非常小。",
+    "在两种格式里，每个权重或激活都变成一个很小的浮点数。它的布局叫 E2M1：1 位符号、2 位指数、1 位尾数。",
     "这样一共只有 8 个大小：0、0.5、1、1.5、2、3、4 和 6。越往大，间隔越宽，最大的是 6。"
   ],
   svg() {
@@ -714,7 +714,7 @@ scene({
 scene({
   cont: true, id: "scale", act: 0, title: "除以一个 scale，让 block 的最大值落在 6 上",
   steps: [
-    "真实的值得先放到这 8 个格点上。取一个 block 的值，其中最大的是 7。",
+    "真实的值得先放到这 8 个格点上。从一个 block 里取几个值，包括它的最大值 7。",
     "把整个 block 除以一个 scale，让最大值正好落在 6 上。这里理想的 scale 是 7 除以 6，约等于 1.17。",
     "每个值再舍入到最近的格点。存下来的是每个值一个格点，加上整个 block 一个 scale。两种格式都是这么做的，区别在于 scale 怎么存，以及几个值共用一个 scale。"
   ],
@@ -881,7 +881,7 @@ scene({
   steps: [
     "回到开头的问题。两种格式存的是同样的 4 个 bit，可 NVFP4 的 block scale 有 3 位尾数，能让 block 的最大值落在 6 附近。MXFP4 的 scale 是 2 的幂，要么截断最大值，要么让格子顶端空着。",
     "而且 NVFP4 的 block 只有一半长，一个离群值只会让它所在 block 的 16 个值变粗，而不是 32 个。",
-    "代价是每个值多四分之一个 bit，外加每个张量一个 FP32 的 scale。这个张量级的 scale 自己也会带来问题，下一集就讲它。"
+    "代价是每个值多四分之一个 bit，外加每个张量一个 FP32 的 scale。两种格式里，每个值的 4 个 bit 完全一样，差别全在 scale 上。"
   ],
   svg() {
     let s = "";
@@ -915,6 +915,62 @@ scene({
   if (NNV2 !== 0 || AMAX / MXU >= 5 || MXU / MXD !== 2 || S1 !== SMX || BNV - BMX !== 0.25) bad.push("a claim in the narration no longer holds");
   if (bad.length) { if (typeof window === "undefined") throw new Error("narration disagrees: " + bad.join("; ")); else console.error("narration disagrees:", bad); }
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "模型一步里的一个 kernel", "back": [["output", "launch", "下一个 kernel"]], "nodes": [{"id": "format", "label": ["数值格式"]}, {"id": "launch", "label": ["主机下发"]}, {"id": "memory", "label": ["显存读写"]}, {"id": "tiles", "label": ["分块与线程"]}, {"id": "combine", "label": ["合并部分和"]}, {"id": "output", "label": ["写回输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["模型的权重和激活，都按某种数值格式存着。每个值的 bit 越少，要搬的字节就越少。", "MXFP4 和 NVFP4 都用同样的 4 个 bit 存一个值。为什么 NVFP4 更精确？"],
+  svg() { return jobMap(WHERE_JOB, ["format"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["4 bit 的精度取决于 scale：存得越细、共用的值越少，就越精确。"],
+  svg() { return jobMap(WHERE_JOB, ["format"], "take", ["4 bit 的精度取决于 scale：", "存得越细、共用的值越少，", "就越精确。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
 
 /* ---------- the player ---------- */
 (function () {
@@ -1325,7 +1381,7 @@ scene({
     }
     if (actx.state === "suspended") actx.resume();
     if (!mbuf) {
-      mload = mload || infra201Music("../music.m4a").then(r => r.arrayBuffer())
+      mload = mload || infra201Music("music.m4a").then(r => r.arrayBuffer())
         .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no))).then(b => { mbuf = b; }).catch(() => {});
       await mload;
       if (!mbuf || !mwant || !voiceOn) return;

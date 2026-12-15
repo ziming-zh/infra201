@@ -92,8 +92,8 @@ scene({
 scene({
   id: "pair", act: 0, title: "The same prompt gets a different answer",
   steps: [
-    "Imagine a store that accepts returns on this item. Given the policy and the question, our reference model picks yes.",
-    "Quantization stores numbers using fewer bits. Replay the exact tokens and pick the higher scoring answer again. Now the model says no."
+    "Quantization stores the model’s numbers in fewer bits: its weights, the intermediate values it computes, and its cached keys and values. Rounding moves each one a little. A simulated model that answers one yes-or-no question has few enough numbers to follow each move. The store’s policy allows this return, and at full precision the reference model says yes.",
+    "Replay the exact same tokens through the quantized model and again pick the higher scoring answer. Now it says no."
   ],
   svg() {
     let z=G(promptCard(),up())+mid(600,505,"Simulated case",22,'ink3',up());

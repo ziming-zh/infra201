@@ -57,8 +57,8 @@ scene({
 scene({
   id: "draws", act: 0, title: "The reference run fills one layer in order",
   steps: [
-    "Imagine a layer with 8 weights. Before training starts, we initialize each weight with a random draw.",
-    "A seed sets the starting point of our generator. Label the draws with letters so we can track their order, even if two values happen to match."
+    "A model too big for one GPU can't be created whole and then cut, so each GPU creates only its own shard. The shards should match what one worker would draw for the whole layer; with a layer of just 8 weights, every draw can be followed.",
+    "A seed sets the starting point of the generator. Label the draws with letters to track their order, even if two values happen to match."
   ],
   svg() {
     let s=lineTitle("One layer",appear());
@@ -156,7 +156,7 @@ scene({
   id: "answer", act: 3, title: "Check the values and the next draw",
   steps: [
     "A seed fixes a starting point. Sharding changes which worker asks for each value. Tie the draw to the weight's global position.",
-    "Move the cuts, reconstruct the layer and check the start of the next one. Across devices, specify whether you need identical bits or a numerical tolerance."
+    "Move the cuts, rebuild the layer and check where the next one starts: with each draw tied to the weight's global position, every cut gives the same weights."
   ],
   svg() {
     return rowCaption(81,"Single worker")+tape(145,full,'blue',{s:0,fx:'rise'},true)+

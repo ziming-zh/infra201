@@ -833,6 +833,63 @@ scene( {
       missed.length!==1 || missed[0]!==repeated || !seen.includes(repeated) ||
       order.slice(0,saved.cursor).concat(pending).join('')!==order.join('')) throw new Error('resume mismatch');
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["A training job reads samples through a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader must continue at exactly the sample training would have seen next."],
+  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Resume from what the checkpoint counted, not from what the loader had read."],
+  svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "take", ["Resume from what the checkpoint counted, not from", "what the loader had read."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1087,6 +1144,63 @@ scene( {
   });
   if (!SCENES.find(sc => sc.id === 'peak').title.includes(String(peakMB))) throw Error('peak');
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Before training, a conversion job turns raw documents into training files. Each worker reads a file, converts it and writes the result.", "Its queue holds a single file name at a time, yet the job still runs out of memory."],
+  svg() { return jobMap(WHERE_JOB, ["prep"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["To cap memory, limit the buffers themselves, not the length of the queue."],
+  svg() { return jobMap(WHERE_JOB, ["prep"], "take", ["To cap memory, limit the buffers themselves, not the", "length of the queue."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1434,6 +1548,63 @@ scene( {
     if (JSON.stringify(said) !== JSON.stringify(expected[sc.id][k])) throw Error(sc.id + '/' + k + ' ' + said);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Each training example starts as a raw document, goes through a parser, and lands in a shard file.", "When the parser changes, or a document must be deleted, some shards are out of date. Which ones need a rebuild?"],
+  svg() { return jobMap(WHERE_JOB, ["prep", "shards"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Rebuild every shard that depends on a changed or removed input, then check against a clean build."],
+  svg() { return jobMap(WHERE_JOB, ["prep", "shards"], "take", ["Rebuild every shard that depends on a changed or", "removed input, then check against a clean build."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1677,6 +1848,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const values=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(values)!==JSON.stringify(expected[i][j]))throw Error(sc.id+'-'+j+' '+values+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Each training step runs a batch through the model on the GPUs, computes the loss, and updates the weights.", "Now one step's loss jumps from about 1.2 to 3.8. Is the cause the data or the code?"],
+  svg() { return jobMap(WHERE_JOB, ["step"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Hold the weights fixed and change one factor at a time: the data or the code."],
+  svg() { return jobMap(WHERE_JOB, ["step"], "take", ["Hold the weights fixed and change one factor at a", "time: the data or the code."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -1710,6 +1938,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -1751,33 +1986,134 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "Data pipeline",
   steps: ["How can a data loader resume without skipping a repeated sample?", "Why can a queue of one still run out of memory?", "Which training shards need a rebuild after a parser change?", "Can two GPUs help isolate a loss spike?"],
   svg() { return openCard("INFRA 201 · OVERVIEW", ["Data pipeline"], [["How can a data loader resume", "without skipping a repeated", "sample?"], ["Why can a queue of one still run", "out of memory?"], ["Which training shards need a", "rebuild after a parser change?"], ["Can two GPUs help isolate a loss", "spike?"]], "Play the overview", [["medium", "Medium"], ["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"]], false); }
 });
+const JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene({
   id: "q1", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
-  steps: ["The checkpoint covers two draws, P and Q, though a worker had already prefetched the next P. Resuming after the last read would skip it.", "Restore the draw order and the count of two: the next draw is number 3, P again, then R."],
-  svg() { return SRC[0].find(s => s.id === "resume").svg(); }
+  steps: ["A training job reads samples through a loader, trains on them step by step, and saves a checkpoint now and then.", "After a restart, the loader must continue at exactly the sample training would have seen next."],
+  svg() { return jobMap(JOB, ["loader", "ckpt"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
+  steps: ["Here the sampler draws images in the order P, Q, P, R, so P comes twice. The checkpoint is saved after Q, two draws.", "But a worker had already read draw 3 ahead of time: three images read, two counted."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "prefetch").svg(), null); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
+  steps: ["Resuming after the last read would skip that P. Instead, save the draw order and the count of two with the checkpoint: the next draw is number 3.", "Read P again, then R. Training sees P, Q, P, R, as if the job had never stopped."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "resume").svg(), null); }
+});
+scene({
+  id: "q1-take", act: 0, title: "How can a data loader resume without skipping a repeated sample?",
+  steps: ["Resume from what the checkpoint counted, not from what the loader had read."],
+  svg() { return jobMap(JOB, ["loader", "ckpt"], "take", ["Resume from what the checkpoint counted, not from", "what the loader had read."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "Why can a queue of one still run out of memory?",
-  steps: ["A queue of one counts names, not memory: three workers each hold 96 MB until their writes end, 288 MB. So split files into chunks, and lend buffers from a pool of two pairs.", "A third worker has a name but waits for a pair, so live buffers stay at 48 MB."],
-  svg() { return SRC[1].find(s => s.id === "pool").svg(); }
+  steps: ["Before training, a conversion job turns raw documents into training files. Each worker reads a file, converts it and writes the result.", "Its queue holds a single file name at a time, yet the job still runs out of memory."],
+  svg() { return jobMap(JOB, ["prep"], "where"); }
+});
+scene({
+  id: "q2-setup", act: 1, title: "Why can a queue of one still run out of memory?",
+  steps: ["A worker takes a name and holds a 64 megabyte input and a 32 megabyte output until its write ends.", "Meanwhile the slot frees up and other workers take names. Three writes overlap: 3 times 96 is 288 megabytes."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "overlap").svg(), [0, 2]); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "Why can a queue of one still run out of memory?",
+  steps: ["The queue counts names, not memory. So split each file into chunks with 16 and 8 megabyte buffers, and lend those from a pool of two pairs.", "A third worker has a name but waits for a free pair, so live buffers stay at 48 megabytes."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "pool").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "Why can a queue of one still run out of memory?",
+  steps: ["To cap memory, limit the buffers themselves, not the length of the queue."],
+  svg() { return jobMap(JOB, ["prep"], "take", ["To cap memory, limit the buffers themselves, not the", "length of the queue."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "Which training shards need a rebuild after a parser change?",
-  steps: ["Rebuild shards that depend on changed inputs. Repairing document F affects shards 2 and 3.", "Deleting D affects shards 3 and 4. Count the shared shard once.", "With fixed placement, reuse shard 1. Compare the rebuilt dataset with a fresh run on the allowed sources."],
-  svg() { return SRC[2].find(s => s.id === "rebuild").svg(); }
+  steps: ["Each training example starts as a raw document, goes through a parser, and lands in a shard file.", "When the parser changes, or a document must be deleted, some shards are out of date. Which ones need a rebuild?"],
+  svg() { return jobMap(JOB, ["prep", "shards"], "where"); }
+});
+scene({
+  id: "q3-setup", act: 2, title: "Which training shards need a rebuild after a parser change?",
+  steps: ["Here six documents yield two examples each, twelve in all.", "Only the receipt E and the table F go through the parser we are changing."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "input").svg(), [1, 2]); }
+});
+scene({
+  id: "q3-answer", act: 2, title: "Which training shards need a rebuild after a parser change?",
+  steps: ["The new parser broke a table row, so document F is repaired. Its examples sit in shards 2 and 3.", "A deletion request for D touches shards 3 and 4. Shard 3 is on both lists, so rebuild it once.", "Shard 1 depends on neither, so reuse it. Then check against a clean build from the allowed sources."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "rebuild").svg(), null); }
+});
+scene({
+  id: "q3-take", act: 2, title: "Which training shards need a rebuild after a parser change?",
+  steps: ["Rebuild every shard that depends on a changed or removed input, then check against a clean build."],
+  svg() { return jobMap(JOB, ["prep", "shards"], "take", ["Rebuild every shard that depends on a changed or", "removed input, then check against a clean build."], "TAKEAWAY"); }
 });
 scene({
   id: "q4", act: 3, title: "Can two GPUs help isolate a loss spike?",
-  steps: ["Replay the spike and a control batch with the same weights. Swap only the last example.", "Run the original code as well. Both versions give 1.2 on the control and 3.8 on the spike batch.", "Inspect the last example. A high loss alone cannot prove its label is wrong."],
-  svg() { return SRC[3].find(s => s.id === "cross").svg(); }
+  steps: ["Each training step runs a batch through the model on the GPUs, computes the loss, and updates the weights.", "Now one step's loss jumps from about 1.2 to 3.8. Is the cause the data or the code?"],
+  svg() { return jobMap(JOB, ["step"], "where"); }
 });
-const ZOOM = {"q1": "../../episodes/sampler-resume/#resume", "q2": "../../episodes/bounded-queue-memory/#pool", "q3": "../../episodes/dataset-rebuild/#rebuild", "q4": "../../episodes/loss-replay/#cross"};
-const LVL = {"q1": ["medium", "Medium"], "q2": ["easy", "Easy"], "q3": ["medium", "Medium"], "q4": ["medium", "Medium"]};
+scene({
+  id: "q4-setup", act: 3, title: "Can two GPUs help isolate a loss spike?",
+  steps: ["The log tells us which batch that step used, and the weights just before its update.", "Keep those weights for every test, so that only the inputs and the code can change."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "spike").svg(), [1, 2]); }
+});
+scene({
+  id: "q4-answer", act: 3, title: "Can two GPUs help isolate a loss spike?",
+  steps: ["Replay the spike batch, and a control batch that swaps only its last example. The new code gives 3.8 and 1.2.", "The original code gives the same two numbers. The spike follows the batch, not the code.", "So inspect that last example. A high loss alone does not prove its label is wrong."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "cross").svg(), null); }
+});
+scene({
+  id: "q4-take", act: 3, title: "Can two GPUs help isolate a loss spike?",
+  steps: ["Hold the weights fixed and change one factor at a time: the data or the code."],
+  svg() { return jobMap(JOB, ["step"], "take", ["Hold the weights fixed and change one factor at a", "time: the data or the code."], "TAKEAWAY"); }
+});
+const ZOOM = {"q1": "../../episodes/sampler-resume/#where", "q1-setup": "../../episodes/sampler-resume/#prefetch", "q1-answer": "../../episodes/sampler-resume/#resume", "q1-take": "../../episodes/sampler-resume/#take", "q2": "../../episodes/bounded-queue-memory/#where", "q2-setup": "../../episodes/bounded-queue-memory/#overlap", "q2-answer": "../../episodes/bounded-queue-memory/#pool", "q2-take": "../../episodes/bounded-queue-memory/#take", "q3": "../../episodes/dataset-rebuild/#where", "q3-setup": "../../episodes/dataset-rebuild/#input", "q3-answer": "../../episodes/dataset-rebuild/#rebuild", "q3-take": "../../episodes/dataset-rebuild/#take", "q4": "../../episodes/loss-replay/#where", "q4-setup": "../../episodes/loss-replay/#spike", "q4-answer": "../../episodes/loss-replay/#cross", "q4-take": "../../episodes/loss-replay/#take"};
+const LVL = {"q1": ["medium", "Medium"], "q1-setup": ["medium", "Medium"], "q1-answer": ["medium", "Medium"], "q1-take": ["medium", "Medium"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"]};
 
 /* ---------- the player ---------- */
 (function () {

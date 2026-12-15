@@ -173,20 +173,20 @@ scene({
 scene({
   id: "answer", act: 3, title: "Matching a checkpoint and matching an update are separate tests",
   steps: [
-    "A checkpoint can restore state exactly while the next reduction changes the result. Locate the first disagreement before choosing a fix.",
-    "For exact replay, verify the operation order and arithmetic too. For a tolerance test, set a limit in advance and check training quality over a longer run."
+    "Both runs loaded identical state. The first disagreement was the sum: 0 on the original machines, 1 on the new ones.",
+    "A checkpoint restores the state, not the order of the arithmetic. The new machines added the same values in another order, and rounding after each addition changed the update."
   ],
   svg() {
     return lineTitle("One checkpoint  ·  two sums",appear())+
      routes.map((r,i)=>G(B(137,148+i*130,232,76,names[i],{k:'blue',size:23})+link(377,186+i*130,476,186+i*130)+
      B(486,148+i*130,217,76,"Sum  "+r.sum,{k:'card',size:24})+link(712,186+i*130,804,186+i*130)+
      B(815,148+i*130,239,76,"Weight  "+r.weight,{k:i?'green':'orange',size:26}),appear(0,i*.34))).join('')+
-     note("Exact replay or a declared tolerance?",appear(1));
+     note("State restored  ·  order changed",appear(1));
   }
 });
 
 if(routes[0].sum!==0||routes[1].sum!==unit||Math.fround(M+unit)!==M)throw Error('binary32');
-const expected=[[[]],[[],[]],[[gradient.length],[]],[[],[]],[[2,precisionBits,2],[unit]],[[routes[0].sum],[routes[1].sum]],[[w0,lr],routes.map(r=>r.weight)],[[],[]],[[],[]]];
+const expected=[[[]],[[],[]],[[gradient.length],[]],[[],[]],[[2,precisionBits,2],[unit]],[[routes[0].sum],[routes[1].sum]],[[w0,lr],routes.map(r=>r.weight)],[[],[]],[routes.map(r=>r.sum),[]]];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);

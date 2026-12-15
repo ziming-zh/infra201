@@ -4,211 +4,629 @@
   "lede": "Whether a kernel uses its bandwidth well, what four-bit formats keep, and what changes on new hardware or a compiled graph.",
   "lede_zh": "kernel 的带宽用得好不好，4 bit 格式能保住什么，换到新硬件或图执行时又会变什么。",
   "poster": 2,
+  "map": {
+    "caption": "ONE KERNEL IN A MODEL STEP",
+    "caption_zh": "模型一步里的一个 kernel",
+    "nodes": [
+      {
+        "id": "format",
+        "label": "Number format",
+        "label_zh": "数值格式"
+      },
+      {
+        "id": "launch",
+        "label": "Kernel launch",
+        "label_zh": "主机下发"
+      },
+      {
+        "id": "memory",
+        "label": "Memory traffic",
+        "label_zh": "显存读写"
+      },
+      {
+        "id": "tiles",
+        "label": "Tiles and threads",
+        "label_zh": "分块与线程"
+      },
+      {
+        "id": "combine",
+        "label": "Combine partials",
+        "label_zh": "合并部分和"
+      },
+      {
+        "id": "output",
+        "label": "Write output",
+        "label_zh": "写回输出"
+      }
+    ],
+    "back": [
+      [
+        "output",
+        "launch",
+        "next kernel",
+        "下一个 kernel"
+      ]
+    ]
+  },
   "chapters": [
     {
       "slug": "effective-bandwidth",
       "label": "Effective bandwidth",
       "label_zh": "有效带宽",
+      "where": {
+        "nodes": [
+          "memory"
+        ],
+        "steps": [
+          "Each kernel in a model step reads its inputs from GPU memory, and moving those bytes often takes longer than the math.",
+          "Here a kernel reads 400 megabytes in 2 milliseconds, on a GPU rated at 500 gigabytes per second. Is that good?"
+        ],
+        "steps_zh": [
+          "模型每一步里的每个 kernel，都要从显存读输入；搬这些字节，常常比算数还费时间。",
+          "这里有个 kernel 用 2 毫秒读了 400 MB，所在 GPU 的显存标称每秒 500 GB。这算好吗？"
+        ]
+      },
+      "setup": {
+        "scene": "rate",
+        "at": [
+          0,
+          1
+        ],
+        "steps": [
+          "It sums the squares of 100 million FP32 values, then writes back a single number.",
+          "That is 200 gigabytes per second, 40 percent of the rated 500."
+        ],
+        "steps_zh": [
+          "它求 1 亿个 FP32 值的平方和，最后只写回一个数。",
+          "折算下来是每秒 200 GB，标称 500 的 40%。"
+        ]
+      },
       "scene": "peak",
       "steps": [
-        "500 GB/s is the pins' peak: bus width times data rate.",
-        "Refresh, row switches and read-write turnarounds cost cycles, so even a plain copy reaches only part of it.",
-        "A copy measures 450 here, so the kernel's 200 is 44%: not yet good, and the gap points to too few bytes in flight."
+        "But 500 is the peak: bus width times data rate, if every cycle moved data.",
+        "Real memory loses cycles to refresh, row switches and read-write turnarounds, so even a copy falls short.",
+        "A copy measures 450 here. Against that, 200 is 44 percent: more than half of what memory can deliver goes unused."
       ],
       "steps_zh": [
-        "500 GB/s 是引脚的峰值：总线宽度乘数据速率。",
-        "刷新、换行、读写切换都要花周期，所以连最简单的拷贝也跑不满。",
-        "这里实测拷贝是 450，kernel 的 200 只是它的 44%：还不够好，差距指向在途的字节太少。"
-      ]
+        "可 500 只是峰值：总线宽度乘数据速率，相当于每个周期都在传数据。",
+        "真实的显存要把周期花在刷新、换行和读写切换上，所以连最简单的拷贝也跑不满。",
+        "这块 GPU 上实测拷贝是 450。和它比，200 只有 44%：显存实际能给的带宽，一半多都没用上。"
+      ],
+      "takeaway": "Judge a kernel's bandwidth against a copy measured on the same GPU, not the spec sheet.",
+      "takeaway_zh": "kernel 的带宽，要和同一块 GPU 上实测的拷贝比，不要和规格表比。"
     },
     {
       "slug": "double-buffering",
       "label": "Double buffering",
       "label_zh": "双缓冲",
+      "where": {
+        "nodes": [
+          "memory",
+          "tiles"
+        ],
+        "steps": [
+          "Inside a kernel, a thread block loads a tile from memory into shared memory, then computes on it, tile after tile.",
+          "While a tile loads, the math waits. A second buffer could load the next tile meanwhile. When does that hide the wait?"
+        ],
+        "steps_zh": [
+          "在 kernel 内部，thread block 先把一个 tile 从显存加载到 shared memory，再在上面计算，一个接一个。",
+          "加载的时候，计算在等。多一个 buffer，就能趁这次计算先加载下一个 tile。它什么时候真能藏住等待？"
+        ]
+      },
+      "setup": {
+        "scene": "serial",
+        "at": [
+          1,
+          2
+        ],
+        "steps": [
+          "Here a load takes 4 units of time and a compute takes 3. One after the other, each tile costs 7.",
+          "Eight tiles take 56 units."
+        ],
+        "steps_zh": [
+          "这里加载一次要 4 个时间单位，计算要 3 个。轮流做，每个 tile 花 7。",
+          "8 个 tile，一共 56 个单位。"
+        ]
+      },
       "scene": "overlap",
       "steps": [
         "With a second buffer, the next tile loads while this one computes.",
-        "After the first load, a tile finishes every 4 units, the larger of L and C, instead of 7.",
-        "8 tiles take 35 units, not 56. It hides only the shorter of L and C, and only when no other block on the SM already does."
+        "After the first load, a tile finishes every 4 units, the longer of the two, not 7.",
+        "Eight tiles take 35 units, not 56. Only the shorter step is hidden, and only if the next load can start early."
       ],
       "steps_zh": [
         "有了第二个 buffer，这个 tile 计算时，下一个 tile 同时在加载。",
-        "第一次加载之后，每 4 个单位完成一个 tile，也就是 L 和 C 中较大的那个，而不是 7。",
-        "8 个 tile 从 56 个单位降到 35。它只能藏住 L 和 C 中较短的那个，而且前提是 SM 上没有别的 block 已经藏住了等待。"
-      ]
+        "第一次加载之后，每 4 个单位完成一个 tile，也就是两步中较长的那个，而不是 7。",
+        "8 个 tile 从 56 降到 35。藏住的只是较短的那一步，而且前提是下一次加载能提前发出。"
+      ],
+      "takeaway": "Overlap hides only the shorter of two steps; to go faster still, shorten the longer one.",
+      "takeaway_zh": "重叠只能藏住两步里较短的那一步；想再快，就得缩短较长的那一步。"
     },
     {
       "slug": "cache-hit-rate",
       "label": "Cache hit rate",
       "label_zh": "cache hit rate",
+      "where": {
+        "nodes": [
+          "memory"
+        ],
+        "steps": [
+          "A kernel's reads pass through the L2 cache. Hits are served there; only misses cost memory traffic.",
+          "A profiler reports a kernel's L2 hit rate. Can it still go up, and how far?"
+        ],
+        "steps_zh": [
+          "kernel 的读都要经过 L2 cache。命中的在 L2 里就拿到了，只有 miss 才产生显存流量。",
+          "profiler 报出一个 kernel 的 L2 hit rate。它还能再高吗？最多高到多少？"
+        ]
+      },
+      "setup": {
+        "scene": "kernel",
+        "at": [
+          1,
+          2
+        ],
+        "steps": [
+          "Here a matrix multiply's blocks read panels of activations, X, and weights, W: 1,536 mebibytes requested.",
+          "The profiler says 66 percent of those reads hit."
+        ],
+        "steps_zh": [
+          "这里是一个矩阵乘，各个 block 读激活 X 和权重 W 的 panel，一共向 L2 请求了 1,536 MiB。",
+          "profiler 显示，这些读有 66% 命中。"
+        ]
+      },
       "scene": "gap",
       "steps": [
-        "Every byte has to cross from DRAM once: 144 MiB here. The kernel moves 528.",
-        "Only the 384 MiB above that floor, W read again, can still become hits: the 66% hit rate can rise to at most 91%.",
-        "Had traffic been near the floor, the hit rate would have nowhere to go, and only moving fewer bytes would help."
+        "Every byte of X, W and the output must cross from memory once: a floor of 144 mebibytes. W read again adds 384.",
+        "So the kernel moves 528, and only that extra part can still become hits: 66 percent can rise to at most 91.",
+        "Near the floor, the hit rate would have nowhere to go; only moving fewer bytes would help."
       ],
       "steps_zh": [
-        "每个字节至少要从 DRAM 过一次：这里是 144 MiB，可 kernel 搬了 528 MiB。",
-        "只有高出下限的 384 MiB，也就是重复读的 W，还能变成 hit：66% 的 hit rate 最多升到 91%。",
-        "如果流量已经接近下限，hit rate 就没地方可升了，只能少搬字节。"
-      ]
+        "X、W 和输出的每个字节，至少都要过一次显存：下限是 144 MiB。W 被重复读，又多了 384 MiB。",
+        "所以这个 kernel 一共搬了 528 MiB，只有多出来的那部分还能变成 hit：66% 最多升到 91%。",
+        "要是流量已经贴着下限，hit rate 就没地方可升了，只能少搬字节。"
+      ],
+      "takeaway": "A hit rate can rise only as far as memory traffic sits above one pass over the data.",
+      "takeaway_zh": "hit rate 能升多少，取决于显存流量比只读一遍数据高出多少。"
     },
     {
       "slug": "sparse-matrix-formats",
       "label": "Sparse matrix formats",
       "label_zh": "稀疏矩阵格式",
+      "where": {
+        "nodes": [
+          "memory",
+          "tiles"
+        ],
+        "steps": [
+          "Some matrices are mostly zeros. A sparse format stores only the non-zeros, which sets the bytes a kernel reads and how its threads split the work.",
+          "COO, CSR, ELL and block formats each store the same matrix differently. What does each trade away?"
+        ],
+        "steps_zh": [
+          "有些矩阵大部分是 0。稀疏格式只存非零值，它决定了 kernel 要读多少字节，也决定了线程怎么分工。",
+          "COO、CSR、ELL 和分块格式，各用一种方式存同一个矩阵。每种格式拿什么换了什么？"
+        ]
+      },
+      "setup": {
+        "scene": "zeros",
+        "at": [
+          0
+        ],
+        "steps": [
+          "Here a six by eight matrix holds fourteen non-zeros. Most rows hold one or two, but row 2 holds seven."
+        ],
+        "steps_zh": [
+          "这里是一个 6 行 8 列的矩阵，有 14 个非零值。大多数行只有一两个，第 2 行却有 7 个。"
+        ]
+      },
       "scene": "compare",
       "steps": [
-        "Side by side, CSR stores the fewest bytes, 10 per non-zero, and ELL the most, because of its padding.",
-        "But bytes are one column: COO and ELL read memory in order, and COO appends in place, while CSR shifts entries.",
-        "And the long row, three times the mean, costs something in every format: atomics, idle threads, padding or a second structure."
+        "Side by side, CSR stores the fewest bytes, ten per non-zero. ELL stores the most, padding every row to seven.",
+        "But bytes are one column. COO and ELL read memory in order, and COO appends in place, while CSR shifts entries.",
+        "And row 2, three times the mean, costs every format something: atomics, idle threads, padding, or a second list."
       ],
       "steps_zh": [
-        "并排看，CSR 存的字节最少，每个非零值 10 字节；ELL 因为填充存得最多。",
-        "可字节只是一方面：COO 和 ELL 按顺序读内存，COO 能原地追加，CSR 却要挪元素。",
-        "那条是平均长度 3 倍的长行，在每种格式里都有代价：原子操作、空等的线程、填充，或多一个数据结构。"
-      ]
+        "并排比较：CSR 存的字节最少，每个非零值 10 字节；ELL 最多，因为每行都要填充到 7 个。",
+        "可字节只是一列。COO 和 ELL 按顺序读内存；COO 能原地追加，CSR 却要挪动后面的元素。",
+        "第 2 行是平均长度的 3 倍，在每种格式里都有代价：原子操作、空等的线程、填充，或多出一个列表。"
+      ],
+      "takeaway": "No sparse format wins everywhere: choose by your matrix's row lengths and your operation.",
+      "takeaway_zh": "没有哪种稀疏格式处处最好：按矩阵各行的长短和要做的运算来选。"
     },
     {
       "slug": "parallel-reduction",
       "label": "Parallel reduction",
       "label_zh": "并行求和",
+      "where": {
+        "nodes": [
+          "combine"
+        ],
+        "steps": [
+          "After the tiles are computed, partial results across threads, warps and blocks must become one answer.",
+          "A naive sum waits at a barrier after every step and writes thousands of partial sums. How do you cut both?"
+        ],
+        "steps_zh": [
+          "tile 算完之后，散在线程、warp 和 block 里的部分结果，还得合并成一个答案。",
+          "朴素的求和每一步都停在 barrier 上，还要写出成千上万个部分和。怎么把这两样都减下来？"
+        ]
+      },
+      "setup": {
+        "scene": "passes",
+        "at": [
+          0,
+          2
+        ],
+        "steps": [
+          "Here a naive kernel sums 16.8 million floats in 65,536 blocks, each adding in a tree, a barrier per round.",
+          "Then two more launches add up the partial sums."
+        ],
+        "steps_zh": [
+          "这里朴素 kernel 用 65,536 个 block 求 1,680 万个 float 的和，每个 block 按树形相加，每轮一个 barrier。",
+          "部分和还要再 launch 两次才加完。"
+        ]
+      },
       "scene": "across",
       "steps": [
-        "Each thread sums 64 floats in registers and each warp shuffles, leaving one sum per block: 1,024.",
-        "Combine them with one atomicAdd each, or a fixed-order pass for the same bits every run.",
+        "Instead, run 1,024 blocks. Each thread sums 64 floats in a register, warps add by shuffles, and each block adds its sum atomically.",
+        "For the same bits every run, blocks write their sums and a second pass adds them in a fixed order.",
         "Barriers fall from 592,137 to 1,025, and partial writes from 65,793 to 1,025."
       ],
       "steps_zh": [
-        "每个线程在寄存器里加 64 个 float，每个 warp 再 shuffle，每个 block 只剩一个和：1,024 个。",
-        "合并它们：每个 block 一次 atomicAdd；要求每次 bit 一样，就用固定顺序的第二趟。",
+        "改成只跑 1,024 个 block。每个线程先在寄存器里加 64 个 float，warp 再用 shuffle 相加，每个 block 用一次 atomicAdd 把自己的和加进总数。",
+        "要每次 bit 都一样，就让各 block 写出自己的和，第二趟按固定顺序相加。",
         "barrier 从 592,137 次降到 1,025 次，部分和写入从 65,793 次降到 1,025 次。"
-      ]
+      ],
+      "takeaway": "Keep partial sums in registers; sync and write once per block.",
+      "takeaway_zh": "部分和尽量留在寄存器里；每个 block 只同步一次、只写一次。"
     },
     {
       "slug": "mxfp4-vs-nvfp4",
       "label": "MXFP4 vs NVFP4",
       "label_zh": "MXFP4 与 NVFP4",
+      "where": {
+        "nodes": [
+          "format"
+        ],
+        "steps": [
+          "Weights and activations are stored in a number format; fewer bits per value mean fewer bytes to move.",
+          "MXFP4 and NVFP4 both store each value in the same four bits. Why is NVFP4 the more precise?"
+        ],
+        "steps_zh": [
+          "模型的权重和激活，都按某种数值格式存着。每个值的 bit 越少，要搬的字节就越少。",
+          "MXFP4 和 NVFP4 都用同样的 4 个 bit 存一个值。为什么 NVFP4 更精确？"
+        ]
+      },
+      "setup": {
+        "scene": "scale",
+        "at": [
+          0,
+          1
+        ],
+        "steps": [
+          "Four bits hold only eight magnitudes, up to 6. Here a block's largest value is 7.",
+          "One scale for the block, 7 over 6, about 1.17, would land it exactly on 6."
+        ],
+        "steps_zh": [
+          "4 个 bit 只有 8 个大小，最大是 6。这里一个 block 的最大值是 7。",
+          "整个 block 共用一个 scale：7 除以 6，约 1.17，正好把 7 放到 6 上。"
+        ]
+      },
       "scene": "e4m3",
       "steps": [
-        "Both fit a block onto the same FP4 grid with one scale. MXFP4's scale is a power of two; NVFP4's is FP8, with three mantissa bits.",
-        "So the ideal 1.17 rounds to 1.125, and the largest value lands at 6.22, right by 6.",
-        "A power of two lands it anywhere from 3 to 8. NVFP4 also scales 16 values, not 32."
+        "MXFP4's scale must be a power of two, shared by 32 values. NVFP4's is FP8 with three mantissa bits, shared by 16.",
+        "So 1.17 rounds to 1.125, and the largest value lands at 6.22, right by 6.",
+        "A power of two lands it anywhere from 3 to 8: clipped, or wasting the top of the grid."
       ],
       "steps_zh": [
-        "两种格式都用一个 scale 把 block 放到同样的 FP4 格点上。MXFP4 的 scale 只能是 2 的幂；NVFP4 的是带 3 位尾数的 FP8。",
-        "于是理想的 1.17 舍入成 1.125，最大值落在 6.22，紧挨着 6。",
-        "2 的幂会让它落在 3 到 8 之间的任何地方。NVFP4 一个 scale 还只管 16 个值，不是 32 个。"
-      ]
+        "MXFP4 的 scale 只能是 2 的幂，32 个值共用一个。NVFP4 的 scale 是带 3 位尾数的 FP8，16 个值共用一个。",
+        "于是 1.17 舍入成 1.125，最大值落在 6.22，紧挨着 6。",
+        "2 的幂会让它落在 3 到 8 之间的任何地方：要么被截断，要么格点顶端用不上。"
+      ],
+      "takeaway": "Four-bit precision lives in the scale: store it finely, share it among few values.",
+      "takeaway_zh": "4 bit 的精度取决于 scale：存得越细、共用的值越少，就越精确。"
     },
     {
       "slug": "nvfp4-global-scale",
       "label": "The tensor scale and the batch",
       "label_zh": "张量级 scale 与 batch",
+      "where": {
+        "nodes": [
+          "format"
+        ],
+        "steps": [
+          "In serving, a batch's activations are quantized together. NVFP4 gives each small block a scale, plus one scale for the whole tensor.",
+          "So other requests in the batch help set that tensor scale. Can they change how your request is stored?"
+        ],
+        "steps_zh": [
+          "在线推理时，一个 batch 的激活是一起量化的。NVFP4 给每个小 block 一个 scale，再给整个张量一个 scale。",
+          "所以同一个 batch 里的其他请求，也在决定这个张量 scale。它们会改变你的请求存下来的 bit 吗？"
+        ]
+      },
+      "setup": {
+        "scene": "batch",
+        "steps": [
+          "Here request A's largest activation is 5.",
+          "Batch it with request B, which holds a 300: now both share one tensor.",
+          "So the tensor scale, g, grows sixty times."
+        ],
+        "steps_zh": [
+          "这里请求 A 的激活最大是 5。",
+          "把它和请求 B 放进同一个 batch，B 里有一个 300，两者共用一个张量。",
+          "于是张量 scale g 大了 60 倍。"
+        ]
+      },
       "scene": "flip",
       "steps": [
-        "NVFP4's activation scale comes from the whole batch. Alone, request A's value 2.0875 divides to 2.505: stored as 3.",
-        "Next to a request holding 300, it divides to 2.494: stored as 2.",
-        "Same value, different bits. A calibrated or per-token scale avoids it."
+        "A's block scale is stored relative to g, so it shifts too. Alone, A's value 2.0875 divides to 2.505: stored as 3.",
+        "Next to B, it divides to 2.494, just under the midpoint: stored as 2.",
+        "Same value, different four bits. A calibrated or per-token scale avoids it."
       ],
       "steps_zh": [
-        "NVFP4 激活的 scale 按整个 batch 算。请求 A 单独跑时，2.0875 除下来是 2.505，存成 3。",
-        "旁边来了一个含 300 的请求，它除下来变成 2.494，存成 2。",
-        "同一个值，bit 不一样。用离线校准或每 token 的 scale 就能避免。"
-      ]
+        "block scale 存的是相对 g 的值，所以 A 的 block scale 也跟着变了。单独跑时，A 的值 2.0875 除下来是 2.505，存成 3。",
+        "和 B 一起跑，除下来是 2.494，刚好落在中点下面，存成 2。",
+        "同一个值，4 个 bit 不一样。用离线校准或每 token 的 scale 就能避免。"
+      ],
+      "takeaway": "Keep a request's quantization scales independent of the rest of its batch.",
+      "takeaway_zh": "一个请求的量化 scale，不该取决于碰巧同在一个 batch 里的其他请求。"
     },
     {
       "slug": "porting-kernels-to-intel-gpus",
       "label": "CUDA kernels on Intel GPUs",
       "label_zh": "CUDA kernel 搬到 Intel GPU",
+      "where": {
+        "nodes": [
+          "tiles"
+        ],
+        "steps": [
+          "A kernel sizes its blocks, warps and tiles for one GPU: its warp width, its shared memory, its matrix instructions.",
+          "Now a fast CUDA kernel must run on an Intel GPU. What do you check first?"
+        ],
+        "steps_zh": [
+          "kernel 的 block、warp 和 tile，都是照着一种 GPU 定的：它的 warp 宽度、shared memory 大小和矩阵指令。",
+          "现在一个很快的 CUDA kernel 要搬到 Intel GPU 上跑。先查什么？"
+        ]
+      },
+      "setup": {
+        "scene": "kernel",
+        "steps": [
+          "Here a CUDA matrix multiply stages tiles in shared memory, multiplies on Tensor Cores, and sums rows with warp shuffles.",
+          "Each line counts on an NVIDIA fact, like 32 lanes per warp or 96 kilobytes of shared memory. The code checks none of them."
+        ],
+        "steps_zh": [
+          "这里一个 CUDA 矩阵乘把 tile 放进 shared memory，用 Tensor Core 相乘，再用 warp shuffle 求每一行的和。",
+          "每一行代码都依赖 NVIDIA 的某个事实，比如一个 warp 有 32 个 lane、shared memory 有 96 KB。代码里一条也没检查。"
+        ]
+      },
       "scene": "map",
       "steps": [
-        "CUDA code moves to SYCL almost word for word: a thread becomes a work-item, a warp a sub-group, shared memory SLM.",
-        "The hardware facts don't move with it. Check the warp size, shared memory, async copies and matrix tiles against the Intel GPU's queries, match a reference, then retune."
+        "Ported to SYCL, the code translates almost word for word: a thread becomes a work-item, a warp a sub-group, shared memory SLM.",
+        "The facts don't: a sub-group may have 16 lanes. Check each against the Intel GPU's queries, match a reference, then retune."
       ],
       "steps_zh": [
-        "CUDA 代码几乎能逐词搬到 SYCL：thread 变成 work-item，warp 变成 sub-group，shared memory 变成 SLM。",
-        "可硬件事实搬不过去。warp 大小、shared memory、异步拷贝、矩阵 tile，都要用 Intel GPU 的查询逐条核对，先对上参考值，再调优。"
+        "迁到 SYCL，代码几乎能逐词翻译：thread 变成 work-item，warp 变成 sub-group，shared memory 变成 SLM。",
+        "可这些事实翻译不过去：sub-group 可能只有 16 个 lane。逐条用 Intel GPU 的查询核对，先对上参考结果，再调优。"
       ],
+      "takeaway": "Before tuning a ported kernel, list the hardware facts it assumes and check each one.",
+      "takeaway_zh": "调优移植来的 kernel 之前，先列出它默认的硬件事实，逐条核对。",
       "experiment_scene": "autotune"
     },
     {
       "slug": "fusion-vs-replay",
       "label": "Fusion and replay",
       "label_zh": "融合与图重放",
+      "where": {
+        "nodes": [
+          "launch",
+          "memory"
+        ],
+        "steps": [
+          "A model step is a chain of operations. For each, the host launches a kernel, which reads its input from memory and writes its output back.",
+          "A short chain of small operations can take far longer than its math. What speeds it up?"
+        ],
+        "steps_zh": [
+          "模型的一步是一串运算。每个运算由主机下发一个 kernel，kernel 从显存读输入，再把输出写回去。",
+          "一小串运算，花的时间可能远超它的计算量。怎么让它变快？"
+        ]
+      },
+      "setup": {
+        "scene": "eager",
+        "steps": [
+          "Here eager PyTorch doubles a tensor, adds one and applies ReLU: three kernels, each launched by the host.",
+          "If a launch comes late, the GPU sits idle in the gap."
+        ],
+        "steps_zh": [
+          "这里 eager PyTorch 把张量乘 2、加 1、再过 ReLU：三个 kernel，每个都由主机下发。",
+          "下一次下发要是晚了，GPU 就在空档里干等。"
+        ]
+      },
       "scene": "timing",
       "steps": [
-        "Simulate 3 microseconds per exposed launch and 4 per kernel. Eager execution takes 21 microseconds.",
-        "One graph launch keeps the original kernels and takes 15 microseconds in total.",
-        "Fusion also removes intermediate writes. A 6 microsecond kernel plus its launch takes 9."
+        "Say each exposed launch costs 3 microseconds and each kernel runs 4. Eager execution takes 21.",
+        "Replaying the three kernels as one captured graph pays one launch: 15 microseconds.",
+        "Fusing them into one kernel also skips writing and rereading the intermediate results: 6 microseconds plus its launch, 9."
       ],
       "steps_zh": [
-        "假设每次下发 3 微秒，每个 kernel 用 4 微秒，串行执行共 21 微秒。",
-        "一次图下发，保留原来的 kernel，合计 15 微秒。",
-        "融合还减少了中间读写。kernel 跑 6 微秒，加上下发共 9 微秒。"
-      ]
+        "假设每次下发有 3 微秒没被盖住，每个 kernel 跑 4 微秒。eager 一共 21 微秒。",
+        "把三个 kernel 捕获成一张图来重放，只下发一次：15 微秒。",
+        "融合成一个 kernel，还省掉了中间结果的写回和重读：kernel 6 微秒，加上下发共 9 微秒。"
+      ],
+      "takeaway": "Graph replay removes launch gaps; fusion removes memory traffic. Check which one your trace shows.",
+      "takeaway_zh": "图重放省的是下发空档，融合省的是显存读写。先看 trace 里是哪一种。"
     },
     {
       "slug": "graph-break-even",
       "label": "Graph replay",
       "label_zh": "图重放的成本",
+      "where": {
+        "nodes": [
+          "launch"
+        ],
+        "steps": [
+          "Instead of launching kernels one by one, the host can capture them as a graph and replay it in one launch.",
+          "But a graph has fixed shapes, and input lengths change. When does replay pay for its setup?"
+        ],
+        "steps_zh": [
+          "主机不必逐个下发 kernel：可以把一串 kernel 捕获成一张图，之后一次下发就能重放。",
+          "可图的形状是固定的，输入长度却在变。图重放什么时候才能赚回准备成本？"
+        ]
+      },
+      "setup": {
+        "scene": "setup",
+        "at": [
+          0,
+          1
+        ],
+        "steps": [
+          "Here each round runs three input lengths. Exact graphs, one per length, take 15 milliseconds a round; one padded graph, 18.",
+          "Preparing a graph costs 18 milliseconds: 54 for three graphs, 18 for one."
+        ],
+        "steps_zh": [
+          "这里每轮有三种输入长度。分开建图，每种长度一张，每轮 15 毫秒；统一补齐共用一张图，每轮 18 毫秒。",
+          "每张图准备要 18 毫秒：三张图是 54，补齐的一张只要 18。"
+        ]
+      },
       "scene": "crossover",
       "steps": [
-        "Reuse pays for setup. With three lengths per round, one padded graph ties eager execution at six rounds.",
-        "Separate graphs tie eager at nine rounds.",
-        "They cost thirty-six milliseconds more to prepare, but save three per round against padding. They tie at twelve.",
-        "At fifteen, separate graphs win if they fit."
+        "Eager execution takes 21 milliseconds a round; padding saves 3, so it ties at 6 rounds.",
+        "Exact graphs save 6 a round and tie eager at 9.",
+        "Against padding, they cost 36 more to prepare but save 3 a round: they tie at 12.",
+        "At 15 rounds, exact graphs win, if their memory fits."
       ],
       "steps_zh": [
-        "图要复用足够多次才能回本。每轮有三种长度，统一补齐共用一张图，六轮追平直接执行。",
-        "分开建图要九轮才赶上直接执行。",
-        "比起补齐，分开建图多花三十六毫秒准备，每轮省三毫秒，十二轮打平。",
-        "跑到十五轮，显存够用就选分开建图。"
-      ]
+        "直接执行每轮 21 毫秒。补齐每轮省 3 毫秒，6 轮持平。",
+        "分开建图每轮省 6 毫秒，9 轮追平直接执行。",
+        "和补齐比，它多花 36 毫秒准备，每轮多省 3 毫秒：12 轮打平。",
+        "跑到 15 轮，分开建图更快，前提是显存装得下。"
+      ],
+      "takeaway": "Replay pays once enough rounds cover its setup; count padding and memory too.",
+      "takeaway_zh": "图重放要跑够轮数才能赚回准备成本；补齐和显存也要算进去。"
     },
     {
       "slug": "device-readiness",
       "label": "Testing a new device",
       "label_zh": "新设备验收",
+      "where": {
+        "nodes": [
+          "launch"
+        ],
+        "steps": [
+          "When the host launches an operation, the framework picks which kernel runs on this device. On a new GPU, it may quietly pick a fallback.",
+          "The training code now runs on a new GPU without errors. Is the job ready?"
+        ],
+        "steps_zh": [
+          "主机下发一个运算时，框架会决定在这台设备上跑哪个 kernel。换到新 GPU，它可能悄悄换成备用 kernel。",
+          "训练代码在新 GPU 上跑通了，没有报错。这个任务就算准备好了吗？"
+        ]
+      },
+      "setup": {
+        "scene": "dispatch",
+        "steps": [
+          "Here the preferred kernel needs a matrix instruction the new GPU lacks, so a fallback kernel runs instead.",
+          "The trace shows the fallback ran, and its outputs match the reference: it passes the numerical test."
+        ],
+        "steps_zh": [
+          "这里首选的 kernel 需要一条新 GPU 没有的矩阵指令，于是改跑备用 kernel。",
+          "运行记录显示跑的是备用 kernel，它的输出和参考值对得上，数值测试通过了。"
+        ]
+      },
       "scene": "budget",
       "steps": [
-        "A fallback kernel lets the same training code run on a new device. It passes the numerical test. The time limit is four milliseconds.",
-        "One millisecond on the host plus four on the device makes five. Check the actual kernel and the total time."
+        "Now time a representative batch against a 4 millisecond budget. Host work takes 1 millisecond, then the fallback takes 4.",
+        "That is 5, over budget by 1. The math passed, but the job needs a faster kernel or a new budget."
       ],
       "steps_zh": [
-        "训练代码换到新设备上，靠备用算子跑通了，数值也对得上。这个例子只有四毫秒预算。",
-        "主机一毫秒，显卡四毫秒，串行合计五毫秒。要记录真正用到的实现，还得验收整条路径的时间。"
-      ]
+        "再拿一个有代表性的 batch 计时，预算是 4 毫秒。主机先用 1 毫秒，备用 kernel 再用 4 毫秒。",
+        "合计 5 毫秒，超了 1 毫秒。数值没问题，但还需要更快的 kernel，或者换一个预算。"
+      ],
+      "takeaway": "Running is not ready: test correctness and speed separately, on the kernel that actually ran.",
+      "takeaway_zh": "跑通不等于能交付：在真正跑的那个 kernel 上，分别验收正确性和速度。"
     },
     {
       "slug": "low-precision-break-even",
       "label": "Low-precision overhead",
       "label_zh": "低精度的成本",
+      "where": {
+        "nodes": [
+          "format"
+        ],
+        "steps": [
+          "To use a low-precision multiply, values must first be scaled into the smaller format and packed in the order the multiply expects.",
+          "On two GPUs the same low-precision multiply is faster, yet the layer speeds up on one and slows down on the other. Why?"
+        ],
+        "steps_zh": [
+          "要用低精度乘法，得先把值缩放进更小的格式，再按乘法要的顺序重排。",
+          "两张 GPU 上，同一个低精度乘法都变快了，可整层在一张上变快、在另一张上变慢。为什么？"
+        ]
+      },
+      "setup": {
+        "scene": "multiply",
+        "steps": [
+          "Here a layer takes 10 time units on devices A and B, and its new low-precision multiply takes 6 on both.",
+          "So scaling and packing must fit in the 4 units left, or the layer gets slower."
+        ],
+        "steps_zh": [
+          "这里一层在设备 A 和 B 上都要 10 个时间单位，新的低精度乘法在两边都只要 6。",
+          "所以缩放和重排必须塞进剩下的 4 个单位里，不然这一层反而变慢。"
+        ]
+      },
       "scene": "compare",
       "steps": [
-        "Two devices each save four units on a multiply. Preparing scales and packing values costs two units on the first device, but six on the second.",
-        "The break-even point is four. Time the full layer with the same inputs and accuracy target before deciding where lower precision pays off."
+        "They take 2 units on A, but 6 on B, which needs extra instructions and a copy. A saves 2; B loses 2.",
+        "The multiply is identical. The overhead decides: above 4 units, lower precision slows the layer down."
       ],
       "steps_zh": [
-        "两台设备的乘法都省了四格时间。缩放和重排在第一台只花两格，第二台却要六格。",
-        "额外开销达到四格就打平。在目标设备上固定输入和精度要求，给完整的一层计时，才能判断是否值得降精度。"
-      ]
+        "它们在 A 上花 2 个单位，在 B 上却要 6 个，因为 B 要多几条指令和一次拷贝。A 省 2，B 多花 2。",
+        "乘法完全一样。差别在额外开销：超过 4 个单位，降精度反而让这一层变慢。"
+      ],
+      "takeaway": "Time the whole layer on the target device, not just the multiply that got faster.",
+      "takeaway_zh": "在目标设备上给整层计时，而不只是给变快的那个乘法计时。"
     },
     {
       "slug": "softmax-three-kernels",
-      "scene": "passes",
       "label": "Three-kernel softmax",
       "label_zh": "三个 kernel 写 Softmax",
+      "where": {
+        "nodes": [
+          "combine",
+          "output"
+        ],
+        "steps": [
+          "When a row is too long for one block, blocks must combine partial results before writing any output.",
+          "Softmax needs one maximum and one sum for the whole row. How do three kernels compute it?"
+        ],
+        "steps_zh": [
+          "一行太长、一个 block 装不下时，多个 block 得先合并各自的部分结果，才能写出任何输出。",
+          "Softmax 需要整行共用一个最大值和一个和。三个 kernel 怎么把它算出来？"
+        ]
+      },
+      "setup": {
+        "scene": "local",
+        "at": [
+          0,
+          1
+        ],
+        "steps": [
+          "Here a row of four values spans two blocks. Kernel one finds each block's maximum, and its sum of exponentials after subtracting it.",
+          "The left block holds two zeros: maximum 0, sum 2. The right holds two twos: maximum 2, sum 2."
+        ],
+        "steps_zh": [
+          "这里一行四个值，分给两个 block。第一个 kernel 求每块的最大值，以及减去最大值后的指数和。",
+          "左块是两个 0：最大值 0，和是 2。右块是两个 2：最大值 2，和也是 2。"
+        ]
+      },
+      "scene": "merge",
       "steps": [
-        "One long softmax needs a shared scale. Kernel one writes local maxima and shifted exponential sums for blocks of the vector.",
-        "Kernel two uses one block to merge the pairs, rescaling both sums to the larger maximum. Launch in the same stream to order the stages.",
-        "Kernel three rereads the vector and normalizes every element in parallel. If the single merge block becomes a bottleneck, add another reduction level."
+        "Kernel two merges the pairs in one block: the global maximum is 2.",
+        "Each sum is multiplied by the exponential of its maximum minus 2: the left shrinks to about 0.27, the right stays 2.",
+        "The global sum is about 2.27, not 4. Kernel three rereads every value and divides by it."
       ],
       "steps_zh": [
-        "第一个 kernel 分块求最大值和移位后的指数和。",
-        "第二个 kernel 用一个 block 合并各块结果，先把指数和换到同一基准。",
-        "第三个 kernel 重读向量，并行写出所有归一化结果。如果合并阶段的单个 block 成了瓶颈，还可以再加一级归约。"
-      ]
+        "第二个 kernel 用一个 block 合并这些统计对：全局最大值是 2。",
+        "每个和都乘以它自己的最大值减 2 的指数：左边缩到约 0.27，右边仍是 2。",
+        "全局的和约为 2.27，不是 4。第三个 kernel 重读每个值，再除以它。"
+      ],
+      "takeaway": "Before adding partial results, rescale them to the same reference point.",
+      "takeaway_zh": "部分结果相加之前，先换到同一个基准。",
+      "experiment_scene": "passes"
     }
   ]
 }

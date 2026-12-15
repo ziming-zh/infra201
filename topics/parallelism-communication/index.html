@@ -686,7 +686,7 @@ scene( {
 scene( {
   id: "fork", act : 0, title: "Independent work can start together",
   steps: [
-    "Imagine a training step with just a kernel and a data transfer. The transfer already has its input.",
+    "Reduce that overlap to its two parts: one kernel for the backward compute, and one transfer for the gradient all-reduce. The gradients it sends are already computed, so the transfer has its input.",
     "Start both together. Assume they can run concurrently without slowing each other down."
   ],
   svg() {
@@ -834,7 +834,7 @@ scene( {
   steps: [
     "A faster kernel leaves the step time unchanged when another path still sets the same finish time.",
     "When the transfer depends on the kernel, the same speedup moves the finish earlier.",
-    "On a real trace, follow dependencies back from the end of the step. Check whether the other work changed duration when the overlap changed."
+    "On a real trace, follow the dependencies back from the end of the step. Only work on that chain moves the finish when it gets faster."
   ],
   svg() {
     let s = "";
@@ -872,6 +872,63 @@ scene( {
     if (JSON.stringify(found) !== JSON.stringify(expected[sc.id][i])) throw Error(sc.id + '/' + i + ' ' + found);
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs at the same time.", "A backward kernel is made twice as fast, yet the step takes exactly as long as before."],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["A speedup shortens the step only if it lies on the longest chain of work the step's end waits for."],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "take", ["A speedup shortens the step only if it lies on the", "longest chain of work the step's end waits for."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -1041,7 +1098,7 @@ scene( {
 scene( {
   id: "cluster", act : 0, title: "Eight GPUs in two nodes must sum their gradients",
   steps: [
-    "Here is the cluster: two nodes, A and B, with four GPUs each. The eight GPUs train one model together, each on its own share of the batch.",
+    "A real job spans many nodes; two of them, A and B, with four GPUs each, already send data over all three links. The eight GPUs train one model together, each on its own share of the batch.",
     "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16: that is 2 GB of gradients on every GPU.",
     "Before the optimizer step, the GPUs all-reduce those gradients, so that every GPU ends up with the sum of all eight. Building that sum moves data between GPUs, and between the two nodes."
   ],
@@ -1277,15 +1334,15 @@ scene( {
   id: "takeaways", act : 3, title: "Each connects a different pair; the bottleneck is the slowest link for its bytes",
   steps: [
     "So, back to the questions. PCIe connects the CPU to the GPUs and network cards. NVLink connects GPUs to each other. And the RDMA network connects nodes, with GPUDirect letting a card reach GPU memory directly.",
-    "The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it. In this cluster, that is the network: 35 ms, against 7.8 on NVLink.",
-    "To find it on a real system, map the path, measure achieved bandwidth against that link's peak, and check the timeline to see whether it costs you time at all."
+    "On a real system, map the path the bytes take, then measure achieved bandwidth against the peak of the slowest link on it, and check the timeline to see whether the transfer costs any time at all.",
+    "In this cluster, the network sets the time: 35 ms, against 7.8 on NVLink. The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it."
   ],
   svg() {
     let s = "";
     [
       ["Each link connects a different pair.", "PCIe: CPU to GPUs and cards · NVLink: GPU to GPU · RDMA: node to node", "blue"],
-      ["The bottleneck: the slowest link, for its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"],
-      ["Measure achieved against that link's peak.", "topo -m for the path · NCCL bus bandwidth · a timeline for overlap", "green"]
+      ["Map the path, then measure against its slowest link's peak.", "topo -m for the path · NCCL bus bandwidth · a timeline for overlap", "green"],
+      ["The bottleneck: the slowest link, for its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
@@ -1295,6 +1352,62 @@ scene( {
     return s;
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["After the backward pass, the GPUs sum their gradients, within each node and across nodes.", "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which sets the time?"],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["The bottleneck is the slowest link the bytes actually cross, so map the path before you measure."],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["The bottleneck is the slowest link the bytes", "actually cross, so map the path before you measure."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
 
 
 return SCENES;
@@ -1824,6 +1937,63 @@ scene( {
   claims.forEach(([ok, what]) => { if (!ok) bad.push("claim: " + what); });
   if (bad.length) { if (typeof window === "undefined") throw new Error(`narration disagrees: ${bad.join("; ")}`); else console.error(`narration disagrees`, bad); }
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Inside each layer, GPUs share attention by tensor parallelism and the experts by expert parallelism, then wait for each other.", "One GPU finishes late and the rest wait. Is its share of the work larger, or is the GPU itself slow?"],
+  svg() { return jobMap(WHERE_JOB, ["attn", "moe"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 5, title: "Back to the whole job",
+  steps: ["Compare time per token, not who is late: more tokens means routing, more time per token means a slow GPU."],
+  svg() { return jobMap(WHERE_JOB, ["attn", "moe"], "take", ["Compare time per token, not who is late: more tokens", "means routing, more time per token means a slow GPU."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2021,7 +2191,7 @@ scene( {
 scene( {
   id: "shard", act : 1, title: "Shard(0) cuts one dimension into equal pieces",
   steps: [
-    "Start with what Shard already says. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. Shard, dimension 0, cuts that dimension into equal pieces, one per rank: with 4 GPUs, 3 rows each.",
+    "Between those all-gathers, FSDP keeps only a slice of each weight on every GPU. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. In DTensor that slice is the placement Shard, dimension 0: equal pieces, one per rank, so with 4 GPUs, 3 rows each.",
     "That is all of it. One tensor, one dimension, equal pieces. Before the layer runs, an all-gather brings the 12 rows back to every GPU; after it, each GPU drops the rest again."
   ],
   svg() {
@@ -2234,9 +2404,9 @@ scene( {
 scene( {
   id: "answer", act : 5, title: "The cuts have to fall where the layout needs them",
   steps: [
-    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. It is about where the cuts are allowed to fall.",
-    "The copies around FSDP's all-gather are the price of batching a group into one collective. The result comes back ordered by rank, and each weight's rows then have to be collected. Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it.",
-    "Zero copy and a block-local scale want the same thing: contiguous pieces whose cut points you choose. That is what RaggedShard is. The open question is not whether it is useful, but what a placement that names memory rather than a tensor dimension does to every operator's sharding rule."
+    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. The copies around its all-gather are the price of batching a group into one collective: the result comes back ordered by rank, and each weight's rows then have to be collected.",
+    "Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it. Choosing the cut takes a placement that names memory rather than a tensor dimension, and what that does to every operator's sharding rule is still open.",
+    "Zero copy and a block-local scale want the same thing, and RaggedShard gives it: contiguous pieces whose cut points you choose."
   ],
   svg() {
     const Y = [160, 300, 430];
@@ -2247,11 +2417,11 @@ scene( {
     let s = "";
     const ic0 = [0, 1, 2, 3].map(g => B(120 + (g % 2) * 34, Y[0] + Math.floor(g / 2) * 34, 30, 30, "", { k: WCOL[g % NW], r: 4 })).join("");
     s += take(0, ic0, "The copies are the price of batching", "One collective for a group returns the rows ordered by rank.");
-    const ic1 = [0, 1, 2, 3, 4, 5].map(k => B(112 + k * 18, Y[1] + 22, 16, 30, "", { k: k < 3 ? "green" : "amber", r: 3 })).join("") +
-      L(112 + 54 - 3, Y[1] + 14, 112 + 54 - 3, Y[1] + 60, { col: "ink", sw: 3 });
-    s += take(1, ic1, "Zero copy and a local scale want the same thing", "Contiguous pieces whose cut points you choose.");
-    const ic2 = B(120, Y[2] + 8, 64, 62, "?", { k: "ring-amber", r: 10, size: 30 });
-    s += take(2, ic2, "What is open is the type system, not the usefulness", "A placement that names memory needs a rule in every operator.");
+    const ic1 = B(120, Y[1] + 8, 64, 62, "?", { k: "ring-amber", r: 10, size: 30 });
+    s += take(1, ic1, "What is open is the type system, not the usefulness", "A placement that names memory needs a rule in every operator.");
+    const ic2 = [0, 1, 2, 3, 4, 5].map(k => B(112 + k * 18, Y[2] + 22, 16, 30, "", { k: k < 3 ? "green" : "amber", r: 3 })).join("") +
+      L(112 + 54 - 3, Y[2] + 14, 112 + 54 - 3, Y[2] + 60, { col: "ink", sw: 3 });
+    s += take(2, ic2, "Zero copy and a local scale want the same thing", "Contiguous pieces whose cut points you choose.");
     return s;
   }
 });
@@ -2297,6 +2467,63 @@ scene( {
   claims.forEach(([ok, what]) => { if (!ok) bad.push('claim: ' + what); });
   if (bad.length) { if (typeof window === "undefined") throw new Error('narration disagrees: ' + bad.join('; ')); else console.error('narration disagrees', bad); }
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Before a layer runs, an all-gather collects every GPU's shard of its weights, so each GPU holds them whole.", "Even shards look ideal, yet some want uneven ones, to skip copies and send fewer bytes."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 5, title: "Back to the whole job",
+  steps: ["Cut shards where the data's own units end, even if the pieces come out unequal."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "take", ["Cut shards where the data's own units end, even if", "the pieces come out unequal."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2431,7 +2658,7 @@ function answerFrame() {
     B(487,68,220,47,"Padding",{s:0,k:"amber",size:20})+B(731,68,236,47,"Saved",{s:0,k:"ghost",size:20})+
     resultBar(small,197,0)+resultBar(big,326,0)+
     mid(600,449,"Raw"+"   "+bytes(base)+"    =    "+bytes(big.total)+"   "+"Padded",31,"red-ink",{s:1,fx:"pop"})+
-    mid(600,516,"Time the encoding, transfer and decoding together",24,"ink2",{s:1,d:.45});
+    mid(600,516,"Bytes are saved only when the widest shard fits a smaller slot",24,"ink2",{s:1,d:.45});
 }
 
 scene( {
@@ -2445,7 +2672,7 @@ scene( {
 scene( {
   id: "raw", act : 0, title: "Count one receiver’s result",
   steps: [
-    "Three GPUs each hold a shard of 256 bytes.",
+    "The shards are slices of one layer's weights, one on each of three GPUs. Each holds only 256 bytes, few enough to count by hand.",
     "An all-gather gives each GPU all three shards, including its own. That makes 768 bytes per result.",
     "We’ll count the bytes in that result. Traffic on the links depends on how the collective runs."
   ],
@@ -2455,7 +2682,7 @@ scene( {
 scene( {
   cont: true, id: "encode", act : 0, title: "The encoded data adds up to 416 bytes",
   steps: [
-    "Now encode the same three shards. Including headers, they take 80, 112 and 224 bytes.",
+    "To send fewer bytes, encode the same three shards. Including headers, they take 80, 112 and 224 bytes.",
     "The encoded data totals 416 bytes. Can we pack it that tightly into our result?"
   ],
   svg() { return encodeFrame(); }
@@ -2501,7 +2728,7 @@ scene( {
   id: "answer", act : 2, title: "Compare the padded results",
   steps: [
     "The widest shard sets the aligned slot size. Multiply that size by the number of shards to see what the receiver gets.",
-    "Here the two paths tie, so sending the raw data would avoid decoding. When sizes differ, time the whole path, including the codec."
+    "Here the two paths tie, so sending the raw data would avoid decoding. Compression saves bytes only if the widest shard fits a smaller slot; shrinking the others changes nothing."
   ],
   svg() { return answerFrame(); }
 });
@@ -2512,6 +2739,63 @@ if (base!==768 || small.used!==416 || small.width!==224 || small.pad!==256 || sm
 const spokenNumbers = SCENES.flatMap(s=>s.steps.map(t=>(t.match(/\d+/g)||[]).map(Number)));
 const expected = [[], [256], [768], [], [80, 112, 224], [416], [], [32, 224], [256], [224, 672, 96], [225], [32, 256], [32], [96, 768], [], []];
 if (JSON.stringify(spokenNumbers)!==JSON.stringify(expected)) throw Error("narration");
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Before a layer runs, an all-gather collects every GPU's shard. To make it cheaper, each GPU can compress its shard first.", "Yet with every shard smaller, the gathered result can come out as large as before."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["When a collective pads shards to equal slots, the widest shard sets the size of all of them."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "take", ["When a collective pads shards to equal slots, the", "widest shard sets the size of all of them."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2540,7 +2824,7 @@ scene( {
 scene( {
   id: "rows", act : 0, title: "Each GPU starts with half the positions",
   steps: [
-    "Take a sequence of 6 tokens. Each row is a position, and each column is an attention head. We have 4 heads.",
+    "A sequence gets split when a long context's activations outgrow one GPU's memory. 6 tokens and 4 attention heads are enough to draw every cell: each row is a position, and each column a head.",
     "Split the rows across 2 GPUs. Each GPU gets 3 positions for every head."
   ],
   svg() {
@@ -2611,7 +2895,7 @@ scene( {
   id: "takeaways", act : 2, title: "Split by head while attention runs",
   steps: [
     "One way to give each GPU the full sequence is to change what it owns. Trade a subset of positions for a subset of heads, and keep the same attention mask.",
-    "Exchange the outputs back afterward. This layout works here because the heads divide evenly across the GPUs. Other strategies can move keys and values instead."
+    "This needs heads that divide evenly across the GPUs; other strategies move keys and values instead. Afterward, the inverse exchange returns each GPU its own positions, now attended over the whole sequence."
   ],
   svg() {
     return drawTakeaways();
@@ -2782,6 +3066,63 @@ function drawTakeaways() {
     } else if(String(values)!==String(want)) throw Error(sc.id+'-'+k+' narration mismatch');
   });
 })();
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Inside each layer, attention lets each position read earlier positions' keys and values, separately in every head.", "A long sequence is split by position, so each GPU holds half. How can it attend to all of it?"],
+  svg() { return jobMap(WHERE_JOB, ["attn"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["When attention needs the whole sequence, split by head instead of position, then swap back."],
+  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["When attention needs the whole sequence, split by", "head instead of position, then swap back."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -2845,8 +3186,8 @@ scene( {
 scene( {
   id: "draws", act : 0, title: "The reference run fills one layer in order",
   steps: [
-    "Imagine a layer with 8 weights. Before training starts, we initialize each weight with a random draw.",
-    "A seed sets the starting point of our generator. Label the draws with letters so we can track their order, even if two values happen to match."
+    "A model too big for one GPU can't be created whole and then cut, so each GPU creates only its own shard. The shards should match what one worker would draw for the whole layer; with a layer of just 8 weights, every draw can be followed.",
+    "A seed sets the starting point of the generator. Label the draws with letters to track their order, even if two values happen to match."
   ],
   svg() {
     let s=lineTitle("One layer",appear());
@@ -2944,7 +3285,7 @@ scene( {
   id: "answer", act : 3, title: "Check the values and the next draw",
   steps: [
     "A seed fixes a starting point. Sharding changes which worker asks for each value. Tie the draw to the weight's global position.",
-    "Move the cuts, reconstruct the layer and check the start of the next one. Across devices, specify whether you need identical bits or a numerical tolerance."
+    "Move the cuts, rebuild the layer and check where the next one starts: with each draw tied to the weight's global position, every cut gives the same weights."
   ],
   svg() {
     return rowCaption(81,"Single worker")+tape(145,full,'blue',{s:0,fx:'rise'},true)+
@@ -2960,6 +3301,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["Before the first step, each GPU fills its shard of the weights with random draws from a seeded generator.", "The seed stayed the same, yet splitting the weights a new way gave a different model."],
+  svg() { return jobMap(WHERE_JOB, ["init"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 3, title: "Back to the whole job",
+  steps: ["Tie each random draw to the weight's position in the full tensor, not its place in the shard."],
+  svg() { return jobMap(WHERE_JOB, ["init"], "take", ["Tie each random draw to the weight's position in the", "full tensor, not its place in the shard."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })(),
@@ -3004,7 +3402,7 @@ return T(78,209,["One token picks two experts.", "How many copies cross the link
 });
 scene( {
   id: "route", act : 0, title: "The router picks experts, the network sees destinations",
-  steps: ["In a mixture of experts layer, expert parallelism spreads the experts across GPUs. One token on the source GPU picks experts A and B.", "The router gives A a quarter of the weight and B three quarters. Both experts need the same input vector."],
+  steps: ["Expert parallelism spreads the experts across GPUs, a few on each. Follow a single token, so every copy can be counted: on its source GPU, the router picks experts A and B.", "The router gives A a quarter of the weight and B three quarters. Both experts need the same input vector."],
   svg() {
 return reveal(0,tok()+mid(160,336,"Source GPU",24,'ink2'))+
  reveal(0,tile(501,248,238,108,"Router", 'card',32),.24)+arr(254,248,370,248,0,.1)+
@@ -3057,6 +3455,86 @@ return axis()+seq()+reveal(0,mid(600,75,"Separate buffers  ·  no resource conte
   }
 });
 
+// Where A and B sit in the answer: the same GPU, then two GPUs. A token sends one copy per distinct GPU.
+const placeSame=[1,1], placeApart=[1,2], copiesTo=p=>new Set(p).size;
+const copyLabel=n=>n+(n===1?' copy':' copies');
+function placement(ox,p,o){
+ const n=copiesTo(p), tx=ox+70, gx=ox+390, h=n===1?230:120, ys=n===1?[270]:[190,350];
+ let s=mid(ox+250,92,n===1?"A and B on one GPU":"A and B on two GPUs",27,'ink2')+tile(tx,270,110,80,'x','blue',40)+
+  mid(tx,352,copyLabel(n),26,'blue-ink');
+ ys.forEach((y,g)=>{
+  s+=tile(gx,y,220,h,'','ghost')+mid(gx,y-h/2+33,'GPU '+p[g],22,'ink2');
+  s+=AR(tx+60,270+(n===1?0:g?10:-10),gx-118,y+(n===1?0:5),{col:'blue',sw:3,fx:''});
+ });
+ p.forEach((gpu,i)=>{ const y=n===1?[245,317][i]:ys[gpu-1]+14; s+=tile(gx,y,150,52,'E'+['A','B'][i],'green',25); });
+ return G(s,o);
+}
+scene( {
+  id: "answer", act : 2, title: "One copy per destination GPU, not per expert",
+  steps: ["So two experts do not mean two copies. With A and B on one GPU, x crosses the link once, and that GPU feeds both.", "With A and B on two GPUs, x crosses twice. A token sends one copy to each distinct GPU that holds its experts, however many experts it picks."],
+  svg() {
+return placement(60,placeSame,atStep(0))+G(L(590,120,590,420,{col:'line',sw:2}),atStep(1))+placement(630,placeApart,atStep(1,.2))+
+ reveal(1,mid(600,505,"Copies = destination GPUs, not experts",32,'blue-ink'),.7);
+  }
+});
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["In a mixture-of-experts layer, a router picks experts for each token, and the token is sent to the GPUs that hold them.", "Each token picks two experts. Must it cross the link twice?"],
+  svg() { return jobMap(WHERE_JOB, ["moe"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Count dispatch traffic by each token's distinct destination GPUs, not by the experts it picks."],
+  svg() { return jobMap(WHERE_JOB, ["moe"], "take", ["Count dispatch traffic by each token's distinct", "destination GPUs, not by the experts it picks."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
+
 return SCENES;
 })(),
 /* dit-ar-sequence */ (() => {
@@ -3089,7 +3567,7 @@ return T(78,209,["DiT and AR with long sequences.", "What do Ulysses and Ring mo
 });
 scene( {
   id: "work", act : 0, title: "What changes at the next step?",
-  steps: ["Imagine a diffusion transformer working on eight image patches. In video, patches across all the frames can make this sequence very long.", "At the next denoising step the whole latent can change. Ordinary full self-attention recomputes queries, keys and values across the sequence."],
+  steps: ["A video's patches, across all of its frames, make one very long sequence. Eight image patches in a diffusion transformer are enough to show how it splits.", "At the next denoising step the whole latent can change. Ordinary full self-attention recomputes queries, keys and values across the sequence."],
   svg() {
 return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07,'orange'))+
  reveal(1,row8(385,'t − 1','orange'),.6)+reveal(1,mid(632,515,"Denoise every patch again",31,'orange-ink'),1.13);
@@ -3134,17 +3612,74 @@ return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,29
 });
 scene( {
   id: "choice", act : 2, title: "The useful split depends on the pass",
-  steps: ["For long passes, check whether heads divide evenly and measure all-to-all time. With Ring, check how much transfer fits under block computation.", "For a causal prefill, skip future positions and check load balance. At decode, a single new query may leave little computation to hide transfers.", "For decode, measure cache reads and request scheduling too. The workload determines which exchange is worth paying for."],
+  steps: ["For long passes, check whether heads divide evenly and measure all-to-all time. With Ring, check how much transfer fits under block computation.", "For a causal prefill, skip future positions and check load balance. At decode, a single new query may leave little computation to hide transfers.", "There the cache is far larger than the one new query reading it, so move the smaller side: keep the keys and values in place and send the query to them."],
   svg() {
 return reveal(0,mid(600,70,"DiT   /   AR prefill",28,'ink2'))+
  reveal(0,tile(345,177,469,118,'Ulysses','blue',33,{sub:"Head count  ·  All-to-All",ss:24}))+
  reveal(0,tile(857,177,469,118,'Ring','orange',33,{sub:"Block compute  ·  KV transfer",ss:24}),.37)+
  reveal(1,mid(600,310,"Causal mask  →  check work per GPU",29))+
  reveal(1,row8(416,'KV cache','green'),.29)+reveal(1,tile(1082,416,87,76,'Q₉','orange',27),.46)+
- reveal(2,mid(600,528,"AR decode   ·   cache reads and scheduling",30,'blue-ink'));
+ reveal(2,mid(600,528,"AR decode   ·   move the query, not the cache",30,'blue-ink'));
 
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
+scene( {
+  id: "where", act : 0, title: "Start from the whole job",
+  steps: ["The same attention runs when models generate: a diffusion model denoising video, or a language model reading a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
+  svg() { return jobMap(WHERE_JOB, ["attn"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene( {
+  id: "take", act : 2, title: "Back to the whole job",
+  steps: ["Regroup by head when heads divide evenly; circulate keys and values when compute hides the transfer."],
+  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["Regroup by head when heads divide evenly; circulate", "keys and values when compute hides the transfer."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 
 return SCENES;
 })()
@@ -3178,6 +3713,13 @@ function zoomFrame(c, id, k) {
     out += `<${mt[2]}${a}${self}>`;
   }
   return out + src.slice(last);
+}
+// an episode scene played on a chosen subset of its steps: overview step j shows the episode's step at[j]
+// (an element entering at step s enters at the first j whose at[j] >= s; one that never shows is parked at step 99)
+function atFrame(src, at) {
+  if (!at) return src;
+  const to = v => { const j = at.findIndex(k => k >= v); return j < 0 ? 99 : j; };
+  return src.replace(/ data-([sxm])="(-?[\d.]+)"/g, (all, n, v) => ` data-${n}="${+v < 0 ? v : to(+v)}"`);
 }
 // the difficulty badge under a question's number: green easy, yellow (amber) medium, red hard
 const LVL_COL = { easy: "green", medium: "amber", hard: "red" };
@@ -3219,58 +3761,234 @@ function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
   return s;
 }
 
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
 scene({
   id: "start", act: 0, title: "Parallelism and communication",
   steps: ["When does a faster kernel leave the step time unchanged?", "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?", "A step is slow and one GPU is behind: is it tensor or expert parallelism?", "FSDP already shards every weight evenly. Why ask for an uneven one?", "Why can smaller shards save zero bytes in an all-gather?", "How can a GPU that owns half a sequence attend to all of it?", "Same seed, different shards. Why did the weights change?", "One token picks two experts. How many copies cross the link?", "DiT and AR with long sequences. What do Ulysses and Ring move?"],
   svg() { return openCard("INFRA 201 · OVERVIEW", ["Parallelism and", "communication"], [["When does a faster kernel leave", "the step time unchanged?"], ["PCIe, NVLink, RDMA: what does each", "connect, and which one is the", "bottleneck?"], ["A step is slow and one GPU is", "behind: is it tensor or expert", "parallelism?"], ["FSDP already shards every weight", "evenly. Why ask for an uneven one?"], ["Why can smaller shards save zero", "bytes in an all-gather?"], ["How can a GPU that owns half a", "sequence attend to all of it?"], ["Same seed, different shards. Why", "did the weights change?"], ["One token picks two experts. How", "many copies cross the link?"], ["DiT and AR with long sequences.", "What do Ulysses and Ring move?"]], "Play the overview", [["easy", "Easy"], ["easy", "Easy"], ["hard", "Hard"], ["hard", "Hard"], ["easy", "Easy"], ["hard", "Hard"], ["medium", "Medium"], ["medium", "Medium"], ["hard", "Hard"]], false); }
 });
+const JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene({
   id: "q1", act: 0, title: "When does a faster kernel leave the step time unchanged?",
-  steps: ["Beside an independent 18 ms transfer, halving a 12 ms kernel saves nothing: the step still ends at 18. Now say the transfer needs the kernel's output.", "It starts only after the kernel: 12 plus 18, 30 ms.", "Halve the kernel, and all 6 ms reach the finish: 24. Trace dependencies back from the end of the step."],
-  svg() { return SRC[0].find(s => s.id === "serial").svg(); }
+  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs at the same time.", "A backward kernel is made twice as fast, yet the step takes exactly as long as before."],
+  svg() { return jobMap(JOB, ["bwd", "sync"], "where"); }
+});
+scene({
+  id: "q1-setup", act: 0, title: "When does a faster kernel leave the step time unchanged?",
+  steps: ["Shrink the step to one kernel of 12 milliseconds and one transfer of 18. They start together and don't depend on each other.", "The step ends at the join, once both are done: 18 milliseconds, when the transfer finishes."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "join").svg(), null); }
+});
+scene({
+  id: "q1-answer", act: 0, title: "When does a faster kernel leave the step time unchanged?",
+  steps: ["The transfer is the longest chain the step waits for: its critical path. Now halve the kernel to 6 milliseconds.", "It just waits 12 milliseconds instead of 6. The join stays at 18, and the step saves nothing."],
+  svg() { return atFrame(SRC[0].find(s => s.id === "faster").svg(), null); }
+});
+scene({
+  id: "q1-take", act: 0, title: "When does a faster kernel leave the step time unchanged?",
+  steps: ["A speedup shortens the step only if it lies on the longest chain of work the step's end waits for."],
+  svg() { return jobMap(JOB, ["bwd", "sync"], "take", ["A speedup shortens the step only if it lies on the", "longest chain of work the step's end waits for."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
-  steps: ["PCIe joins CPU, GPUs and network cards; NVLink joins GPUs in a node; RDMA joins nodes. The ring crosses all three.", "It moves at its slowest hop: through one network card, 70 ms, against 7.8 over NVLink.", "Even with rings sharing both cards, 35 ms: the network is the bottleneck."],
-  svg() { return SRC[1].find(s => s.id === "path").svg(); }
+  steps: ["After the backward pass, the GPUs sum their gradients, within each node and across nodes.", "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which sets the time?"],
+  svg() { return jobMap(JOB, ["sync"], "where"); }
+});
+scene({
+  id: "q2-setup", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+  steps: ["Here 8 GPUs in two nodes sum 2 gigabytes each on a ring: 7.8 milliseconds if every hop were NVLink.", "Over PCIe, 55; through one network card, 70."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "times").svg(), null); }
+});
+scene({
+  id: "q2-answer", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+  steps: ["NVLink joins the GPUs in a node, PCIe joins them to network cards, and RDMA links the nodes. The ring makes 6 NVLink hops and 2 network crossings.", "It moves at its slowest hop: 70 milliseconds through one card, against 7.8 on NVLink.", "Even sharing both cards, 35. The network is the bottleneck."],
+  svg() { return atFrame(SRC[1].find(s => s.id === "path").svg(), null); }
+});
+scene({
+  id: "q2-take", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+  steps: ["The bottleneck is the slowest link the bytes actually cross, so map the path before you measure."],
+  svg() { return jobMap(JOB, ["sync"], "take", ["The bottleneck is the slowest link the bytes", "actually cross, so map the path before you measure."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
-  steps: ["Record compute, wait and tokens for every GPU, over several steps.", "Under tensor parallelism the late GPU is GPU 2 every time: equal work, so it is a slow GPU.", "Under expert parallelism the lag moves to whichever GPU got the most tokens: routing. Time per token confirms which."],
-  svg() { return SRC[2].find(s => s.id === "compare").svg(); }
+  steps: ["Inside each layer, GPUs share attention by tensor parallelism and the experts by expert parallelism, then wait for each other.", "One GPU finishes late and the rest wait. Is its share of the work larger, or is the GPU itself slow?"],
+  svg() { return jobMap(JOB, ["attn", "moe"], "where"); }
+});
+scene({
+  id: "q3-setup", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  steps: ["Record each GPU's compute time, waiting time and tokens for four steps, under tensor and under expert parallelism."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "compare").svg(), [0]); }
+});
+scene({
+  id: "q3-answer", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  steps: ["Which GPU is late does not settle it, so plot each GPU's compute time against its tokens.", "Under expert parallelism every point lies on one line, 10 milliseconds per 1000 tokens: the router just sent the late GPU more tokens.", "Under tensor parallelism every GPU gets the same tokens, yet GPU 2 takes 25 percent longer: a slow GPU."],
+  svg() { return atFrame(SRC[2].find(s => s.id === "per-token").svg(), [1, 2, 3]); }
+});
+scene({
+  id: "q3-take", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  steps: ["Compare time per token, not who is late: more tokens means routing, more time per token means a slow GPU."],
+  svg() { return jobMap(JOB, ["attn", "moe"], "take", ["Compare time per token, not who is late: more tokens", "means routing, more time per token means a slow GPU."], "TAKEAWAY"); }
 });
 scene({
   id: "q4", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
-  steps: ["FSDP copies a weight group in and out around its all-gather. One flat buffer avoids that, but equal cuts split quantization blocks.", "So cut unevenly, at rows 8, 16 and 24: 2, 2, 2 and 1 blocks, each contiguous.", "That is RaggedShard: shard a view whose row must not be cut.", "Even sharding is a special case of it."],
-  svg() { return SRC[3].find(s => s.id === "ragged").svg(); }
+  steps: ["Before a layer runs, an all-gather collects every GPU's shard of its weights, so each GPU holds them whole.", "Even shards look ideal, yet some want uneven ones, to skip copies and send fewer bytes."],
+  svg() { return jobMap(JOB, ["gather"], "where"); }
+});
+scene({
+  id: "q4-setup", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
+  steps: ["Here a layer's weights fill one buffer of 28 rows, cut equally among 4 GPUs, and each GPU quantizes its piece.", "Every block of 4 rows shares one scale, from its largest value."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "block").svg(), [0, 1]); }
+});
+scene({
+  id: "q4-answer", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
+  steps: ["But the equal cuts, at rows 7, 14 and 21, split 3 of the 7 blocks. Neither side can compute those scales.", "Cut at rows 8, 16 and 24 instead: 2, 2, 2 and 1 blocks, each piece still contiguous.", "That is RaggedShard: shard in whole blocks.", "Even sharding is its special case."],
+  svg() { return atFrame(SRC[3].find(s => s.id === "ragged").svg(), null); }
+});
+scene({
+  id: "q4-take", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
+  steps: ["Cut shards where the data's own units end, even if the pieces come out unequal."],
+  svg() { return jobMap(JOB, ["gather"], "take", ["Cut shards where the data's own units end, even if", "the pieces come out unequal."], "TAKEAWAY"); }
 });
 scene({
   id: "q5", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
-  steps: ["The shards shrank to 80, 112 and 225 bytes, but this all-gather sends equal slots aligned to 32: the widest sets them all at 256.", "So three slots take 768 bytes, the original size, and the savings are gone. Time encoding and transfer together."],
-  svg() { return SRC[4].find(s => s.id === "gather").svg(); }
+  steps: ["Before a layer runs, an all-gather collects every GPU's shard. To make it cheaper, each GPU can compress its shard first.", "Yet with every shard smaller, the gathered result can come out as large as before."],
+  svg() { return jobMap(JOB, ["gather"], "where"); }
+});
+scene({
+  id: "q5-setup", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
+  steps: ["Here three shards of 256 bytes compress to 80, 112 and 224. This all-gather pads each into an equal slot, a multiple of 32 bytes: 224.", "Three slots make 672 bytes, 96 fewer than the raw 768."],
+  svg() { return atFrame(SRC[4].find(s => s.id === "padding").svg(), null); }
+});
+scene({
+  id: "q5-answer", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
+  steps: ["Now let the widest shard grow by one byte, to 225. It no longer fits, so every slot grows by 32, to 256.", "Three slots of 256 make 768 bytes, the raw size. Nothing is saved."],
+  svg() { return atFrame(SRC[4].find(s => s.id === "gather").svg(), null); }
+});
+scene({
+  id: "q5-take", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
+  steps: ["When a collective pads shards to equal slots, the widest shard sets the size of all of them."],
+  svg() { return jobMap(JOB, ["gather"], "take", ["When a collective pads shards to equal slots, the", "widest shard sets the size of all of them."], "TAKEAWAY"); }
 });
 scene({
   id: "q6", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
-  steps: ["Each GPU holds half the positions, but attention needs the whole sequence. So split each GPU's queries, keys and values by head group.", "An all-to-all sends each GPU the rows it is missing.", "Now each GPU holds all six positions for two heads, attends under the causal mask, and a reverse exchange returns the outputs."],
-  svg() { return SRC[5].find(s => s.id === "exchange").svg(); }
+  steps: ["Inside each layer, attention lets each position read earlier positions' keys and values, separately in every head.", "A long sequence is split by position, so each GPU holds half. How can it attend to all of it?"],
+  svg() { return jobMap(JOB, ["attn"], "where"); }
+});
+scene({
+  id: "q6-setup", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
+  steps: ["Here rows are 6 positions, columns 4 heads. GPU A holds positions 1 to 3, B holds 4 to 6.", "On B, the query at position 5, head 3, needs earlier keys and values, which sit on A."],
+  svg() { return atFrame(SRC[5].find(s => s.id === "need").svg(), [0, 2]); }
+});
+scene({
+  id: "q6-answer", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
+  steps: ["It all lies in head 3, and heads are independent: give heads 1 and 2 to A, 3 and 4 to B.", "An all-to-all sends each GPU the rows it is missing.", "Each GPU now holds all 6 positions for 2 heads; a reverse exchange returns the outputs."],
+  svg() { return atFrame(SRC[5].find(s => s.id === "exchange").svg(), null); }
+});
+scene({
+  id: "q6-take", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
+  steps: ["When attention needs the whole sequence, split by head instead of position, then swap back."],
+  svg() { return jobMap(JOB, ["attn"], "take", ["When attention needs the whole sequence, split by", "head instead of position, then swap back."], "TAKEAWAY"); }
 });
 scene({
   id: "q7", act: 6, title: "Same seed, different shards. Why did the weights change?",
-  steps: ["Take a layer with eight weights. If three workers start from the same seed and each draws from the beginning, the first draw appears three times.", "Give each weight its position in the full sequence. The workers start at draws one, three and six. Joining the pieces now reproduces the original layer."],
-  svg() { return SRC[6].find(s => s.id === "repack").svg(); }
+  steps: ["Before the first step, each GPU fills its shard of the weights with random draws from a seeded generator.", "The seed stayed the same, yet splitting the weights a new way gave a different model."],
+  svg() { return jobMap(JOB, ["init"], "where"); }
+});
+scene({
+  id: "q7-setup", act: 6, title: "Same seed, different shards. Why did the weights change?",
+  steps: ["One GPU fills a layer of 8 weights with draws A to H, in order. Now split the layer between two GPUs: 3 weights and 5.", "Both start their own generator from the same seed, at draw A."],
+  svg() { return atFrame(SRC[6].find(s => s.id === "split").svg(), null); }
+});
+scene({
+  id: "q7-answer", act: 6, title: "Same seed, different shards. Why did the weights change?",
+  steps: ["So the second GPU fills its 5 weights with A to E. Its first weight, position 4, gets A instead of D.", "Instead, give each weight the draw at its position in the layer: the second GPU starts at D, and every weight matches."],
+  svg() { return atFrame(SRC[6].find(s => s.id === "offset").svg(), null); }
+});
+scene({
+  id: "q7-take", act: 6, title: "Same seed, different shards. Why did the weights change?",
+  steps: ["Tie each random draw to the weight's position in the full tensor, not its place in the shard."],
+  svg() { return jobMap(JOB, ["init"], "take", ["Tie each random draw to the weight's position in the", "full tensor, not its place in the shard."], "TAKEAWAY"); }
 });
 scene({
   id: "q8", act: 7, title: "One token picks two experts. How many copies cross the link?",
-  steps: ["With MoE expert parallelism, two selected experts on the same remote GPU can share one transmitted activation.", "Dispatch keeps both routes and weights. The receiving GPU gives each expert a copy for its own computation.", "Move B to a different destination GPU. Direct dispatch now sends two copies. Count distinct destinations for each token."],
-  svg() { return SRC[7].find(s => s.id === "copies").svg(); }
+  steps: ["In a mixture-of-experts layer, a router picks experts for each token, and the token is sent to the GPUs that hold them.", "Each token picks two experts. Must it cross the link twice?"],
+  svg() { return jobMap(JOB, ["moe"], "where"); }
+});
+scene({
+  id: "q8-setup", act: 7, title: "One token picks two experts. How many copies cross the link?",
+  steps: ["Here one token's activation, x, sits on its source GPU, and the router picks experts A and B.", "A gets a quarter of the weight and B three quarters. Both read the same x."],
+  svg() { return atFrame(SRC[7].find(s => s.id === "route").svg(), null); }
+});
+scene({
+  id: "q8-answer", act: 7, title: "One token picks two experts. How many copies cross the link?",
+  steps: ["If A and B sit on the same remote GPU, x crosses the link once.", "The dispatch keeps both routes and weights, and that GPU gives each expert its own copy.", "Move B to another GPU, and x crosses twice: one copy per distinct destination GPU."],
+  svg() { return atFrame(SRC[7].find(s => s.id === "copies").svg(), null); }
+});
+scene({
+  id: "q8-take", act: 7, title: "One token picks two experts. How many copies cross the link?",
+  steps: ["Count dispatch traffic by each token's distinct destination GPUs, not by the experts it picks."],
+  svg() { return jobMap(JOB, ["moe"], "take", ["Count dispatch traffic by each token's distinct", "destination GPUs, not by the experts it picks."], "TAKEAWAY"); }
 });
 scene({
   id: "q9", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["Each GPU starts with four positions and four heads.", "Ulysses uses all-to-all to give each GPU all eight positions for two heads. An inverse exchange restores the original layout after attention.", "Ring keeps queries local and passes KV blocks between neighbors. Each GPU combines partial results as the blocks arrive."],
-  svg() { return SRC[8].find(s => s.id === "exchange").svg(); }
+  steps: ["The same attention runs when models generate: a diffusion model denoising video, or a language model reading a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
+  svg() { return jobMap(JOB, ["attn"], "where"); }
 });
-const ZOOM = {"q1": "../../episodes/critical-path/#serial", "q2": "../../episodes/interconnects-pcie-nvlink-rdma/#path", "q3": "../../episodes/tp-vs-ep-imbalance/#compare", "q4": "../../episodes/ragged-sharding/#ragged", "q5": "../../episodes/padded-all-gather/#gather", "q6": "../../episodes/sequence-to-heads/#exchange", "q7": "../../episodes/sharded-initialization/#repack", "q8": "../../episodes/moe-dispatch/#copies", "q9": "../../episodes/dit-ar-sequence/#exchange"};
-const LVL = {"q1": ["easy", "Easy"], "q2": ["easy", "Easy"], "q3": ["hard", "Hard"], "q4": ["hard", "Hard"], "q5": ["easy", "Easy"], "q6": ["hard", "Hard"], "q7": ["medium", "Medium"], "q8": ["medium", "Medium"], "q9": ["hard", "Hard"]};
+scene({
+  id: "q9-setup", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
+  steps: ["Here a diffusion transformer works on 8 image patches; a video makes the sequence far longer.", "Each denoising step can change every patch, so attention reruns over all of them."],
+  svg() { return atFrame(SRC[8].find(s => s.id === "work").svg(), null); }
+});
+scene({
+  id: "q9-answer", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
+  steps: ["Split across two GPUs, each starts with 4 positions and all 4 heads.", "Ulysses swaps queries, keys and values in an all-to-all: each GPU gets all 8 positions for 2 heads, and swaps back after.", "Ring keeps queries in place and passes blocks of keys and values around, merging results as each block arrives."],
+  svg() { return atFrame(SRC[8].find(s => s.id === "exchange").svg(), null); }
+});
+scene({
+  id: "q9-take", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
+  steps: ["Regroup by head when heads divide evenly; circulate keys and values when compute hides the transfer."],
+  svg() { return jobMap(JOB, ["attn"], "take", ["Regroup by head when heads divide evenly; circulate", "keys and values when compute hides the transfer."], "TAKEAWAY"); }
+});
+const ZOOM = {"q1": "../../episodes/critical-path/#where", "q1-setup": "../../episodes/critical-path/#join", "q1-answer": "../../episodes/critical-path/#faster", "q1-take": "../../episodes/critical-path/#take", "q2": "../../episodes/interconnects-pcie-nvlink-rdma/#where", "q2-setup": "../../episodes/interconnects-pcie-nvlink-rdma/#times", "q2-answer": "../../episodes/interconnects-pcie-nvlink-rdma/#path", "q2-take": "../../episodes/interconnects-pcie-nvlink-rdma/#take", "q3": "../../episodes/tp-vs-ep-imbalance/#where", "q3-setup": "../../episodes/tp-vs-ep-imbalance/#compare", "q3-answer": "../../episodes/tp-vs-ep-imbalance/#per-token", "q3-take": "../../episodes/tp-vs-ep-imbalance/#take", "q4": "../../episodes/ragged-sharding/#where", "q4-setup": "../../episodes/ragged-sharding/#block", "q4-answer": "../../episodes/ragged-sharding/#ragged", "q4-take": "../../episodes/ragged-sharding/#take", "q5": "../../episodes/padded-all-gather/#where", "q5-setup": "../../episodes/padded-all-gather/#padding", "q5-answer": "../../episodes/padded-all-gather/#gather", "q5-take": "../../episodes/padded-all-gather/#take", "q6": "../../episodes/sequence-to-heads/#where", "q6-setup": "../../episodes/sequence-to-heads/#need", "q6-answer": "../../episodes/sequence-to-heads/#exchange", "q6-take": "../../episodes/sequence-to-heads/#take", "q7": "../../episodes/sharded-initialization/#where", "q7-setup": "../../episodes/sharded-initialization/#split", "q7-answer": "../../episodes/sharded-initialization/#offset", "q7-take": "../../episodes/sharded-initialization/#take", "q8": "../../episodes/moe-dispatch/#where", "q8-setup": "../../episodes/moe-dispatch/#route", "q8-answer": "../../episodes/moe-dispatch/#copies", "q8-take": "../../episodes/moe-dispatch/#take", "q9": "../../episodes/dit-ar-sequence/#where", "q9-setup": "../../episodes/dit-ar-sequence/#work", "q9-answer": "../../episodes/dit-ar-sequence/#exchange", "q9-take": "../../episodes/dit-ar-sequence/#take"};
+const LVL = {"q1": ["easy", "Easy"], "q1-setup": ["easy", "Easy"], "q1-answer": ["easy", "Easy"], "q1-take": ["easy", "Easy"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3": ["hard", "Hard"], "q3-setup": ["hard", "Hard"], "q3-answer": ["hard", "Hard"], "q3-take": ["hard", "Hard"], "q4": ["hard", "Hard"], "q4-setup": ["hard", "Hard"], "q4-answer": ["hard", "Hard"], "q4-take": ["hard", "Hard"], "q5": ["easy", "Easy"], "q5-setup": ["easy", "Easy"], "q5-answer": ["easy", "Easy"], "q5-take": ["easy", "Easy"], "q6": ["hard", "Hard"], "q6-setup": ["hard", "Hard"], "q6-answer": ["hard", "Hard"], "q6-take": ["hard", "Hard"], "q7": ["medium", "Medium"], "q7-setup": ["medium", "Medium"], "q7-answer": ["medium", "Medium"], "q7-take": ["medium", "Medium"], "q8": ["medium", "Medium"], "q8-setup": ["medium", "Medium"], "q8-answer": ["medium", "Medium"], "q8-take": ["medium", "Medium"], "q9": ["hard", "Hard"], "q9-setup": ["hard", "Hard"], "q9-answer": ["hard", "Hard"], "q9-take": ["hard", "Hard"]};
 
 /* ---------- the player ---------- */
 (function () {

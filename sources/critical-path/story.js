@@ -86,7 +86,7 @@ scene({
 scene({
   id: "fork", act: 0, title: "Independent work can start together",
   steps: [
-    "Imagine a training step with just a kernel and a data transfer. The transfer already has its input.",
+    "Reduce that overlap to its two parts: one kernel for the backward compute, and one transfer for the gradient all-reduce. The gradients it sends are already computed, so the transfer has its input.",
     "Start both together. Assume they can run concurrently without slowing each other down."
   ],
   svg() {
@@ -234,7 +234,7 @@ scene({
   steps: [
     "A faster kernel leaves the step time unchanged when another path still sets the same finish time.",
     "When the transfer depends on the kernel, the same speedup moves the finish earlier.",
-    "On a real trace, follow dependencies back from the end of the step. Check whether the other work changed duration when the overlap changed."
+    "On a real trace, follow the dependencies back from the end of the step. Only work on that chain moves the finish when it gets faster."
   ],
   svg() {
     let s = "";

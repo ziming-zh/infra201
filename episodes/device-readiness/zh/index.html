@@ -641,7 +641,7 @@ scene({
 scene({
   id: "input", act: 0, title: "用同一层模型走完全程",
   steps: [
-    "把一份小训练任务搬到新机器上。上层代码一行不改。跟着一条输入，从主机处理器走到显卡上的一层模型。",
+    "跑通不报错，并不说明每一步都算对了：整理好的输入、权重的布局、实际跑的算子、梯度，都还没查。把训练任务原样搬到新机器上，上层代码一行不改，只留一条输入和一层小模型，好让每个数都能手算；再跟着这条输入，从主机处理器走到显卡。",
     "原来的主机用一条向量指令整理输入，新主机缺少这条指令。改用通用实现，先确认送到显卡的仍然是 1、0、2。"
   ],
   svg() {
@@ -740,8 +740,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "说明实际路径和通过了哪些测试",
   steps: [
-    "这条路径能启动，算例结果也对得上。要满足交付要求，还要换更快的实现，或者重新确定预算。",
-    "扩大支持范围之前，要换成真实形状，再跑跨机测试。把峰值显存、速度和实际用到的备用实现一起记下来。"
+    "所以这条路径能启动，结果也和参考值对得上，却超出了时间预算。还需要更快的算子，或者重新确定预算。",
+    "换成真实形状，再换几台机器重测，记下峰值显存和实际跑的是哪个算子。能启动，只说明有个算子跑了，不说明它算得对、跑得够快。"
   ],
   svg() {
     const verdicts=[["能否启动","备用路径"],["数值对照",result.join(' , ')],["用时上限",msT(total)+' > '+msT(limit)]];
@@ -759,6 +759,63 @@ SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "模型一步里的一个 kernel", "back": [["output", "launch", "下一个 kernel"]], "nodes": [{"id": "format", "label": ["数值格式"]}, {"id": "launch", "label": ["主机下发"]}, {"id": "memory", "label": ["显存读写"]}, {"id": "tiles", "label": ["分块与线程"]}, {"id": "combine", "label": ["合并部分和"]}, {"id": "output", "label": ["写回输出"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["主机下发一个运算时，框架会决定在这台设备上跑哪个 kernel。换到新 GPU，它可能悄悄换成备用 kernel。", "训练代码在新 GPU 上跑通了，没有报错。这个任务就算准备好了吗？"],
+  svg() { return jobMap(WHERE_JOB, ["launch"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "回到整个任务",
+  steps: ["跑通不等于能交付：在真正跑的那个 kernel 上，分别验收正确性和速度。"],
+  svg() { return jobMap(WHERE_JOB, ["launch"], "take", ["跑通不等于能交付：", "在真正跑的那个 kernel 上，", "分别验收正确性和速度。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

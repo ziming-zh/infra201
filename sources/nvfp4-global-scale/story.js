@@ -79,7 +79,7 @@ scene({
 scene({
   id: "fp4", act: 0, title: "Four bits hold only eight magnitudes",
   steps: [
-    "NVFP4 stores each value in four bits: one sign bit, two exponent bits and one mantissa bit. It is an ordinary floating-point number, just a very small one.",
+    "Each activation of a request is stored as a four-bit floating-point number: one sign bit, two exponent bits and one mantissa bit.",
     "That leaves only eight magnitudes: zero, a half, one, one and a half, two, three, four and six. They thin out fast. There is nothing at all between four and six."
   ],
   svg() {

@@ -103,8 +103,8 @@ scene({
 scene({
   id: "draw", act: 0, title: "The sampler draws too few stars",
   steps: [
-    "Suppose we want to estimate how often we get a star. Our target distribution gives stars and dots equal chances.",
-    "But our sampler draws a star only 25% of the time. We call the distribution it actually draws from the proposal."
+    "Rollouts can come out in countless ways; here there are only two, a star or a dot, so each distribution fits on one bar. The target, the policy being trained, gives them equal chances, and the goal is to estimate how often it yields a star.",
+    "But the sampler, the older policy that produced the rollouts, draws a star only 25% of the time. The distribution it actually draws from is called the proposal."
   ],
   svg() {
     return G(pool(198,target,"Target p"),reveal(0,.1))+G(sampler(),reveal(1,.15));

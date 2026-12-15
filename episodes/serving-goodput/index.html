@@ -649,13 +649,18 @@ scene({
 scene({
   id: "window", act: 0, title: "Start with a fixed bill and a fixed window",
   steps: [
-    "Suppose an assistant completes 20 different requests in 10 seconds. The whole window costs 8 credits, including idle time and retries.",
-    "Every request returns an answer. At 2 completions a second, how many replies feel fast enough?"
+    "A service turns those two waits into targets: a limit on the time to the first token, and on the average gap between later tokens. A reply is good only if it meets both.",
+    "Goodput is counted over a window of time and the bill for it. In one simulated window, an assistant completes 20 different requests in 10 seconds, and the window costs 8 credits, idle time and retries included.",
+    "Every request returns an answer. At 2 completions a second, how many of them meet both targets?"
   ],
   svg() {
-    let s=G(tickets(),{s:0})+G(title(countR+" completed"),{s:0,fx:'rise'});
-    for(let i=0;i<countR;i++)s+=G(card(i),{s:0,d:.16+.065*i,fx:'pop'});
-    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" requests / s",{s:1,fx:'rise',size:31});
+    let s=G(title("Two targets per reply")+
+      B(150,225,420,130,"First token",{sub:"Wait from arrival",k:'blue',size:31,ss:22})+
+      B(630,225,420,130,"Later tokens",{sub:"Mean gap",k:'blue',size:31,ss:22})+
+      mid(600,450,"Good reply  =  both met",{size:32,col:'green-ink'}),{s:0,x:1,fx:'rise'});
+    s+=G(tickets(),{s:1})+G(title(countR+" completed"),{s:1,fx:'rise'});
+    for(let i=0;i<countR;i++)s+=G(card(i),{s:1,d:.16+.065*i,fx:'pop'});
+    return s+mid(600,510,countR+' ÷ '+seconds+' = '+countR/seconds+" requests / s",{s:2,fx:'rise',size:31});
   }
 });
 
@@ -746,7 +751,7 @@ scene({
   id: "answer", act: 3, title: "Count the replies that meet both targets",
   steps: [
     "The original budget bought 9 replies that met both targets. A quick first token alone would have counted 11.",
-    "Divide the full bill by the number that pass. If none pass, report zero goodput and leave the unit cost undefined."
+    "Divide the full bill by those 9, not by all 20: about 0.89 credits for each reply that meets both targets."
   ],
   svg() {
     return tickets()+title("Original queue")+G(ids()+row(a,0)+row(a,1),{s:0,fx:'rise'})+
@@ -754,14 +759,71 @@ scene({
   }
 });
 
-const expected=[[[]],[[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[]]];
-if(SCENES[0].title.includes('预算'))expected[1][0]=[seconds,countR,spend];
+const expected=[[[]],[[],[countR,seconds,spend],[countR/seconds]],[[waitTime,prompt0],[a[0].first,tFirst]],[[tLater,fast],[nth,a[nth-1].first,slow]],[[countR,stride,score(a,0)],[score(a,1)],[hits]],[[hits,seconds,hits/seconds],[spend,unit(hits),unit(countR)]],[[z[countR-1].first],[ceilHits,unit(ceilHits)]],[[room,small],[limit,slots(small),slots(big)],[]],[[hits,score(a,0)],[hits,countR,unit(hits)]]];
+if(SCENES[0].title.includes('预算'))expected[1][1]=[seconds,countR,spend];
 if(SCENES[0].title.includes('预算'))expected[7][1]=[limit,slots(big)];
 
 SCENES.forEach((sc,i)=>sc.steps.forEach((line,j)=>{
   const num=(line.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   if(JSON.stringify(num)!==JSON.stringify(expected[i][j])) throw Error(sc.id+'-'+j+' '+num+' expected '+expected[i][j]);
 }));
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["The user sees the reply stream back token by token, and judges it twice: the wait for the first token, and the gaps after it.", "A service can finish every request yet keep many users waiting too long. How many replies did the money really buy?"],
+  svg() { return jobMap(WHERE_JOB, ["out"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 3, title: "Back to the whole job",
+  steps: ["Count only the requests that meet every latency target, and divide the whole bill by them."],
+  svg() { return jobMap(WHERE_JOB, ["out"], "take", ["Count only the requests that meet every latency", "target, and divide the whole bill by them."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

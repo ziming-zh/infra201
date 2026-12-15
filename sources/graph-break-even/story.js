@@ -85,8 +85,8 @@ scene({
 scene({
   id: "inputs", act: 0, title: "Keep the same three batches in every round",
   steps: [
-    "Imagine a job that repeats the same three batches. Their sequence lengths are 64, 96 and 128 tokens. That makes one round.",
-    "Use a toy timing model. Eager execution spends 4 milliseconds per batch dispatching work, plus 1 millisecond of computation per 32 tokens of sequence length.",
+    "A model server often sees its batches in a few sequence lengths, over and over. To keep every sum checkable by hand, take just three lengths, 64, 96 and 128 tokens, each run once per round.",
+    "First, eager execution, launching kernel by kernel. In a made-up timing model that keeps the sums simple, it spends 4 milliseconds per batch dispatching work, plus 1 millisecond of computation per 32 tokens of sequence length.",
     "The batches take 6, 7 and 8 milliseconds. With no overlap that's 21 milliseconds per round."
   ],
   svg() {

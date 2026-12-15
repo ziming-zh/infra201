@@ -644,7 +644,7 @@ return G(globalPair(),{m:0,my:-385})+reveal(0,mid(600,208,'yᵢ = exp(xᵢ − M
 });
 scene({
   id: "passes", act: 2, title: "Two reduction stages and one parallel write",
-  steps: ["One long softmax needs a shared scale. Kernel one writes local maxima and shifted exponential sums for blocks of the vector.", "Kernel two uses one block to merge the pairs, rescaling both sums to the larger maximum. Launch in the same stream to order the stages.", "Kernel three rereads the vector and normalizes every element in parallel. If the single merge block becomes a bottleneck, add another reduction level."],
+  steps: ["One long softmax needs a shared scale. Kernel one writes local maxima and shifted exponential sums for blocks of the vector.", "Kernel two merges the pairs in one block, or in one more reduction level if that block becomes a bottleneck. Launched in the same stream, each kernel waits for the one before.", "Kernel three rereads the vector and normalizes every element in parallel. And the rule that makes the split correct sits in kernel two: rescale each partial sum to the common maximum before adding."],
   svg() {
 const cx=i=>318+186*i;
 return reveal(0,mid(118,112,'K1',31,'blue-ink')+many(4,i=>tile(cx(i),102,167,77,'(m, ℓ) '+(i+1),'blue',25))+
@@ -653,10 +653,68 @@ return reveal(0,mid(118,112,'K1',31,'blue-ink')+many(4,i=>tile(cx(i),102,167,77,
  reveal(1,mid(118,277,'K2',31,'green-ink')+tile(600,267,555,75,"1 block   →   (M, L)", 'green',30),.33)+
  many(4,i=>arr(470+i*84,314,cx(i),391,2,.08*i,'orange'))+
  reveal(2,mid(118,444,'K3',31,'orange-ink')+many(4,i=>tile(cx(i),435,167,71,'xᵢ → yᵢ','orange',28))+
- mid(600,532,'yᵢ = exp(xᵢ − M) / L',31,'ink'),.48);
+ mid(600,532,'yᵢ = exp(xᵢ − M) / L',31,'ink'),.48)+
+ reveal(2,mid(1032,277,"rescale to M, then add",24,'green-ink'),2.6);
 
   }
 });
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "ONE KERNEL IN A MODEL STEP", "back": [["output", "launch", "next kernel"]], "nodes": [{"id": "format", "label": ["Number", "format"]}, {"id": "launch", "label": ["Kernel", "launch"]}, {"id": "memory", "label": ["Memory", "traffic"]}, {"id": "tiles", "label": ["Tiles and", "threads"]}, {"id": "combine", "label": ["Combine", "partials"]}, {"id": "output", "label": ["Write", "output"]}]};
+scene({
+  id: "where", act: 0, title: "Start from the whole job",
+  steps: ["When a row is too long for one block, blocks must combine partial results before writing any output.", "Softmax needs one maximum and one sum for the whole row. How do three kernels compute it?"],
+  svg() { return jobMap(WHERE_JOB, ["combine", "output"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "Back to the whole job",
+  steps: ["Before adding partial results, rescale them to the same reference point."],
+  svg() { return jobMap(WHERE_JOB, ["combine", "output"], "take", ["Before adding partial results, rescale them to the", "same reference point."], "TAKEAWAY"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);

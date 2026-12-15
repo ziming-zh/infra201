@@ -123,7 +123,7 @@ scene({
 scene({
   id: "input", act: 0, title: "The sum is limited by memory, not by adds",
   steps: [
-    "The running example: sum N floats, with N two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
+    "Computing a loss or a norm ends the same way: one large array added up into a single number. Say the array holds N floats, with N two to the twenty-fourth, about 16.8 million. At four bytes each, that's 67 megabytes.",
     "Each float is read once and used in one add: a quarter of an add per byte. Current GPUs can do on the order of ten or more FP32 operations per byte they read, so the adds are nearly free, and the sum waits on memory.",
     "So the floor is reading 67 megabytes once. At three terabytes per second, the order of a recent data-center GPU, that takes about 22 microseconds. Every barrier, extra write and extra launch is overhead on top of it."
   ],

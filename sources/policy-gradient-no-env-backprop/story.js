@@ -103,7 +103,7 @@ scene({
 scene({
   id: "agent", act: 0, title: "A coding agent is rewarded only at the end",
   steps: [
-    "Take a coding agent fixing a bug. It reads the code, edits it, and runs the tests. The model writes each step as text, and a tool such as the shell carries it out.",
+    "Take a coding agent fixing a bug, cut to three steps so each one can be followed: it reads the code, edits it, and runs the tests. The model writes each step as text, and a tool such as the shell carries it out.",
     "Only at the end does a number come back: plus one if the tests pass, minus one if they fail. Training should make the steps that led to plus one more likely."
   ],
   svg() {

@@ -619,7 +619,7 @@ return T(78,209,["一个 token 选了两位专家，", "要传几份？"],{f:'di
 scene({
   id: "route", act: 0, title: "路由器选专家，发送端看目的卡",
   steps: [
-    "在 MoE 层里，专家并行，也就是 EP，把专家分布在多张卡上。源卡上的一个 token 选中了专家 A 和 B。",
+    "专家并行，也就是 EP，把专家分散到多张卡上，每张卡放几位。只跟踪一个 token，好把每一份都数清楚：在它的源卡上，路由器选中了专家 A 和 B。",
     "路由器给 A 四分之一的权重，给 B 四分之三。两位专家要读的输入向量完全一样。"
   ],
   svg() {
@@ -687,6 +687,89 @@ return axis()+seq()+reveal(0,mid(600,75,"独立缓冲区，假设无资源争用
 
   }
 });
+
+// Where A and B sit in the answer: the same GPU, then two GPUs. A token sends one copy per distinct GPU.
+const placeSame=[1,1], placeApart=[1,2], copiesTo=p=>new Set(p).size;
+const copyLabel=n=>'传 '+n+' 份';
+function placement(ox,p,o){
+ const n=copiesTo(p), tx=ox+70, gx=ox+390, h=n===1?230:120, ys=n===1?[270]:[190,350];
+ let s=mid(ox+250,92,n===1?"A 和 B 在同一张卡上":"A 和 B 在两张卡上",27,'ink2')+tile(tx,270,110,80,'x','blue',40)+
+  mid(tx,352,copyLabel(n),26,'blue-ink');
+ ys.forEach((y,g)=>{
+  s+=tile(gx,y,220,h,'','ghost')+mid(gx,y-h/2+33,'GPU '+p[g],22,'ink2');
+  s+=AR(tx+60,270+(n===1?0:g?10:-10),gx-118,y+(n===1?0:5),{col:'blue',sw:3,fx:''});
+ });
+ p.forEach((gpu,i)=>{ const y=n===1?[245,317][i]:ys[gpu-1]+14; s+=tile(gx,y,150,52,'E'+['A','B'][i],'green',25); });
+ return G(s,o);
+}
+scene({
+  id: "answer", act: 2, title: "按目的卡算份数，不按专家算",
+  steps: [
+    "所以，选了两位专家，不等于要传两份。A 和 B 在同一张卡上，x 只过一次链路，由那张卡喂给两位专家。",
+    "A 和 B 在两张卡上，x 就要传两次。一个 token 的专家落在几张不同的卡上，就传几份，跟它选了几位专家无关。"
+  ],
+  svg() {
+return placement(60,placeSame,atStep(0))+G(L(590,120,590,420,{col:'line',sw:2}),atStep(1))+placement(630,placeApart,atStep(1,.2))+
+ reveal(1,mid(600,505,"份数 = 目的卡数，不是专家数",32,'blue-ink'),.7);
+  }
+});
+/* ---------- where (scripts/where.py) ---------- */
+/* The map of one job, drawn the same way in a chapter's overview (scripts/topic.py) and at the start
+   and end of each episode (scripts/where.py). Uses the template's B, G, T, AR and ARC. */
+// the job the chapter lives in, as a row of stages: mode "where" lights the question's stages and, at step 1,
+// pushes the camera into them (the rest fade); mode "take" shows the whole row again with the takeaway under it
+function jobMap(M, hi, mode, take, kicker) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n), h = 104;
+  const y = mode === "take" ? 150 : 250, total = n * w + (n - 1) * gap, x0 = 600 - total / 2;
+  const X = i => x0 + i * (w + gap), at = id => M.nodes.findIndex(d => d.id === id);
+  const lit = new Set(hi);
+  let row = "";
+  M.nodes.forEach((d, i) => {
+    const on = lit.has(d.id);
+    const box = B(X(i), y, w, h, d.label, { k: on ? "solid-blue" : "card", size: 19, r: 14 });
+    row += G(box, { s: 0, d: 0.1 + 0.07 * i, fx: "rise", ...(mode === "where" && !on ? { x: 1 } : {}) });
+    // an arrow or a loop stays when the camera pushes in only if both of its stages are lit
+    const both = i < n - 1 && on && lit.has(M.nodes[i + 1].id);
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: both ? "blue" : "line2", sw: 2 }),
+      { s: 0, d: 0.15 + 0.07 * i, ...(mode === "where" && !both ? { x: 1 } : {}) });
+  });
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = X(at(a)) + w / 2, bx = X(at(b)) + w / 2, yb = y + h + 4;
+    row += G(ARC([ax, yb, ax, yb + 74, bx, yb + 74, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 86, label, { size: 16, col: "ink3", a: "middle" }) : ""),
+      { s: 0, d: 0.5, ...(mode === "where" && !(lit.has(a) && lit.has(b)) ? { x: 1 } : {}) });
+  });
+  let s = T(600, y - 46, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0, ...(mode === "where" ? { x: 1 } : {}) });
+  if (mode === "where") {
+    // the camera: scale the row about the stage's centre so the lit stages land in the middle
+    const xs = hi.map(id => X(at(id)) + w / 2), tx = (Math.min(...xs) + Math.max(...xs)) / 2, ty = y + h / 2;
+    const span = Math.max(...xs) - Math.min(...xs) + w, ms = Math.min(2.1, 1040 / span);
+    const frame = '<rect x="0" y="0" width="1200" height="675" style="fill:none;stroke:none"/>';
+    s += G(frame + row, { m: 1, mx: Math.round(-ms * (tx - 600)), my: Math.round(270 - 337.5 - ms * (ty - 337.5)), ms });
+    return s;
+  }
+  s += row;
+  s += T(150, 392, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.5 });
+  s += T(150, 440, take, { f: "disp", size: take.length > 2 ? 30 : 34, lh: 1.25, w: 600, col: "ink", s: 0, d: 0.65, fx: "rise" });
+  return s;
+}
+
+const WHERE_JOB = {"caption": "多卡上的一次训练", "back": [["sync", "gather", "下一步"]], "nodes": [{"id": "init", "label": ["初始化权重"]}, {"id": "gather", "label": ["收齐权重"]}, {"id": "attn", "label": ["注意力"]}, {"id": "moe", "label": ["专家层"]}, {"id": "bwd", "label": ["反向传播"]}, {"id": "sync", "label": ["同步梯度"]}]};
+scene({
+  id: "where", act: 0, title: "先看整个任务",
+  steps: ["在 MoE 层里，router 给每个 token 挑几位专家，再把这个 token 发到放着这些专家的 GPU 上。", "每个 token 选两位专家。它一定要传两份吗？"],
+  svg() { return jobMap(WHERE_JOB, ["moe"], "where"); }
+});
+SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
+/* ---------- /where ---------- */
+/* ---------- take (scripts/where.py) ---------- */
+scene({
+  id: "take", act: 2, title: "回到整个任务",
+  steps: ["算分发流量，要数每个 token 有几张不同的目的卡，而不是它选了几位专家。"],
+  svg() { return jobMap(WHERE_JOB, ["moe"], "take", ["算分发流量，", "要数每个 token 有几张不同的目", "的卡，而不是它选了几位专家。"], "记住这一句"); }
+});
+/* ---------- /take ---------- */
+
 /* ---------- the player ---------- */
 (function () {
   const $ = id => document.getElementById(id);
