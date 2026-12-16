@@ -16,7 +16,9 @@
       {
         "id": "prep",
         "label": "Parse and convert",
-        "label_zh": "解析与转换"
+        "label_zh": "解析与转换",
+        "say": "During conversion, buffers can fill memory even with a single file name in the queue. If the parser changes or a document disappears, which shards need rebuilding?",
+        "say_zh": "转换时，队列里只有一个文件名，光是 worker 手里的 buffer 就可能把内存占满。解析器改了，或者删了一份文档，哪些分片得重建？"
       },
       {
         "id": "shards",
@@ -26,12 +28,16 @@
       {
         "id": "loader",
         "label": "Sampler and loader",
-        "label_zh": "采样与读取"
+        "label_zh": "采样与读取",
+        "say": "The loader may have read ahead when training stopped. After a restart, how does it find the sample the model was due to see next?",
+        "say_zh": "训练停下来时，loader 可能已经往后多读了几个 batch。重启后，怎么接上模型原本该看的下一个样本？"
       },
       {
         "id": "step",
         "label": "Training step",
-        "label_zh": "训练一步"
+        "label_zh": "训练一步",
+        "say": "When the loss suddenly jumps, how do you replay that step to tell whether the batch or the code caused it?",
+        "say_zh": "某一步的 loss 突然升高，怎么重跑这一步，才能分清是这个 batch 的问题，还是代码的问题？"
       },
       {
         "id": "ckpt",
@@ -48,6 +54,64 @@
       ]
     ]
   },
+  "intro": {
+    "open": "The data pipeline turns raw documents into training examples and delivers them to the model one batch at a time.",
+    "open_zh": "数据管道把原始文档做成训练样本，再一个 batch 接一个 batch 地送给模型。",
+    "flow": [
+      {
+        "nodes": [
+          "src",
+          "prep"
+        ],
+        "say": "A worker opens a raw document, pulls out the text and turns it into training examples.",
+        "say_zh": "一个 worker 打开一份原始文档，提取正文，做成训练样本。",
+        "show": "from text to examples",
+        "show_zh": "从正文到样本"
+      },
+      {
+        "nodes": [
+          "shards"
+        ],
+        "say": "The worker writes those examples alongside others in a file called a shard.",
+        "say_zh": "worker 把这些样本和其他样本一起写进一个文件，这样的文件叫分片。",
+        "show": "examples saved in a shard",
+        "show_zh": "样本写入分片"
+      },
+      {
+        "nodes": [
+          "loader"
+        ],
+        "say": "The sampler picks which examples come next. The loader reads them from the shards and puts them together in a batch.",
+        "say_zh": "采样器选出接下来要用的样本，loader 从分片里把它们读出来，凑成一个 batch。",
+        "show": "a batch ready for training",
+        "show_zh": "凑成一个 batch"
+      },
+      {
+        "nodes": [
+          "step"
+        ],
+        "say": "The model makes predictions on that batch. Training measures how far off they are, a number called the loss, and updates the model’s weights.",
+        "say_zh": "模型拿到这个 batch，先做预测。训练程序算出预测偏了多少，也就是 loss，再更新模型权重。",
+        "show": "measure loss, update weights",
+        "show_zh": "算 loss，更新权重"
+      },
+      {
+        "nodes": [
+          "ckpt"
+        ],
+        "say": "Every so often, training saves a checkpoint with the model’s weights and a record of how far it got through the data.",
+        "say_zh": "训练每隔一段时间就存一次 checkpoint，记下模型权重和训练用到了哪一条样本。",
+        "show": "weights and data position",
+        "show_zh": "权重和训练进度"
+      }
+    ],
+    "why": [
+      {
+        "say": "If the next batch arrives late, expensive GPUs sit idle. If a restart skips a batch, the model may never see those examples.",
+        "say_zh": "下一个 batch 送晚了，GPU 就得空等，钱还在照花。重启时要是跳过了一个 batch，模型可能就再也看不到那批样本了。"
+      }
+    ]
+  },
   "chapters": [
     {
       "slug": "sampler-resume",
@@ -59,33 +123,33 @@
           "ckpt"
         ],
         "steps": [
-          "A training job gets its samples from a loader, trains on them step by step, and saves a checkpoint now and then.",
-          "After a restart, the loader has to pick up at exactly the sample training would have seen next."
+          "A training job reads samples through a loader, trains on them, and saves a checkpoint now and then.",
+          "After a restart, the loader must resume at the sample training would have seen next, or the run trains on different data."
         ],
         "steps_zh": [
           "一次训练任务通过 loader 从分片里读样本，一步一步地训练，隔一阵存一次 checkpoint。",
-          "任务从 checkpoint 重启时，loader 得正好接上训练本来要看的下一个样本。"
+          "任务重启后，loader 得正好接上训练本来要看的下一个样本，否则训练用到的数据就变了。"
         ]
       },
       "setup": {
         "scene": "prefetch",
         "steps": [
-          "Here the sampler draws P, Q, P, R, so P comes up twice, and the checkpoint is saved right after Q.",
-          "But a worker had already read draw 3 ahead, so three images were read and two counted."
+          "Take a sampler that draws P, Q, P, R, P twice on purpose to balance classes. The checkpoint after Q covers 2 draws.",
+          "But a worker had already read the second P, so the loader is at draw 3."
         ],
         "steps_zh": [
-          "这里的抽样顺序是 P、Q、P、R，P 出现两次。checkpoint 存在 Q 之后，覆盖前两次抽取。",
-          "可 worker 已经提前读好了第 3 次的 P：读了三张，checkpoint 只算两张。"
+          "比如采样顺序是 P、Q、P、R。为了平衡类别，P 被有意抽了两次。checkpoint 存在 Q 之后，算上了前 2 次采样。",
+          "可 worker 已经提前读好了第二个 P，读取进度到了第 3 次。"
         ]
       },
       "scene": "resume",
       "steps": [
-        "Resuming after the last image read would skip that P. So save the draw order and the count of two with the checkpoint, and the next draw is number 3.",
-        "The loader reads P again, then R, as if the job had never stopped."
+        "Resuming there skips that P, and so does skipping every image training has seen, since P was draw 1. So save the draw order and the count of 2.",
+        "The next draw is number 3: P again, then R, as if the job never stopped."
       ],
       "steps_zh": [
-        "从最后读到的位置接着读，就会跳过这个 P。应该把抽样顺序和已用的 2 次一起存进 checkpoint：下一次是第 3 次。",
-        "再读一遍 P，然后是 R。训练看到的还是 P、Q、P、R，就像任务没停过。"
+        "从读取进度接着读，会跳过这个 P；把训练见过的图都跳过，也会跳过它，因为第 1 次就见过 P。所以要把采样顺序和已用的 2 次一起存进 checkpoint。",
+        "下一次是第 3 次：再读一遍 P，然后是 R，就像任务没停过。"
       ],
       "takeaway": "Resume from the draws the checkpoint counted, because the loader has usually read past them.",
       "takeaway_zh": "从 checkpoint 记下的位置接着读，不是从 loader 读到的位置。"
@@ -159,8 +223,8 @@
           2
         ],
         "steps": [
-          "Here six documents yield two examples each, twelve in all.",
-          "Only the receipt E and the table F go through the parser being changed."
+          "Six documents yield two examples each, twelve in all.",
+          "Only receipt E and table F go through the changed parser."
         ],
         "steps_zh": [
           "这里六份文档各出两条样本，一共十二条。",
@@ -169,12 +233,12 @@
       },
       "scene": "rebuild",
       "steps": [
-        "The new parser broke a table row, so F is repaired. Its examples sit in shards 2 and 3.",
+        "The new parser fixed a receipt but broke a table row, so tables go back to the old parser. F sits in shards 2 and 3.",
         "Deleting D touches shards 3 and 4. Shard 3 is on both lists, so it's rebuilt once.",
-        "Shard 1 depends on neither, so reuse it, then compare with a clean build from the allowed sources."
+        "Shard 1 depends on neither, so reuse it, then compare with a clean build."
       ],
       "steps_zh": [
-        "新解析器弄坏了表格里的一行，所以要修文档 F，它的样本在分片 2 和 3。",
+        "新解析器修好了收据，却弄坏了表格里的一行，所以表格换回旧解析器。F 的样本在分片 2 和 3。",
         "还要删掉文档 D，它在分片 3 和 4。分片 3 两边都有，只重建一次。",
         "分片 1 两边都不沾，可以复用。最后和只用允许来源全量重建的结果核对。"
       ],
@@ -205,18 +269,18 @@
           2
         ],
         "steps": [
-          "The log records the batch that step used and the weights from right before its update.",
-          "Every test starts from those weights, so only the inputs and the code can change."
+          "The log records that step's batch and the weights from just before its update.",
+          "Neighboring steps have different weights too, so every test starts from these, and only the inputs and the code change."
         ],
         "steps_zh": [
           "日志里记着这一步用的 batch，和更新前的权重。",
-          "之后每次测试都用这份权重，这样变的只有输入和代码。"
+          "前后几步的权重也不一样，所以每次测试都从这份权重开始，变的只有输入和代码。"
         ]
       },
       "scene": "cross",
       "steps": [
         "Replay the spike batch and a control that swaps only its last example. The new code gives 3.8 and 1.2.",
-        "The original code gives the same numbers, so the spike follows the batch, whichever code runs it.",
+        "The original code gives the same, so the spike follows the batch, whichever code runs it.",
         "Look at that last example next, though a high loss alone doesn't prove a wrong label."
       ],
       "steps_zh": [

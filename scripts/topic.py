@@ -14,7 +14,9 @@ and make_music.py work on it as on an episode:
   python3 $AT/scripts/make_music.py --style study --out topics/<topic>/music.m4a
 
 Its scenes, in order:
-  start               the topic and the list of its questions, with the Play button
+  start               the title, the job's stages beside it, the Play button; says intro.open (what this part of AI infra is)
+  job                 a demo of the job: the work moves through the stages (intro.flow), then why it matters (intro.why)
+  stops               the stages that hold questions, in work order; each question hangs under its stage (map.nodes[].say)
   then per question, from the whole job down to the example and back (sources/BRIEF-topics.md says how to write them):
   q<n>                where: the chapter's map with this question's stages lit; at step 1 the camera pushes into them
   q<n>-setup          the case, on an earlier scene of the episode
@@ -32,7 +34,12 @@ Spec (sources/topics/<topic>.json):
    "map": {"caption": "ONE TRAINING JOB", "caption_zh": "...",
            "nodes": [{"id": "...", "label": "...", "label_zh": "..."}, ...],      # 4-7 stages, in the order work flows
            "back": [["from id", "to id", "label", "label_zh"]]},                    # optional loops drawn under the row
-   "chapters": [{"slug": "...", "label": "...", "label_zh": "...",
+   "intro": {"open": "...", "open_zh": "...",               # one sentence: what this part of the job is, for a newcomer
+             "flow": [{"nodes": ["id", ...], "say": "...", "say_zh": "...",          # 2-5 steps of the work, in order
+                       ["show": "...", "show_zh": "..."]}, ...],                       # a few words drawn above the lit stages
+             "why": [{"say": "...", "say_zh": "..."}]},                               # 1-2 lines: why it matters (cost, failure)
+   (each map node that holds a question also takes "say", "say_zh": one line naming what goes wrong there, i.e. its questions)
+   "chapters": [{"slug": "...", "label": "...", "label_zh": "...",   ["stage": "id",]   # where its card hangs; default where.nodes[0]
                  "where": {"nodes": ["id", ...], "steps": [stage, trouble], "steps_zh": [...]},
                  "setup": {"scene": "<scene id>", "steps": [...], "steps_zh": [...], ["at": [k, ...]]},
                  "scene": "<scene id>", ["at": [k, ...],]  # the answer: one line per step (or per step listed in at)
@@ -51,10 +58,10 @@ CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacO
 UI = {
     "en": {"kicker": "INFRA 201 · OVERVIEW", "play": "Play the overview", "q": "QUESTION {n} OF {N}",
            "zoom": "Zoom in", "zoom_title": "Zoom in: watch this part in the full episode",
-           "kind": "Overview", "take": "TAKEAWAY",},
+           "kind": "Overview", "take": "TAKEAWAY", "why": "WHY IT MATTERS",},
     "zh": {"kicker": "INFRA 201 · 速览", "play": "播放速览", "q": "第 {n} 个问题 · 共 {N} 个",
            "zoom": "放大", "zoom_title": "放大：在完整的一集里看这一段",
-           "kind": "速览", "take": "记住这一句",},
+           "kind": "速览", "take": "记住这一句", "why": "为什么重要",},
 }
 
 CSS = """
@@ -145,32 +152,106 @@ function lvlPill(x, y, lv, cjk, o) {
   return G(`<rect x="${x}" y="${y}" width="${w}" height="20" rx="10" class="c-${col}-soft"/>` +
     T(x + w / 2, y + 14.5, label, { f: cjk ? null : "mono", size: fs, w: 600, a: "middle", col: col + "-ink" }), o);
 }
-function openCard(kicker, tlines, qs, play, lvls = [], cjk = false) {
+function openCard(kicker, tlines, play, M) {
   let s = "";
   s += T(80, 150, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
   s += T(78, 222, tlines, { f: "disp", size: 54, w: 760, lh: 1.08, s: 0, d: 0.12, fx: "rise" });
   const btn = B(80, 452, 270, 58, play, { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
     `<path d="M104 469v24l20-12z" class="c-paper"/>`;
   s += G(btn, { s: 0, d: 0.7, act: "play", c: "cta" });
-  // the questions come up as they are read (question i at step i), at most PER on screen: a long chapter
-  // pages through its list, the next page replacing the last. Each page is laid out by its line count.
-  const PER = 6, pages = [];
-  for (let i = 0; i < qs.length; i += PER) pages.push(qs.slice(i, i + PER).map((q, k) => [q, i + k]));
-  pages.forEach((page, p) => {
-    const lines = page.map(([q]) => (Array.isArray(q) ? q.length : 1));
-    let size = 23;
-    // a question is as tall as its lines or its number and difficulty pill, whichever is taller;
-    // the page ends above the subtitles (y 560)
-    const rowH = (n, sz) => Math.max(n * sz * 1.25, sz * 1.25 + 22);
-    const height = sz => lines.reduce((h, n) => h + rowH(n, sz), 0) + (page.length - 1) * sz * 0.9;
-    while (size > 16 && height(size) > 455) size -= 1;
-    let y = 100 + Math.max(0, (455 - height(size)) / 2);
-    const exit = p < pages.length - 1 ? { x: (p + 1) * PER } : {};
-    page.forEach(([q, i], k) => {
-      s += T(650, y + size * 0.95, String(i + 1).padStart(2, "0"), { f: "mono", size: 16, col: "blue-ink", s: i, d: 0.35, ...exit });
-      s += lvlPill(648, y + size * 1.25, lvls[i], cjk, { s: i, d: 0.35, ...exit });
-      s += T(712, y + size * 0.95, q, { size, lh: 1.25, col: "ink", s: i, d: 0.35, fx: "rise", ...exit });
-      y += rowH(lines[k], size) + size * 0.9;
+  if (!M) return s;
+  // on the right, the job as a column of stages: the picture the rest of the opening walks through
+  const n = M.nodes.length, top = 110, gap = 14, h = Math.min(58, (440 - (n - 1) * gap) / n), x = 760, w = 300;
+  s += T(x + w / 2, top - 26, M.caption, { f: "mono", size: 14, col: "blue-ink", a: "middle", ls: 1.6, s: 0, d: 0.3 });
+  M.nodes.forEach((d, i) => {
+    const y = top + i * (h + gap);
+    s += G(B(x, y, w, h, d.label.join(" "), { k: "card", size: 18, r: 12 }), { s: 0, d: 0.35 + 0.06 * i, fx: "rise" });
+    if (i < n - 1) s += G(AR(x + w / 2, y + h + 2, x + w / 2, y + h + gap - 2, { col: "line2", sw: 2 }), { s: 0, d: 0.4 + 0.06 * i });
+  });
+  return s;
+}
+// the row of stages both opening scenes share; returns its geometry with it
+function jobRow(M, y, h) {
+  const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
+  const total = n * w + (n - 1) * gap, x0 = 600 - total / 2, X = i => x0 + i * (w + gap);
+  let row = T(600, y - 40, M.caption, { f: "mono", size: 16, col: "blue-ink", a: "middle", ls: 1.6, s: 0 });
+  M.nodes.forEach((d, i) => {
+    row += G(B(X(i), y, w, h, d.label, { k: "card", size: 19, r: 14 }), { s: 0, d: 0.1 + 0.07 * i, fx: "rise" });
+    if (i < n - 1) row += G(AR(X(i) + w + 6, y + h / 2, X(i + 1) - 6, y + h / 2, { col: "line2", sw: 2 }), { s: 0, d: 0.15 + 0.07 * i });
+  });
+  return { row, X, w, at: id => M.nodes.findIndex(d => d.id === id) };
+}
+// a stage lit at the steps in ks: solid while lit, soft blue once the work has passed through it
+function litStage(M, R, y, h, i, ks, last) {
+  if (!ks.length) return "";
+  const d = M.nodes[i];
+  let s = G(B(R.X(i), y, R.w, h, d.label, { k: "blue", size: 19, r: 14 }), { s: ks[0], d: 0.05 });
+  let a = 0;
+  while (a < ks.length) {           // one solid box per run of consecutive steps
+    let b = a;
+    while (b + 1 < ks.length && ks[b + 1] === ks[b] + 1) b++;
+    s += G(B(R.X(i), y, R.w, h, d.label, { k: "solid-blue", size: 19, r: 14 }), { s: ks[a], d: 0.1, ...(ks[b] + 1 <= last ? { x: ks[b] + 1 } : {}) });
+    a = b + 1;
+  }
+  return s;
+}
+// what the job does: the work moves through the stages (flow[k] = the stages lit at step k),
+// then the whole row stays as it is while the next steps say why the job matters (why[j], drawn under the row)
+function jobFlow(M, flow, why, kicker, notes = [], cjk = false) {
+  const y = 230, h = 104, R = jobRow(M, y, h), last = flow.length + why.length - 1;
+  let s = R.row;
+  (M.back || []).forEach(([a, b, label]) => {
+    const ax = R.X(R.at(a)) + R.w / 2, bx = R.X(R.at(b)) + R.w / 2, yb = y + h + 4;
+    s += G(ARC([ax, yb, ax, yb + 60, bx, yb + 60, bx, yb], { col: "line2", sw: 2, dash: true }) +
+      (label ? T((ax + bx) / 2, yb + 82, label, { size: 16, col: "ink3", a: "middle" }) : ""), { s: 0, d: 0.5 });
+  });
+  M.nodes.forEach((d, i) => {
+    const ks = flow.map((f, k) => (f.includes(d.id) ? k : -1)).filter(k => k >= 0);
+    s += litStage(M, R, y, h, i, ks, last);
+  });
+  // what happens there, in a few words, pinned under the stages lit at that step
+  notes.forEach((note, k) => {
+    if (!note || !note.length) return;
+    const xs = flow[k].map(id => R.X(R.at(id)) + R.w / 2);
+    let cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const half = Math.max(...note.map(l => l.length)) * (cjk ? 20 : 10.5) / 2;
+    cx = Math.max(60 + half, Math.min(1140 - half, cx));
+    const ny = y - 78 - (note.length - 1) * 26;
+    s += G(T(cx, ny, note, { size: 20, lh: 1.3, w: 600, col: "blue-ink", a: "middle" }), { s: k, d: 0.35, fx: "rise", ...(k < last ? { x: k + 1 } : {}) });
+  });
+  if (why.length) s += T(150, 432, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: flow.length, d: 0.2 });
+  why.forEach((lines, j) => {
+    const k = flow.length + j;
+    s += T(150, 478, lines, { f: "disp", size: lines.length > 2 ? 28 : 32, lh: 1.25, w: 600, col: "ink", s: k, d: 0.3, fx: "rise", ...(k < last ? { x: k + 1 } : {}) });
+  });
+  return s;
+}
+// where each question happens: one step per stage that holds questions; the stage lights and its
+// questions hang under it as numbered cards, which stay as the walk moves on
+// stops[k] = stage id lit at step k; cards = [{n, node, label: [lines], lvl}]
+function jobStops(M, stops, cards, cjk) {
+  const y = 96, h = 88, R = jobRow(M, y, h), last = stops.length - 1;
+  let s = R.row;
+  M.nodes.forEach((d, i) => { s += litStage(M, R, y, h, i, stops.map((id, k) => (id === d.id ? k : -1)).filter(k => k >= 0), last); });
+  const size = R.w < 140 ? 15 : 17, lh = size * 1.22;
+  // the tallest column decides the spacing: cards end above the subtitles (y 560)
+  const colH = id => cards.filter(c => c.node === id).reduce((t, c) => t + 32 + c.label.length * lh, 0);
+  const tallest = Math.max(...M.nodes.map(d => colH(d.id) + 10 * (cards.filter(c => c.node === d.id).length - 1)));
+  const gap = tallest > 330 ? 6 : 10;
+  M.nodes.forEach((d, i) => {
+    const k = stops.indexOf(d.id);
+    if (k < 0) return;
+    let cy = y + h + 26;
+    cards.filter(c => c.node === d.id).forEach((c, j) => {
+      const ch = 32 + c.label.length * lh, x = R.X(i);
+      let card = `<rect x="${x}" y="${cy}" width="${R.w}" height="${ch}" rx="10" class="c-paper s-line2" style="stroke-width:1.5"/>`;
+      card += `<rect x="${x}" y="${cy}" width="5" height="${ch}" rx="2.5" class="c-${c.lvl ? LVL_COL[c.lvl[0]] : "blue"}"/>`;
+      card += T(x + 14, cy + 20, "Q" + String(c.n).padStart(2, "0"), { f: "mono", size: 13, col: "blue-ink", w: 600 });
+      card += T(x + 14, cy + 22 + lh * 0.95, c.label, { size, lh: 1.22, col: "ink", w: 550 });
+      s += G(card, { s: k, d: 0.25 + 0.12 * j, fx: "rise" });
+      // the stage now being read: its cards outlined in blue
+      s += G(`<rect x="${x}" y="${cy}" width="${R.w}" height="${ch}" rx="10" class="s-blue" style="fill:none;stroke-width:2"/>`, { s: k, d: 0.25 + 0.12 * j, ...(k < last ? { x: k + 1 } : {}) });
+      cy += ch + gap;
     });
   });
   return s;
@@ -188,12 +269,12 @@ def wrap(text, n, cjk):
                 continue
             if cur and w(cur + piece) > n:
                 out.append(cur); cur = ""
-            while w(piece) > n:
-                k = 1
-                while w(piece[:k + 1]) <= n:
-                    k += 1
-                out.append(piece[:k]); piece = piece[k:]
-            cur += piece
+            # a piece too long for one line breaks between characters, never inside a Latin word or number
+            toks = re.findall(r"[A-Za-z0-9][A-Za-z0-9.+/%'-]* ?|.", piece)
+            for t in (toks if w(cur + piece) > n else [piece]):
+                if cur and w(cur + t.rstrip()) > n:
+                    out.append(cur.rstrip()); cur = ""
+                cur += t
         return out + ([cur] if cur else [])
     out, cur = [], ""
     for word in text.split():
@@ -251,6 +332,24 @@ def build(topic, poster=True):
         assert ("takeaway" in c) == ("takeaway_zh" in c), f"{topic}/{c['slug']}: takeaway in one language only"
         total = sum(len(x.split()) for x in c["steps"] + c.get("where", {}).get("steps", []) + c.get("setup", {}).get("steps", []) + [c.get("takeaway", "")])
         assert total <= 140, f"{topic}/{c['slug']}: {total} words in all; keep a question under about a minute (140 words)"
+    # the opening: what the job does (intro.flow lights its stages in order), why it matters (intro.why),
+    # then the stages that hold questions, each with one spoken line (map.nodes[].say)
+    assert "map" in spec and "intro" in spec, f"{topic}: the opening needs a map and an intro"
+    I, stage_ids = spec["intro"], [d["id"] for d in spec["map"]["nodes"]]
+    assert "open" in I and "open_zh" in I, f"{topic}: intro needs open and open_zh"
+    assert 2 <= len(I["flow"]) <= 5 and 1 <= len(I["why"]) <= 2, f"{topic}: intro takes 2-5 flow lines and 1-2 why lines"
+    for f in I["flow"]:
+        assert f["nodes"] and set(f["nodes"]) <= set(stage_ids), f"{topic}: intro.flow names {set(f['nodes']) - set(stage_ids)}, not on the map"
+    def stage_of(c):   # the stage a question hangs under: "stage" if given, else the first stage its where lights
+        st = c.get("stage") or c["where"]["nodes"][0]
+        assert st in stage_ids, f"{topic}/{c['slug']}: stage {st!r} is not on the map"
+        return st
+    held = {stage_of(c) for c in spec["chapters"]}
+    for d in spec["map"]["nodes"]:
+        if d["id"] in held:
+            assert d.get("say") and d.get("say_zh"), f"{topic}: stage {d['id']!r} holds questions, so it needs say and say_zh"
+    for part in [I["open"]] + [f["say"] for f in I["flow"]] + [w["say"] for w in I["why"]] + [d.get("say", "") for d in spec["map"]["nodes"]]:
+        assert len(part.split()) <= 40, f"{topic}: an opening line runs {len(part.split())} words; keep each under 40"
     eps = episodes()
     N = len(spec["chapters"])
     for lang in ("en", "zh"):
@@ -294,27 +393,41 @@ def build(topic, poster=True):
         L.append((ROOT / "scripts" / "jobmap.js").read_text(encoding="utf-8"))
 
         qtitle = lambda c: (eps[c["slug"]]["title_zh"] if z else eps[c["slug"]]["title"])
-        # the opening reads the chapter's questions, one step each, and says nothing about the overview itself
-        reads = [qtitle(c) for c in spec["chapters"]]
-        # wrap counts two columns per Chinese character. Keep the complete question.
         def keep_punct(ls):   # a line may not start with closing punctuation: pull it up onto the line before
             ls = [ls] if isinstance(ls, str) else list(ls)
             for j in range(len(ls) - 1, 0, -1):
                 while ls[j] and ls[j][0] in "？?。，、：；！!）)":
                     ls[j - 1] += ls[j][0]; ls[j] = ls[j][1:]
             return [l for l in ls if l.strip()]
-        qs = [keep_punct(wrap(qtitle(c), 34, z)) for c in spec["chapters"]]
         lvls = []
         for c in spec["chapters"]:
             k = eps[c["slug"]].get("difficulty")
             lvls.append([k, DIFFICULTY[k][1 if z else 0]] if k in DIFFICULTY else None)
-        L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js(reads)},\n'
-                 f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 18 if z else 17, z))}, {esc_js(qs)}, {esc_js(ui["play"])}, {esc_js(lvls)}, {esc_js(z)}); }}\n}});')
-        if "map" in spec:
-            M = spec["map"]
-            jm = {"caption": M["caption_zh"] if z else M["caption"], "back": [[a, b, (lab_zh if z else lab)] for a, b, lab, lab_zh in M.get("back", [])],
-                  "nodes": [{"id": d["id"], "label": keep_punct(wrap(d["label_zh"] if z else d["label"], 10 if z else 11, z))} for d in M["nodes"]]}
-            L.append(f"const JOB = {esc_js(jm)};")
+        M = spec["map"]
+        jm = {"caption": M["caption_zh"] if z else M["caption"], "back": [[a, b, (lab_zh if z else lab)] for a, b, lab, lab_zh in M.get("back", [])],
+              "nodes": [{"id": d["id"], "label": keep_punct(wrap(d["label_zh"] if z else d["label"], 10 if z else 11, z))} for d in M["nodes"]]}
+        L.append(f"const JOB = {esc_js(jm)};")
+        # the opening says what this part of the job does and why it matters, then where on it each question happens:
+        #   start   the title, with the job's stages beside it and the Play button
+        #   job     the work moves through the stages (intro.flow), then why the job matters (intro.why)
+        #   stops   the stages that hold questions, in the order work reaches them, each question hung under its stage
+        I = spec["intro"]
+        txt = lambda o, k="say": o[k + "_zh"] if z else o[k]
+        L.append(f'scene({{\n  id: "start", act: 0, title: {esc_js(title)},\n  steps: {esc_js([txt(I, "open")])},\n'
+                 f'  svg() {{ return openCard({esc_js(ui["kicker"])}, {esc_js(wrap(title, 18 if z else 17, z))}, {esc_js(ui["play"])}, JOB); }}\n}});')
+        flow = [f["nodes"] for f in I["flow"]]
+        why = [keep_punct(wrap(txt(w), 40 if z else 52, z)) for w in I["why"]]
+        notes = [keep_punct(wrap(txt(f, "show"), 26 if z else 30, z)) if f.get("show") else [] for f in I["flow"]]
+        L.append(f'scene({{\n  id: "job", act: 0, title: {esc_js(title)},\n  steps: {esc_js([txt(f) for f in I["flow"]] + [txt(w) for w in I["why"]])},\n'
+                 f'  svg() {{ return jobFlow(JOB, {esc_js(flow)}, {esc_js(why)}, {esc_js(ui["why"])}, {esc_js(notes)}, {esc_js(z)}); }}\n}});')
+        n_nodes = len(M["nodes"])
+        cw = min(176, (1110 - (n_nodes - 1) * 48) / n_nodes)          # a card is as wide as its stage (jobRow)
+        cols = int((cw - 24) / ((15 if cw < 140 else 17) * 0.53))
+        cards = [{"n": i + 1, "node": stage_of(c), "lvl": lvls[i],
+                  "label": keep_punct(wrap(c["label_zh"] if z else c["label"], cols, z))} for i, c in enumerate(spec["chapters"])]
+        stops = [d for d in M["nodes"] if any(cd["node"] == d["id"] for cd in cards)]
+        L.append(f'scene({{\n  id: "stops", act: 0, title: {esc_js(title)},\n  steps: {esc_js([txt(d) for d in stops])},\n'
+                 f'  svg() {{ return jobStops(JOB, {esc_js([d["id"] for d in stops])}, {esc_js(cards)}, {esc_js(z)}); }}\n}});')
         lv_of = {}
         # a question, from the whole job down to the example and back:
         #   q<n>          where:    the job's stages, this question's lit; at step 1 the camera pushes into them
@@ -371,7 +484,7 @@ def build(topic, poster=True):
         s = s.replace('<div class="tick" id="tick"></div>',
                       f'<div class="tick" id="tick"></div>\n      <a class="zoomin" id="zoomin" href="#" title="{ui["zoom_title"]}" hidden><span class="lvl" id="lvl"></span>{ZOOM_ICON}<span>{ui["zoom"]}</span></a>', 1)
         s = s.replace("</script>\n</body>", ZOOM_JS + "</script>\n</body>", 1)
-        s = re.sub(r'cur === 0 \? "[^"]*"', lambda m: f'cur === 0 ? "{ui["kind"]}"', s, count=1)
+        s = re.sub(r'cur === 0 \? "[^"]*"', lambda m: f'["start", "job", "stops"].includes(sc.id) ? "{ui["kind"]}"', s, count=1)
         assert 'id="zoomin"' in s and "const ZOOM" in s and "ZOOM[id]" in s and "const LVL" in s
         out = ROOT / "topics" / topic / ("zh/index.html" if z else "index.html")
         out.parent.mkdir(parents=True, exist_ok=True)

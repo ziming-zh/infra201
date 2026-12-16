@@ -122,24 +122,10 @@ function migration(i){
  $('#migration').innerHTML='<div class="moveflow"><div><small>'+t('FROM','原做法')+'</small><strong>'+before+'</strong></div><span aria-hidden="true">→</span><div><small>'+t('TO','改造方向')+'</small><strong>'+after+'</strong></div></div><div class="movebody"><p>'+why+'</p><p>'+test+'</p></div><a href="#area-'+f.key+'">'+t('See the related areas','查看对应分工和课程')+' ↓</a>';
 }
 all('#moves button').forEach((b,i)=>b.onclick=()=>{stop();migration(i);bookmark('shift-'+shifts[i].key)});migration(0);
-function showCases(recent){
- all('[data-list]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.list==='latest')===recent)));
- for(const card of all('.course')){
-  const rows=Array.from(card.querySelectorAll('li'));
-  for(const row of rows)row.hidden=recent&&!row.hasAttribute('data-recent');
-  const first=rows.find(row=>!row.hidden);
-  card.hidden=!first;
-  const listen=card.querySelector('.listen');
-  listen.hash=recent&&first?first.dataset.recent:'';
-  listen.querySelector('span').textContent=(recent?t('Play from the new question','从新问题开始播放'):t('Play chapter overview','播放章节速览'))+' ▶';
- }
-}
-all('[data-list]').forEach(b=>b.onclick=()=>{stop();showCases(b.dataset.list==='latest');bookmark(b.dataset.list)});
 function route(){
  const h=jump(),n=byNode(h);
  if(h&&n<0){stop();$('#switch').hash=h}
- if(h==='latest'||h==='cases'||!h||all('.course').some(c=>c.id===h))showCases(h==='latest');
- if(h==='latest')$('#cases').scrollIntoView();
+ if(h==='latest')$('#cases').scrollIntoView();   // old links to the recent cases land on the questions
  const k=filters.indexOf(h==='partial'||(h==='gaps'&&!hasGaps)?'guide':h),m=shifts.findIndex(a=>'shift-'+a.key===h);
  if(k>=0){showRows(k);$('#guide').scrollIntoView()}
  if(m>=0){migration(m);$('#changes').scrollIntoView()}

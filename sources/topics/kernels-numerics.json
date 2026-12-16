@@ -11,27 +11,37 @@
       {
         "id": "format",
         "label": "Number format",
-        "label_zh": "数值格式"
+        "label_zh": "数值格式",
+        "say": "Formats with the same bit count can differ in precision. Other requests in the batch can change how your numbers get rounded. Scaling and packing can cost more than faster math saves.",
+        "say_zh": "每个数用的 bit 一样多，精度却可能差不少。同一个 batch 里还有哪些请求，会影响你的数据怎么舍入。光是缩放和打包，就可能把乘法省下的时间全花掉。"
       },
       {
         "id": "launch",
         "label": "Kernel launch",
-        "label_zh": "主机下发"
+        "label_zh": "主机下发",
+        "say": "Small operations can spend more time on launches and memory traffic than on math. Changing input lengths can make replaying a fixed sequence costly. On a new GPU, the framework may silently switch kernels.",
+        "say_zh": "运算很小时，下发 kernel 和读写显存可能比计算还费时。输入长短不一，重放固定形状的图就未必划算。换了 GPU，框架还可能悄悄换个 kernel。"
       },
       {
         "id": "memory",
         "label": "Memory traffic",
-        "label_zh": "显存读写"
+        "label_zh": "显存读写",
+        "say": "Read speed matters when threads wait for data. Loading the next tile early can hide some of that wait, and the cache can spare repeat reads. When most entries are zero, the storage format affects read speed too.",
+        "say_zh": "线程等数据时，先看显存实际读得有多快。边算边读下一个 tile 能少等一会儿，cache 命中还能省掉重复读取。矩阵里大部分都是零，非零值怎么存也会影响读取效率。"
       },
       {
         "id": "tiles",
         "label": "Tiles and threads",
-        "label_zh": "分块与线程"
+        "label_zh": "分块与线程",
+        "say": "A tile that fits on one GPU may be too big for another, and the threads may work in groups of a different size.",
+        "say_zh": "换一款 GPU，原来的 tile 可能就放不下了，连一组有多少个线程一起算都可能变。"
       },
       {
         "id": "combine",
         "label": "Combine partials",
-        "label_zh": "合并部分和"
+        "label_zh": "合并部分和",
+        "say": "Threads can waste time waiting for each other and writing out partial sums. When a row spans several groups, how do they find the maximum and sum for the whole row?",
+        "say_zh": "合并时，线程互相等，反复写回部分和，都要花时间。一行拆给好几组线程算，怎么才能求出整行的最大值和总和？"
       },
       {
         "id": "output",
@@ -46,6 +56,64 @@
         "next kernel",
         "下一个 kernel"
       ]
+    ]
+  },
+  "intro": {
+    "open": "A kernel is a program the GPU runs to do one piece of a model’s math.",
+    "open_zh": "模型每一步都要做很多运算，GPU 上负责其中一部分计算的程序就叫 kernel。",
+    "flow": [
+      {
+        "nodes": [
+          "format"
+        ],
+        "say": "A model layer needs a weighted sum. The format we choose for the inputs and weights sets how many bits we keep for each number.",
+        "say_zh": "模型里有一层要算加权和。输入和权重用什么格式存，就决定了每个数占多少个 bit。",
+        "show": "Inputs and weights",
+        "show_zh": "输入和权重"
+      },
+      {
+        "nodes": [
+          "launch"
+        ],
+        "say": "The CPU launches a kernel on the GPU to multiply each input by its weight and add up the products.",
+        "say_zh": "CPU 下发一个 kernel，让 GPU 把每个输入乘上对应的权重，再把乘积加起来。",
+        "show": "Launch the kernel",
+        "show_zh": "下发 kernel"
+      },
+      {
+        "nodes": [
+          "memory",
+          "tiles"
+        ],
+        "say": "The GPU reads the numbers from memory in chunks called tiles. Inside each tile, many threads multiply different pairs of numbers at once.",
+        "say_zh": "GPU 从显存里一块一块地读数据，每一块叫一个 tile。一个 tile 里，很多线程同时做乘法，各算各的。",
+        "show": "One tile, many threads",
+        "show_zh": "多个线程算一块"
+      },
+      {
+        "nodes": [
+          "combine"
+        ],
+        "say": "Each thread adds up its own products. The threads then combine those partial sums into a single result.",
+        "say_zh": "每个线程先把自己算出的乘积加起来，再把各个线程的部分和合成一个总和。",
+        "show": "Add the partial sums",
+        "show_zh": "合并部分和"
+      },
+      {
+        "nodes": [
+          "output"
+        ],
+        "say": "The kernel writes that sum back to GPU memory, where the next kernel can read it.",
+        "say_zh": "kernel 把总和写回显存，下一个 kernel 就能接着用了。",
+        "show": "Write the sum to memory",
+        "show_zh": "总和写回显存"
+      }
+    ],
+    "why": [
+      {
+        "say": "The model repeats this work across layers for every token. Waiting on memory makes users wait for the reply, and rounding too much can change the reply itself.",
+        "say_zh": "每生成一个 token，模型都要在很多层里反复做这样的计算。GPU 等着读显存，用户就得等着看回答。舍入误差太大，连回答的内容都可能变。"
+      }
     ]
   },
   "chapters": [
@@ -120,7 +188,7 @@
           2
         ],
         "steps": [
-          "Say a load takes 4 units of time and a compute takes 3. Taking turns, each tile costs 7.",
+          "Say a load takes 4 units and a compute 3. Taking turns, each tile costs 7.",
           "So eight tiles take 56 units."
         ],
         "steps_zh": [
@@ -132,12 +200,12 @@
       "steps": [
         "With a second buffer, the next tile loads while this one computes.",
         "After the first load, a tile finishes every 4 units, because the slower step sets the pace.",
-        "So eight tiles take 35 units instead of 56, but only if the next load can start a tile early."
+        "So eight tiles take 35 units, not 56. But if a tile's result gives the next address, the load can't start early: it's 56 again."
       ],
       "steps_zh": [
         "有了第二个 buffer，这个 tile 计算时，下一个 tile 同时在加载。",
         "第一次加载之后，每 4 个单位完成一个 tile，也就是两步中较长的那个，而不是 7。",
-        "8 个 tile 从 56 降到 35。藏住的只是较短的那一步，而且前提是下一次加载能提前发出。"
+        "所以 8 个 tile 从 56 降到 35。可要是得算完当前 tile 才知道下一个 tile 的地址，加载就没法提前，还是 56。"
       ],
       "takeaway": "Overlapping two steps can only hide the shorter one, so once they overlap, speed up the longer.",
       "takeaway_zh": "重叠只能藏住两步里较短的那一步；想再快，就得缩短较长的那一步。"
@@ -212,17 +280,17 @@
           0
         ],
         "steps": [
-          "Here a six by eight matrix holds fourteen non-zeros, one or two in most rows but seven in row 2."
+          "Graph and simulation matrices often have a few very long rows. Here a six by eight matrix holds fourteen non-zeros, seven in row 2."
         ],
         "steps_zh": [
-          "这里是一个 6 行 8 列的矩阵，有 14 个非零值。大多数行只有一两个，第 2 行却有 7 个。"
+          "图和仿真里的稀疏矩阵，常有少数几行特别长。这里 6 行 8 列的矩阵有 14 个非零值，其中 7 个在第 2 行。"
         ]
       },
       "scene": "compare",
       "steps": [
-        "Side by side, CSR stores the fewest bytes, ten per non-zero, and ELL the most, padding every row to seven.",
+        "CSR stores the fewest bytes, ten per non-zero, and ELL the most, padding every row to seven.",
         "But bytes are one column. COO and ELL read memory in order, and COO appends a new entry where CSR shifts the rest.",
-        "And row 2, three times the mean, costs every format something, from atomics in COO to padding in ELL."
+        "Row 2, three times the mean, costs every format something, from atomics in COO to padding in ELL."
       ],
       "steps_zh": [
         "并排比较：CSR 存的字节最少，每个非零值 10 字节；ELL 最多，因为每行都要填充到 7 个。",
@@ -256,23 +324,23 @@
           2
         ],
         "steps": [
-          "Here a naive kernel sums 16.8 million floats in 65,536 blocks, each adding in a tree, with a barrier per round.",
-          "Adding up their partial sums then takes two more launches."
+          "A naive kernel sums 16.8 million floats in 65,536 blocks, each a tree with a barrier per round.",
+          "Their partial sums take two more launches."
         ],
         "steps_zh": [
-          "这里朴素 kernel 用 65,536 个 block 求 1,680 万个 float 的和，每个 block 按树形相加，每轮一个 barrier。",
+          "朴素 kernel 用 65,536 个 block 求 1,680 万个 float 的和，每个 block 树形相加，每轮一次 barrier。",
           "部分和还要再 launch 两次才加完。"
         ]
       },
       "scene": "across",
       "steps": [
-        "Instead, run 1,024 blocks. Each thread sums 64 floats in a register, warps add by shuffles, and each block adds its sum atomically.",
-        "For the same bits on every run, blocks write their sums and a second pass adds them in a fixed order.",
-        "Barriers fall from 592,137 to 1,025, and partial writes from 65,793 to 1,025."
+        "Run just 1,024 blocks, enough to fill the GPU. Each thread sums 64 floats in a register, warps shuffle, and blocks add atomically.",
+        "Atomic adds land in a new order each run, so rounding can vary. For repeatable bits, add the block sums in a fixed second pass.",
+        "Barriers fall from 592,137 to 1,025, partial writes from 65,793 to 1,025."
       ],
       "steps_zh": [
-        "改成只跑 1,024 个 block。每个线程先在寄存器里加 64 个 float，warp 再用 shuffle 相加，每个 block 用一次 atomicAdd 把自己的和加进总数。",
-        "要每次 bit 都一样，就让各 block 写出自己的和，第二趟按固定顺序相加。",
+        "只跑 1,024 个 block，刚好占满 GPU。每个线程在寄存器里加 64 个 float，warp 用 shuffle 相加，每个 block 再 atomicAdd 一次。",
+        "atomicAdd 的顺序每次不同，舍入也会变。要 bit 每次一致，就在第二趟按固定顺序加各 block 的和。",
         "barrier 从 592,137 次降到 1,025 次，部分和写入从 65,793 次降到 1,025 次。"
       ],
       "takeaway": "Keep partial sums in registers, and let each block sync and write only once.",
@@ -344,24 +412,24 @@
       "setup": {
         "scene": "batch",
         "steps": [
-          "Here request A's largest activation is 5.",
-          "Batch it with request B, which holds a 300, and now both share one tensor.",
+          "Request A's largest activation is 5.",
+          "Batch it with request B, whose 300 now sets the shared tensor's maximum.",
           "So the tensor scale, g, grows sixty times."
         ],
         "steps_zh": [
           "这里请求 A 的激活最大是 5。",
-          "把它和请求 B 放进同一个 batch，B 里有一个 300，两者共用一个张量。",
+          "把它和请求 B 放进同一个 batch，B 里的 300 就成了整个张量的最大值。",
           "于是张量 scale g 大了 60 倍。"
         ]
       },
       "scene": "flip",
       "steps": [
-        "A's block scales are stored relative to g, so they shift too. Alone, A's value 2.0875 divides to 2.505, stored as 3.",
+        "A's block scales are stored relative to g and rounded to FP8, so they shift too. Alone, 2.0875 divides to 2.505, just past the midpoint, and is stored as 3.",
         "Next to B, it divides to 2.494, just under the midpoint, and is stored as 2.",
         "Same value, different bits. A calibrated or per-token scale avoids it."
       ],
       "steps_zh": [
-        "block scale 存的是相对 g 的值，所以 A 的 block scale 也跟着变了。单独跑时，A 的值 2.0875 除下来是 2.505，存成 3。",
+        "block scale 存的是相对 g 的值，还要舍入到 FP8，所以 A 的 block scale 也跟着变了。单独跑时，A 的值 2.0875 除下来是 2.505，刚过中点，存成 3。",
         "和 B 一起跑，除下来是 2.494，刚好落在中点下面，存成 2。",
         "同一个值，4 个 bit 不一样。用离线校准或每 token 的 scale 就能避免。"
       ],
@@ -476,26 +544,26 @@
           1
         ],
         "steps": [
-          "Here each round runs three lengths. A graph per length takes 15 milliseconds a round, one padded graph 18.",
-          "Each graph takes 18 milliseconds to prepare, so 54 for three and 18 for one."
+          "Each round runs three lengths: 15 milliseconds with a graph per length, 18 with one padded graph.",
+          "Each graph takes 18 milliseconds to prepare: 54 for three, 18 for one."
         ],
         "steps_zh": [
-          "这里每轮有三种输入长度。分开建图，每种长度一张，每轮 15 毫秒；统一补齐共用一张图，每轮 18 毫秒。",
+          "这里每轮有三种输入长度。每种一张图，每轮 15 毫秒；补齐后共用一张，每轮 18 毫秒。",
           "每张图准备要 18 毫秒：三张图是 54，补齐的一张只要 18。"
         ]
       },
       "scene": "crossover",
       "steps": [
-        "Eager takes 21 a round, so padding saves 3 and ties after 6 rounds.",
+        "Eager takes 21 a round, so padding saves 3, tying after 6 rounds.",
         "Separate graphs save 6 a round and tie at 9.",
-        "Against padding, they cost 36 more to prepare but save 3 a round, so they tie at 12.",
-        "At 15 rounds they win, if their memory fits."
+        "Against padding, they cost 36 more up front and save 3 a round, tying at 12.",
+        "At 15 rounds they'd win, but don't fit in free memory, so use the padded graph."
       ],
       "steps_zh": [
         "直接执行每轮 21 毫秒。补齐每轮省 3 毫秒，6 轮持平。",
         "分开建图每轮省 6 毫秒，9 轮追平直接执行。",
         "和补齐比，它多花 36 毫秒准备，每轮多省 3 毫秒：12 轮打平。",
-        "跑到 15 轮，分开建图更快，前提是显存装得下。"
+        "跑到 15 轮，分开建图本该更快，可显存放不下，只能用补齐的那张图。"
       ],
       "takeaway": "Capture graphs only when enough rounds reuse them to cover their setup, and count the padding and memory too.",
       "takeaway_zh": "图重放要跑够轮数才能赚回准备成本；补齐和显存也要算进去。"

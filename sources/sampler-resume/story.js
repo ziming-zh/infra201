@@ -89,7 +89,7 @@ scene({
   id: "order", act: 0, title: "The same image can come up twice",
   steps: [
     "Say the sampler hands out images in a fixed order, and each pick is called a draw. Here the order is P, Q, P, R.",
-    "Repeats are allowed, so draw 1 and draw 3 are the same image, P. That repeat is what makes a restart tricky."
+    "Repeats are deliberate here. To balance classes, or to favour better data, a sampler draws some images more than once, so draw 1 and draw 3 are the same image, P."
   ],
   svg() {
     let s="";

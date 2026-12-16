@@ -42,6 +42,8 @@ def page(i, slug, z):
         f'<li><a href="{escape(url)}">{escape(text)} ↗</a></li>' for text, url in doc["refs"])
     rows = "".join(
         f'<tr><th scope="row">{tr(k)}</th><td>{tr(v)}</td></tr>' for k, v in doc["cases"]["rows"])
+    # the one-sentence answer opens the page; the full answer closes the worked steps, where it reads as their result
+    sum_ = f'<section class="sum"><h3>{t("In short", "小结")}</h3><p>{tr(doc["answer"])}</p></section>' if 'lede' in doc else ''
     entries = []
     for k, name in enumerate(slugs):
         mark = ' aria-current="page"' if name == slug else ""
@@ -57,7 +59,6 @@ def page(i, slug, z):
 <link rel="stylesheet" href="{up}assets/theme.css">
 <script src="{up}assets/theme.js"></script>
 <link rel="stylesheet" href="{up}assets/rl-notes.css">
-<script src="{up}assets/rl-notes.js" defer></script>
 </head>
 <body data-lesson="{slug}">
 <header>
@@ -69,7 +70,7 @@ def page(i, slug, z):
 <div class="intro">
   <div class="kicker">{t('Reinforcement learning','强化学习')} &nbsp; / &nbsp; {t('Illustrated notes','图解与推演')} &nbsp; {i:02d}</div>
   <h1>{title(slug)}</h1>
-  <p>{tr(doc['answer'])}</p>
+  <p>{tr(doc.get('lede', doc['answer']))}</p>
   <nav class="links"><a class="play" href="./">▶ &nbsp;{t("Play the talk","播放动画")}</a>
   <a href="#cases">{t("Compare cases","场景对照")} ↓</a>
   <a href="#questions">{t("Related questions","相关问题")} ↓</a>
@@ -77,7 +78,7 @@ def page(i, slug, z):
 </div>
 <section class="lab" id="lab" hidden>
   <div class="experiment">
-    <div class="kicker">{t("Worked example","动手推演")}</div>
+    <div class="kicker">{t("Worked example","算例")}</div>
     <h2 id="heading"></h2>
     <p id="setup"></p>
     <div class="controls">
@@ -96,7 +97,7 @@ def page(i, slug, z):
 </section>
 <div class="reading">
   <article><h2>{t("Work through the numbers","一步步算清楚")}</h2>
-  {''.join(parts)}</article>
+  {''.join(parts)}{sum_}</article>
   <aside>
     <section id="questions"><h2>{t("Related questions","相关问题")}</h2>{questions}</section>
     <section><h2>{t("Original sources","原始资料")}</h2><ul>{refs}</ul></section>
@@ -113,6 +114,7 @@ def page(i, slug, z):
 <footer><a href="./">▶ &nbsp;{t("Play the talk","播放动画")}</a>
 <a href="{link(after)}">{t("Next","下一讲") if i+1 < len(slugs) else t("Overview","回到总论")} · {title(after)} →</a></footer>
 </main>
+<script src="{up}assets/rl-notes.js"></script>
 </body>
 </html>
 '''

@@ -9,7 +9,6 @@
 <link rel="stylesheet" href="../../../assets/theme.css">
 <script src="../../../assets/theme.js"></script>
 <link rel="stylesheet" href="../../../assets/rl-notes.css">
-<script src="../../../assets/rl-notes.js" defer></script>
 </head>
 <body data-lesson="ppo-clip-cispo">
 <header>
@@ -21,7 +20,7 @@
 <div class="intro">
   <div class="kicker">强化学习 &nbsp; / &nbsp; 图解与推演 &nbsp; 07</div>
   <h1>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</h1>
-  <p>PPO 先把原始比率和裁剪后的比率分别乘上优势，再取较小值。优势为正，超过上界才会变平。优势为负，低于下界才会变平。要是往相反方向走过了头，梯度还会把它往回推。CISPO 截断的是重要性权重，反向传播时把权重当常数，梯度仍能沿当前策略的对数概率回传。这样能保留更新信号，代价是可能引入偏差。</p>
+  <p>概率比沿优势鼓励的方向越界时，PPO 这一项的梯度归零，CISPO 仍有梯度。</p>
   <nav class="links"><a class="play" href="./">▶ &nbsp;播放动画</a>
   <a href="#cases">场景对照 ↓</a>
   <a href="#questions">相关问题 ↓</a>
@@ -29,7 +28,7 @@
 </div>
 <section class="lab" id="lab" hidden>
   <div class="experiment">
-    <div class="kicker">动手推演</div>
+    <div class="kicker">算例</div>
     <h2 id="heading"></h2>
     <p id="setup"></p>
     <div class="controls">
@@ -48,7 +47,7 @@
 </section>
 <div class="reading">
   <article><h2>一步步算清楚</h2>
-  <section><h3><span>01</span>大比率为什么会放大梯度？</h3><div class="math">r = p / p_old     J = rA     ∂J / ∂ ln p = rA</div><p>固定前缀和这个 token。旧策略给它的概率是 0.2，当前概率是 0.3，比率就是 1.5。把旧概率和优势当常数，p 对 ln p 的导数是 p，所以 rA 对 ln p 的导数仍是 rA。复用同一批样本时，个别 token 的比率可能很大，连优势估计中的误差也会被放大。</p></section><section><h3><span>02</span>优势的正负决定哪一侧变平</h3><div class="math">J = min(rA, clip(r, 0.8, 1.2) × A)</div><p>当 A = +1，目标就是 min(r, 1.2)，比率到了 1.5，对数概率上的导数为零。换成 A = −1，乘负数会颠倒大小关系，目标变成 −max(r, 0.8)。比率为 0.5 时导数为零，到了 1.5 却是 −1.5，仍会推动这个 token 的概率下降。</p></section><section><h3><span>03</span>CISPO 把权重当常数，梯度从哪里来？</h3><div class="math">J = stopgrad(w) × A × ln p     ∂J / ∂ ln p = wA</div><p>CISPO 的通用公式允许给权重设上下界。MiniMax-M1 的实验取消了下界，只调上界。这里举例取上界 1.2。正优势 +1 配比率 1.5，导数是 +1.2。负优势 −1 配比率 0.5，导数是 −0.5。反传时权重固定，对数概率仍然随模型参数变化。</p></section></article>
+  <section><h3><span>01</span>大比率为什么会放大梯度？</h3><div class="math">r = p / p_old     J = rA     ∂J / ∂ ln p = rA</div><p>固定前缀和这个 token。旧策略给它的概率是 0.2，当前概率是 0.3，比率就是 1.5。把旧概率和优势当常数，p 对 ln p 的导数是 p，所以 rA 对 ln p 的导数仍是 rA。复用同一批样本时，个别 token 的比率可能很大，连优势估计中的误差也会被放大。</p></section><section><h3><span>02</span>优势的正负决定哪一侧变平</h3><div class="math">J = min(rA, clip(r, 0.8, 1.2) × A)</div><p>当 A = +1，目标就是 min(r, 1.2)，比率到了 1.5，对数概率上的导数为零。换成 A = −1，乘负数会颠倒大小关系，目标变成 −max(r, 0.8)。比率为 0.5 时导数为零，到了 1.5 却是 −1.5，仍会推动这个 token 的概率下降。</p></section><section><h3><span>03</span>CISPO 把权重当常数，梯度从哪里来？</h3><div class="math">J = stopgrad(w) × A × ln p     ∂J / ∂ ln p = wA</div><p>CISPO 的通用公式允许给权重设上下界。MiniMax-M1 的实验取消了下界，只调上界。这里举例取上界 1.2。正优势 +1 配比率 1.5，导数是 +1.2。负优势 −1 配比率 0.5，导数是 −0.5。反传时权重固定，对数概率仍然随模型参数变化。</p></section><section class="sum"><h3>小结</h3><p>PPO 先把原始比率和裁剪后的比率分别乘上优势，再取较小值。优势为正，超过上界才会变平。优势为负，低于下界才会变平。要是往相反方向走过了头，梯度还会把它往回推。CISPO 截断的是重要性权重，反向传播时把权重当常数，梯度仍能沿当前策略的对数概率回传。这样能保留更新信号，代价是可能引入偏差。</p></section></article>
   <aside>
     <section id="questions"><h2>相关问题</h2><details><summary>能直接把比率裁剪完再乘优势吗？</summary><p>这样会改掉 PPO 的目标。比率为 0.5、优势为 +1 时，只裁剪会得到常数 0.8，梯度为零。PPO 还要跟原始乘积比，取较小的 0.5。它对对数概率的导数是 +0.5，能把降得过多的概率往回推。</p></details><details><summary>明明做了裁剪，为什么比率还能越界？</summary><p>变平只会消掉这个 token 在策略项上的直接梯度。其他 token 和其他损失项仍在更新同一套参数，优化器走一步也可能跨过边界。排查时可以先看实际比率分布，再按优势正负分别统计落在平坦段的比例。</p></details><details><summary>CISPO 保留了梯度，估计还无偏吗？</summary><p>截断权重可能引入偏差。比率为 1.5、优势为 +1 时，原始梯度系数是 1.5，截断后只剩 1.2。停梯度可以避免沿着权重再求一次导，却补不回截掉的那部分贡献。</p></details></section>
     <section><h2>原始资料</h2><ul><li><a href="https://arxiv.org/pdf/1707.06347#page=3">Proximal Policy Optimization Algorithms / §3, Eq. 7 ↗</a></li><li><a href="https://arxiv.org/pdf/2506.13585#page=6">MiniMax-M1 / Eqs. 3–5 and the experimental clipping bounds ↗</a></li></ul></section>
@@ -60,10 +59,11 @@
 </section>
 <section id="series">
   <h2>全部 11 讲</h2>
-  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html" aria-current="page"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/loss-all-reduce/zh/interactive.html"><span>09</span>对 loss 多做一次 all-reduce，会改变梯度吗？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html"><span>10</span>DPO 的奖励从哪儿来？</a></li></ol>
+  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html" aria-current="page"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html"><span>09</span>DPO 的奖励从哪儿来？</a></li></ol>
 </section>
 <footer><a href="./">▶ &nbsp;播放动画</a>
 <a href="../../../episodes/grpo-reference-kl/zh/interactive.html">下一讲 · GRPO 已经有旧策略，为什么还要参考策略？ →</a></footer>
 </main>
+<script src="../../../assets/rl-notes.js"></script>
 </body>
 </html>

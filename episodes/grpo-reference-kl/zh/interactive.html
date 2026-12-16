@@ -9,7 +9,6 @@
 <link rel="stylesheet" href="../../../assets/theme.css">
 <script src="../../../assets/theme.js"></script>
 <link rel="stylesheet" href="../../../assets/rl-notes.css">
-<script src="../../../assets/rl-notes.js" defer></script>
 </head>
 <body data-lesson="grpo-reference-kl">
 <header>
@@ -21,7 +20,7 @@
 <div class="intro">
   <div class="kicker">强化学习 &nbsp; / &nbsp; 图解与推演 &nbsp; 08</div>
   <h1>GRPO 已经有旧策略，为什么还要参考策略？</h1>
-  <p>旧策略记录这批样本是怎么采出来的，参考策略代表我们想保留的行为。换一批数据，比率可以回到 1，之前积累的偏离却还在。DeepSeekMath 的 GRPO 用单独的 KL 惩罚管这件事。DAPO 在长推理任务里明确去掉了这项惩罚。GSPO 把裁剪粒度改成整条回答，论文为了简洁省略了 KL 项。光看公式，没法断定实际训练有没有用它。</p>
+  <p>旧策略记录这批 token 怎么采的，固定的参考策略让 GRPO 看出跨批次的偏离。</p>
   <nav class="links"><a class="play" href="./">▶ &nbsp;播放动画</a>
   <a href="#cases">场景对照 ↓</a>
   <a href="#questions">相关问题 ↓</a>
@@ -29,7 +28,7 @@
 </div>
 <section class="lab" id="lab" hidden>
   <div class="experiment">
-    <div class="kicker">动手推演</div>
+    <div class="kicker">算例</div>
     <h2 id="heading"></h2>
     <p id="setup"></p>
     <div class="controls">
@@ -48,7 +47,7 @@
 </section>
 <div class="reading">
   <article><h2>一步步算清楚</h2>
-  <section><h3><span>01</span>旧策略刷新了，参考策略可以保持不动</h3><div class="math">r(A) = p(A) / p_old(A)     0.8 / 0.6 ≈ 1.33   →   0.8 / 0.8 = 1</div><p>固定同一个前缀，下一步只能选 A 或 B。最早采样时，选 A 的概率为 0.6，当前策略 p 已经把它提高到了 0.8。用 p 重新采一批，在下一次更新之前，比率就回到了 1。参考策略 q 给 A 的概率仍是 0.5，两者相差的 0.3 没有消失。</p></section><section><h3><span>02</span>精确的 KL 要把两个 token 都算进去</h3><div class="math">KL(p ‖ q) = Σₓ p(x) ln[p(x) / q(x)] ≈ 0.193</div><p>这里 p = (0.8, 0.2)，q = (0.5, 0.5)。A 贡献 0.8 乘以 ln 1.6，约为 +0.376。B 贡献 0.2 乘以 ln 0.4，约为 −0.183。合计约 0.193 纳特。原版 GRPO 用组内得分算优势，再从策略目标里单独扣掉 β 倍的参考 KL。</p></section><section><h3><span>03</span>单次估计的期望取决于谁来采样</h3><div class="math">u = q(x) / p(x)     k(x) = u − ln u − 1</div><p>两份策略给两个 token 的概率都大于零。抽到 A，估计值约为 0.095，抽到 B 则约为 0.584。按 p 采样，u 的期望恰好是 q 的概率之和，等于 1，抵消末尾的减 1，剩下的期望就是 KL。换成最早的采样分布 (0.6, 0.4)，不校正时，期望约为 0.290。</p></section></article>
+  <section><h3><span>01</span>旧策略刷新了，参考策略可以保持不动</h3><div class="math">r(A) = p(A) / p_old(A)     0.8 / 0.6 ≈ 1.33   →   0.8 / 0.8 = 1</div><p>固定同一个前缀，下一步只能选 A 或 B。最早采样时，选 A 的概率为 0.6，当前策略 p 已经把它提高到了 0.8。用 p 重新采一批，在下一次更新之前，比率就回到了 1。参考策略 q 给 A 的概率仍是 0.5，两者相差的 0.3 没有消失。</p></section><section><h3><span>02</span>精确的 KL 要把两个 token 都算进去</h3><div class="math">KL(p ‖ q) = Σₓ p(x) ln[p(x) / q(x)] ≈ 0.193</div><p>这里 p = (0.8, 0.2)，q = (0.5, 0.5)。A 贡献 0.8 乘以 ln 1.6，约为 +0.376。B 贡献 0.2 乘以 ln 0.4，约为 −0.183。合计约 0.193 纳特。原版 GRPO 用组内得分算优势，再从策略目标里单独扣掉 β 倍的参考 KL。</p></section><section><h3><span>03</span>单次估计的期望取决于谁来采样</h3><div class="math">u = q(x) / p(x)     k(x) = u − ln u − 1</div><p>两份策略给两个 token 的概率都大于零。抽到 A，估计值约为 0.095，抽到 B 则约为 0.584。按 p 采样，u 的期望恰好是 q 的概率之和，等于 1，抵消末尾的减 1，剩下的期望就是 KL。换成最早的采样分布 (0.6, 0.4)，不校正时，期望约为 0.290。</p></section><section class="sum"><h3>小结</h3><p>旧策略记录这批样本是怎么采出来的，参考策略代表我们想保留的行为。换一批数据，比率可以回到 1，之前积累的偏离却还在。DeepSeekMath 的 GRPO 用单独的 KL 惩罚管这件事。DAPO 在长推理任务里明确去掉了这项惩罚。GSPO 把裁剪粒度改成整条回答，论文为了简洁省略了 KL 项。光看公式，没法断定实际训练有没有用它。</p></section></article>
   <aside>
     <section id="questions"><h2>相关问题</h2><details><summary>参考策略要从头到尾都不更新吗？</summary><p>可以分阶段更新。DeepSeekMath 的迭代算法在每轮外层迭代开始时，把当前策略复制给参考策略。同一轮里，每次采新一批数据之前又会刷新旧策略。两份快照可以按不同的频率更新。</p></details><details><summary>还能用旧样本估计当前的 KL 吗？</summary><p>只看这个固定前缀，可以把每个 k 乘以当前概率除以实际采样概率。A 的权重为 0.8 / 0.6，B 为 0.2 / 0.4，期望回到约 0.193。前提是采样分布覆盖当前策略可能选的 token，而且采样概率记得准。这个校正还没处理前缀分布的变化。</p></details><details><summary>DAPO 和 GSPO 都去掉了参考 KL 吗？</summary><p>DAPO 明确去掉了。作者认为长推理可能需要大幅偏离初始模型，最终答案又能用规则验证。GSPO 对每个 token 相对于旧策略的比率取几何平均，按整条回答裁剪。论文第 2 节明确说，为简洁起见，后续公式省略 KL 正则项。实际有没有用，还得查训练配置。</p></details></section>
     <section><h2>原始资料</h2><ul><li><a href="https://arxiv.org/pdf/2402.03300#page=13">DeepSeekMath / Eqs. 3–4 and Algorithm 1 ↗</a></li><li><a href="https://arxiv.org/pdf/2503.14476#page=3">DAPO / §§2.3–2.4 ↗</a></li><li><a href="https://arxiv.org/pdf/2507.18071#page=2">Group Sequence Policy Optimization / §§2, 4.1 ↗</a></li></ul></section>
@@ -60,10 +59,11 @@
 </section>
 <section id="series">
   <h2>全部 11 讲</h2>
-  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html" aria-current="page"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/loss-all-reduce/zh/interactive.html"><span>09</span>对 loss 多做一次 all-reduce，会改变梯度吗？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html"><span>10</span>DPO 的奖励从哪儿来？</a></li></ol>
+  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html" aria-current="page"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html"><span>09</span>DPO 的奖励从哪儿来？</a></li></ol>
 </section>
 <footer><a href="./">▶ &nbsp;播放动画</a>
-<a href="../../../episodes/loss-all-reduce/zh/interactive.html">下一讲 · 对 loss 多做一次 all-reduce，会改变梯度吗？ →</a></footer>
+<a href="../../../episodes/dpo-reward/zh/interactive.html">下一讲 · DPO 的奖励从哪儿来？ →</a></footer>
 </main>
+<script src="../../../assets/rl-notes.js"></script>
 </body>
 </html>

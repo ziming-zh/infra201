@@ -9,7 +9,6 @@
 <link rel="stylesheet" href="../../../assets/theme.css">
 <script src="../../../assets/theme.js"></script>
 <link rel="stylesheet" href="../../../assets/rl-notes.css">
-<script src="../../../assets/rl-notes.js" defer></script>
 </head>
 <body data-lesson="rl-stability-check">
 <header>
@@ -21,7 +20,7 @@
 <div class="intro">
   <div class="kicker">强化学习 &nbsp; / &nbsp; 图解与推演 &nbsp; 00</div>
   <h1>换掉 GRPO 之前，先查什么？</h1>
-  <p>先查两件事。同一道题多答几次，奖励能把好坏分开吗？训练端能还原采样时每个动作的概率吗？如果整组打平，组内中心化后的奖励信号就消失了。如果重放出错，模型一步没更新，概率比也能偏得很远。把这两件事量清楚，再用相同预算比较质量、失败率和波动，才知道该换算法，还是先修数据和系统。</p>
+  <p>换掉 GRPO 之前，先查奖励能否分出好坏，训练能否还原采样时的概率。</p>
   <nav class="links"><a class="play" href="./">▶ &nbsp;播放动画</a>
   <a href="#cases">场景对照 ↓</a>
   <a href="#questions">相关问题 ↓</a>
@@ -29,7 +28,7 @@
 </div>
 <section class="lab" id="lab" hidden>
   <div class="experiment">
-    <div class="kicker">动手推演</div>
+    <div class="kicker">算例</div>
     <h2 id="heading"></h2>
     <p id="setup"></p>
     <div class="controls">
@@ -48,7 +47,7 @@
 </section>
 <div class="reading">
   <article><h2>一步步算清楚</h2>
-  <section><h3><span>01</span>先数一数，有多少组能分出好坏</h3><div class="math">P(mixed) = 1 − (1 − p)ᴳ − pᴳ</div><p>固定一道题，每次独立作答，成功得 1 分，失败得 0 分。成功率为 10% 时，四次全错的概率是 65.61%，全对的概率是 0.01%，余下 34.38% 才有差异。比如 [0, 0, 0, 1] 减去均值后得到 [−¼, −¼, −¼, ¾]。打平只会消掉这一项，参考策略惩罚等其他项仍可能产生梯度。</p></section><section><h3><span>02</span>到底是哪个量在抖</h3><div class="math">SD(R̄) = √(p(1−p)/G)    ·    SD(R̄)/p = √((1−p)/(Gp))</div><p>成功率 10%、每组四次时，组均分的标准差是 0.15，相当于期望的 150%。成功率趋近零时，二元奖励本身的方差反而会变小，相对噪声却在增大。梯度还取决于对数概率的导数、序列长度及它们与优势的关系。固定同一份权重重复采批次，比较梯度的大小和方向，才能直接检验梯度噪声。</p></section><section><h3><span>03</span>先把一轮对话重放对</h3><div class="math">rₜ = πθ(aₜ ∣ hₜ) / μ(aₜ ∣ hₜ)</div><p>助手看到的是时刻表摘要，某个 token 的概率是 0.20。训练端换成完整时刻表，同一份权重也可能给出 0.40。相除得到的 2 混进了历史输入的变化。多轮任务要保存每轮实际输入、动作掩码和经过采样变换的行为策略对数概率。工具返回值作为上下文，只有策略自己生成的动作才计入策略损失。</p></section></article>
+  <section><h3><span>01</span>先数一数，有多少组能分出好坏</h3><div class="math">P(mixed) = 1 − (1 − p)ᴳ − pᴳ</div><p>固定一道题，每次独立作答，成功得 1 分，失败得 0 分。成功率为 10% 时，四次全错的概率是 65.61%，全对的概率是 0.01%，余下 34.38% 才有差异。比如 [0, 0, 0, 1] 减去均值后得到 [−¼, −¼, −¼, ¾]。打平只会消掉这一项，参考策略惩罚等其他项仍可能产生梯度。</p></section><section><h3><span>02</span>到底是哪个量在抖</h3><div class="math">SD(R̄) = √(p(1−p)/G)    ·    SD(R̄)/p = √((1−p)/(Gp))</div><p>成功率 10%、每组四次时，组均分的标准差是 0.15，相当于期望的 150%。成功率趋近零时，二元奖励本身的方差反而会变小，相对噪声却在增大。梯度还取决于对数概率的导数、序列长度及它们与优势的关系。固定同一份权重重复采批次，比较梯度的大小和方向，才能直接检验梯度噪声。</p></section><section><h3><span>03</span>先把一轮对话重放对</h3><div class="math">rₜ = πθ(aₜ ∣ hₜ) / μ(aₜ ∣ hₜ)</div><p>助手看到的是时刻表摘要，某个 token 的概率是 0.20。训练端换成完整时刻表，同一份权重也可能给出 0.40。相除得到的 2 混进了历史输入的变化。多轮任务要保存每轮实际输入、动作掩码和经过采样变换的行为策略对数概率。工具返回值作为上下文，只有策略自己生成的动作才计入策略损失。</p></section><section class="sum"><h3>小结</h3><p>先查两件事。同一道题多答几次，奖励能把好坏分开吗？训练端能还原采样时每个动作的概率吗？如果整组打平，组内中心化后的奖励信号就消失了。如果重放出错，模型一步没更新，概率比也能偏得很远。把这两件事量清楚，再用相同预算比较质量、失败率和波动，才知道该换算法，还是先修数据和系统。</p></section></article>
   <aside>
     <section id="questions"><h2>相关问题</h2><details><summary>每组多采几条就能解决吗？</summary><p>假设 80 条等长回答都要花钱，成功率统一是 10%。每组 4 条能做 20 道题，平均约 6.88 组有分差。每组 8 条只能做 10 道题，平均约 5.70 组有分差。组内信息增多，覆盖的题目却少了。应分难度统计，把丢弃组的 token 也计入预算。采样相关时，还得用实测比例校验独立假设。</p></details><details><summary>异步训练和 MoE 同时存在，先查谁？</summary><p>先把版本差清零，依次对齐 token、掩码、温度、top-p 保留范围、精度、选中的专家和被丢弃的 token。随后让训练继续，按落后版本数看对数概率比的尾部、裁剪比例和有效样本量。若异常集中在旧样本，再实验限龄或校正，并计入吞吐损失。行为策略根本采不到的动作，靠加权也补不回来。</p></details><details><summary>什么证据能支持换算法？</summary><p>终局奖励太稀疏，可以先比较选题和分组采样。多轮轨迹很长，想知道哪一步做得好，可以测一下价值网络对后续回报的预测，判断它值不值得额外开销。对齐题库、验证器和计算预算，换种子重跑，报告留出集单次通过率、失败次数、梯度尖峰和达标成本。曲线平滑也可能是策略停学了，或验证器太弱。</p></details></section>
     <section><h2>原始资料</h2><ul><li><a href="https://arxiv.org/abs/2402.03300">DeepSeekMath · §4 ↗</a></li><li><a href="https://arxiv.org/html/2503.14476v1">DAPO · §3 ↗</a></li><li><a href="https://arxiv.org/abs/1802.01561">IMPALA · V-trace ↗</a></li><li><a href="https://arxiv.org/html/2507.18071v1">GSPO · §5.3 ↗</a></li></ul></section>
@@ -60,10 +59,11 @@
 </section>
 <section id="series">
   <h2>全部 11 讲</h2>
-  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html" aria-current="page"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/loss-all-reduce/zh/interactive.html"><span>09</span>对 loss 多做一次 all-reduce，会改变梯度吗？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html"><span>10</span>DPO 的奖励从哪儿来？</a></li></ol>
+  <ol><li><a href="../../../episodes/rl-stability-check/zh/interactive.html" aria-current="page"><span>00</span>换掉 GRPO 之前，先查什么？</a></li><li><a href="../../../episodes/actor-critic/zh/interactive.html"><span>01</span>有了 critic，为什么还要训练 actor？</a></li><li><a href="../../../episodes/kl-cross-entropy/zh/interactive.html"><span>02</span>为什么交叉熵最小时，KL 散度也最小？</a></li><li><a href="../../../episodes/reward-design/zh/interactive.html"><span>03</span>跟用户来回聊好几轮，助手做对什么才该得分？</a></li><li><a href="../../../episodes/importance-vs-rejection/zh/interactive.html"><span>04</span>重要性采样和拒绝采样有什么区别？</a></li><li><a href="../../../episodes/ppo-grpo-advantage/zh/interactive.html"><span>05</span>PPO 和 GRPO 分别怎么算优势？</a></li><li><a href="../../../episodes/train-test-exploration/zh/interactive.html"><span>06</span>训练和推理时的探索有什么不同？</a></li><li><a href="../../../episodes/ppo-clip-cispo/zh/interactive.html"><span>07</span>PPO 做裁剪时，什么时候会让一个 token 的梯度归零？</a></li><li><a href="../../../episodes/grpo-reference-kl/zh/interactive.html"><span>08</span>GRPO 已经有旧策略，为什么还要参考策略？</a></li><li><a href="../../../episodes/dpo-reward/zh/interactive.html"><span>09</span>DPO 的奖励从哪儿来？</a></li></ol>
 </section>
 <footer><a href="./">▶ &nbsp;播放动画</a>
 <a href="../../../episodes/actor-critic/zh/interactive.html">下一讲 · 有了 critic，为什么还要训练 actor？ →</a></footer>
 </main>
+<script src="../../../assets/rl-notes.js"></script>
 </body>
 </html>

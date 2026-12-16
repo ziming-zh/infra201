@@ -11,7 +11,9 @@
       {
         "id": "run",
         "label": "Run steps",
-        "label_zh": "逐步执行"
+        "label_zh": "逐步执行",
+        "say": "If training updates the weights while they’re being copied, the saved pieces can come from different steps.",
+        "say_zh": "从 GPU 往外拷权重时，训练还在更新权重，拷出来的分片就可能来自不同的训练步。"
       },
       {
         "id": "copy",
@@ -21,22 +23,30 @@
       {
         "id": "commit",
         "label": "Commit checkpoint",
-        "label_zh": "提交检查点"
+        "label_zh": "提交检查点",
+        "say": "If a machine fails halfway through a save, the newest checkpoint may be missing a piece. Is it safe to use?",
+        "say_zh": "有台机器写到一半就坏了，最新的 checkpoint 可能缺了一片，还能用它重启吗？"
       },
       {
         "id": "fail",
         "label": "Failure",
-        "label_zh": "故障"
+        "label_zh": "故障",
+        "say": "A failure can wipe out the time saved by faster steps. And if an agent loses its connection after sending a patch, did the patch get through?",
+        "say_zh": "每步跑得再快，省下的时间也可能一次故障就全赔进去了。Agent 刚发出补丁，沙箱就断了线，对方到底收到没有？"
       },
       {
         "id": "restore",
         "label": "Restore state",
-        "label_zh": "恢复状态"
+        "label_zh": "恢复状态",
+        "say": "New machines can load the exact same checkpoint and still get different weights after the first update.",
+        "say_zh": "换了机器，哪怕读回来的状态一模一样，第一次更新算出的权重也可能跟原来不同。"
       },
       {
         "id": "resume",
         "label": "Regroup and resume",
-        "label_zh": "重组并继续"
+        "label_zh": "重组并继续",
+        "say": "When a replacement joins, how do the copies of the model split the next batch without skipping or repeating any samples?",
+        "say_zh": "替补的模型副本加进来后，下一个 batch 该怎么分，才能让每个样本都算一次，既不漏也不重？"
       }
     ],
     "back": [
@@ -46,6 +56,64 @@
         "keep running",
         "继续运行"
       ]
+    ]
+  },
+  "intro": {
+    "open": "Recovery lets a long training job pick up from a saved step when a machine fails.",
+    "open_zh": "训练跑到半路，机器坏了，靠着之前保存的状态，任务就能从存下来的那一步接着跑。",
+    "flow": [
+      {
+        "nodes": [
+          "run"
+        ],
+        "say": "Each training step takes a batch of examples and updates the weights of the model.",
+        "say_zh": "训练每跑一步，就用一个 batch 的样本更新一次模型权重。",
+        "show": "One batch, one update",
+        "show_zh": "每个 batch 更新一次"
+      },
+      {
+        "nodes": [
+          "copy"
+        ],
+        "say": "Every so often, each machine copies its share of the weights off the GPU. It also copies the information needed for the next update.",
+        "say_zh": "每隔一段时间，各台机器就从 GPU 上把自己负责的那份权重，连同下次更新要用的状态一起拷出来。",
+        "show": "Save each machine’s share",
+        "show_zh": "各自拷出一份"
+      },
+      {
+        "nodes": [
+          "commit"
+        ],
+        "say": "Together, those pieces form a checkpoint. Once every piece from that step is written and checked, the job marks the checkpoint ready to use.",
+        "say_zh": "这些分片合起来就是一个 checkpoint。等这一步的所有分片都写完、校验通过，任务才把它标成可用。",
+        "show": "All pieces checked",
+        "show_zh": "所有分片校验通过"
+      },
+      {
+        "nodes": [
+          "fail",
+          "restore"
+        ],
+        "say": "A few steps later, a machine fails. The job loads the last complete checkpoint onto a new group of machines.",
+        "say_zh": "又跑了几步，一台机器坏了。任务换到一组新机器上，读回最近一次保存完整的 checkpoint。",
+        "show": "Load the last good checkpoint",
+        "show_zh": "读回上次存好的状态"
+      },
+      {
+        "nodes": [
+          "resume"
+        ],
+        "say": "The machines split up the batch that follows the saved step and run that update again.",
+        "say_zh": "新机器分好各自要算的样本，从 checkpoint 后的第一个 batch 开始重算。",
+        "show": "Replay the next batch",
+        "show_zh": "重跑下一个 batch"
+      }
+    ],
+    "why": [
+      {
+        "say": "Every step you redo costs another round of GPU time. If the checkpoint mixes steps, training can quietly continue from weights the model never had.",
+        "say_zh": "重算的每一步，GPU 费用都得再付一次。要是把不同步骤的权重拼到了一起，训练可能照跑，模型却从没用过这套权重。"
+      }
     ]
   },
   "chapters": [
@@ -74,18 +142,18 @@
           2
         ],
         "steps": [
-          "In this hour the original loop keeps 5.4 million tokens. The faster loop saves at minute 24, fails at 32, and restores for 12.",
+          "After startup and saves, the original loop trains 54 minutes at 100 thousand tokens a minute: 5.4 million. The faster loop saves at minute 24, fails at 32, restores for 12.",
           "It has to redo the lost work, so only its first 24 minutes and last 16 count, 40 in all."
         ],
         "steps_zh": [
-          "这一小时里，原方案留下了 540 万个 token 的进度。新方案第 24 分钟存检查点，第 32 分钟出故障，又花 12 分钟恢复。",
+          "原方案扣掉启动和保存，训练 54 分钟，每分钟 10 万个 token，共 540 万。新方案第 24 分钟存检查点，第 32 分钟出故障，又花 12 分钟恢复。",
           "丢掉的那段得重算，所以只有开头 24 分钟和最后 16 分钟算数：一共保住 40 分钟。"
         ]
       },
       "scene": "retained",
       "steps": [
         "At 120 thousand tokens a minute, those 40 minutes hold 4.8 million tokens.",
-        "The original kept 5.4 million, so for all its faster steps, the new loop ends the hour 11.1 percent behind."
+        "So despite faster steps, the new loop ends the hour 11.1 percent behind."
       ],
       "steps_zh": [
         "按每分钟 12 万个 token 算，这 40 分钟只留下 480 万个。",
@@ -159,21 +227,21 @@
       "setup": {
         "scene": "trees",
         "steps": [
-          "In both runs, four workers give the same gradient pieces, a large M, one, minus M and zero. The old machines add M and one first.",
-          "The new machines use another tree, where M meets minus M first. Every addition rounds to single precision."
+          "In both runs, four workers give the same pieces, chosen to show rounding: M, one, minus M and zero. Old machines add M and one first.",
+          "New machines are linked differently, so the library picks a tree where M meets minus M first. Each addition rounds to single precision."
         ],
         "steps_zh": [
-          "这里两次运行里，四张卡算出的梯度完全相同：大数 M、1、负 M 和 0。原来的机器先把 M 和 1 相加。",
-          "新机器换了一棵归约树，先让 M 和负 M 相加。每做一次加法，都舍入到单精度。"
+          "两次运行里，四张卡算出的梯度完全相同，取值是为了看清舍入：大数 M、1、负 M 和 0。原来的机器先把 M 和 1 相加。",
+          "新机器的连接方式不同，通信库换了一棵归约树，先让 M 和负 M 相加。每做一次加法，都舍入到单精度。"
         ]
       },
       "scene": "order",
       "steps": [
-        "M is 2 to the power of 24. Single precision can't hold M plus one, so it rounds to M, then cancels to zero.",
-        "In the new tree the large numbers cancel first, so the one survives and the sum is 1."
+        "M is 2 to the 24th, where single precision counts by 2. M plus one rounds to M, then cancels to zero.",
+        "In the new tree the large numbers cancel first, so the one survives: the sum is 1."
       ],
       "steps_zh": [
-        "M 是 2 的 24 次方，单精度存不下 M 加 1，舍入后还是 M，再和负 M 抵消，结果是 0。",
+        "M 是 2 的 24 次方，到这里单精度只能每次加 2。M 加 1 正好落在中间，舍入回 M，再和负 M 抵消，结果是 0。",
         "新的树先让两个大数抵消，1 就留了下来，结果是 1。同一份检查点，更新却不一样。"
       ],
       "takeaway": "After a restore, check the first update too, because new machines may add the same gradients in another order.",
@@ -250,19 +318,19 @@
           1
         ],
         "steps": [
-          "Here the two replicas left, A and B, split each batch of six draws, three apiece.",
-          "Replacement D joins with a split for three replicas and asks for draws 17 and 18, which B already holds."
+          "The two replicas left, A and B, split each batch of six. For step 42, A takes draws 13 to 15, B 16 to 18.",
+          "Replacement D, splitting for three, asks for draws 17 and 18, which B holds."
         ],
         "steps_zh": [
-          "这里剩下的两个副本 A 和 B，把每批 6 条样本一人分 3 条。",
+          "剩下的两个副本 A 和 B，每批 6 条一人分 3 条。准备第 42 步时，A 领第 13 到 15 条，B 领第 16 到 18 条。",
           "替补 D 加入，按三个副本的新分法要第 17 和第 18 条，可这两条已经归了 B。"
         ]
       },
       "scene": "agree",
       "steps": [
-        "Two draws would count twice, so D's split waits while the batch is planned for A, B and D together.",
+        "Two draws would count twice, so D's split waits while the batch is planned for all three.",
         "Each replica confirms the last committed step and its draws.",
-        "Only then do the group and its split switch together at step 42, two draws each, every draw used once."
+        "Only then do the group and its split switch, at step 42: two draws each, every draw used once."
       ],
       "steps_zh": [
         "这两条会被算两遍。所以先别启用 D 的分法，给 A、B、D 一起重分整个 batch。",

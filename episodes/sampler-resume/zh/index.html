@@ -77,6 +77,13 @@ a{color:inherit}
 .act-name{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px;transition:color .3s}
 .act.cur .act-name{color:var(--ink)}
+/* many acts: when the names would be cut to a few letters, the rail numbers them (fitRail below); the current act's
+   name is under the picture and each number keeps its name as a tooltip */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
 .segs{display:flex;gap:3px}
 .seg{flex:1;height:16px;border:0;padding:0;background:none;cursor:pointer;position:relative;border-radius:4px}
 .seg::before{content:"";position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:var(--line)}
@@ -180,8 +187,11 @@ html[lang^="zh"] .tx .insight{font:500 19.5px/1.65 "Noto Serif SC","Songti SC",s
 
 @media (max-width:720px){
   .below{grid-template-columns:1fr}
-  .ctrl{order:-1;justify-content:space-between}
-  .ctrl #play{flex:1}
+  .ctrl{order:-1;justify-content:space-between;gap:6px}
+  .ctrl #play{flex:1;min-width:0;padding:0 14px 0 12px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .count{min-width:0;font-size:12px;white-space:nowrap}
+  .below>*{min-width:0}   /* the six controls fit a 343px column: the play button gives way first, then the counter */
   .narr{max-width:88%;bottom:1.2%}
   .act-name{display:none}
   .act.cur .act-name{display:block;position:absolute;visibility:hidden}
@@ -328,6 +338,22 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -480,22 +506,6 @@ header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
 })();
 </script><!-- /infra201 theme js -->
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 </head>
 <body>
 <header class="bar">
@@ -505,7 +515,7 @@ function infra201Music(own) {
 <main>
   <section class="player" id="player" aria-label="恢复训练时，同一张图片应该再读一次吗？ 动画讲解">
     <nav class="rail" id="rail" aria-label="场景"></nav>
-    <div class="stage" id="stage" tabindex="0" role="button" aria-label="下一句" aria-describedby="narr">
+    <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next step" aria-describedby="narr">
       <div class="tick" id="tick"></div>
       <div class="flash" id="flash" aria-hidden="true"><i></i><b></b></div>
       <div class="hint" id="hint">点击继续 →</div>
@@ -518,15 +528,15 @@ function infra201Music(own) {
         <p class="sr" id="narrFull" aria-live="polite"></p>
       </div>
       <div class="ctrl">
-        <button id="prev" type="button" aria-label="上一句"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
+        <button id="prev" type="button" aria-label="Previous step"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5-1.4 1.4L2.2 8l6.9-6.9z"/></svg></button>
         <button id="play" type="button"><svg viewBox="0 0 16 16" aria-hidden="true" id="playIcon"><path d="M4 2.5v11l9.5-5.5z"/></svg><span id="playText">Play</span></button>
-        <button id="next" type="button" aria-label="下一句"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
+        <button id="next" type="button" aria-label="Next step"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5 1.4 1.4L13.8 8 6.9 1.1z"/></svg></button>
         <button id="snd" type="button" aria-label="声音开" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true" id="sndIcon"><path d="M1.5 5.8h3L8.8 2.3v11.4L4.5 10.2h-3z"/><path d="M11 5.3a3.8 3.8 0 0 1 0 5.4M12.9 3.4a6.5 6.5 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
         <button id="fs" type="button" aria-label="全屏" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <span class="count" id="count"></span>
       </div>
       <p class="rotate">把手机横过来，画面更大。滑动或点击逐步播放。</p>
-      <p class="keys"><kbd>→</kbd> 或点击：下一句 &nbsp;·&nbsp; <kbd>←</kbd> 上一句 &nbsp;·&nbsp; <kbd>P</kbd> 播放或暂停 &nbsp;·&nbsp; <kbd>M</kbd> 声音开关 &nbsp;·&nbsp; <kbd>C</kbd> 字幕开关 &nbsp;·&nbsp; <kbd>F</kbd> 全屏</p>
+      <p class="keys"><kbd>→</kbd> or click: next step &nbsp;·&nbsp; <kbd>←</kbd> back &nbsp;·&nbsp; <kbd>P</kbd> play or pause &nbsp;·&nbsp; <kbd>M</kbd> sound on or off &nbsp;·&nbsp; <kbd>C</kbd> subtitles on or off &nbsp;·&nbsp; <kbd>F</kbd> full screen</p>
     </div>
   </section>
   <div class="after">
@@ -773,7 +783,7 @@ scene({
   id: "order", act: 0, title: "同一张图可以排在不同的位置",
   steps: [
     "假设采样器按固定顺序抽图，依次抽到 P、Q、P、R。",
-    "这里允许重复采样。第 1 次和第 3 次抽到的，都是图片 P。"
+    "这里的重复是有意的。为了平衡类别，或者多用质量好的数据，采样器会把一些图片抽不止一次。所以第 1 次和第 3 次抽到的都是图片 P。"
   ],
   svg() {
     let s="";
@@ -961,7 +971,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "一次训练任务", "back": [["ckpt", "loader", "重启"]], "nodes": [{"id": "src", "label": ["原始文档"]}, {"id": "prep", "label": ["解析与转换"]}, {"id": "shards", "label": ["训练分片"]}, {"id": "loader", "label": ["采样与读取"]}, {"id": "step", "label": ["训练一步"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene({
   id: "where", act: 0, title: "先看整个任务",
-  steps: ["一次训练任务通过 loader 从分片里读样本，一步一步地训练，隔一阵存一次 checkpoint。", "任务从 checkpoint 重启时，loader 得正好接上训练本来要看的下一个样本。"],
+  steps: ["一次训练任务通过 loader 从分片里读样本，一步一步地训练，隔一阵存一次 checkpoint。", "任务重启后，loader 得正好接上训练本来要看的下一个样本，否则训练用到的数据就变了。"],
   svg() { return jobMap(WHERE_JOB, ["loader", "ckpt"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1079,6 +1089,18 @@ scene({
     act.dataset.act = ai;
     rail.appendChild(act);
   });
+  /* number the acts when their names don't fit (the .nums CSS); phones show no names at all */
+  (function fitRail() {
+    const names = [...rail.querySelectorAll(".act-name")], wide = matchMedia("(min-width:721px)");
+    rail.dataset.fit = "1";
+    names.forEach((n, i) => { n.dataset.n = String(i + 1).padStart(2, "0"); });
+    const fit = () => {
+      rail.classList.remove("nums");
+      if (wide.matches && names.some(n => n.offsetWidth && n.scrollWidth > n.clientWidth + 1)) rail.classList.add("nums");
+    };
+    fit(); addEventListener("resize", fit);
+    if (document.fonts) document.fonts.ready.then(fit);
+  })();
 
   /* the article under the player: written for reading, in a straight line, with a few pictures */
   let tx = "";
@@ -1156,9 +1178,9 @@ scene({
     if (step > 0) show(cur, step - 1, "back");
     else if (cur > 0) show(cur - 1, SCENES[cur - 1].steps.length - 1, "back");
   }
-  // by hand, Next and Back go one sentence at a time through a step's clip, then on to the next step
-  function next() { if (!toLine(subAt + 1)) nextStep(); }
-  function prev() { if (!toLine(subAt - 1)) prevStep(); }
+  // by hand, Next and Back go a whole step at a time, so every click changes the picture
+  function next() { nextStep(); }
+  function prev() { prevStep(); }
   function ui() {
     const sc = SCENES[cur];
     eyebrow.textContent = cur === 0 ? "动画故事" : ACTS[sc.act];

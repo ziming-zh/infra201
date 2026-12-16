@@ -1,93 +1,384 @@
 <!doctype html>
-<html lang="en">
-<head>
+<html lang="en"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Same four bits: why is NVFP4 more precise than MXFP4? · Infra 201</title>
-<meta name="description" content="MXFP4 and NVFP4 store each value in the same four bits. Their precision differs in how the block scale is stored and in how many values share it.">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
-<link rel="stylesheet" href="../../assets/infra201.css">
-</head>
-<body>
-<main class="ep">
-<a class="back" href="../../">← Infra 201</a>
-<h1>Same four bits: why is NVFP4 more precise than MXFP4?</h1>
-<p class="lede">If both formats give every value the same four bits, where does NVFP4 get its extra precision? Both store each value as E2M1, so the difference has to be in the scale, in how it's stored and in how many values share it. The first slider sets the largest value in a block and shows where each format's grid lands against it. The second sets an outlier in a row of 32 values and shows how many of its neighbours each format rounds to zero.</p>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Same four bits: why is NVFP4 more precise than MXFP4? · Predict, then check · Infra 201</title>
+<meta name="description" content="Both store the same four-bit values, but NVFP4&#x27;s finer FP8 scale puts each block&#x27;s largest value near 6 instead of clipping it or wasting the top of the grid, and its blocks of 16 keep an outlier&#x27;s damage local.">
+<style>
+/* One question, one action: the reader predicts, the page reveals the result and why, then one control shows
+   where that result stops holding. sources/BRIEF-insight.md says what passes; templates/insight-kit.js runs it. */
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);max-width:960px;width:92%;margin:0 auto 30px;font:16px/1.6 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:34px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:38px}
+h1{font:760 clamp(27px,3.4vw,40px)/1.18 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.025em;margin:10px 0 12px;text-wrap:balance}
+.lede{color:var(--ink-2);font-size:17px;margin:0 0 22px;max-width:760px}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.choice{all:unset;cursor:pointer;border:1.5px solid var(--line-2);border-radius:14px;padding:14px 16px;background:var(--paper);font-weight:640;line-height:1.35;transition:border-color .15s,background .15s}
+.choice:hover:not([disabled]){border-color:var(--blue)}.choice:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.choice[disabled]{cursor:default;opacity:.55}
+.choice.right{opacity:1;border-color:var(--green);background:var(--green-soft,var(--paper))}
+.choice.wrong{opacity:1;border-color:var(--red)}
+.choice.right::after{content:" ✓";color:var(--green)}.choice.wrong::after{content:" ✗";color:var(--red)}
+.hint{color:var(--ink-3);font-size:14px;margin:10px 0 0}
+#result{margin-top:26px;animation:in .35s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#verdict{font-size:17px;margin:0 0 18px;max-width:780px}#verdict b{font-weight:720}
+.figure{border:1px solid var(--line-2);border-radius:18px;background:var(--paper);padding:16px 18px 14px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2)}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px}
+.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 9px)!important}
+svg{display:block;width:100%;margin-top:8px;font:12px ui-monospace,Menlo,monospace;fill:var(--ink-3)}
+svg .grid{stroke:var(--line);stroke-width:1}svg .axis{fill:var(--ink-3)}svg .mark{fill:var(--ink-2);font-weight:600}
+.control{margin-top:6px}
+.control label{display:flex;justify-content:space-between;gap:10px;font-weight:650;font-size:14.5px}
+.control output{font:650 14px ui-monospace,Menlo,monospace;color:var(--blue-ink)}
+input[type=range]{width:100%;accent-color:var(--blue);margin:8px 0 2px}
+.read{margin:10px 0 0;font-size:15px;color:var(--ink)}
+.act{margin:14px 0 0;color:var(--ink-2);font-size:15px}.act::before{content:"→ ";color:var(--blue-ink);font-weight:700}
+details.more{margin:30px 0 0;border-top:1px solid var(--line-2);padding-top:14px;color:var(--ink-2);font-size:14.5px}
+details.more summary{cursor:pointer;font-weight:650;color:var(--ink-2)}details.more[open] summary{color:var(--ink)}
+@media (max-width:640px){body{font-size:15.5px}.figure{padding:12px}.choices{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){#result{animation:none}}
+</style>
+<style id="infra201-theme">
+/* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
+   scripts/theme.py inlines this file into every episode and overview page (between the
+   "infra201 theme" markers), and the home pages link it. Edit here, then rebuild. */
+:root{
+  --bg:#F5EFE3; --paper:#FFFBF2; --panel:#FAF5EA; --fill:#EFE7D7; --grid:#E4D9C3;
+  --ink:#2C2620; --ink-2:#5A5045; --ink-3:#8A7F70; --line:#E5DAC5; --line-2:#C9B9A0;
+  --blue:#2C5E9E; --blue-soft:#E2EAF3; --blue-ink:#1F4677;
+  --orange:#BF5F26; --orange-soft:#F8E6D6; --orange-ink:#8E4116;
+  --green:#3A7D52; --green-soft:#E1EEDF; --green-ink:#295C3B;
+  --red:#B8423A; --red-soft:#F7E0DC; --red-ink:#8E2C26;
+  --amber:#B5841A; --amber-soft:#F6ECCF; --amber-ink:#76550B;
+  --on-blue:#FFFBF2; --on-amber:#2C2312;
+  --accent:#2C5E9E; --accent-soft:#E2EAF3;
+  --narr-bg:rgba(44,38,32,.84); --narr-fg:#FFF8EA;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1B2723; --paper:#22312C; --panel:#263631; --fill:#2D3E38; --grid:#33463F;
+    --ink:#EEEBDF; --ink-2:#C3C8BA; --ink-3:#8F998D; --line:#38493F; --line-2:#516459;
+    --blue:#8DB6E6; --blue-soft:#283E4B; --blue-ink:#C6DBF3;
+    --orange:#EFA36C; --orange-soft:#45362B; --orange-ink:#F8CDA9;
+    --green:#9BD39A; --green-soft:#2B4535; --green-ink:#CBEBC9;
+    --red:#EF8A80; --red-soft:#46302D; --red-ink:#F8C0B9;
+    --amber:#EFCB6E; --amber-soft:#443F2A; --amber-ink:#F7E2A6;
+    --on-blue:#1B2723; --on-amber:#1B2723;
+    --accent:#8DB6E6; --accent-soft:#283E4B;
+    --narr-bg:rgba(14,22,19,.86); --narr-fg:#EEEBDF;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1B2723; --paper:#22312C; --panel:#263631; --fill:#2D3E38; --grid:#33463F;
+  --ink:#EEEBDF; --ink-2:#C3C8BA; --ink-3:#8F998D; --line:#38493F; --line-2:#516459;
+  --blue:#8DB6E6; --blue-soft:#283E4B; --blue-ink:#C6DBF3;
+  --orange:#EFA36C; --orange-soft:#45362B; --orange-ink:#F8CDA9;
+  --green:#9BD39A; --green-soft:#2B4535; --green-ink:#CBEBC9;
+  --red:#EF8A80; --red-soft:#46302D; --red-ink:#F8C0B9;
+  --amber:#EFCB6E; --amber-soft:#443F2A; --amber-ink:#F7E2A6;
+  --on-blue:#1B2723; --on-amber:#1B2723;
+  --accent:#8DB6E6; --accent-soft:#283E4B;
+  --narr-bg:rgba(14,22,19,.86); --narr-fg:#EEEBDF;
+}
+.narr{background:var(--narr-bg);color:var(--narr-fg)}
+.stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
 
-<div class="widget">
-<h2 class="sr-only">An interactive comparison of MXFP4 and NVFP4. It shows where a power-of-two block scale and an FP8 block scale place the four-bit grid against a block's largest value, and how blocks of 32 and of 16 limit the damage one outlier does.</h2>
-<div style="padding:0.5rem 0">
-<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
-<label for="am" style="font-size:14px;color:var(--text-secondary)">Largest value in the block</label>
-<input type="range" id="am" min="1" max="16" step="0.1" value="7" style="flex:1">
-<span id="amv" style="font-size:14px;font-weight:500;min-width:40px">7.0</span>
-</div>
-<svg id="nl" width="100%" viewBox="0 0 680 230" role="img"><title>4-bit grids under two scale formats</title><desc>Representable values of MXFP4 and NVFP4 for one block, with the block maximum marked.</desc></svg>
-<div id="rd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:4px 0 18px"></div>
-<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px;flex-wrap:wrap">
-<span style="font-size:14px;color:var(--text-secondary)">32 values, and the sixth is an outlier</span>
-<label for="ov" style="font-size:14px;color:var(--text-secondary);margin-left:auto">Outlier</label>
-<input type="range" id="ov" min="1" max="24" step="0.5" value="12" style="width:160px">
-<span id="ovv" style="font-size:14px;font-weight:500;min-width:32px">12</span>
-<button id="rs">New values ↻</button>
-</div>
-<svg id="bk" width="100%" viewBox="0 0 680 250" role="img"><title>Quantization error with one outlier</title><desc>Per-element absolute error for MXFP4 with one block of 32 and NVFP4 with two blocks of 16.</desc></svg>
-<div id="rd2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:4px"></div>
-</div>
-</div>
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
 
-<section class="notes">
-<p>Both formats store each value as E2M1, with one sign bit, two exponent bits and one mantissa bit, so a value can only be plus or minus 0, 0.5, 1, 1.5, 2, 3, 4 or 6. Everything else about their precision comes from the scale, from how it's stored and from how many values share it.</p>
-<table>
-<tr><th></th><th>MXFP4 (OCP MX)</th><th>NVFP4</th></tr>
-<tr><td>Each value</td><td>E2M1</td><td>E2M1</td></tr>
-<tr><td>Values that share one scale</td><td>32</td><td>16</td></tr>
-<tr><td>Block scale</td><td>E8M0, only a power of two</td><td>E4M3 (FP8), with a mantissa</td></tr>
-<tr><td>Extra scale</td><td>none</td><td>one FP32 scale per tensor</td></tr>
-<tr><td>Storage per value</td><td>4 + 8/32 = 4.25 bits</td><td>4 + 8/16 = 4.5 bits</td></tr>
-</table>
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
 
-<h2>A power-of-two scale can't put the largest value on 6</h2>
-<p>Ideally the scale puts a block's largest value right on 6, the top grid point. MXFP4's scale can only be a power of two, and the OCP MX specification picks 2<sup>⌊log₂ amax⌋ − 2</sup>, which lands the largest value somewhere from 4 up to 8. Anything above 6 is clipped, so if you set the slider to 7, the stretch from 6 to 7 turns red. A block whose largest value sits just above a power of two lands low instead. Set the slider to about 4.1, and the grey band to the right of it is grid that no value can use. Rounding the scale up avoids clipping altogether, but then the largest value can land anywhere from 3 to 6. Either way, MXFP4 trades clipping against up to about one bit of unused range.</p>
-<p>NVFP4 sets its scale to amax / 6 and stores it in E4M3, whose three mantissa bits let it round to a much closer value. So the largest value always lands between about 5.6 and 6.4, and the block uses nearly the whole grid.</p>
-
-<h2>Smaller blocks keep an outlier's damage local</h2>
-<p>When a row holds an outlier like 12, MXFP4's 32 values all share a scale of 2. The smallest non-zero value it can store is then 1, so every value smaller than 0.5 rounds to 0, which the red dots in the chart mark. NVFP4 splits the same 32 values into two blocks of 16. The outlier raises the scale of its own block only, and the other block, whose largest value is below 1, gets a fine scale of its own and almost no error. Drag the outlier higher, and MXFP4 rounds more and more of the row to 0.</p>
-
-<h2>What NVFP4 pays for it</h2>
-<p>NVFP4 spends a quarter of a bit more on every value, 4.5 bits against 4.25. And because E4M3 covers a much narrower range than E8M0, NVFP4 also keeps one FP32 scale per tensor, which brings the whole tensor into range before the block scales take over. MXFP4's power-of-two scale is also cheaper in hardware, since rescaling by it only adds to the exponent.</p>
-
-<blockquote>A format fixes how bits are decoded, meaning which number each pattern stands for. It leaves room in how values are encoded, in how the scale is chosen, how each value is rounded and where the tensor scale comes from. So two implementations can both follow the format and still store different bits, and the tensor scale is where that matters most.</blockquote>
-<p><a href="../nvfp4-global-scale/">Can the batch change how NVFP4 quantizes a request? →</a></p>
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+</head><body>
+<nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
+<main>
+<div class="kicker">PREDICT, THEN CHECK　/　KERNELS AND NUMERICS</div>
+<h1 id="q">MXFP4 clipped a block whose largest value was 7. On which block is it as precise as NVFP4?</h1>
+<p class="lede" id="setup">Same 16 values in both formats, so only the scale differs: a power of two against an FP8 number.</p>
+<div class="choices" id="choices" role="group" aria-label="Your prediction"></div>
+<p class="hint" id="hint">Pick one. The answer and the reason show after you choose.</p>
+<section id="result" hidden>
+ <p id="verdict" aria-live="polite"></p>
+ <div class="figure">
+  <div class="legend" id="legend"></div>
+  <svg id="plot" role="img"></svg>
+  <div class="control"><label for="x"><span id="xlabel"></span><output id="xval" for="x"></output></label><input type="range" id="x"></div>
+  <p class="read" id="read" aria-live="polite"></p>
+ </div>
+ <p class="act" id="act"></p>
 </section>
+<details class="more"><summary>What this simulated case assumes</summary><p id="fine"></p></details>
 </main>
+<footer><a href="index.html#e4m3">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../index.html">Infra 201</a></footer>
 <script>
-const G=[0,.5,1,1.5,2,3,4,6],NS='http://www.w3.org/2000/svg',COR='#D85A30',PUR='#7F77DD',RED='#E24B4A',GRY='#888780';
-const am=document.getElementById('am'),amv=document.getElementById('amv'),ov=document.getElementById('ov'),ovv=document.getElementById('ovv'),rd=document.getElementById('rd'),rd2=document.getElementById('rd2'),rs=document.getElementById('rs');
-const mk=(t,a,x)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;return e};
-const q2=v=>{const s=Math.sign(v),a=Math.min(Math.abs(v),6);let k=0;for(let i=1;i<8;i++){const d=Math.abs(G[i]-a),e=Math.abs(G[k]-a);if(d<e||(d===e&&i%2===0))k=i}return s*G[k]};
-const e4m3=v=>{if(v<=0)return 0;let e=Math.floor(Math.log2(v)),m=v/2**e;m=Math.round((m-1)*8)/8+1;if(m>=2){m=1;e++}return m*2**e};
-const mxS=a=>2**(Math.floor(Math.log2(a))-2);
-const nvS=a=>e4m3(a/6);
-const card=(c,t,lines)=>`<div style="background:var(--bg-neutral);border-radius:var(--radius);padding:10px 14px"><div style="font-size:13px;color:${c};font-weight:500;margin-bottom:4px">${t}</div>${lines.map(l=>`<div style="font-size:13px;color:var(--text-secondary)">${l}</div>`).join('')}</div>`;
-function draw1(){const a=+am.value;amv.textContent=a.toFixed(1);const X=mxS(a),s=nvS(a);const vmax=Math.max(a,6*X,6*s)*1.08;const px=v=>60+v/vmax*570;const sv=document.getElementById('nl');sv.innerHTML='';
-const row=(y,sc,col,lab,sub)=>{sv.appendChild(mk('text',{class:'th',x:60,y:y-34},lab));sv.appendChild(mk('text',{class:'ts',x:620,y:y-34,'text-anchor':'end'},sub));sv.appendChild(mk('line',{x1:60,y1:y,x2:630,y2:y,stroke:'var(--b)','stroke-width':1}));const top=6*sc;if(a>top){sv.appendChild(mk('rect',{x:px(top),y:y-14,width:px(a)-px(top),height:28,fill:RED,opacity:.18}));sv.appendChild(mk('text',{class:'ts',x:(px(top)+px(a))/2,y:y+26,'text-anchor':'middle'},'clipped'))}else if(top-a>0.01*vmax){sv.appendChild(mk('rect',{x:px(a),y:y-14,width:px(top)-px(a),height:28,fill:GRY,opacity:.15}))}G.forEach(g=>{const v=g*sc;sv.appendChild(mk('circle',{cx:px(v),cy:y,r:5,fill:col}));});sv.appendChild(mk('text',{class:'ts',x:px(top),y:y-14,'text-anchor':'middle'},(top).toFixed(2)))};
-row(80,X,COR,'MXFP4',`blocks of 32 · E8M0 scale = 2^${Math.log2(X)}`);row(178,s,PUR,'NVFP4',`blocks of 16 · E4M3 scale = ${s.toPrecision(4)}`);
-sv.appendChild(mk('line',{x1:px(a),y1:30,x2:px(a),y2:205,stroke:'var(--t)','stroke-width':1,'stroke-dasharray':'4 4'}));sv.appendChild(mk('text',{class:'ts',x:px(a),y:222,'text-anchor':'middle'},'largest = '+a.toFixed(1)));
-const r=sc=>{const top=6*sc;return a>top?`the largest value is clipped to ${top.toFixed(2)}, an error of ${(a-top).toFixed(2)}`:`top grid point ${top.toFixed(2)}, so the block uses ${Math.round(a/top*100)}% of the grid`};
-rd.innerHTML=card(COR,'MXFP4, whose scale is a power of two',[r(X),`gap at the top ${(2*X).toFixed(2)}, smallest non-zero value ${(0.5*X).toFixed(3)}`])+card(PUR,'NVFP4, whose FP8 scale can be a fraction',[r(s),`gap at the top ${(2*s).toFixed(2)}, smallest non-zero value ${(0.5*s).toFixed(3)}`])}
-let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};let vals=[];
-function gen(){vals=[];for(let i=0;i<32;i++){let v=(rnd()+rnd()+rnd()-1.5)*0.9;vals.push(v)}}
-function draw2(){const o=+ov.value;ovv.textContent=o;const v=vals.slice();v[5]=o;const aAll=Math.max(...v.map(Math.abs));const X=mxS(aAll);const h1=v.slice(0,16),h2=v.slice(16);const s1=nvS(Math.max(...h1.map(Math.abs))),s2=nvS(Math.max(...h2.map(Math.abs)));
-const mx=v.map(x=>q2(x/X)*X),nv=v.map((x,i)=>{const s=i<16?s1:s2;return q2(x/s)*s});const eM=v.map((x,i)=>Math.abs(x-mx[i])),eN=v.map((x,i)=>Math.abs(x-nv[i]));
-const sv=document.getElementById('bk');sv.innerHTML='';const em=Math.max(...eM,...eN,0.05);const H=150,y0=190;
-sv.appendChild(mk('rect',{x:40,y:20,width:300,height:182,fill:'none',stroke:PUR,'stroke-width':.5,'stroke-dasharray':'4 3',rx:4}));sv.appendChild(mk('rect',{x:340,y:20,width:300,height:182,fill:'none',stroke:PUR,'stroke-width':.5,'stroke-dasharray':'4 3',rx:4}));
-sv.appendChild(mk('text',{class:'ts',x:190,y:12,'text-anchor':'middle'},'NVFP4 block 1, with the outlier'));sv.appendChild(mk('text',{class:'ts',x:490,y:12,'text-anchor':'middle'},'NVFP4 block 2, with its own scale'));
-for(let i=0;i<32;i++){const x=46+i*18.6;const hm=eM[i]/em*H,hn=eN[i]/em*H;sv.appendChild(mk('rect',{x,y:y0-hm,width:7,height:Math.max(hm,0.5),fill:COR,rx:1}));sv.appendChild(mk('rect',{x:x+8,y:y0-hn,width:7,height:Math.max(hn,0.5),fill:PUR,rx:1}));if(mx[i]==0&&v[i]!=0)sv.appendChild(mk('circle',{cx:x+3.5,cy:y0+8,r:2.5,fill:RED}))}
-sv.appendChild(mk('line',{x1:40,y1:y0,x2:640,y2:y0,stroke:'var(--b)'}));sv.appendChild(mk('text',{class:'ts',x:340,y:228,'text-anchor':'middle'},'bar height: each value’s rounding error · coral: MXFP4 · purple: NVFP4 · red dot: rounded to 0'));
-const mean=a=>(a.reduce((p,c)=>p+c,0)/a.length);const z=a=>a.filter((x,i)=>x==0&&v[i]!=0).length;
-rd2.innerHTML=card(COR,'MXFP4, one scale for all 32 values',[`scale 2^${Math.log2(X)}, smallest non-zero value ${(0.5*X).toFixed(3)}`,`rounded to 0: ${z(mx)} values`,`mean error ${mean(eM).toFixed(3)}`])+card(PUR,'NVFP4, where the outlier affects only its own 16',[`block 1 scale ${s1.toPrecision(3)}, block 2 scale ${s2.toPrecision(3)}`,`rounded to 0: ${z(nv)} values`,`mean error ${mean(eN).toFixed(3)}`])}
-am.oninput=draw1;ov.oninput=draw2;rs.onclick=()=>{gen();draw2()};gen();draw1();draw2();
+const ZH = false;
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
+  }
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
+}
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
+
+/* One question: does NVFP4's finer scale beat MXFP4's power-of-two scale on every block? Built by scripts/lab.py
+   into episodes/mxfp4-vs-nvfp4/interactive.html; checked by scripts/insight_check.py.
+   Both formats store each value as E2M1 (0, 0.5, 1, 1.5, 2, 3, 4, 6, round to nearest, ties to even).
+   MXFP4's block scale is E8M0, chosen as in the OCP MX specification: 2^(floor(log2 amax) - 2).
+   NVFP4's block scale is amax / 6 rounded to E4M3 (three mantissa bits); the FP32 tensor scale is left out.
+   To isolate the scale, both formats get the same blocks of 16 values: 256 blocks drawn from a normal distribution
+   with a fixed seed, each rescaled so that its largest magnitude is the slider's value. */
+const GRID = [0, 0.5, 1, 1.5, 2, 3, 4, 6];
+function fp4(v) {   // nearest E2M1 magnitude, ties to the even code; anything above 6 clips to 6
+  const a = Math.min(Math.abs(v), 6); let k = 0;
+  for (let i = 1; i < 8; i++) { const d = Math.abs(GRID[i] - a), e = Math.abs(GRID[k] - a); if (d < e || (d === e && i % 2 === 0)) k = i; }
+  return Math.sign(v) * GRID[k];
+}
+function e4m3(v) { let e = Math.floor(Math.log2(v)), m = Math.round((v / 2 ** e - 1) * 8) / 8 + 1; if (m >= 2) { m = 1; e++; } return m * 2 ** e; }
+const SCALE = { mx: a => 2 ** (Math.floor(Math.log2(a)) - 2), nv: a => e4m3(a / 6) };
+const BLOCKS = (() => {   // each block as fractions of its largest magnitude
+  const R = makeRng(7), out = [];
+  for (let b = 0; b < 256; b++) {
+    const v = Array.from({ length: 16 }, () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R()));
+    const m = Math.max(...v.map(Math.abs)); out.push(v.map(x => x / m));
+  }
+  return out;
+})();
+const memo = {};
+function err(fmt, a) {   // rounding error as a percentage of the block's RMS, averaged over the blocks
+  const key = fmt + a; if (key in memo) return memo[key];
+  const s = SCALE[fmt](a); let e = 0, r = 0;
+  for (const blk of BLOCKS) for (const f of blk) { const x = f * a, d = x - fp4(x / s) * s; e += d * d; r += x * x; }
+  return memo[key] = 100 * Math.sqrt(e / r);
+}
+const pc = v => v.toFixed(1) + "%", x1 = v => String(+v.toFixed(2));
+const ratio = a => err("mx", a) / err("nv", a);
+const lands = a => a / SCALE.mx(a);   // where MXFP4 puts the largest value on the grid
+
+const INSIGHT = {
+  question: L("MXFP4 clipped a block whose largest value was 7. On which block is it as precise as NVFP4?",
+    "最大值为 7 的 block，MXFP4 会把它截断。最大值是多少时，MXFP4 和 NVFP4 一样精确？"),
+  setup: L("Same 16 values in both formats, so only the scale differs: a power of two against an FP8 number.",
+    "两种格式拿到同样的 16 个值，只有 scale 不同：一个只能是 2 的幂，一个是 FP8。"),
+  choices: [
+    L("None: NVFP4 always wins", "没有，NVFP4 总是更准"),
+    L("Largest value 4 or 6", "最大值为 4 或 6"),
+    L("Largest value just under 8", "最大值略小于 8")],
+  answer: 1,
+  reveal: () => L(`At 6 both scales are exactly 1, and at 4 MXFP4's scale lands the largest value on the grid point 4, so the errors match: ${pc(err("mx", 6))} against ${pc(err("nv", 6))} at 6. Just under 8 is the worst case: MXFP4 clips the largest value to 6, and its error is ${x1(ratio(7.9))} times NVFP4's.`,
+    `最大值为 6 时，两边的 scale 都正好是 1；为 4 时，MXFP4 把它放在格点 4 上。所以误差一样：最大值为 6 时是 ${pc(err("mx", 6))} 对 ${pc(err("nv", 6))}。略小于 8 反而最糟：MXFP4 把最大值截成 6，误差是 NVFP4 的 ${x1(ratio(7.9))} 倍。`),
+  x: { label: L("Largest value in the block", "block 中的最大值"), steps: [4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 7.9, 9, 10, 11, 12, 13, 14, 15, 15.8], value: 7, fmt: x1, log: true },
+  plot: {
+    fmt: v => v.toFixed(0) + "%", smooth: true,
+    lines: [
+      { label: L("MXFP4, power-of-two scale", "MXFP4，2 的幂 scale"), color: "orange", f: a => err("mx", a) },
+      { label: L("NVFP4, FP8 scale", "NVFP4，FP8 scale"), color: "blue", f: a => err("nv", a) }]},
+  read: a => {
+    const top = lands(a), why = top > 6 ? L(`MXFP4 puts the largest value at ${x1(top)} and clips it to 6`, `MXFP4 把最大值放在 ${x1(top)}，截成 6`)
+      : GRID.includes(+top.toFixed(6)) ? L(`MXFP4 puts the largest value right on the grid point ${x1(top)}`, `MXFP4 把最大值正好放在格点 ${x1(top)} 上`)
+      : L(`MXFP4 puts the largest value at ${x1(top)}, between grid points`, `MXFP4 把最大值放在 ${x1(top)}，落在两个格点之间`);
+    return L(`Largest value ${x1(a)}: ${why}. Its error is ${pc(err("mx", a))}, NVFP4's ${pc(err("nv", a))}, <b>${x1(ratio(a))}×</b>.`,
+      `最大值 ${x1(a)}：${why}。误差 ${pc(err("mx", a))}，NVFP4 是 ${pc(err("nv", a))}，<b>${x1(ratio(a))} 倍</b>。`);
+  },
+  act: L("Drag the largest value across a power of two, from 7 to 9, and watch MXFP4's error drop back.",
+    "把最大值从 7 拖过 8 到 9，看 MXFP4 的误差怎样跌回来。"),
+  fine: L("Simulated case. Each point averages 256 blocks of 16 values from a normal distribution, rescaled so their largest magnitude is the slider's value; the error is the root-mean-square rounding error as a share of the values' own root-mean-square. Both formats quantize the same 16 values, so the effect of MXFP4's 32-value blocks, which the talk shows with an outlier, is left out, and so is NVFP4's FP32 tensor scale.",
+    "模拟案例。每个点平均 256 个 block，每个 block 是 16 个服从正态分布的值，缩放到最大绝对值等于滑块的值。误差是舍入误差的均方根，占这些值自身均方根的百分比。两种格式量化的是同样的 16 个值，所以讲解里用离群值演示的 32 值 block 的影响没算在内，NVFP4 的 FP32 tensor scale 也没算。"),
+};
+
+/* ---------- one question, one action: templates/insight-kit.js ----------
+   Runs the page's INSIGHT (sources/<slug>/insight.js; sources/BRIEF-insight.md):
+     question, setup:  L(en, zh): the one question, and one sentence of situation;
+     choices, answer:  2–4 predictions, L(en, zh) each, and the index of the right one;
+     reveal:           L(en, zh) or () => text: the result at the question's point, and why;
+     x:                the one control: { label, steps: [values], value, fmt: v => text, log: bool };
+     plot:             { fmt: v => text, unit: the size of one tick unit (GiB), min: where the axis starts (default 0),
+                         lines: [{ label, color, dash, f: x => y }],
+                         marks: [{ y, label, color }] horizontal limits, optional; smooth: sample between steps };
+     read:             x => text: what the figure shows at the current value, with its numbers;
+     act:              L(en, zh): one line saying what to drag and what to look for;
+     fine:             L(en, zh): the simulated case's assumptions, folded.
+   The figure stays hidden until the reader predicts, so the answer is never on screen before the guess. */
+(function () {
+  const $ = id => document.getElementById(id), I = INSIGHT, X = I.x, S = X.steps;
+  let k = Math.max(0, S.indexOf(X.value)), picked = null;
+  const cur = () => S[k];
+  $("q").innerHTML = I.question; $("setup").innerHTML = I.setup; $("fine").innerHTML = I.fine || "";
+  $("act").innerHTML = I.act; $("xlabel").textContent = X.label;
+  $("choices").innerHTML = I.choices.map((c, i) => `<button type="button" class="choice" data-i="${i}">${c}</button>`).join("");
+  $("legend").innerHTML = I.plot.lines.map(l => `<span style="color:var(--${l.color})"><i class="${l.dash ? "dash" : ""}" style="background:var(--${l.color})"></i><span style="color:var(--ink-2)">${l.label}</span></span>`).join("");
+  Object.assign($("x"), { min: 0, max: S.length - 1, step: 1, value: k });
+
+  function reveal() {
+    document.querySelectorAll(".choice").forEach((b, i) => { b.disabled = true; if (i === I.answer) b.classList.add("right"); else if (i === picked) b.classList.add("wrong"); });
+    $("verdict").innerHTML = `<b>${picked === I.answer ? L("Right.", "猜对了。") : L("Not quite.", "不对。")}</b> ` + (typeof I.reveal === "function" ? I.reveal() : I.reveal);
+    $("hint").hidden = true; $("result").hidden = false; draw();
+    const r = $("result").getBoundingClientRect();
+    if (r.top > innerHeight * 0.7) $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
+  $("choices").onclick = e => { const b = e.target.closest(".choice"); if (b && picked == null) { picked = +b.dataset.i; reveal(); } };
+  $("x").oninput = () => { k = +$("x").value; draw(); };
+
+  /* ---------- the figure: every line across the control's range, the current value marked ---------- */
+  const fit = v => X.log ? Math.log(v) : v;
+  function draw() {
+    const x = cur(), svg = $("plot"), W = Math.max(280, Math.floor(svg.getBoundingClientRect().width || 600)), H = W < 460 ? 210 : 250;
+    const L0 = 58, R0 = W - 14, T0 = 12, B0 = H - 26, x0 = fit(S[0]), x1 = fit(S[S.length - 1]);
+    const xs = I.plot.smooth ? Array.from({ length: 121 }, (_, i) => X.log ? Math.exp(x0 + (x1 - x0) * i / 120) : x0 + (x1 - x0) * i / 120) : S;
+    const ys = I.plot.lines.flatMap(l => xs.map(l.f)).concat((I.plot.marks || []).map(m => typeof m.y === "function" ? m.y(x) : m.y)).filter(isFinite);
+    const u = I.plot.unit || 1, base = I.plot.min != null ? I.plot.min / u : Math.min(0, ...ys.map(v => v / u));   // ticks fall on round numbers of the unit shown
+    const st = niceStep((Math.max(...ys) / u - base) / 4) || 1, lo = Math.floor(base / st) * st * u, top = lo + Math.ceil((Math.max(...ys) / u - lo / u) / st) * st * u || u;
+    const PX = v => L0 + (R0 - L0) * (fit(v) - x0) / (x1 - x0 || 1), PY = v => B0 - (B0 - T0) * (v - lo) / (top - lo);
+    let g = "";
+    for (let i = 0, n = Math.round((top - lo) / u / st); i <= n; i++) { const v = +(lo + st * u * i).toPrecision(10); g += `<line class="grid" x1="${L0}" x2="${R0}" y1="${PY(v)}" y2="${PY(v)}"/><text class="axis" x="${L0 - 8}" y="${PY(v) + 4}" text-anchor="end">${I.plot.fmt(v)}</text>`; }
+    const ticks = S.length <= 8 ? S : [S[0], S[Math.floor(S.length / 2)], S[S.length - 1]];
+    ticks.forEach((v, i) => { g += `<text class="axis" x="${PX(v)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle"}">${X.fmt(v)}</text>`; });
+    for (const m of I.plot.marks || []) { const y = PY(typeof m.y === "function" ? m.y(x) : m.y); g += `<line x1="${L0}" x2="${R0}" y1="${y}" y2="${y}" stroke="var(--${m.color || "red"})" stroke-dasharray="5 4" stroke-width="1.5"/><text class="mark" x="${R0}" y="${y + 15}" text-anchor="end">${m.label}</text>`; }   // under the line, where the curves have left it
+    for (const l of I.plot.lines) g += `<polyline fill="none" stroke="var(--${l.color})" stroke-width="2.6" stroke-linejoin="round" ${l.dash ? 'stroke-dasharray="7 5"' : ""} points="${xs.map(v => PX(v).toFixed(1) + "," + PY(l.f(v)).toFixed(1)).join(" ")}"/>`;
+    g += `<line x1="${PX(x)}" x2="${PX(x)}" y1="${T0}" y2="${B0}" stroke="var(--ink-2)" stroke-dasharray="3 3"/>`;
+    for (const l of I.plot.lines) g += `<circle cx="${PX(x)}" cy="${PY(l.f(x))}" r="5.5" fill="var(--${l.color})" stroke="var(--paper)" stroke-width="1.5"/>`;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = g;
+    $("xval").textContent = X.fmt(x);
+    const r = I.read(x); $("read").innerHTML = r; svg.setAttribute("aria-label", r.replace(/<[^>]+>/g, ""));
+  }
+  addEventListener("resize", () => { if (picked != null) draw(); });
+  if (/[?&]reveal=1/.test(location.search)) { picked = I.answer; reveal(); }   // for review: show the result without predicting
+})();
+/* ---------- /one question ---------- */
+
 </script>
-</body>
-</html>
+</body></html>

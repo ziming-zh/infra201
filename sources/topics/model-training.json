@@ -2,8 +2,8 @@
   "title": "Model training",
   "title_zh": "模型训练",
   "lede": "Follow one training step from the batch to the optimizer update, and see what changes the gradient, what slows the step and what fills the memory.",
-  "lede_zh": "沿着损失核对标签和更新方向，看多卡分工和冻结语言模型怎样影响反向计算。",
-  "poster": 4,
+  "lede_zh": "跟着一个训练步，从 batch 走到优化器更新，看什么会改变梯度、什么会拖慢这一步、什么会占满显存。",
+  "poster": 2,
   "map": {
     "caption": "ONE TRAINING STEP",
     "caption_zh": "一个训练步",
@@ -11,7 +11,9 @@
       {
         "id": "batch",
         "label": "Batch per GPU",
-        "label_zh": "每卡 batch"
+        "label_zh": "每卡 batch",
+        "say": "Even with the same number of image patches on each GPU, one GPU can finish early and wait for the others.",
+        "say_zh": "分 batch 时，每块 GPU 拿到的图像块一样多，怎么还有的卡先算完，得等别的卡？"
       },
       {
         "id": "fwd",
@@ -26,12 +28,16 @@
       {
         "id": "bwd",
         "label": "Backward pass",
-        "label_zh": "反向传播"
+        "label_zh": "反向传播",
+        "say": "Why does the backward pass still run through layers whose weights are frozen? Why does storing fewer intermediate results barely lower peak memory? Why can a buffer fail to fit despite enough free memory?",
+        "say_zh": "权重都冻结了，反向传播为什么还得穿过这些层？少存了中间结果，显存峰值怎么没降多少？空闲显存明明够，怎么还放不下一个 buffer？"
       },
       {
         "id": "sync",
         "label": "Gradient all-reduce",
-        "label_zh": "梯度同步"
+        "label_zh": "梯度同步",
+        "say": "Each GPU averages its gradients over its own tokens. Averaging those results equally gives too much weight to tokens on GPUs that processed fewer of them.",
+        "say_zh": "做 all-reduce 时，各卡的 token 数不同。要是直接把各卡的平均梯度再平均一次，token 少的卡上，每个 token 的分量就偏大了。"
       },
       {
         "id": "opt",
@@ -48,52 +54,65 @@
       ]
     ]
   },
-  "chapters": [
-    {
-      "slug": "loss-all-reduce",
-      "label": "Reducing the loss twice",
-      "label_zh": "重复归约",
-      "where": {
+  "intro": {
+    "open": "Training a model means showing it examples and adjusting its weights so it gets better at making predictions.",
+    "open_zh": "训练模型，就是让模型看例子、做预测，再根据预测的偏差调整权重，让它越猜越准。",
+    "flow": [
+      {
         "nodes": [
-          "loss",
+          "batch"
+        ],
+        "say": "A training step starts with a batch of examples. Each GPU gets a different share and runs its own copy of the model.",
+        "say_zh": "每一步先取一个 batch，分给各块 GPU。每块卡上都有一份相同的模型，各算各的那份数据。",
+        "show": "Split the batch",
+        "show_zh": "各卡分到一份数据"
+      },
+      {
+        "nodes": [
+          "fwd",
+          "loss"
+        ],
+        "say": "On the forward pass, the model predicts the next token in a piece of text. The loss measures how far off those predictions were.",
+        "say_zh": "前向计算时，模型读一段文字，在每个位置预测下一个 token。预测得准不准，用 loss 来衡量。",
+        "show": "Predict and measure the error",
+        "show_zh": "做预测，算 loss"
+      },
+      {
+        "nodes": [
           "bwd"
         ],
-        "steps": [
-          "Each GPU computes a loss on its share of the batch, and backward turns it into gradients for the update.",
-          "The loss is also all-reduced for the log. If the code does that twice, does the update change, or only the log?"
-        ],
-        "steps_zh": [
-          "每张卡对自己那份 batch 算出 loss，反向传播再把这个 loss 变成梯度，拿去更新参数。",
-          "为了记日志，loss 还要做一次 all-reduce。要是代码又多归约了一次，这次更新会变吗？"
-        ]
+        "say": "The backward pass works back from the loss through the layers. It computes gradients that tell us how changing each weight would affect the loss.",
+        "say_zh": "反向传播从 loss 出发，一层层往回算。算出的梯度告诉我们，每个权重动一点，loss 会怎么变。",
+        "show": "Trace the error back",
+        "show_zh": "逐层往回算梯度"
       },
-      "setup": {
-        "scene": "log",
-        "at": [
-          1,
-          2
+      {
+        "nodes": [
+          "sync"
         ],
-        "steps": [
-          "Here workers A and B have losses of two and six. For the log, a detached copy is summed to eight and divided by two, giving four.",
-          "Backward uses the losses themselves, and the averaged gradient is two."
-        ],
-        "steps_zh": [
-          "这里 A、B 两张卡的 loss 是 2 和 6。日志拿的是断开梯度的副本：求和得 8，再除以 2，平均是 4。",
-          "反向传播用的是 loss 本身，两张卡平均下来，梯度是 2。"
-        ]
+        "say": "The GPUs combine their gradients in an operation called all-reduce. Now every GPU has the gradient for the whole batch.",
+        "say_zh": "接着，各块 GPU 通过 all-reduce 汇总梯度。这样，每块卡都拿到了整个 batch 的梯度。",
+        "show": "Combine gradients across GPUs",
+        "show_zh": "各卡汇总梯度"
       },
-      "scene": "answer",
-      "steps": [
-        "Sum that copy again and the log reads eight, twice the true mean. The gradient stays two, because the copy never reaches backward.",
-        "But divide the loss behind backward by two, and the gradient drops to one."
-      ],
-      "steps_zh": [
-        "副本再求和一次，两边得 16，日志报出 8，是真实均值的两倍。梯度还是 2：副本根本到不了反向传播。",
-        "可要是反传之前给训练用的 loss 多除一次 2，梯度就降到 1。"
-      ],
-      "takeaway": "An extra reduction on a logged copy only spoils the log, so when an update looks wrong, trace the loss behind backward.",
-      "takeaway_zh": "日志副本多归约一次，只改日志；反向用的 loss 变了，更新才变。"
-    },
+      {
+        "nodes": [
+          "opt"
+        ],
+        "say": "The optimizer uses that gradient to update the weights. Every copy of the model starts the next batch with the same new weights.",
+        "say_zh": "优化器根据这份梯度更新权重。等下一个 batch 进来，各块卡用的都是同一套新权重。",
+        "show": "Update the weights",
+        "show_zh": "更新权重"
+      }
+    ],
+    "why": [
+      {
+        "say": "Every time one GPU falls behind, you pay for the others to wait. A mistake in the gradients can keep every GPU busy while the model learns the wrong lesson.",
+        "say_zh": "一块卡慢了，其他卡等它的时间也要花钱。梯度要是算错了，哪怕每块卡都在忙，模型也可能越学越偏。"
+      }
+    ]
+  },
+  "chapters": [
     {
       "slug": "patch-count-imbalance",
       "label": "Patch imbalance",
@@ -115,13 +134,13 @@
       "setup": {
         "scene": "split",
         "steps": [
-          "Here GPUs A and B each get 8 patches.",
-          "On A, 7 come from one image and 1 from another.",
+          "GPUs A and B each get 8 patches.",
+          "On A, a large image gives 7 and a small one 1.",
           "B holds two images of 4 patches each."
         ],
         "steps_zh": [
           "这里 A 卡和 B 卡各分到 8 个图块。",
-          "A 卡上，7 块来自同一张图，另一张图只有 1 块。",
+          "A 卡上，大图切成 7 块，小图只有 1 块。",
           "B 卡上是两张图，各 4 块。"
         ]
       },
@@ -182,50 +201,6 @@
       ],
       "takeaway": "When token counts differ across GPUs, all-reduce the sums and the counts, then divide once, so each token weighs the same.",
       "takeaway_zh": "跨卡求平均，要把和与个数分别加起来，最后只除一次。"
-    },
-    {
-      "slug": "finetune-parity",
-      "label": "Fine-tuning parity",
-      "label_zh": "微调更新对齐",
-      "where": {
-        "nodes": [
-          "loss"
-        ],
-        "steps": [
-          "The loss scores each prediction against the next token, and in fine-tuning a mask counts only the answers.",
-          "A new training loop matches the old one's loss exactly. Can its first update still differ?"
-        ],
-        "steps_zh": [
-          "loss 拿每个预测去对下一个 token 打分，再用掩码挑出哪些目标算数：微调时只算回答。",
-          "换成新实现后，loss 和原实现一模一样。第一次更新还会不一样吗？"
-        ]
-      },
-      "setup": {
-        "scene": "loss",
-        "steps": [
-          "Here each answer is token 1, but the new mask, one position early, picks the prompt's token 0. Both tokens start equally likely.",
-          "Either way, each target costs about 0.693.",
-          "So both loops report the same loss."
-        ],
-        "steps_zh": [
-          "这里每条回答都是 token 1，新实现的掩码却早了一格，选中提示末尾的 token 0。模型只有一个权重，给两个 token 的概率各是一半。",
-          "不管选中哪个，每个目标的 loss 都约是 0.693。",
-          "所以两边报出的 loss 一样。"
-        ]
-      },
-      "scene": "update",
-      "steps": [
-        "But the gradient is probability minus target, minus 0.5 for the answers and plus 0.5 for the prompts.",
-        "At a learning rate of 0.2, the reference weight moves from 0 up to 0.1.",
-        "The new loop's weight moves down to minus 0.1, the opposite way."
-      ],
-      "steps_zh": [
-        "可梯度是概率减去目标：选回答是负 0.5，选提示是正 0.5。",
-        "学习率 0.2，原实现一步把权重从 0 推到 0.1。",
-        "新实现却把它拉到负 0.1：loss 一样，更新方向相反。"
-      ],
-      "takeaway": "After a port, compare the scored targets and the first update, since the loss can match while the step goes the wrong way.",
-      "takeaway_zh": "loss 对上了还不够：还要核对算分的目标和首次更新。"
     },
     {
       "slug": "frozen-backward",

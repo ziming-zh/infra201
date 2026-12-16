@@ -2,127 +2,49 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Which part of inference should you quantize? · Take it apart · Infra 201</title>
+<title>Which part of inference should you quantize? · Predict, then check · Infra 201</title>
 <meta name="description" content="Follow weights, activations and the KV cache through one decode step, and see when unpacking packed weights costs more time than it saves.">
 <style>
+/* One question, one action: the reader predicts, the page reveals the result and why, then one control shows
+   where that result stops holding. sources/BRIEF-insight.md says what passes; templates/insight-kit.js runs it. */
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+body{background:var(--bg);color:var(--ink);max-width:960px;width:92%;margin:0 auto 30px;font:16px/1.6 Inter,system-ui,"PingFang SC",sans-serif}
 a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
 nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
 nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
-footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
-.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
-h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
-h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
-.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
-.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
-.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35}
-.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
-.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
-.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
-.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
-.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
-.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
-.how b{display:block;color:var(--ink);margin-bottom:3px}
-.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
-button{font:600 13px/1.4 Inter,system-ui,"PingFang SC",sans-serif;color:var(--ink);background:var(--paper);cursor:pointer;border:1px solid var(--line-2);border-radius:18px;padding:7px 12px}
-button:hover,button[aria-expanded=true]{border-color:var(--blue)}
-button[aria-pressed=true]{background:var(--blue-soft);color:var(--blue-ink);border-color:var(--blue)}
-button:focus-visible,summary:focus-visible,#feedback:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
-[hidden]{display:none!important}
-#scenario{border-left:3px solid var(--blue);padding:2px 0 2px 14px;margin:0 0 18px;color:var(--ink-2)}
-#ask{color:var(--ink);font-weight:650;margin-bottom:8px}
-.line,.chips,.key,.topline,.scale,.readout{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
-.topline,.readout,.scale{justify-content:space-between}
-.topline{gap:10px}
-.key,.scale,.muted,.guide,#note,.fine{color:var(--ink-2)}
-#skip{background:none;border-color:transparent;text-decoration:underline;text-underline-offset:3px}
-.bench{border:1px solid var(--line-2);border-radius:20px;background:var(--paper);font-variant-numeric:tabular-nums}
-.toolbar,.diagram,.budget{padding:16px 20px}
-.toolbar{background:var(--panel);border-top:1px solid var(--line)}
-.cap,.scale{font:600 12px/1.5 ui-monospace,Menlo,monospace}
-.cap{color:var(--ink-2);letter-spacing:.035em}
-.chips>.cap{margin-right:5px}
-.diagram{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.guide{font-size:14px;margin:4px 0 12px}
-.key{font-size:12.5px;gap:5px 13px}
-.key span,.item{display:flex;align-items:center;gap:5px}
-.swatch{display:inline-block;width:12px;height:12px;flex:none;border-radius:2px;background:var(--tone,var(--ink-2))}
-.hatch{background:repeating-linear-gradient(135deg,var(--tone,var(--ink-2)) 0 2px,var(--paper) 2px 4px)}
-.dots{background:radial-gradient(var(--tone,var(--ink-2)) 1.35px,transparent 1.5px) 0 0/4px 4px}
-#map{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:5px;margin:12px 0}
-.fold{grid-column:var(--start)/var(--end);grid-row:1;text-align:center;color:var(--ink-2);font-size:12.5px;border:1px solid var(--line-2);border-bottom:0;border-radius:9px 9px 0 0;padding:3px;background:var(--panel);box-shadow:0 -3px var(--paper),0 -4px var(--line-2)}
-.part{border:1px solid var(--line);border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-width:0;padding:8px 1px;font-size:12.5px;overflow-wrap:anywhere}
-.part svg{width:86%;height:76px;display:block;background:linear-gradient(transparent calc(100% - 1px),var(--line-2) 0)}
-.part .dim,.tag,.store small{font:500 11.5px/1.35 ui-monospace,Menlo,monospace;color:var(--ink-2)}
-.tag{display:inline-flex;align-items:center;gap:3px;font-weight:650;color:var(--tone-ink,var(--ink-2));white-space:nowrap}
-.tag .swatch{width:9px;height:9px}.part .tag{font-size:10.5px;white-space:normal;max-width:100%}.op{justify-content:center;color:var(--ink-2);background:var(--panel)}
-@media(min-width:1191px){#map:has(.fold) .part{grid-row:2}}
-.part[aria-expanded=true],.store[aria-expanded=true]{outline:2px solid var(--tone,var(--ink));outline-offset:0}
-.picking .part[aria-expanded=false] svg,.picking .store[aria-expanded=false] .rail{opacity:.42}
-#summary{font-weight:650}
-.inventory{border-block:1px solid var(--line);padding:10px 0;margin-bottom:10px}
-.inventory .topline{font-size:13px;margin-bottom:6px}
-.store{display:grid;gap:5px 12px;width:100%;text-align:left;grid-template-columns:minmax(205px,1fr) repeat(2,minmax(0,2fr));padding:6px 9px;margin-top:5px;border-radius:8px;font-size:12.5px;align-items:center}
-.store small{display:block;overflow-wrap:anywhere}
-.store .rail{height:10px;margin-top:3px}
-.common{border:1px solid transparent;font-size:12px;color:var(--ink-2);font-weight:600}
-.common .rail i{cursor:pointer;box-shadow:inset -1px 0 var(--paper)}
-.common .rail i:hover{outline:2px solid var(--ink);outline-offset:-2px}
-.op:focus-visible{outline:3px solid var(--blue)}
-#scenario:has(#prediction[hidden] + #feedback:empty){display:none}
-.rail{display:flex;position:relative;background:var(--fill);height:18px;border-radius:3px;overflow:hidden}
-.rail>i{display:block;flex:none;background-color:var(--tone,var(--ink-2))}
-.rail>i:is(.dots,.hatch){background-color:var(--paper)}
-#note{min-height:3.2em;font-size:13.5px;padding:8px 0 0}
-#editor,#lane{background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:12px;margin-top:8px}
-#editor .line{margin-top:8px}
-#close{margin-left:auto}
-#lane p{margin:5px 0;font-size:14px}
-#lane .rail{margin:4px 0 9px;height:14px}
-.tick{position:absolute;height:100%;border-left:2px dashed var(--ink)}
-.budget{border-top:1px solid var(--line-2)}
-.budget h2{margin:0}
-#device{gap:0}
-#device button{border-radius:0}
-#device button:first-of-type{border-radius:9px 0 0 9px}
-#device button:last-of-type{border-radius:0 9px 9px 0}
-#device [aria-pressed=true]{color:var(--on-blue);background:var(--blue)}
-#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
-.point{min-width:0;overflow-wrap:anywhere}
-.point h3{margin:0;font-size:18px}
-.point .muted,.point .key,.fit,.readout{font-size:13.5px}
-.readout{margin:12px 0 4px;font-weight:620}
-.readout b{font:700 20px/1.3 ui-monospace,Menlo,monospace}
-.scale{font-weight:500;font-size:11px;margin:2px 0 6px}
-.item{color:var(--tone-ink)}
-.fit{margin:10px 0 6px;font-weight:700}
-.loss{color:var(--red-ink)}
-.result{margin:0;border-top:1px solid var(--line);padding-top:8px}
-details{margin-top:20px;padding:12px 16px;border:1px solid var(--line-2);background:var(--paper);border-radius:12px}
-summary{cursor:pointer;font-weight:650;color:var(--blue-ink)}
-details p{margin:8px 0 0}
-.bench.blind :is(.part,.store,.key,.rail,.tag){filter:grayscale(1)}
-@media(max-width:1190px){
- #map{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
- .fold{grid-column:1/-1}
-}
-@media(max-width:900px){
- .qs{grid-template-columns:1fr;gap:6px}.q{padding:9px 12px}.q small{display:inline;margin-right:8px}
- .store{grid-template-columns:repeat(2,minmax(0,1fr))}.store>span:first-child{grid-column:1/-1}.store small{display:inline;margin-left:5px}
-}
-@media(max-width:650px){
- .toolbar,.diagram,.budget{padding:12px 10px}
- #map{grid-template-columns:repeat(auto-fill,minmax(82px,1fr))}
- .part svg{height:42px}.part{font-size:12px}.part .dim,.tag{font-size:11px}
- #results{gap:12px}.point h3{font-size:15px}.point .muted,.fit,.point .key,.readout{font-size:12px}
- .readout{display:grid;gap:2px}.readout b{font-size:17px}.result{font-size:13px}
- .point .key{display:grid}.point .item{flex-wrap:wrap;gap:2px 4px;justify-content:space-between}
- button{padding:7px 9px}.chips{gap:5px}.chips>.cap{width:100%}
- .store{gap:5px;padding:7px;font-size:12px}.common{font-size:11.5px}
-}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
-</style><style id="infra201-theme">
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:34px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:38px}
+h1{font:760 clamp(27px,3.4vw,40px)/1.18 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.025em;margin:10px 0 12px;text-wrap:balance}
+.lede{color:var(--ink-2);font-size:17px;margin:0 0 22px;max-width:760px}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.choice{all:unset;cursor:pointer;border:1.5px solid var(--line-2);border-radius:14px;padding:14px 16px;background:var(--paper);font-weight:640;line-height:1.35;transition:border-color .15s,background .15s}
+.choice:hover:not([disabled]){border-color:var(--blue)}.choice:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.choice[disabled]{cursor:default;opacity:.55}
+.choice.right{opacity:1;border-color:var(--green);background:var(--green-soft,var(--paper))}
+.choice.wrong{opacity:1;border-color:var(--red)}
+.choice.right::after{content:" ✓";color:var(--green)}.choice.wrong::after{content:" ✗";color:var(--red)}
+.hint{color:var(--ink-3);font-size:14px;margin:10px 0 0}
+#result{margin-top:26px;animation:in .35s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#verdict{font-size:17px;margin:0 0 18px;max-width:780px}#verdict b{font-weight:720}
+.figure{border:1px solid var(--line-2);border-radius:18px;background:var(--paper);padding:16px 18px 14px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2)}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px}
+.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 9px)!important}
+svg{display:block;width:100%;margin-top:8px;font:12px ui-monospace,Menlo,monospace;fill:var(--ink-3)}
+svg .grid{stroke:var(--line);stroke-width:1}svg .axis{fill:var(--ink-3)}svg .mark{fill:var(--ink-2);font-weight:600}
+.control{margin-top:6px}
+.control label{display:flex;justify-content:space-between;gap:10px;font-weight:650;font-size:14.5px}
+.control output{font:650 14px ui-monospace,Menlo,monospace;color:var(--blue-ink)}
+input[type=range]{width:100%;accent-color:var(--blue);margin:8px 0 2px}
+.read{margin:10px 0 0;font-size:15px;color:var(--ink)}
+.act{margin:14px 0 0;color:var(--ink-2);font-size:15px}.act::before{content:"→ ";color:var(--blue-ink);font-weight:700}
+details.more{margin:30px 0 0;border-top:1px solid var(--line-2);padding-top:14px;color:var(--ink-2);font-size:14.5px}
+details.more summary{cursor:pointer;font-weight:650;color:var(--ink-2)}details.more[open] summary{color:var(--ink)}
+@media (max-width:640px){body{font-size:15.5px}.figure{padding:12px}.choices{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){#result{animation:none}}
+</style>
+<style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
    "infra201 theme" markers), and the home pages link it. Edit here, then rebuild. */
@@ -274,54 +196,29 @@ header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
 })();
 </script><!-- /infra201 theme js -->
-</head>
-<body>
+</head><body>
 <nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
 <main>
-<div class="kicker">TAKE IT APART　/　SERVING</div>
-<h1>Which part of inference should you quantize?</h1>
-<p class="lede" id="lede"></p>
-<div class="qs" id="qs"></div>
-<div id="scenario">
- <div id="prediction"><div id="ask"></div><div class="line" id="answers" role="group" aria-labelledby="ask"></div></div>
- <div id="feedback" tabindex="-1" role="status"></div>
-</div>
-<section class="bench blind" id="bench" aria-labelledby="mapTitle">
- <div class="diagram" id="diagram">
-  <div class="topline"><b id="mapTitle"></b><div class="key" id="key"></div></div>
-  <p class="guide" id="guide"></p>
-  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs id="patterns"></defs></svg>
-  <div id="map"></div>
-  <div class="inventory">
-   <div class="topline"><b id="storeTitle"></b><span id="summary"></span></div>
-   <div id="stores"></div>
-  </div>
-  <div class="chips" id="groups"><span class="cap">SET A GROUP</span></div>
-  <div id="note"></div>
-  <div id="editor" hidden>
-   <b id="selection"></b>
-   <div class="line" id="formats" role="group" aria-labelledby="selection"></div>
-   <div id="lane" hidden></div>
-  </div>
+<div class="kicker">PREDICT, THEN CHECK　/　SERVING</div>
+<h1 id="q">With a small batch, the GPU mostly reads weights. At 32 requests, which change saves more bytes per decode step?</h1>
+<p class="lede" id="setup">With 4,096 past tokens per request, the GPU now reads 17.18 GB of KV cache and 15.01 GB of weights in BF16.</p>
+<div class="choices" id="choices" role="group" aria-label="Your prediction"></div>
+<p class="hint" id="hint">Pick one. The answer and the reason show after you choose.</p>
+<section id="result" hidden>
+ <p id="verdict" aria-live="polite"></p>
+ <div class="figure">
+  <div class="legend" id="legend"></div>
+  <svg id="plot" role="img"></svg>
+  <div class="control"><label for="x"><span id="xlabel"></span><output id="xval" for="x"></output></label><input type="range" id="x"></div>
+  <p class="read" id="read" aria-live="polite"></p>
  </div>
- <div class="toolbar chips" id="recipes"><span class="cap">RECIPES</span></div>
- <div class="budget">
-  <div class="topline"><h2 id="budgetTitle"></h2><div class="line" id="device" role="group"></div></div>
-  <p class="guide" id="budgetHint"></p>
-  <div id="results" aria-live="polite" aria-atomic="true"></div>
-  <div id="extra"></div>
- </div>
+ <p class="act" id="act"></p>
 </section>
-<details><summary id="problem"></summary><p id="solution"></p></details>
-<h2>How it works, from start to finish</h2>
-<ol class="how" id="how"></ol>
-<div class="fine" id="fine"></div>
+<details class="more"><summary>What this simulated case assumes</summary><p id="fine"></p></details>
 </main>
 <footer><a href="index.html#cost">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../index.html">Infra 201</a></footer>
 <script>
-"use strict";
 const ZH = false;
-const MAP = [{"id": "ctx", "label": "Prompt and context"}, {"id": "sched", "label": "Queue and batch"}, {"id": "prefill", "label": "Prefill"}, {"id": "kv", "label": "KV cache"}, {"id": "decode", "label": "Decode"}, {"id": "out", "label": "Reply or tool call"}], HERE = ["decode"];
 /* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
 const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
 const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
@@ -358,668 +255,122 @@ function alertStep(st, ok, rule) {
 const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
 /* ---------- /lab helpers ---------- */
 
-/* ---------- sources/inference-quantization/bench.js ---------- */
-/* Llama 3.1 8B, one decode step. All sizes are in bytes and all times in seconds. */
-const BENCH = (() => {
-  const config = { layers: 32, hidden: 4096, query: 32, kv: 8, head: 128, intermediate: 14336,
-    vocab: 128256, tied: false, group: 128, scale: 2, bandwidth: .8, tensor: .5 };
-  const { layers: N, hidden: H, query: Q, kv: K, head: D, intermediate: I, vocab: V, group: G, scale: S } = config;
-  const formats = {
-    b: { label: L("BF16", "BF16"), pattern: "solid", bytes: 2 },
-    f: { label: L("FP8", "FP8"), pattern: "hatch", bytes: 1 },
-    i: { label: L(`INT4-g${G}`, `INT4-g${G}`), pattern: "dots", bytes: 4 / 8 + S / G }
-  };
-  const kinds = {
-    w: { label: L("Weights", "权重"), color: "blue" },
-    k: { label: L("KV cache", "KV cache"), color: "orange" },
-    a: { label: L("Activations", "激活"), color: "green" }
-  };
-  const bytes = n => n >= 1e8 ? (n / GB).toFixed(2) + " GB" : fmtB(n);
-  const time = t => (t * 1000).toFixed(2) + " ms";
-  const us = t => (1e6 * t).toFixed(2) + " µs";
-  const devices = [
-    { name: L("L40S", "L40S"), mem: 48 * GB, bw: 864 * GB, bf: 362e12, fp: 724e12 },
-    { name: L("H100 SXM", "H100 SXM"), mem: 80 * GB, bw: 3350 * GB, bf: 989e12, fp: 1978e12 }
-  ];
-  devices.forEach(g => g.label = `${g.name} · ${g.mem / GB} GB`);
-  const points = [
-    { label: L("Quiet server", "空闲时"), batch: 4, ctx: 1024 },
-    { label: L("Busy server", "繁忙时"), batch: 64, ctx: 4096 }
-  ];
-  points.forEach(p => p.detail = L(`Batch ${p.batch} · ${p.ctx} tokens each`, `batch ${p.batch} · 每条 ${p.ctx} 个 token`));
+/* One decode step of Llama 3.1 8B, with bench.js's busy-server history.
+   Compare each change separately against BF16. Only the batch varies. */
+const LAYERS = 32, HIDDEN = 4096, QUERY = 32, KV = 8, HEAD = 128, MLP = 14336, VOCAB = 128256;
+const HISTORY = 4096, ASK = 32, BF16 = 2, FP8 = 1, GROUP = 128, SCALE = 2;
+const codes = GROUP * 4 / 8, packed = codes + SCALE;
+const attention = 2 * HIDDEN * (QUERY + KV) * HEAD; // Q and O, K and V
+const linear = LAYERS * (attention + 3 * HIDDEN * MLP);
+const norms = (2 * LAYERS + 1) * HIDDEN;
+const shared = (linear + norms + HIDDEN * VOCAB) * BF16;
+const kvPerToken = 2 * LAYERS * KV * HEAD;
+const reads = batch => ({
+  weights: shared + batch * HIDDEN * BF16, // one input embedding row per request
+  cache: batch * HISTORY * kvPerToken * BF16,
+  saveW: linear / GROUP * (GROUP * BF16 - packed),
+  saveKV: batch * HISTORY * kvPerToken * (BF16 - FP8)
+});
+const MIN_BATCH = 4, MAX_BATCH = 64;
+const steps = Array.from({ length: MAX_BATCH - MIN_BATCH + 1 }, (_, i) => MIN_BATCH + i);
+const firstLarger = steps.find(b => reads(b).cache > reads(b).weights);
+const firstWin = steps.find(b => reads(b).saveKV > reads(b).saveW);
+const gb = b => (b / GB).toFixed(2) + " GB";
+const tokens = String(HISTORY).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const atAsk = reads(ASK);
 
-  const matrix = (id, label, rows, cols, why, copies = N) =>
-    ({ id, label, kind: "w", choices: ["b", "f", "i"], shape: `${rows}×${cols}`, count: rows * cols, copies, why });
-  const norm = (id, label, copies = N) => ({ id, label, kind: "w", choices: ["b"], shape: String(H), count: H, copies,
-    why: L("RMSNorm has one gain per hidden channel. Keeping these tiny vectors in BF16 protects precision for very little space.",
-      "RMSNorm 每个隐藏通道只有一个缩放系数。向量很小，保留 BF16 几乎不占空间，还能保住精度。") });
-  const parts = [
-    matrix("emb", L("Embedding", "Embedding"), V, H,
-      L("Each vocabulary entry has a row. A token fetches only its own row, so packing the table mainly frees memory.",
-        "词表里每个 token 占一行，每步每个 token 只查自己那一行。量化整张表主要省显存容量。"), 1),
-    norm("in", L("RMSNorm", "RMSNorm")),
-    matrix("q", L("Wq", "Wq"), H, Q * D, L(`Each token needs ${Q} queries with ${D} values each.`, `每个 token 生成 ${Q} 个 query，每个有 ${D} 个数。`)),
-    ...["k", "v"].map(id => matrix(id, L("W" + id, "W" + id), H, K * D,
-      L(`Every ${Q / K} query heads share a KV head, so this projection needs only ${K} × ${D} outputs.`,
-        `每 ${Q / K} 个 query 头共用一个 KV 头，所以只需输出 ${K} × ${D} 个数。`))),
-    { label: L("Attention", "Attention"), note: L("↓ reads KV", "↓ 读 KV"), why: L("Attention reads the saved keys and values for every token in the context. Its math stays in BF16.",
-      "Attention 读取上下文里每个 token 存下的 K 和 V，计算保留 BF16。") },
-    matrix("o", L("Wo", "Wo"), Q * D, H, L(`Wo mixes the ${Q} heads back into ${H} hidden channels.`, `Wo 把 ${Q} 个头的输出合并到 ${H} 个隐藏通道。`)),
-    norm("post", L("RMSNorm", "RMSNorm")),
-    matrix("gate", L("W_gate", "W_gate"), H, I, L(`The MLP needs a gate for each of its ${I} intermediate channels.`, `MLP 的 ${I} 个中间通道各有一个门控值。`)),
-    matrix("up", L("W_up", "W_up"), H, I, L(`The up projection expands each token to ${I} values before gating.`, `门控之前，升维投影先把每个 token 展开为 ${I} 个数。`)),
-    matrix("down", L("W_down", "W_down"), I, H, L(`The down projection returns the gated values to width ${H} for the residual sum.`, `降维投影把门控后的结果压回 ${H} 维，才能做残差相加。`)),
-    norm("final", L("Final norm", "最终归一化"), 1),
-    matrix("head", L("lm_head", "lm_head"), H, V, L("The output table has its own weights. Every step reads the whole matrix to score every vocabulary entry.",
-      "输出层有一份独立的权重。每步都要给词表里所有 token 打分，所以得读完整张矩阵。"), 1),
-    { id: "act", label: kinds.a.label, kind: "a", choices: ["b", "f"], shape: `B × ${H}`,
-      why: L("One hidden row travels with each new token. FP8 speeds up a GEMM only when its weights also use FP8.",
-        "每个新 token 带着一行激活。只有权重也用 FP8，GEMM 才能用上 FP8 算力。") },
-    { id: "cache", label: kinds.k.label, kind: "k", choices: ["b", "f"], shape: `B × T × ${N} × 2 × ${K} × ${D}`,
-      why: L(`Every layer saves a key and a value per KV head for every past token. Each token adds ${fmtB(2 * N * K * D * formats.b.bytes)} in BF16.`,
-        `每层的每个 KV 头都为每个历史 token 存一份 K 和 V。用 BF16 时每个 token 多占 ${fmtB(2 * N * K * D * formats.b.bytes)}。`) }
-  ];
-  const weights = parts.filter(p => p.kind === "w");
-  const groups = [
-    [L("All attention projections", "全部 attention 投影"), ["q", "k", "v", "o"]],
-    [L("All MLP", "全部 MLP"), ["gate", "up", "down"]],
-    ...["emb", "head", "act", "cache"].map(id => [parts.find(p => p.id === id).label, [id]])
-  ];
-  const linear = groups[0][1].concat(groups[1][1]);
-  const base = Object.fromEntries(parts.filter(p => p.id).map(p => [p.id, "b"]));
-  const setLinear = f => Object.fromEntries(linear.map(id => [id, f]));
-  const recipes = [
-    { label: L("BF16 everywhere", "全用 BF16"), set: base },
-    { label: L("W4A16 · INT4 linears", "W4A16 · 线性层 INT4"), set: { ...base, ...setLinear("i") } },
-    { label: L("W8A8 · FP8 linears + activations", "W8A8 · 线性层和激活用 FP8"), set: { ...base, ...setLinear("f"), act: "f" } },
-    { label: L("+ FP8 KV cache", "+ FP8 KV cache"), set: { cache: "f" } },
-    { label: L("Keep embedding and lm_head in BF16", "embedding 和 lm_head 保留 BF16"), set: { emb: "b", head: "b" } }
-  ];
+const INSIGHT = {
+  question: L(`With a small batch, the GPU mostly reads weights. At ${ASK} requests, which change saves more bytes per decode step?`,
+    `小 batch 下，每步 decode 读的主要是权重。增到 ${ASK} 条请求，量化哪部分能省下更多字节？`),
+  setup: L(`With ${tokens} past tokens per request, the GPU now reads ${gb(atAsk.cache)} of KV cache and ${gb(atAsk.weights)} of weights in BF16.`,
+    `每条请求已有 ${tokens} 个 token，全用 BF16 时，每步读 ${gb(atAsk.cache)} KV 和 ${gb(atAsk.weights)} 权重。`),
+  choices: [
+    L("Store the KV cache in FP8", "KV cache 换成 FP8"),
+    L("Pack the linear layers’ weights into INT4", "线性层权重换成 INT4")],
+  answer: atAsk.saveKV > atAsk.saveW ? 0 : 1,
+  reveal: () => L(`INT4 saves ${gb(atAsk.saveW)} because it shrinks each group of ${GROUP} weights from ${GROUP * BF16} bytes to ${packed}, including the scale. The GPU reads more data from the KV cache, but FP8 only cuts that in half, saving ${gb(atAsk.saveKV)}.`,
+    `权重读得少，量化后反而省得多。每 ${GROUP} 个权重原占 ${GROUP * BF16} 字节，换成 INT4，算上 scale 也只要 ${packed} 字节。这样每步能省 ${gb(atAsk.saveW)}，而 KV 换成 FP8 只省一半，也就是 ${gb(atAsk.saveKV)}。`),
+  x: { label: L("Requests per batch", "每个 batch 的请求数"), steps, value: ASK, fmt: String },
+  plot: {
+    fmt: b => b / GB + " GB", unit: GB,
+    lines: [
+      { label: L("Bytes saved per step with FP8 KV", "KV 用 FP8 每步少读的字节"), color: "orange", f: b => reads(b).saveKV },
+      { label: L("Bytes saved per step with INT4 weights", "权重用 INT4 每步少读的字节"), color: "blue", f: b => reads(b).saveW }]
+  },
+  read: b => {
+    const { weights, cache, saveW, saveKV } = reads(b);
+    if (cache < weights) return L(`The GPU reads ${gb(weights)} of weights but only ${gb(cache)} of KV. Even halving the KV read saves just ${gb(saveKV)}, while INT4 saves <b>${gb(saveW)}</b>.`,
+      `每步读 ${gb(weights)} 权重，KV 只读 ${gb(cache)}。权重读得多，压缩比例也更高，所以 INT4 省 <b>${gb(saveW)}</b>，FP8 省 ${gb(saveKV)}。`);
+    if (saveKV < saveW) return L(`KV reads overtake weight reads at ${firstLarger} requests. Here the GPU reads ${gb(cache)} of KV and ${gb(weights)} of weights. But halving the KV read saves only ${gb(saveKV)}, still less than the <b>${gb(saveW)}</b> INT4 saves.`,
+      `从 ${firstLarger} 条请求起，KV 读得比权重多。这里每步读 ${gb(cache)} KV 和 ${gb(weights)} 权重。KV 减半省 ${gb(saveKV)}，还是赶不上 INT4 省的 <b>${gb(saveW)}</b>。`);
+    return L(`FP8 pulls ahead at ${firstWin} requests because each request adds its own history. Here it saves <b>${gb(saveKV)}</b> on ${gb(cache)} of KV. The batch shares the linear weights, so INT4 still saves ${gb(saveW)}.`,
+      `每条请求都要读自己的历史，所以从 ${firstWin} 条起，FP8 省得更多。这里读 ${gb(cache)} KV，能省 <b>${gb(saveKV)}</b>。整个 batch 只读一遍线性层权重，INT4 仍省 ${gb(saveW)}。`);
+  },
+  act: L("Drag the batch size to find when FP8 starts saving more bytes than INT4.",
+    "拖动 batch 大小，看从多少条请求起，KV 换成 FP8 省的字节才超过权重换成 INT4。"),
+  fine: L(`Simulated Llama 3.1 8B decode. Each step reads the projections, norms and output matrix once per batch. Each request adds one embedding row and ${tokens} tokens of history at ${fmtB(kvPerToken * BF16)} per token in BF16. Only the attention and MLP projections use INT4. A fused kernel reads ${codes} bytes of codes and a ${SCALE}-byte scale per group, with no padding or zero point. Activations stay in BF16. The comparison counts bytes read, omits FP8 scales and cache hits, and makes no prediction about latency.`,
+    `模拟 Llama 3.1 8B 的一步 decode。整个 batch 读一遍投影矩阵、归一化权重和输出矩阵。每条请求另查一行 embedding，读 ${tokens} 个历史 token 的 KV，BF16 下每个 token 占 ${fmtB(kvPerToken * BF16)}。只有 attention 和 MLP 的投影矩阵用 INT4，融合 kernel 每组读 ${codes} 字节编码和 ${SCALE} 字节 scale，不补齐，也不存零点。激活保留 BF16。这里只比较读取量，忽略 FP8 的 scale 和缓存命中，不估算耗时。`),
+};
 
-  function measure(state, g, point) {
-    const { batch: B, ctx: T } = point, bw = g.bw * config.bandwidth;
-    const size = id => formats[state[id]].bytes;
-    const sizes = {}, reads = { w: 0, k: 0, a: 0 };
-    let stored = 0, math = 0;
-    for (const p of weights) {
-      const n = p.count * p.copies;
-      sizes[p.id] = n * size(p.id);
-      stored += sizes[p.id];
-      reads.w += p.id === "emb" ? B * H * size(p.id) : sizes[p.id];
-      if (linear.includes(p.id) || p.id === "head") {
-        const rate = state[p.id] === "f" && state.act === "f" ? g.fp : g.bf;
-        math += 2 * n * B / (rate * config.tensor);
-      }
-    }
-    math += 4 * N * Q * D * B * T / (g.bf * config.tensor);
-    const perRequest = 2 * N * K * D * T * size("cache");
-    sizes.cache = reads.k = perRequest * B;
-    sizes.act = reads.a = B * H * size("act");
-    const capacity = Math.max(0, Math.floor((g.mem - stored) / perRequest));
-    const weightTime = reads.w / bw, kvTime = reads.k / bw;
-    const total = reads.w + reads.k + reads.a, duration = kvTime + Math.max(weightTime, math);
-    return { point, sizes, stored, reads, total, weightTime, kvTime, math, duration, capacity, fits: capacity >= B };
-  }
+/* ---------- one question, one action: templates/insight-kit.js ----------
+   Runs the page's INSIGHT (sources/<slug>/insight.js; sources/BRIEF-insight.md):
+     question, setup:  L(en, zh): the one question, and one sentence of situation;
+     choices, answer:  2–4 predictions, L(en, zh) each, and the index of the right one;
+     reveal:           L(en, zh) or () => text: the result at the question's point, and why;
+     x:                the one control: { label, steps: [values], value, fmt: v => text, log: bool };
+     plot:             { fmt: v => text, unit: the size of one tick unit (GiB), min: where the axis starts (default 0),
+                         lines: [{ label, color, dash, f: x => y }],
+                         marks: [{ y, label, color }] horizontal limits, optional; smooth: sample between steps };
+     read:             x => text: what the figure shows at the current value, with its numbers;
+     act:              L(en, zh): one line saying what to drag and what to look for;
+     fine:             L(en, zh): the simulated case's assumptions, folded.
+   The figure stays hidden until the reader predicts, so the answer is never on screen before the guess. */
+(function () {
+  const $ = id => document.getElementById(id), I = INSIGHT, X = I.x, S = X.steps;
+  let k = Math.max(0, S.indexOf(X.value)), picked = null;
+  const cur = () => S[k];
+  $("q").innerHTML = I.question; $("setup").innerHTML = I.setup; $("fine").innerHTML = I.fine || "";
+  $("act").innerHTML = I.act; $("xlabel").textContent = X.label;
+  $("choices").innerHTML = I.choices.map((c, i) => `<button type="button" class="choice" data-i="${i}">${c}</button>`).join("");
+  $("legend").innerHTML = I.plot.lines.map(l => `<span style="color:var(--${l.color})"><i class="${l.dash ? "dash" : ""}" style="background:var(--${l.color})"></i><span style="color:var(--ink-2)">${l.label}</span></span>`).join("");
+  Object.assign($("x"), { min: 0, max: S.length - 1, step: 1, value: k });
 
-  // One matrix in one layer. Compare memory traffic at the quiet point, with a BF16 reference.
-  function lane(part, g) {
-    const n = part.count, bw = g.bw * config.bandwidth;
-    const bf = n * formats.b.bytes / bw, packed = n * formats.i.bytes / bw;
-    const math = 2 * n * points[0].batch / (g.bf * config.tensor);
-    const fused = Math.max(packed, math), separate = packed + bf + Math.max(bf, math);
-    const reference = Math.max(bf, math), saved = reference - fused;
-    return { fused, separate, reference, saved,
-      title: L(`Does packing ${part.label} pay off on ${g.name}?`, `${g.name} 上把 ${part.label} 压成 INT4 划算吗？`),
-      note: L(`One matrix, batch ${points[0].batch}. The separate kernel writes a BF16 copy to GPU memory and the GEMM reads it back. The mark shows plain BF16 at ${us(reference)}.`,
-        `单个矩阵，batch ${points[0].batch}。单独的 kernel 把 BF16 副本写回显存，GEMM 再读回来。竖线是直接用 BF16 的耗时 ${us(reference)}。`),
-      rows: [[L("Fused on chip", "片上融合"), fused], [L("Separate pass", "单独解包"), separate]],
-      result: L(`Fusion saves ${us(saved)} if all unpacking overlaps the read. That’s the most extra unpack time you can afford before BF16 catches up.`,
-        `解包完全藏在读取里时，融合能省 ${us(saved)}。如果没能重叠的解包耗时刚好达到这个数，就和 BF16 打平了。`) };
-  }
-
-  function describe(m, state) {
-    const { point: p, reads, total, duration, capacity, fits, math, weightTime, kvTime } = m;
-    const kv = reads.k > reads.w, share = (100 * (kv ? reads.k : reads.w) / total).toFixed(1);
-    const advice = kv && state.cache === "b" ? L("so try FP8 KV first", "先试 FP8 KV")
-      : math > weightTime && math > kvTime ? L("so test FP8 GEMMs", "可以试试 FP8 GEMM")
-      : linear.some(id => state[id] !== "i") ? L(kv ? "so try packing the linear weights next" : "so try INT4 on the linear weights", kv ? "接下来可以压缩线性层权重" : "可以先把线性层权重换成 INT4")
-      : kv ? L("even with FP8 KV, so shorter histories would help", "即使用了 FP8 KV，缩短上下文仍能少读不少")
-      : L("so check that the kernel unpacks on chip", "要确认 kernel 在片上解包");
-    const kind = kv ? kinds.k.label : kinds.w.label;
-    return {
-      headline: bytes(total), estimate: time(duration),
-      breakdown: Object.keys(kinds).map(k => [k, bytes(reads[k])]),
-      formula: L(`KV ${time(kvTime)} + max(weights ${time(weightTime)}, math ${time(math)})`,
-        `KV ${time(kvTime)} + max(权重 ${time(weightTime)}，计算 ${time(math)})`),
-      fit: L(`${fits ? "Batch fits" : "Batch won’t fit"} · up to ${capacity} requests`,
-        `能放 ${capacity} 条请求 · ${p.batch} 条${fits ? "放得下" : "放不下"}`),
-      result: L(`${kind} account${kv ? "s" : ""} for ${share}% of the ${bytes(total)} read per step, ${advice}.`,
-        `每步读 ${bytes(total)}，${kind}占 ${share}%，${advice}。`) };
-  }
-
-  function model(state, device) {
-    const g = devices[device];
-    const rows = points.map(point => {
-      const m = measure(state, g, point);
-      m.view = describe(m, state);
-      return m;
-    });
-    const [quiet] = rows, lanes = {};
-    const both = values => values.map(bytes).join(" / ");
-    const lookup = both(points.map(p => p.batch * H * formats[state.emb].bytes));
-    const details = {
-      emb: L(`${bytes(quiet.sizes.emb)} stored · ${lookup} read per step`, `存 ${bytes(quiet.sizes.emb)} · 每步读 ${lookup}`),
-      head: L(`${bytes(quiet.sizes.head)} stored and read in full per step`, `存 ${bytes(quiet.sizes.head)} · 每步全部读完`),
-      act: both(rows.map(m => m.sizes.act)),
-      cache: both(rows.map(m => m.sizes.cache))
-    };
-    for (const p of weights) if (state[p.id] === "i" && (linear.includes(p.id) || p.id === "head")) lanes[p.id] = lane(p, g);
-    return { rows, lanes, details, sizes: quiet.sizes, summary: L(`${bytes(quiet.stored)} in weights`, `权重共 ${bytes(quiet.stored)}`),
-      stores: ["act", "cache"].map(id => ({ id, values: rows.map(m => m.sizes[id]) })) };
-  }
-  const baseline = model(base, 0), w4 = model(recipes[1].set, 0);
-  const peak = baseline.rows[1], cacheSaving = peak.reads.k - model({ ...base, cache: "f" }, 0).rows[1].reads.k;
-  const weightSaving = peak.reads.w - w4.rows[1].reads.w;
-  const presets = [
-    { k: L("Quiet server · L40S", "空闲时 · L40S"), q: L("Which part would you quantize first?", "先量化哪一部分？"),
-      ask: L("On the quiet server with BF16 everywhere, which kind of bytes does one decode step read most?",
-        "全用 BF16 时，空闲的服务器每步 decode 读得最多的是哪类数据？"),
-      choices: [kinds.w.label, kinds.a.label, kinds.k.label], answer: 0, recipe: 0, device: 0,
-      says: L("Weight reads dominate the quiet step.", "空闲时，读权重占大头。"),
-      check: m => m.rows[0].reads.w > .95 * m.rows[0].total && m.rows[0].weightTime > m.rows[0].math,
-      explain: m => L(`The batch shares one read of ${bytes(m.rows[0].reads.w)} of weights but needs only ${bytes(m.rows[0].reads.k)} of KV. W4A16 brings the step from ${time(m.rows[0].duration)} to ${time(w4.rows[0].duration)}.`,
-        `整个 batch 共用一次权重读取，要读 ${bytes(m.rows[0].reads.w)}，KV 只读 ${bytes(m.rows[0].reads.k)}。换成 W4A16，每步从 ${time(m.rows[0].duration)} 降到 ${time(w4.rows[0].duration)}。`) },
-    { k: L("Busy server · H100", "繁忙时 · H100"), q: L("How does a long history change the choice?", "上下文变长，选择会变吗？"),
-      ask: L("Starting from BF16 on the busy server, which change cuts more bytes per step?", "繁忙时从全 BF16 开始，哪种改法每步少读的字节更多？"),
-      choices: [L("INT4 linears", "线性层 INT4"), L("FP8 KV", "FP8 KV"), L("They tie", "一样多")],
-      answer: 1, recipe: 3, device: 1,
-      says: L("FP8 KV saves more traffic than INT4 linears.", "KV 换成 FP8 比线性层换成 INT4 省的流量更多。"),
-      check: m => peak.total - m.rows[1].total > weightSaving && weightSaving > 0 && m.rows[1].reads.k === peak.reads.k / 2,
-      explain: m => L(`Each request brings its own history. Halving the KV read saves ${bytes(peak.total - m.rows[1].total)} per step, while W4A16 saves ${bytes(weightSaving)}.`,
-        `每条请求都要读自己的历史。KV 读量减半，每步省 ${bytes(peak.total - m.rows[1].total)}，W4A16 省 ${bytes(weightSaving)}。`) },
-    { k: L("Inside W_down · L40S", "拆开 W_down · L40S"), q: L("Can packed weights slow a step down?", "权重压小了，一步反而更慢吗？"),
-      ask: L("On the quiet server, how does a separate INT4 unpack pass compare with plain BF16?", "空闲时，INT4 单独跑一遍解包，和直接用 BF16 比怎么样？"),
-      choices: [L("Faster", "更快"), L("Same time", "一样快"), L("Slower", "更慢")], answer: 2, recipe: 1, device: 0, open: "down",
-      says: L("Only the fused path beats BF16.", "只有融合解包比 BF16 快。"),
-      check: m => Object.values(m.lanes).length === linear.length && Object.values(m.lanes).every(l => l.fused < l.reference && l.reference < l.separate),
-      explain: m => {
-        const l = m.lanes.down;
-        return L(`W_down takes ${us(l.fused)} fused, ${us(l.reference)} in BF16 and ${us(l.separate)} with a separate pass because the expanded copy travels to memory and back.`,
-          `W_down 融合解包要 ${us(l.fused)}，直接用 BF16 要 ${us(l.reference)}。单独解包要把展开的副本写回显存再读一次，耗时 ${us(l.separate)}。`);
-      } }
-  ];
-  const specs = devices.map(g => `${g.label} · ${g.bw / GB} GB/s · ${g.bf / 1e12} / ${g.fp / 1e12} TFLOPS`).join(" · ");
-  const perToken = 2 * N * K * D * formats.b.bytes;
-  return {
-    config, parts, kinds, formats, groups, devices, recipes, presets, model, bytes, time, laneValue: us,
-    fold: { first: "in", last: "down", label: L(`Decoder layer ×${N} · each choice applies to all ${N} layers`, `Decoder 层 ×${N} · 改一处，${N} 层一起换`) },
-    mapTitle: L("Llama 3.1 8B · one token from left to right", "Llama 3.1 8B · 跟着一个 token 从左往右看"),
-    lede: L("A batch shares one set of weights, but each request brings its own history. That changes which reads cost you the most. Pick a tensor or a group to change its format, then compare the same choice on both servers.",
-      "一个 batch 共用一份权重，每条请求却要读自己的历史。负载一变，最费时间的读取也会变。点图里的张量或一组张量换格式，看同样的改动在两种负载下各省多少。"),
-    guide: L("The filled area counts bytes across all copies of a tensor. Even when a bar is too small to see, its label opens the choices.",
-      "色块面积按同名张量在所有层合计的字节数画。小到看不见的块，点名称也能展开。"),
-    common: L("All weights", "全部权重"),
-    hint: L("Embedding looks up one row per token. The output layer reads its whole table. Select either to see how much it reads.", "Embedding 每个 token 只查一行，输出层却要读整张表。点其中一张表，看看每步读多少。"),
-    storeTitle: L("Memory by server · same scale for all three rows", "两种负载的显存占用 · 三行共用一个刻度"),
-    budgetTitle: L("What does one decode step cost?", "一次 decode 要读多少，花多久？"),
-    budgetHint: L("Both columns use the same scales. A time marked “if it fit” assumes the whole batch could run together.",
-      "两列用相同的刻度。显存放不下时，耗时按假设整个 batch 能一起跑来算。"),
-    mode: L("GPU", "GPU"), cost: L("Read per step", "每步读取"), duration: L("Time per step", "每步耗时"),
-    hypothetical: L("Time if it fit", "假设放得下"),
-    limits: { part: Math.max(...weights.map(p => peak.sizes[p.id])), store: peak.reads.k,
-      total: Math.ceil(peak.total / (10 * GB)) * 10 * GB, duration: Math.ceil(peak.duration * 100) / 100 },
-    worked: [L(`Can the L40S hold all ${peak.point.batch} busy requests with BF16 weights?`, `权重用 BF16 时，L40S 能放下繁忙时的 ${peak.point.batch} 条请求吗？`),
-      L(`Each token needs 2 × ${N} × ${K} × ${D} × ${formats.b.bytes} B = ${fmtB(perToken)} of KV. Multiply by ${peak.point.batch} requests and ${peak.point.ctx} tokens to get ${bytes(peak.reads.k)}. The weights leave ${bytes(devices[0].mem - peak.stored)}, enough for ${peak.capacity} requests. FP8 halves the cache to ${bytes(peak.reads.k - cacheSaving)}, so the whole batch fits.`,
-        `每个 token 的 KV 占 2 × ${N} × ${K} × ${D} × ${formats.b.bytes} B = ${fmtB(perToken)}。乘以 ${peak.point.batch} 条请求和每条 ${peak.point.ctx} 个 token，共 ${bytes(peak.reads.k)}。放完权重还剩 ${bytes(devices[0].mem - peak.stored)}，只够 ${peak.capacity} 条请求。KV 换成 FP8 后减到 ${bytes(peak.reads.k - cacheSaving)}，整个 batch 就放得下了。`)],
-    how: [
-      [L("Look up one row", "先查一行"), L("Every token looks up one embedding row, so a smaller table frees memory with little effect on step time. At the other end, lm_head reads its entire matrix to score the vocabulary.",
-        "一个 token 只查 embedding 的一行，压小这张表主要腾出显存，对每步耗时影响很小。另一端的 lm_head 每步都要读整张矩阵，给整个词表打分。")],
-      [L("Share the weight read", "共用一次权重读取"), L(`A batch reuses each projection. For ${G} weights, INT4 reads ${G / 2} B of codes and a ${S} B scale. A fused kernel expands them on chip, so a smaller read can shorten a quiet step.`,
-        `整个 batch 共用每次投影的权重。每 ${G} 个权重读 ${G / 2} B 的 INT4 编码和 ${S} B 的 scale。融合 kernel 在片上解包，空闲时少读的字节就能省下时间。`)],
-      [L("Read each history", "逐条读历史"), L("Attention reads keys and values for every request. As the batch and context grow, the cache can take longer to read than the weights, so FP8 KV can save more time.",
-        "Attention 要读取每条请求的 K 和 V。batch 越大、上下文越长，读 KV cache 就越可能比读权重慢，这时先量化 KV 更省时间。")],
-      [L("Time the multiply", "再看乘法"), L(`Even the busy batch has only ${bytes(peak.reads.a)} in one BF16 hidden state. FP8 activations help when math limits a large batch or prefill and the weights also use FP8. Input outliers make calibration important, so measure accuracy again after quantizing.`,
-        `繁忙时一份 BF16 隐藏状态也只有 ${bytes(peak.reads.a)}。大 batch 或 prefill 卡在计算上，权重也用 FP8 时，激活换成 FP8 才能加快乘法。激活随输入变化，还会有离群值，所以 A8 要校准，量化后还得重新测精度。`)]
-    ],
-    fine: [
-      L(`The model uses Meta’s Llama 3.1 8B config with separate input and output tables. B is the batch and T is the history per request. Each step adds one token per request. We count one read of each matrix and norm, one embedding row per token, the full KV history and one B × ${H} activation buffer as a proxy. Intermediate traffic, writes and cache hits are omitted. Capacity uses decimal GB and gives all memory left after weights to KV, with no runtime reserve or fragmentation.`,
-        `模型按 Meta Llama 3.1 8B 配置计算，输入输出表不共享。B 是 batch 大小，T 是每条请求的历史长度。每步每条请求生成一个 token，读一遍各投影矩阵、输出矩阵和归一化权重，每个 token 查一行 embedding，再读全部 KV。激活按一份 B × ${H} 缓冲区估算，略去中间读写、写回和缓存命中。GB 按十进制，扣掉权重后的显存全给 KV，不计运行时预留和碎片。`),
-      L(`Bandwidth and dense BF16 rates come from NVIDIA’s datasheets. As in the episode, we approximate dense FP8 as twice BF16. Rates below are BF16 / FP8. ${specs}. We assume ${100 * config.bandwidth}% of peak bandwidth and ${100 * config.tensor}% of peak compute. Time is KV load plus the slower of weight reads and math. We count two FLOPs per multiply-add and 4 × ${N} × ${Q} × ${D} × B × T for BF16 attention. Only GEMMs with two FP8 inputs get the FP8 rate.`,
-        `带宽和 BF16 稠密算力来自 NVIDIA 数据手册，FP8 稠密算力沿用本集的估计，按 BF16 的两倍算。下列算力按 BF16 / FP8 排列。 ${specs}。带宽按峰值的 ${100 * config.bandwidth}%，计算按 ${100 * config.tensor}%。每步取读权重和计算中较慢的一项，再加读 KV 的时间。每次乘加算两个 FLOP，BF16 attention 算 4 × ${N} × ${Q} × ${D} × B × T。只有两侧输入都是 FP8 的 GEMM 才用 FP8 算力。`),
-      L("INT4 has no padding or zero point. The estimate assumes fused unpacking fully overlaps the read. The separate pass adds a packed read and BF16 write before a BF16 GEMM. We ignore FP8 scales, conversion, activation load time and launch overhead. These are estimates, so time the kernel and check quality on your own requests.",
-        "INT4 不补齐、不存零点。主图假设片上解包与读取完全重叠。单独解包会在 BF16 GEMM 前多读一次压缩权重、写一次 BF16 副本。忽略 FP8 的 scale、格式转换、激活读取耗时和 kernel 启动开销。耗时是估算值，实际部署前要用自己的请求测速度和精度。")
-    ],
-    links: [
-      [L("Llama 3.1 8B config", "Llama 3.1 8B 配置"), "https://huggingface.co/meta-llama/Llama-3.1-8B/blob/main/config.json"],
-      [L("NVIDIA L40S", "NVIDIA L40S"), "https://www.nvidia.com/en-us/data-center/l40s/"],
-      [L("NVIDIA H100", "NVIDIA H100"), "https://www.nvidia.com/en-us/data-center/h100/"],
-      [L("The Scaling Book", "The Scaling Book"), "https://jax-ml.github.io/scaling-book/inference/"],
-      [L("A Visual Guide to Quantization", "量化图解"), "https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-quantization"],
-      [L("Measuring accuracy after quantization", "量化后怎么测精度"), L("../quantization-regression/index.html", "../../quantization-regression/zh/index.html")]
-    ]
-  };
-})();
-
-/* Optional BENCH.extra(el, ctx): the page's own figure for what the kit can't draw. The kit calls it after each redraw with #extra (an empty div inside the view) and the current state; build a canvas or table in el once and redraw it. Use the theme colors from getComputedStyle, size the canvas with devicePixelRatio, and keep it to one figure. */
-/* BENCH contract (pure data and functions, localized with L in the episode).
-   kinds[id] = {label,color} uses a theme color. formats[id] = {label,pattern}
-   uses solid, hatch or dots. parts in reading order have id, label, kind, shape,
-   why and choices (format ids). One choice means fixed. An operation can omit
-   id and provide note instead. Optional fold = {first,last,label} brackets a run.
-   groups = [[label,partIds]]. recipes = [{label,set}] patch a partId -> formatId
-   state. Recipe 0 is complete. devices = [{label,...}]. A preset has k, q, ask,
-   choices, answer index, recipe and device indices, optional open part id, says,
-   check(model) and explain(model). Presets start from recipe 0.
-   model(state, deviceIndex) returns
-     sizes by part, summary, optional details by part, stores [{id,values:[amount per point]}] drawn below
-     the main parts, optional lanes by part {title,note,rows:[[label,value]],
-     reference,result}, and two rows, each with point {label,detail}, reads by
-     kind, total, duration, fits, view {headline,breakdown:[[kind,text]],estimate,
-     formula,fit,result}. limits fixes part, store, total and duration scales.
-   bytes(amount), time(seconds) and laneValue(value) format quantities. Text fields match the
-   shell ids plus hint, common, mode, cost, duration, hypothetical, worked [question,solution],
-   how [[heading,body]], fine [paragraphs], links [[label,href]]. No HTML needed. */
-(function (B) {
-  const $ = id => document.getElementById(id);
-  const el = (tag, parent, cls, text) => {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text !== undefined) e.textContent = text;
-    parent.appendChild(e);
-    return e;
-  };
-  function button(parent, text, click, cls) {
-    const b = el("button", parent, cls, text);
-    b.type = "button";
-    b.onclick = click;
-    return b;
-  }
-  const press = (b, on) => b.setAttribute("aria-pressed", String(on));
-  const label = (e, text) => e.setAttribute("aria-label", text);
-  const percent = f => 100 * f + "%";
-  const part = id => B.parts.find(p => p.id === id);
-  const byId = {}, shapes = {}, tags = {}, inventories = {}, strips = {};
-  let state = { ...B.recipes[0].set }, device = 0, view, active = null;
-  let trigger = null, question = null;
-
-  // SVG stays sharp at any pixel ratio. Theme variables update even while idle.
-  function colors(e, kind) {
-    const c = B.kinds[kind].color;
-    e.style.setProperty("--tone", "var(--" + c + ")");
-    e.style.setProperty("--tone-ink", "var(--" + c + "-ink)");
-  }
-  function svg(tag, parent, attrs) {
-    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const k in attrs) e.setAttribute(k, attrs[k]);
-    parent.appendChild(e);
-    return e;
-  }
-  function patterns() {
-    for (const [kind, k] of Object.entries(B.kinds)) {
-      const s = el("span", $("key"));
-      colors(el("i", s, "swatch"), kind);
-      el("span", s, "", k.label);
-      for (const type of ["hatch", "dots"]) {
-        const pat = svg("pattern", $("patterns"), { id: kind + "-" + type, patternUnits: "userSpaceOnUse", width: 6, height: 6 });
-        svg("rect", pat, { width: 6, height: 6, fill: "var(--" + k.color + "-soft)" });
-        if (type === "dots") svg("circle", pat, { cx: 3, cy: 3, r: 1.5, fill: "var(--" + k.color + ")" });
-        else svg("path", pat, { d: "M-1 1L1 -1 M0 6L6 0 M5 7L7 5", stroke: "var(--" + k.color + ")", "stroke-width": 2 });
-      }
-    }
-    for (const f of Object.values(B.formats)) {
-      const s = el("span", $("key"));
-      el("i", s, "swatch " + f.pattern);
-      el("span", s, "", f.label);
-    }
-  }
-
-  function detail(p) {
-    return view.details && view.details[p.id] || B.bytes(view.sizes[p.id]);
-  }
-  function hint(p) {
-    $("note").textContent = p ? p.label + (p.id ? " · " + detail(p) : "") + "　" + p.why : B.hint;
-  }
-  function explain(b, p) {
-    b.onmouseenter = b.onfocus = () => hint(p);
-    b.onmouseleave = b.onblur = () => hint(active && active.ids.length === 1 ? part(active.ids[0]) : null);
-    b.title = p.why;
-  }
-  function wire(b, p) {
-    byId[p.id] = b;
-    colors(b, p.kind);
-    explain(b, p);
-    b.setAttribute("aria-controls", "editor");
-    b.onclick = () => select(b, p.label, [p.id]);
-  }
-  function map() {
-    const main = B.parts.filter(p => !view.stores.some(s => s.id === p.id));
-    const grid = $("map");
-    grid.style.setProperty("--count", main.length);
-    if (B.fold) {
-      const fold = el("div", grid, "fold", B.fold.label);
-      fold.style.setProperty("--start", main.findIndex(p => p.id === B.fold.first) + 1);
-      fold.style.setProperty("--end", main.findIndex(p => p.id === B.fold.last) + 2);
-    }
-    for (const p of main) {
-      if (!p.id) {
-        const op = el("div", grid, "part op");
-        op.tabIndex = 0;
-        explain(op, p);
-        el("b", op, "", p.label);
-        el("span", op, "dim", p.note);
-        label(op, p.label + " " + p.why);
-        continue;
-      }
-      const b = button(grid, "", null, "part");
-      wire(b, p);
-      el("b", b, "", p.label);
-      el("span", b, "dim", p.shape);
-      const chart = svg("svg", b, { "aria-hidden": "true" });
-      shapes[p.id] = svg("rect", chart, { width: "100%" });
-      tags[p.id] = el("span", b, "tag");
-    }
-    // The magnified parts above and the two stores below share a common
-    // reference here. The small segments duplicate the keyboard targets above.
-    const common = el("div", $("stores"), "store common");
-    el("span", common, "", B.common);
-    for (const m of view.rows) {
-      const col = el("span", common);
-      el("span", col, "", m.point.label + " · " + m.point.detail);
-      const rail = el("span", col, "rail");
-      rail.setAttribute("aria-hidden", "true");
-      for (const p of main.filter(p => p.id)) {
-        const segment = el("i", rail);
-        colors(segment, p.kind);
-        segment.onclick = () => byId[p.id].click();
-        segment.onmouseenter = () => hint(p);
-        segment.onmouseleave = () => hint(null);
-        if (!strips[p.id]) strips[p.id] = [];
-        strips[p.id].push(segment);
-      }
-    }
-    for (const s of view.stores) {
-      const p = part(s.id), b = button($("stores"), "", null, "store");
-      wire(b, p);
-      const head = el("span", b);
-      el("b", head, "", p.label + " · ");
-      tags[p.id] = el("span", head, "tag");
-      el("small", head, "", p.shape);
-      inventories[p.id] = view.rows.map(() => {
-        const col = el("span", b), number = el("b", col);
-        return { number, fill: el("i", el("span", col, "rail")) };
-      });
-    }
-  }
-  function draw() {
-    $("summary").textContent = view.summary;
-    for (const [id, b] of Object.entries(byId)) {
-      const p = part(id), f = B.formats[state[id]], fixed = p.choices.length === 1;
-      const t = tags[id];
-      t.textContent = "";
-      el("i", t, "swatch " + f.pattern);
-      el("span", t, "", f.label + (fixed ? " · " + L("fixed", "固定") : ""));
-      const r = shapes[id];
-      if (r) {
-        const ratio = view.sizes[id] / B.limits.part;
-        r.setAttribute("height", percent(ratio));
-        r.setAttribute("y", percent(1 - ratio));
-        r.setAttribute("fill", f.pattern === "solid" ? "var(--tone)" : "url(#" + p.kind + "-" + f.pattern + ")");
-        for (const s of strips[id]) {
-          s.title = [p.label, f.label, B.bytes(view.sizes[id])].join(" · ");
-          s.className = f.pattern;
-          s.style.width = percent(view.sizes[id] / B.limits.store);
-        }
-      }
-      const store = view.stores.find(s => s.id === id);
-      if (store) store.values.forEach((v, i) => {
-        const item = inventories[id][i];
-        item.number.textContent = B.bytes(v);
-        item.fill.style.width = percent(v / B.limits.store);
-        item.fill.className = f.pattern;
-      });
-      const size = store ? store.values.map((v, i) => view.rows[i].point.label + " " + B.bytes(v)).join(" / ") : detail(p);
-      label(b, [p.label, p.shape, t.textContent, size, p.why].join(" · "));
-    }
-  }
-
-  // Focus the choices. Escape returns to the originating part or group.
-  function select(b, name, ids) {
-    if (trigger === b) return closeEditor();
-    trigger = b;
-    active = { name, ids };
-    edit();
-    $("formats").firstElementChild.focus({ preventScroll: true });
-    $("editor").scrollIntoView({ block: "nearest" });
-  }
-  function closeEditor(back = true) {
-    const b = trigger;
-    trigger = active = null;
-    edit();
-    if (back && b) b.focus();
-  }
-  function edit() {
-    $("diagram").classList.toggle("picking", !!active);
-    for (const [id, b] of Object.entries(byId)) b.setAttribute("aria-expanded", String(!!active && active.ids.includes(id)));
-    groups.forEach(b => b.setAttribute("aria-expanded", String(b === trigger)));
-    $("editor").hidden = !active;
-    const p = active && part(active.ids[0]);
-    hint(active && active.ids.length === 1 ? p : null);
-    if (!active) return;
-    const ids = active.ids, single = ids.length === 1;
-    $("selection").textContent = active.name + " · " + (single ? detail(p) : B.bytes(ids.reduce((a, id) => a + view.sizes[id], 0)));
-    $("formats").textContent = "";
-    if (p.choices.length > 1) {
-      for (const f of p.choices.filter(x => ids.every(id => part(id).choices.includes(x)))) {
-        const b = button($("formats"), B.formats[f].label, () => {
-          const set = Object.fromEntries(ids.map(id => [id, f]));
-          apply(set, device, true);
-          $("formats").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
-        });
-        press(b, ids.every(id => state[id] === f));
-      }
-    }
-    button($("formats"), L("Done", "完成"), () => closeEditor()).id = "close";
-    lane(single && view.lanes && view.lanes[p.id]);
-  }
-  function lane(l) {
-    const box = $("lane");
-    box.hidden = !l;
-    if (!l) return;
-    box.textContent = "";
-    el("b", box, "", l.title);
-    el("p", box, "muted", l.note);
-    const max = Math.max(l.reference, ...l.rows.map(r => r[1]));
-    for (const [title, n] of l.rows) {
-      el("span", box, "cap", title + " · " + B.laneValue(n));
-      const rail = el("div", box, "rail");
-      el("i", rail).style.width = percent(n / max);
-      el("span", rail, "tick").style.left = percent(l.reference / max);
-    }
-    el("p", box, "", l.result);
-  }
-
-  // Only the budget changes over time. One 600 ms ease-out, with no idle loop.
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const tracks = [];
-  let frameId = 0, moving = [];
-  function visible(e) {
-    const r = e.getBoundingClientRect();
-    return !document.hidden && r.bottom > 0 && r.top < innerHeight && r.width > 0;
-  }
-  function frame(t) {
-    const eased = 1 - Math.pow(1 - clamp(t / .6, 0, 1), 3);
-    for (const a of moving) {
-      if (!a.done && (reduced.matches || !visible(a.rail))) a.done = true;
-      a.fill.style.width = percent(a.from + (a.to - a.from) * (a.done ? 1 : eased));
-    }
-  }
-  window.__seek = t => { cancelAnimationFrame(frameId); frame(t); };
-  function finish() { window.__seek(.6); }
-  document.addEventListener("visibilitychange", finish);
-  reduced.addEventListener("change", finish);
-  function animate() {
-    cancelAnimationFrame(frameId);
-    moving = [];
-    for (const { rail, fill, to } of tracks) {
-      const from = parseFloat(fill.style.width) / 100;
-      if (Number.isFinite(from) && from !== to && !reduced.matches && visible(rail)) moving.push({ rail, fill, from, to });
-      else fill.style.width = percent(to);
-    }
-    if (!moving.length) return;
-    const start = performance.now();
-    function tick(now) {
-      const t = (now - start) / 1000;
-      frame(t);
-      if (t < .6 && moving.some(a => !a.done)) frameId = requestAnimationFrame(tick);
-    }
-    frameId = requestAnimationFrame(tick);
-  }
-  function track(rail, kind) {
-    const fill = el("i", rail);
-    if (kind) colors(fill, kind);
-    const item = { rail, fill, to: 0 };
-    tracks.push(item);
-    return item;
-  }
-  function scale(parent, max) {
-    const line = el("div", parent, "scale");
-    el("span", line, "", "0");
-    el("span", line, "", max);
-  }
-  function panel(m) {
-    const box = el("section", $("results"), "point");
-    el("h3", box, "", m.point.label);
-    el("div", box, "muted", m.point.detail);
-    const row = el("div", box, "readout");
-    el("span", row, "", B.cost);
-    const total = el("b", row), rail = el("div", box, "rail");
-    const bars = m.view.breakdown.map(([k]) => track(rail, k));
-    scale(box, B.bytes(B.limits.total));
-    const key = el("div", box, "key");
-    const amounts = m.view.breakdown.map(([k]) => {
-      const s = el("span", key, "item");
-      colors(s, k);
-      el("i", s, "swatch");
-      el("span", s, "", B.kinds[k].label);
-      return el("b", s);
-    });
-    const line = el("div", box, "readout"), title = el("span", line), time = el("b", line);
-    const duration = track(el("div", box, "rail"));
-    scale(box, B.time(B.limits.duration));
-    const formula = el("div", box, "muted"), fit = el("div", box), result = el("p", box, "result");
-    return data => {
-      const v = data.view;
-      total.textContent = v.headline;
-      v.breakdown.forEach(([k, text], i) => {
-        bars[i].to = data.reads[k] / B.limits.total;
-        amounts[i].textContent = text;
-      });
-      duration.to = data.duration / B.limits.duration;
-      title.textContent = data.fits ? B.duration : B.hypothetical;
-      time.textContent = v.estimate;
-      formula.textContent = v.formula;
-      fit.className = data.fits ? "fit" : "fit loss";
-      fit.textContent = v.fit;
-      result.textContent = v.result;
-      const breakdown = v.breakdown.map(([k, value]) => B.kinds[k].label + " " + value);
-      label(box, [data.point.label, data.point.detail, v.result, ...breakdown, title.textContent, v.estimate, v.fit].join(" · "));
-    };
-  }
-
-  function render() {
-    draw();
-    edit();
-    devices.forEach((b, i) => press(b, device === i));
-    recipes.forEach((b, i) => press(b, Object.entries(B.recipes[i].set).every(([id, f]) => state[id] === f)));
-    view.rows.forEach((row, i) => panels[i](row));
-    animate();
-    if (B.extra) B.extra($("extra"), { state, device, view });   // a page's own figure, redrawn with the bench
-  }
   function reveal() {
-    $("bench").classList.remove("blind");
-    $("prediction").hidden = true;
+    document.querySelectorAll(".choice").forEach((b, i) => { b.disabled = true; if (i === I.answer) b.classList.add("right"); else if (i === picked) b.classList.add("wrong"); });
+    $("verdict").innerHTML = `<b>${picked === I.answer ? L("Right.", "猜对了。") : L("Not quite.", "不对。")}</b> ` + (typeof I.reveal === "function" ? I.reveal() : I.reveal);
+    $("hint").hidden = true; $("result").hidden = false; draw();
+    const r = $("result").getBoundingClientRect();
+    if (r.top > innerHeight * 0.7) $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   }
-  function apply(set, nextDevice, keep) {
-    // Editing directly also skips the prediction. Only a submitted prediction
-    // loads its preset, so opening a question never changes the current recipe.
-    reveal();
-    $("feedback").textContent = "";
-    cards.forEach(b => press(b, false));
-    if (!keep) closeEditor(false);
-    if (device === nextDevice && Object.keys(set).every(id => state[id] === set[id])) return;
-    state = { ...state, ...set };
-    device = nextDevice;
-    view = B.model(state, device);
-    render();
-  }
-  function predict(i, focus) {
-    question = B.presets[i];
-    closeEditor(false);
-    cards.forEach((b, n) => press(b, n === i));
-    $("feedback").textContent = "";
-    $("prediction").hidden = false;
-    $("bench").classList.add("blind");
-    $("ask").textContent = question.ask;
-    const list = $("answers");
-    list.textContent = "";
-    question.choices.forEach((choice, j) => button(list, choice, () => answer(j)));
-    button(list, L("Skip", "跳过"), () => answer(-1)).id = "skip";
-    if (focus) list.firstElementChild.focus();
-  }
-  function answer(choice) {
-    const q = question;
-    reveal();
-    closeEditor(false);
-    device = q.device;
-    state = { ...B.recipes[0].set, ...B.recipes[q.recipe].set };
-    view = B.model(state, device);
-    const feedback = $("feedback");
-    const prefix = choice === q.answer ? L("Yes. ", "猜对了。") : "";
-    el("b", feedback, "", prefix + q.says + " ");
-    el("span", feedback, "", q.explain(view));
-    if (q.open) {
-      active = { name: part(q.open).label, ids: [q.open] };
-      trigger = byId[q.open];
-    }
-    render();
-    feedback.focus({ preventScroll: true });
-  }
+  $("choices").onclick = e => { const b = e.target.closest(".choice"); if (b && picked == null) { picked = +b.dataset.i; reveal(); } };
+  $("x").oninput = () => { k = +$("x").value; draw(); };
 
-  for (const id of ["lede", "mapTitle", "guide", "storeTitle", "budgetTitle", "budgetHint"]) $(id).textContent = B[id];
-  $("problem").textContent = B.worked[0];
-  $("solution").textContent = B.worked[1];
-  for (const [title, text] of B.how) {
-    const li = el("li", $("how"));
-    el("b", li, "", title);
-    el("span", li, "", text);
+  /* ---------- the figure: every line across the control's range, the current value marked ---------- */
+  const fit = v => X.log ? Math.log(v) : v;
+  function draw() {
+    const x = cur(), svg = $("plot"), W = Math.max(280, Math.floor(svg.getBoundingClientRect().width || 600)), H = W < 460 ? 210 : 250;
+    const L0 = 58, R0 = W - 14, T0 = 12, B0 = H - 26, x0 = fit(S[0]), x1 = fit(S[S.length - 1]);
+    const xs = I.plot.smooth ? Array.from({ length: 121 }, (_, i) => X.log ? Math.exp(x0 + (x1 - x0) * i / 120) : x0 + (x1 - x0) * i / 120) : S;
+    const ys = I.plot.lines.flatMap(l => xs.map(l.f)).concat((I.plot.marks || []).map(m => typeof m.y === "function" ? m.y(x) : m.y)).filter(isFinite);
+    const u = I.plot.unit || 1, base = I.plot.min != null ? I.plot.min / u : Math.min(0, ...ys.map(v => v / u));   // ticks fall on round numbers of the unit shown
+    const st = niceStep((Math.max(...ys) / u - base) / 4) || 1, lo = Math.floor(base / st) * st * u, top = lo + Math.ceil((Math.max(...ys) / u - lo / u) / st) * st * u || u;
+    const PX = v => L0 + (R0 - L0) * (fit(v) - x0) / (x1 - x0 || 1), PY = v => B0 - (B0 - T0) * (v - lo) / (top - lo);
+    let g = "";
+    for (let i = 0, n = Math.round((top - lo) / u / st); i <= n; i++) { const v = +(lo + st * u * i).toPrecision(10); g += `<line class="grid" x1="${L0}" x2="${R0}" y1="${PY(v)}" y2="${PY(v)}"/><text class="axis" x="${L0 - 8}" y="${PY(v) + 4}" text-anchor="end">${I.plot.fmt(v)}</text>`; }
+    const ticks = S.length <= 8 ? S : [S[0], S[Math.floor(S.length / 2)], S[S.length - 1]];
+    ticks.forEach((v, i) => { g += `<text class="axis" x="${PX(v)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle"}">${X.fmt(v)}</text>`; });
+    for (const m of I.plot.marks || []) { const y = PY(typeof m.y === "function" ? m.y(x) : m.y); g += `<line x1="${L0}" x2="${R0}" y1="${y}" y2="${y}" stroke="var(--${m.color || "red"})" stroke-dasharray="5 4" stroke-width="1.5"/><text class="mark" x="${R0}" y="${y + 15}" text-anchor="end">${m.label}</text>`; }   // under the line, where the curves have left it
+    for (const l of I.plot.lines) g += `<polyline fill="none" stroke="var(--${l.color})" stroke-width="2.6" stroke-linejoin="round" ${l.dash ? 'stroke-dasharray="7 5"' : ""} points="${xs.map(v => PX(v).toFixed(1) + "," + PY(l.f(v)).toFixed(1)).join(" ")}"/>`;
+    g += `<line x1="${PX(x)}" x2="${PX(x)}" y1="${T0}" y2="${B0}" stroke="var(--ink-2)" stroke-dasharray="3 3"/>`;
+    for (const l of I.plot.lines) g += `<circle cx="${PX(x)}" cy="${PY(l.f(x))}" r="5.5" fill="var(--${l.color})" stroke="var(--paper)" stroke-width="1.5"/>`;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = g;
+    $("xval").textContent = X.fmt(x);
+    const r = I.read(x); $("read").innerHTML = r; svg.setAttribute("aria-label", r.replace(/<[^>]+>/g, ""));
   }
-  for (const text of B.fine) el("p", $("fine"), "", text);
-  const links = el("div", $("fine"), "key");
-  for (const [title, url] of B.links) el("a", links, "", title).href = url;
-  const cards = B.presets.map((q, i) => {
-    const b = button($("qs"), "", () => predict(i, true), "q");
-    el("small", b, "", q.k);
-    el("span", b, "", q.q);
-    return b;
-  });
-  const recipes = B.recipes.map(r => button($("recipes"), r.label, () => apply(r.set, device, false)));
-  const groups = B.groups.map(([name, ids]) => {
-    const b = button($("groups"), name, () => select(b, name, ids));
-    b.setAttribute("aria-controls", "editor");
-    return b;
-  });
-  label($("device"), B.mode);
-  const devices = B.devices.map((g, i) => button($("device"), g.label, () => apply({}, i, true)));
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && active) closeEditor();
-  });
-  view = B.model(state, device);
-  patterns();
-  map();
-  const panels = view.rows.map(panel);
-  const q = new URLSearchParams(location.search).get("q");
-  predict(q !== null && B.presets[+q] ? +q : 0, false);
-  render();
-})(BENCH);
+  addEventListener("resize", () => { if (picked != null) draw(); });
+  if (/[?&]reveal=1/.test(location.search)) { picked = I.answer; reveal(); }   // for review: show the result without predicting
+})();
+/* ---------- /one question ---------- */
 
-</script></body></html>
+</script>
+</body></html>

@@ -8,7 +8,7 @@ sys.dont_write_bytecode=True
 sys.path.insert(0,str(SRC))
 from art import draw,teaser
 sys.path.insert(0,str(ROOT/'scripts'))
-from lab import kind as labkind
+from lab import kind as labkind, evaluate
 def entry(zh):
     href='../overview/zh/' if zh else 'overview/'
     name='AI Infra 都在做什么？' if zh else 'What does AI infrastructure work involve?'
@@ -62,35 +62,29 @@ def build(zh):
             assert (out/'voice'/f"{n['id']}-{i}.m4a").stat().st_size>3000
     assert (ROOT/'overview/music.m4a').is_file()
     title=t('What does AI infrastructure work involve?','AI Infra 都在做什么？')
-    experiments=set()
-    # The catalog is append-only for new questions. Count only the cases with labs.
-    recent=[k for k in cat if (ROOT/'sources'/k/'experiment.js').exists()][-8:]
+    experiments=[]
     def courses():
-        # the simulated cases (talks with a hands-on experiment), grouped under the work stage they belong to
+        # the one-question pages (scripts/lab.py), in reading order: each card is the question itself, which is what
+        # tells a reader what the page is for; the stage it belongs to sits above it, the talk under it
         cards=[]
         topics=json.loads((ROOT/'episodes.json').read_text())['topics']
         for key in topics:
             spec=json.loads((ROOT/'sources/topics'/f'{key}.json').read_text())
-            base=prefix+'topics/'+key+'/'+t('','zh/')
-            rows=[]
-            for i,c in enumerate(spec['chapters'],1):
+            for c in spec['chapters']:
                 slug=c['slug']
-                lab=labkind(slug)   # the format of its interactive page (scripts/lab.py KINDS), or None
-                if not lab and not (ROOT/'sources'/slug/'experiment.js').exists():continue
+                if (labkind(slug) or [None])[0]!='insight':continue
                 assert slug in seen and slug not in experiments
-                experiments.add(slug)
+                experiments.append(slug)
                 folder=prefix+'episodes/'+slug+'/'+t('','zh/')
                 assert (ROOT/'episodes'/slug/t('','zh')/'interactive.html').exists()
-                name=html.escape(cat[slug][t('title','title_zh')])
-                mark=f' data-recent="q{i}"' if slug in recent else ''
-                rows.append(f'<li{mark}><a href="{folder}index.html">{name}</a><a class="try" href="{folder}interactive.html" aria-label="{t("Experiment","推演")} · {name}">{t(*lab[4]) if lab else t("Try","推演")} ↗</a></li>')
-            if not rows:continue
-            title=html.escape(spec[t('title','title_zh')])
-            cards.append(f'<div class="course" id="{key}"><a class="listen" href="{base}index.html"><div><span>{t("Play chapter overview","播放章节速览")} ▶</span><h3>{title}</h3></div><picture><source media="(prefers-color-scheme:dark)" srcset="{base}poster-dark.png"><img loading="lazy" src="{base}poster.png" alt="" width="1200" height="675"></picture></a><ol>{"".join(rows)}</ol></div>')
-        return ''.join(cards)
+                q=evaluate(slug,zh,'INSIGHT.question')
+                stage=html.escape(topics[key][t('en','zh')])
+                talk=html.escape(cat[slug][t('title','title_zh')])
+                cards.append(f'<li class="ask"><a class="q" href="{folder}interactive.html"><span class="stage">{stage}</span><span class="text">{q}</span><span class="go">{t("Guess, then check","先猜，再验证")} →</span></a><a class="talk" href="{folder}index.html">▶ {talk}</a></li>')
+        return '<ol class="asks">'+''.join(cards)+'</ol>'
     main=(SRC/'page.html').read_text()
     main=re.sub(r'\[\[([^|\n]+)\|([^\]\n]+)\]\]',lambda m:t(m[1],m[2]),main)
-    for k,v in dict(courses=courses(),recentcount=str(len(recent)),labcount=str(len(experiments)),singles=str(sum(len(a['links'])==1 for a in work)),covered=str(sum(bool(a['links']) for a in work)),title=title,lang=lang,root=prefix,home=t('../','../../zh/'),switch=t('zh/','../'),here=t('EN','中文'),other=t('中文','EN'),map=draw(node,zh),size=str(len(work)),count=str(len(seen)),data=json.dumps(dict(zh=zh,nodes=node,work=work,shifts=shifts),ensure_ascii=False).replace('</','<\\/'),assets=t('','../')).items():
+    for k,v in dict(courses=courses(),labcount=str(len(experiments)),singles=str(sum(len(a['links'])==1 for a in work)),covered=str(sum(bool(a['links']) for a in work)),title=title,lang=lang,root=prefix,home=t('../','../../zh/'),switch=t('zh/','../'),here=t('EN','中文'),other=t('中文','EN'),map=draw(node,zh),size=str(len(work)),count=str(len(seen)),data=json.dumps(dict(zh=zh,nodes=node,work=work,shifts=shifts),ensure_ascii=False).replace('</','<\\/'),assets=t('','../')).items():
         main=main.replace('{{'+k+'}}',v)
     assert '{{' not in main and '[[' not in main.split('<script')[0]
     (out/'index.html').write_text(main)

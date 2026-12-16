@@ -26,13 +26,11 @@ Overview: [English](topics/data-pipeline/) · [中文](topics/data-pipeline/zh/)
 
 Overview: [English](topics/model-training/) · [中文](topics/model-training/zh/)
 
-- 🟡 [Can a matching loss still give the opposite update?](episodes/finetune-parity/) · [中文](episodes/finetune-parity/zh/) — A loss mask that starts one token early leaves the loss unchanged and still sends the first update the opposite way.
 - 🟡 [Why backpropagate through a frozen language model?](episodes/frozen-backward/) · [中文](episodes/frozen-backward/zh/) — Follow the gradient from the loss through a frozen language model back to the adapter, and see what breaks when recording is switched off instead.
 - 🟡 [Why did saving less for backward barely lower peak memory?](episodes/training-memory-peak/) · [中文](episodes/training-memory-peak/zh/) — Recomputing activations saves 1.5 GiB in backward, but the Adam update still needs 18.5, so the step's peak drops by only 0.5.
 - 🟡 [Why can a 3 GiB request fail with 4 GiB in the cache?](episodes/allocator-fragmentation/) · [中文](episodes/allocator-fragmentation/zh/) — A 3 GiB request fails with 4 GiB free because a live buffer splits the free space into two blocks of 2.
 - 🟢 [Can equal patch counts still leave one GPU waiting?](episodes/patch-count-imbalance/) · [中文](episodes/patch-count-imbalance/zh/) — Two GPUs hold 8 image patches each, yet one has 50 attention pairs to score and the other 32, so the second sits waiting at the barrier.
 - 🟢 [Do two local averages give the right gradient?](episodes/token-weighted-gradients/) · [中文](episodes/token-weighted-gradients/zh/) — Move the split between two GPUs and the mean of their local means drifts from 4 to 6, until you add the sums and counts and divide once.
-- 🟡 [Does reducing the loss twice change the gradient?](episodes/loss-all-reduce/) · [中文](episodes/loss-all-reduce/zh/) — Follow two workers' losses through the log and through backward to see when a second all-reduce changes the logged number, the gradient or the step time.
 
 ### Post-training · 后训练
 
@@ -143,7 +141,7 @@ Overview: [English](topics/state-recovery/) · [中文](topics/state-recovery/zh
 
 ## What an episode is
 
-Each episode is a narrated, animated talk made with [animated-talk](https://github.com/ziming-zh/animated-talk-skills): an SVG scene player with voice, subtitles and music. The English version is `episodes/<slug>/index.html` and the Chinese version is `episodes/<slug>/zh/index.html`. Some episodes also have an `interactive.html` to play with. The episodes that are still interactive pages only are being converted.
+Each episode is a narrated, animated talk made with [animated-talk](https://github.com/ziming-zh/animated-talk-skills): an SVG scene player with voice, subtitles and music. The English version is `episodes/<slug>/index.html` and the Chinese version is `episodes/<slug>/zh/index.html`. A few episodes also have an `interactive.html`: one question the talk leaves open, where the reader guesses first, then drags one slider to see where the talk's result stops holding.
 
 ## Layout
 
@@ -157,9 +155,9 @@ sources/topics/<topic>.json  a chapter's overview spec: one page per question, t
 assets/theme.css           the site palette (warm paper by day, a chalkboard by night), inlined into every page by scripts/theme.py
 assets/music/               the study loops; each visit plays one at random
 assets/home.css            styles for the home pages
-assets/infra201.css        styles for the interactive pages
 scripts/catalog.py         add an episode, rebuild both home pages and the list above, check the folders
 scripts/topic.py           build a chapter's overview and its poster
+scripts/lab.py             build an episode's interactive page from sources/<slug>/insight.js (templates/insight.html, insight-kit.js)
 plugin/                    the Claude Code plugin that adds and publishes episodes
 ```
 

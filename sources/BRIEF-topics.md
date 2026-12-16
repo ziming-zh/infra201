@@ -9,11 +9,19 @@ Each topic (chapter) of Infra 201 opens with an overview. Every question in it g
 
 `scripts/where.py` also puts the same **where** and **takeaway** at the start and end of the episode itself (right after its opening question, and after its last scene), so write them to work in both places.
 
-`scripts/topic.py` adds the opening scene (the chapter's questions, read aloud), so don't write it.
+## The opening: what the job does, why it matters, where each question happens
+
+Before the first question, the overview does not list the questions. It opens on the job itself, in three scenes built from the spec:
+
+1. **start**: the title card, with the map's stages in a column beside it. Narrates `intro.open`: one sentence saying what this part of AI infrastructure is, for someone who has never run it ("Serving is everything between a user's prompt and the reply: …").
+2. **job**: a demo. The map as a row; each `intro.flow` step lights the stages the work is in at that moment and says what happens there, in work order (2–5 steps; together they cover every stage). `show` is a few words drawn above the lit stages (≤ 30 English characters, ≤ 13 Chinese characters). Then `intro.why` (1–2 lines) says why this job matters: what it costs, what breaks when it goes wrong, who notices.
+3. **stops**: the map again; one step per stage that holds questions, in work order. The stage lights and its questions hang under it as numbered cards. Each such stage's `say` / `say_zh` (on its map node) names what goes wrong there, which is to say its questions, in plain words and in the order of their card numbers. A question hangs under `where.nodes[0]`, or under `stage` if the chapter sets it.
+
+Every opening line ≤ 40 English words. `topic.py` refuses a spec without `intro`, or with a stage holding questions but no `say`. Finished example: `sources/topics/serving.json`.
 
 ## Read first
 
-- `~/Desktop/infra201/sources/topics/data-pipeline.json`, the finished example. Its pages are `topics/data-pipeline/index.html` and `zh/index.html`.
+- `~/Desktop/infra201/sources/topics/serving.json`, the finished example (opening and questions). Its pages are `topics/serving/index.html` and `zh/index.html`.
 - `~/Desktop/infra201/scripts/topic.py`: the spec format is in its docstring.
 - For each episode of your topic: `sources/<slug>/story.js` (scene ids, steps, what each step shows), the narration (`steps` in `episodes/<slug>/index.html`; Chinese in `sources/<slug>/zh/narration.json`), and its title in `episodes.json`.
 
@@ -21,10 +29,12 @@ Each topic (chapter) of Infra 201 opens with an overview. Every question in it g
 
 Keep `title`, `title_zh`, `lede`, `lede_zh`, `poster` and the chapters' order, `slug`, `label`, `label_zh`. Add or rewrite:
 
+- **`intro`**, and **`say` / `say_zh`** on each map node that holds a question: the opening above.
+
 - **`map`**: the job this chapter's questions live in, as 4–7 stages in the order work flows through them, each a short noun phrase (`label` ≤ 20 characters, `label_zh` ≤ 8 characters): `{"caption": "ONE TRAINING JOB", "caption_zh": "一次训练任务", "nodes": [{"id", "label", "label_zh"}...], "back": [[from_id, to_id, "label", "label_zh"]]}`. `back` is an optional loop drawn under the row (a restart, a weight sync). The map is the reader's big picture: an engineer should recognise it as the system they run (a training job, an RL loop, a serving stack, a GPU cluster, a kernel inside a step). Every question of the chapter must sit on one or two of its stages.
 - **`where`** per chapter: `{"nodes": [ids], "steps": [line0, line1], "steps_zh": [...]}`. line0: what the lit stage does in the job, so a newcomer can place it ("Each training step runs a batch through the model on the GPUs, computes the loss, and updates the weights."). line1: the trouble in that stage, concrete and in plain words; it may end on the question ("Now one step's loss jumps from about 1.2 to 3.8. Is the cause the data or the code?"). No numbers or names the reader hasn't met.
-- **`setup`** per chapter: `{"scene", "steps", "steps_zh", "at"?}`, 1–3 lines on an earlier scene of the episode that introduces the case. Name every symbol and number before it is used ("Here the sampler draws images in the order P, Q, P, R"). `at` picks which of the scene's steps the lines play on (one rising step index per line, e.g. `[1, 2]` to skip a scene's empty first step); leave it out to use every step in order.
-- **`scene`, `steps`, `steps_zh`** (the answer, up to 4 lines, `at` allowed): rewrite the existing lines so they follow from the setup and use only what it introduced. State the conclusion with the episode's real numbers.
+- **`setup`** per chapter: `{"scene", "steps", "steps_zh", "at"?}`, 1–3 lines on an earlier scene of the episode that introduces the case. Name every symbol and number before it is used, and give the case's twist its reason in the same line: why a real system would have it ("Take a sampler that draws P, Q, P, R, P twice on purpose to balance classes"). A setup that said only "P comes up twice" left the author asking why a sampler would repeat an image, and reading the question as one common sense answers ("skip what was already read"). `at` picks which of the scene's steps the lines play on (one rising step index per line, e.g. `[1, 2]` to skip a scene's empty first step); leave it out to use every step in order.
+- **`scene`, `steps`, `steps_zh`** (the answer, up to 4 lines, `at` allowed): rewrite the existing lines so they follow from the setup and use only what it introduced. When an engineer's obvious answer is wrong, and the episode shows why in a scene the overview skips, say why in a clause before the fix ("Resuming there skips that P, and so does skipping every image training has seen, since P was draw 1"): otherwise the question reads as trivial. State the conclusion with the episode's real numbers.
 - **`takeaway`, `takeaway_zh`**: one sentence the reader keeps, a rule they can apply elsewhere, not a recap of the numbers ("Resume from what the checkpoint counted, not from what the loader had read.").
 
 Limits, checked by `topic.py`: where has exactly 2 lines; setup 1–3; answer ≤ 4 lines and ≤ 75 words; a question's lines in all ≤ 140 English words (about a minute).

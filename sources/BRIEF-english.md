@@ -16,7 +16,7 @@ Several workers do this at once in the same checkout, `~/Desktop/infra201`, each
 - **Scene titles**: the scene's claim, plain, under about eight words, sentence case, no colon.
 - **The episode title** (the `start` scene's `title` and its spoken line, `TITLE` and the descriptions in `build.py`): change it only if it is a riddle or unnatural English; then change it in all those places, and report it.
 - **On-stage English text** (labels, captions, sentences drawn in the SVG): rewrite sentences and captions to the same standard; leave short labels alone unless they are noun stacks or unclear. When you change an English string that appears on stage, rename its key in `sources/<slug>/zh/strings.json` (keep the Chinese value), or the Chinese page keeps the English (make_zh reports "not found").
-- **The interactive companion**: only a hand-written page with no source (`episodes/<slug>/interactive.html`, English file only) or the notes in `sources/rl-notes.json` when your task names them. Experiments (`sources/<slug>/experiment.js`, `lab.html`, `templates/`, their generated `interactive.html`) are being rebuilt as live simulations by `scripts/lab.py`, which writes its English to english.md itself: don't touch them.
+- **The interactive companion**: only the notes in `sources/rl-notes.json` when your task names them. The one-question pages (`sources/<slug>/insight.js`, built by `scripts/lab.py`) have their own budget and checker: don't touch them.
 - **Pronunciation**: if a new word is misread by the voice, add a `[regex, replacement]` pair to `sources/<slug>/say.json`.
 
 ## If your task includes a chapter spec (`sources/topics/<topic>.json`)
@@ -48,7 +48,7 @@ Run all four, in this order. make_zh warns "no Chinese narration for scene where
 
 ## Do not
 
-- Run `make_voice.py`, `topic.py`, `production_labs.py`, `rl_notes.py`, `catalog.py`, `overview.py`, git commands that change the repository, a browser or a server. The lead does these.
+- Run `make_voice.py`, `topic.py`, `lab.py`, `rl_notes.py`, `catalog.py`, `overview.py`, git commands that change the repository, a browser or a server. The lead does these.
 - Edit `episodes.json`, `README.md`, `index.html`, `scripts/`, `assets/`, `templates/`, `plugin/`, another worker's episodes or chapter spec, or any skill.
 - Keep temporary files outside your own scratch folder.
 

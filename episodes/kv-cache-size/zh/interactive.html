@@ -2,73 +2,49 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>一条请求的 KV cache 要占多少显存？ · 实时模拟 · Infra 201</title>
+<title>一条请求的 KV cache 要占多少显存？ · 先猜，再验证 · Infra 201</title>
 <meta name="description" content="看一个 token 在 32 层里留下什么，算出 8 个 KV 头存下 8,192 个 token 为什么要 1 GiB。">
 <style>
+/* One question, one action: the reader predicts, the page reveals the result and why, then one control shows
+   where that result stops holding. sources/BRIEF-insight.md says what passes; templates/insight-kit.js runs it. */
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+body{background:var(--bg);color:var(--ink);max-width:960px;width:92%;margin:0 auto 30px;font:16px/1.6 Inter,system-ui,"PingFang SC",sans-serif}
 a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
 nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
 nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
-footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
-.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
-h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
-h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
-.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
-.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
-.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
-.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
-.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
-.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
-#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
-#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
-#scenario details p{margin:6px 0 0;color:var(--ink)}
-.lab{display:grid;grid-template-columns:290px 1fr;border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
-form{padding:20px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:15px;align-content:start}
-.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
-.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
-select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
-input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
-.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
-.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
-.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
-.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
-.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
-.check{justify-content:flex-start!important;align-items:flex-start;cursor:pointer}.check input{width:17px;height:17px;accent-color:var(--blue);margin:2px 0 0;flex:none}
-.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
-.btns{display:flex;gap:8px}.btns button{flex:1;cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:8px}
-.btns button:hover{border-color:var(--blue)}
-.view{padding:18px 20px 20px;min-width:0;background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-#verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
-#vhead{font:750 clamp(20px,2.2vw,27px)/1.2 system-ui,sans-serif;letter-spacing:-.02em}
-#vtext{color:var(--ink-2);font-size:14.5px}
-.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
-canvas{display:block;width:100%}
-.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:14px 0 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:6px}
-.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-.legend i.line{height:3px;width:16px;border-radius:2px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
-.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
-.m{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
-.m span{display:block;font-size:12px;color:var(--ink-3);font-weight:600}
-.m b{font:700 19px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
-.m small{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#formula{font:600 13px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fill);white-space:pre-line}
-#formula:empty{display:none}
-#log{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px;color:var(--ink-2);max-height:150px;overflow:auto}
-#log li{display:grid;grid-template-columns:22px 52px 1fr;align-items:baseline;gap:4px}
-#log li i{font:700 11px/18px ui-monospace,Menlo,monospace;font-style:normal;width:18px;height:18px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink-3)}
-#log li.you i{background:var(--ink)}#log li.bad i{background:var(--red)}#log li.warn i{background:var(--amber)}#log li.good i{background:var(--green)}
-#log li time{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}#log li.you span{color:var(--ink);font-weight:600}
-#log:empty::before{content:"还没有标记。改一个设置，曲线上就会出现。";color:var(--ink-3);font-size:13px}
-.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
-.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
-.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
-.how b{display:block;color:var(--ink);margin-bottom:3px}
-.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
-@media(max-width:900px){.lab{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.qs{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.btns{grid-column:1/-1}}
-@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:14px 12px}}
-</style><style id="infra201-theme">
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:34px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:38px}
+h1{font:760 clamp(27px,3.4vw,40px)/1.18 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.025em;margin:10px 0 12px;text-wrap:balance}
+.lede{color:var(--ink-2);font-size:17px;margin:0 0 22px;max-width:760px}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.choice{all:unset;cursor:pointer;border:1.5px solid var(--line-2);border-radius:14px;padding:14px 16px;background:var(--paper);font-weight:640;line-height:1.35;transition:border-color .15s,background .15s}
+.choice:hover:not([disabled]){border-color:var(--blue)}.choice:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.choice[disabled]{cursor:default;opacity:.55}
+.choice.right{opacity:1;border-color:var(--green);background:var(--green-soft,var(--paper))}
+.choice.wrong{opacity:1;border-color:var(--red)}
+.choice.right::after{content:" ✓";color:var(--green)}.choice.wrong::after{content:" ✗";color:var(--red)}
+.hint{color:var(--ink-3);font-size:14px;margin:10px 0 0}
+#result{margin-top:26px;animation:in .35s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#verdict{font-size:17px;margin:0 0 18px;max-width:780px}#verdict b{font-weight:720}
+.figure{border:1px solid var(--line-2);border-radius:18px;background:var(--paper);padding:16px 18px 14px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2)}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px}
+.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 9px)!important}
+svg{display:block;width:100%;margin-top:8px;font:12px ui-monospace,Menlo,monospace;fill:var(--ink-3)}
+svg .grid{stroke:var(--line);stroke-width:1}svg .axis{fill:var(--ink-3)}svg .mark{fill:var(--ink-2);font-weight:600}
+.control{margin-top:6px}
+.control label{display:flex;justify-content:space-between;gap:10px;font-weight:650;font-size:14.5px}
+.control output{font:650 14px ui-monospace,Menlo,monospace;color:var(--blue-ink)}
+input[type=range]{width:100%;accent-color:var(--blue);margin:8px 0 2px}
+.read{margin:10px 0 0;font-size:15px;color:var(--ink)}
+.act{margin:14px 0 0;color:var(--ink-2);font-size:15px}.act::before{content:"→ ";color:var(--blue-ink);font-weight:700}
+details.more{margin:30px 0 0;border-top:1px solid var(--line-2);padding-top:14px;color:var(--ink-2);font-size:14.5px}
+details.more summary{cursor:pointer;font-weight:650;color:var(--ink-2)}details.more[open] summary{color:var(--ink)}
+@media (max-width:640px){body{font-size:15.5px}.figure{padding:12px}.choices{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){#result{animation:none}}
+</style>
+<style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
    "infra201 theme" markers), and the home pages link it. Edit here, then rebuild. */
@@ -220,45 +196,29 @@ header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
 })();
 </script><!-- /infra201 theme js -->
-</head>
-<body>
+</head><body>
 <nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="kicker">实时模拟　/　在线推理</div>
-<h1>一条请求的 KV cache 要占多少显存？</h1>
-<p class="lede" id="lede"></p>
-<div class="qs" id="qs"></div>
-<div id="scenario"></div>
-<section class="lab">
-<form id="form" autocomplete="off">
- <div id="controls" style="display:contents"></div>
- <div class="field"><span class="lbl">播放速度</span><div class="seg" id="speeds"></div></div>
- <div class="btns"><button type="button" id="pause"></button><button type="button" id="restart">↺ 重新开始</button></div>
-</form>
-<div class="view">
- <div id="verdict" aria-live="polite"><span id="vhead"></span><span id="vtext"></span></div>
- <div class="cap"><span id="flowcap"></span><span id="clock"></span></div>
- <canvas id="flow" data-h="165" aria-label="整个任务的实时状态"></canvas>
- <div class="cap"><span id="zoomcap"></span><span id="zoomnote"></span></div>
- <canvas id="zoom" aria-label="一个环节的放大图"></canvas>
- <div class="legend" id="zoomlegend"></div>
- <div class="metrics" id="metrics"></div>
- <div id="formula"></div>
- <div class="cap"><span id="chartcap"></span><span>你的改动和随后发生的变化都标在曲线上</span></div>
- <canvas id="chart" data-h="170" aria-label="随时间变化的记录"></canvas>
- <div class="legend" id="chartlegend"></div>
- <ol id="log"></ol>
-</div>
+<div class="kicker">先猜，再验证　/　在线推理</div>
+<h1 id="q">8B 模型存 8,192 个 token 要 1 GiB 的 KV cache。每条请求存 512 个 token，哪个模型能同时跑更多条？</h1>
+<p class="lede" id="setup">同一张 L40S，分别跑 Llama 2 7B 和 Llama 3.1 8B，每个 batch 最多 256 条请求。</p>
+<div class="choices" id="choices" role="group" aria-label="你的预测"></div>
+<p class="hint" id="hint">先选一个，选完会揭晓答案和原因。</p>
+<section id="result" hidden>
+ <p id="verdict" aria-live="polite"></p>
+ <div class="figure">
+  <div class="legend" id="legend"></div>
+  <svg id="plot" role="img"></svg>
+  <div class="control"><label for="x"><span id="xlabel"></span><output id="xval" for="x"></output></label><input type="range" id="x"></div>
+  <p class="read" id="read" aria-live="polite"></p>
+ </div>
+ <p class="act" id="act"></p>
 </section>
-<h2>从头到尾，它是怎么运转的</h2>
-<ol class="how" id="how"></ol>
-<p class="fine" id="fine"></p>
+<details class="more"><summary>这个模拟案例做了哪些假设</summary><p id="fine"></p></details>
 </main>
 <footer><a href="index.html#capacity">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
-"use strict";
 const ZH = true;
-const MAP = [{"id": "ctx", "label": "上下文组装"}, {"id": "sched", "label": "排队与组批"}, {"id": "prefill", "label": "Prefill"}, {"id": "kv", "label": "KV cache"}, {"id": "decode", "label": "Decode"}, {"id": "out", "label": "模型输出"}], HERE = ["kv"];
 /* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
 const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
 const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
@@ -295,503 +255,130 @@ function alertStep(st, ok, rule) {
 const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
 /* ---------- /lab helpers ---------- */
 
-/* ---------- this episode's lab: sources/kv-cache-size/lab.js ---------- */
-/* KV cache: one GPU serving one model, live. Built by scripts/lab.py into episodes/kv-cache-size/interactive.html;
-   checked headless by scripts/lab_check.py. Model shapes: config.json on Hugging Face; params: model cards.
-   GPUs: NVIDIA datasheets (capacity, memory bandwidth, dense BF16 tensor throughput). */
-const MODELS = [
-  { id: "llama2-7b", name: "Llama 2 7B", layers: 32, q: 32, kv: 32, hd: 128, params: 6.74e9, note: L("32 KV heads, one per query head", "32 个 KV 头，每个查询头一个") },
-  { id: "llama31-8b", name: "Llama 3.1 8B", layers: 32, q: 32, kv: 8, hd: 128, params: 8.03e9, note: L("32 query heads share 8 KV heads", "32 个查询头共用 8 个 KV 头") },
-  { id: "qwen25-7b", name: "Qwen2.5 7B", layers: 28, q: 28, kv: 4, hd: 128, params: 7.61e9, note: L("28 query heads share 4 KV heads", "28 个查询头共用 4 个 KV 头") },
-  { id: "qwen25-32b", name: "Qwen2.5 32B", layers: 64, q: 40, kv: 8, hd: 128, params: 32.5e9, note: L("64 layers, 8 KV heads", "64 层，8 个 KV 头") }];
-const GPUS = [
-  { id: "l4", name: "L4 · 24 GB", mem: 24 * GB, bw: 300e9, flops: 121e12 },
-  { id: "l40s", name: "L40S · 48 GB", mem: 48 * GB, bw: 864e9, flops: 362e12 },
-  { id: "h100", name: "H100 SXM · 80 GB", mem: 80 * GB, bw: 3.35e12, flops: 989e12 }];
-const UTIL = 0.9, ACT = 1.5 * GB, BLOCK = 16, MAXSEQ = 256, BWEFF = 0.8, MFU = 0.5, QCAP = 3000, LOAD = 2 * GB;   // LOAD: weights reload at 2 GB/s on a redeploy
-const model = p => MODELS.find(m => m.id === p.model), gpu = p => GPUS.find(g => g.id === p.gpu);
-const kvTok = p => { const m = model(p); return 2 * m.layers * m.kv * m.hd * p.dtype; };
-function fit(p) {
-  const m = model(p), g = gpu(p), W = m.params * 2, pool = g.mem * UTIL - W - ACT, kt = kvTok(p);
-  const blocks = Math.max(0, Math.floor(pool / (kt * BLOCK))), perReq = Math.ceil((p.prompt + p.out) / BLOCK) * BLOCK * kt;
-  return { W, pool, blocks, perReq, kt, n: pool > 0 ? Math.min(MAXSEQ, Math.floor(blocks * BLOCK * kt / perReq)) : 0 };
+/* Full-length capacity from lab.js fit(), one model at a time on an L40S.
+   Both models have the same layer count, query heads and head width. */
+const MEM = 48 * GB, UTIL = 0.9, ACT = 1.5 * GB, BLOCK = 16, MAXSEQ = 256;
+const LAYERS = 32, QUERY = 32, WIDTH = 128, BF16 = 2;
+function model(params, heads) {
+  const weights = params * BF16, pool = MEM * UTIL - ACT - weights;
+  const perToken = 2 * LAYERS * heads * WIDTH * BF16;
+  const lastFull = Math.floor(pool / (MAXSEQ * BLOCK * perToken)) * BLOCK;
+  return { weights, pool, heads, perToken, lastFull };
 }
-
-function makeSim(p0) {
-  const R = makeRng(p0.seed), need = t => Math.ceil(t / BLOCK);
-  const S = { t: 0, goal: 0, p: p0, next: 0, queue: [], run: [], recent: [], firsts: [], toks: [], qhist: [], pre: 0, rej: 0, id: 0, readyAt: 0 };
-  let f, owner, free;
-  function deploy(reload) {
-    f = fit(S.p); S.f = f; S.ok = f.pool > 0;
-    for (let i = S.run.length - 1; i >= 0; i--) { const r = S.run[i]; r.redo = r.P + r.gen; r.blocks = []; r.stage = 1; S.queue.unshift(r); }   // a redeploy drops the running batch back into the queue
-    S.run = [];
-    owner = new Int32Array(f.blocks).fill(-1); free = []; for (let i = f.blocks - 1; i >= 0; i--) free.push(i);
-    S.owner = owner; S.free = free;
-    if (reload) S.readyAt = S.t + f.W / LOAD;
-  }
-  const vary = x => Math.max(1, Math.round(x * (0.5 + R())));
-  const alloc = (r, n) => { while (r.blocks.length < n) { const b = free.pop(); owner[b] = r.id; r.blocks.push(b); } };
-  const release = r => { for (const b of r.blocks) { owner[b] = -1; free.push(b); } r.blocks = []; };
-  function arrive() {
-    const r = { id: S.id++, arr: S.next, P: vary(S.p.prompt), O: vary(S.p.out), gen: 0, blocks: [], first: null, stage: 1 };
-    r.redo = r.P;
-    if (S.queue.length >= QCAP) S.rej++; else S.queue.push(r);
-    S.next += expo(R, S.p.rate);
-  }
-  function step(target) {
-    while (S.next <= S.t) arrive();
-    if (S.t < S.readyAt || !S.ok) { S.t = Math.min(target, S.next, S.t < S.readyAt ? S.readyAt : Infinity); return; }
-    for (const r of S.run) if (r.stage === 2) r.stage = 3;
-    if (!S.run.length && !S.queue.length) { S.t = Math.min(target, S.next); return; }
-    /* every running request needs room for its next token; when memory runs out the newest is evicted and recomputed later */
-    for (let i = 0; i < S.run.length; i++) {
-      const r = S.run[i], n = need(r.P + r.gen + 1);
-      while (n - r.blocks.length > free.length) { const v = S.run.pop(); release(v); v.redo = v.P + v.gen; v.stage = 1; S.queue.unshift(v); S.pre++; if (v === r) break; }
-      if (S.run[i] === r) alloc(r, n);
-    }
-    /* admit from the queue while a prompt's blocks fit, keeping 1% spare */
-    const adm = [], spare = Math.ceil(f.blocks * 0.01); let budget = 8192;
-    while (S.queue.length && S.run.length + adm.length < MAXSEQ) {
-      const r = S.queue[0], n = need(r.redo + 1);
-      if (free.length - n < spare || (adm.length && budget < r.redo)) break;
-      S.queue.shift(); alloc(r, n); budget -= r.redo; adm.push(r); r.stage = 2;
-    }
-    S.memWait = S.queue.length > 0 && free.length - need(S.queue[0].redo + 1) < spare;   // the next request waits because its prompt doesn't fit
-    if (!S.run.length && !adm.length) {
-      if (S.queue.length && need(S.queue[0].redo + 1) > f.blocks - spare) { S.queue.shift(); S.rej++; }   // can never fit
-      S.t = Math.min(target, S.next); return;
-    }
-    const m = model(S.p), g = gpu(S.p);
-    let kv = 0; for (const r of S.run) kv += (r.P + r.gen) * f.kt;
-    const tDec = S.run.length ? (f.W + kv) / (g.bw * BWEFF) : 0;
-    let tPre = 0; for (const r of adm) tPre += 2 * m.params * r.redo / (g.flops * MFU);
-    S.t += tDec + tPre + 3e-4;
-    let n = 0;
-    for (const r of S.run) { r.gen++; n++; }
-    for (const r of adm) { r.gen = Math.max(r.gen, 1); if (r.first === null) { r.first = S.t; S.firsts.push([S.t, S.t - r.arr]); } n++; S.run.push(r); }
-    S.toks.push([S.t, n]);
-    for (let i = S.run.length - 1; i >= 0; i--) { const r = S.run[i]; if (r.gen >= r.O) { S.run.splice(i, 1); release(r); r.end = S.t; S.recent.push(r); } }
-    if (S.recent.length > 8) S.recent.splice(0, S.recent.length - 8);
-  }
-  deploy(false);
-  S.next = expo(R, S.p.rate);
-  return {
-    get t() { return S.t; },
-    advance(sec) {   // the goal clock keeps the sim on real time: a step that overshoots one frame is paid back in the next
-      S.goal += sec; const target = S.goal; let k = 0;
-      while (S.t < target && k++ < 4000) step(target);
-      S.qhist.push([S.t, S.queue.length]);
-      while (S.qhist.length && S.qhist[0][0] < S.t - Math.max(60, 30 / S.p.rate)) S.qhist.shift();   // long enough to see about 30 arrivals
-      while (S.toks.length && S.toks[0][0] < S.t - 5) S.toks.shift();
-      while (S.firsts.length && S.firsts[0][0] < S.t - 30) S.firsts.shift();
-    },
-    set(p, id) {
-      S.p = p;
-      if (id === "model" || id === "gpu" || id === "dtype") deploy(true);
-      else S.f = f = Object.assign(fit(p), { blocks: f.blocks });   // lengths change what one request needs, not the pool
-    },
-    view() {
-      const used = f.blocks - free.length, span = S.toks.length > 1 ? S.t - S.toks[0][0] : 0;
-      let n = 0; for (const x of S.toks) n += x[1];
-      const tt = S.firsts.map(x => x[1]), ttft = pct(tt, .5), tput = span > 0 ? n / span : 0, demand = S.p.rate * S.p.out, q = S.queue.length;
-      /* the queue's trend since the last redeploy, over the last minute or over 30 arrivals when traffic is light:
-         growing means the server falls behind, shrinking means it is catching up. With under 20 s of history, compare throughput with demand. */
-      const qh = S.qhist.filter(x => x[0] >= S.readyAt), known = qh.length && S.t - qh[0][0] >= 20, full = q >= QCAP * .9;
-      const growing = full || (q > 8 && (known ? q > qh[0][1] + 2 : tput < .9 * demand));
-      const shrinking = !growing && q > 3 && (known ? q < qh[0][1] - 2 : tput > demand);
-      return { S, f, used, frac: f.blocks ? used / f.blocks : 0, tput, ttft, ttft90: pct(tt, .9), growing, shrinking, down: S.t < S.readyAt };
-    }
-  };
+const seven = model(6.74e9, QUERY), eight = model(8.03e9, 8);
+function fit(m, tokens) {
+  const perRequest = Math.ceil(tokens / BLOCK) * BLOCK * m.perToken;
+  const room = Math.floor(m.pool / perRequest);
+  return { perRequest, room, count: Math.min(MAXSEQ, room) };
 }
+const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const kvSize = b => b % GiB === 0 ? b / GiB + " GiB" : b / MiB + " MiB";
+const gb = b => b / GB + " GB";
+const TALK = 8192, ASK = 512, example = kvSize(fit(eight, TALK).perRequest);
+const a = fit(seven, ASK), b = fit(eight, ASK);
 
-const LAB = {
-  makeSim,
-  lede: L("Can this GPU keep up with your traffic, and what runs out first? One GPU serves one model. Requests arrive, wait in the queue, run prefill and then decode one token at a time, and their KV cache holds GPU memory until they finish. Pick a question below or change anything on the left. Every change you make is marked on the curve at the bottom, so you can see what it did.",
-    "这张 GPU 接得住你的流量吗？先撑不住的是哪一环？一张 GPU 服务一个模型。请求进来先排队，跑完 prefill 再一个 token 一个 token 地 decode，它的 KV cache 一直占着显存，直到请求结束。选下面一个问题，或者随意改左边的条件。你每改一次，底下的曲线上都会标出来，方便看出这次改动带来了什么。"),
-  start: L("<b>Start anywhere.</b> Pick a question above, or change the model, the GPU, the KV format or the load on the left and watch the curve.", "<b>从哪里开始都行。</b>选上面一个问题，或者在左边改模型、GPU、KV 格式和负载，看曲线怎么变。"),
-  flowTitle: L("THE WHOLE JOB · ONE INFERENCE SERVER", "整个任务 · 一台推理服务器"),
-  enter: "ctx",
-  speed: 4,
-  settle: p => Math.max(5, 8 / p.rate),   // a new state is marked once it has held this long: about eight arrivals
-  controls: [
-    { id: "model", type: "select", label: L("Model", "模型"), short: L("the model", "模型"), value: "llama31-8b", options: MODELS.map(m => [m.id, m.name]),
-      hint: p => model(p).note + L(` · weights ${(model(p).params * 2 / GB).toFixed(1)} GB`, ` · 权重 ${(model(p).params * 2 / GB).toFixed(1)} GB`) },
-    { id: "gpu", type: "select", label: "GPU", short: "GPU", value: "l40s", options: GPUS.map(g => [g.id, g.name]),
-      hint: p => { const g = gpu(p), b = g.bw >= 1e12 ? (g.bw / 1e12).toFixed(2) + " TB/s" : g.bw / 1e9 + " GB/s"; return L(`${b} · ${Math.round(g.flops / 1e12)} TFLOPS BF16`, `带宽 ${b} · BF16 ${Math.round(g.flops / 1e12)} TFLOPS`); } },
-    { id: "dtype", type: "seg", label: L("KV cache format", "KV cache 格式"), short: L("the KV format", "KV 格式"), value: 2, options: [[2, "BF16 · 2 B"], [1, "FP8 · 1 B"]],
-      hint: () => L("Changing the model, the GPU or the format redeploys the server.", "改模型、GPU 或格式，都会让服务重新部署。") },
-    { id: "rate", type: "range", label: L("Arrivals", "到达速率"), short: L("arrivals", "到达速率"), value: 1.5, steps: [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20], fmt: v => v + L(" req/s", " 条/秒") },
-    { id: "prompt", type: "range", label: L("Prompt length", "提示长度"), short: L("the prompt length", "提示长度"), value: 2000, steps: [128, 256, 512, 768, 1000, 1500, 2000, 3000, 4000, 6000, 8000, 10000, 12000, 16000, 20000, 24000, 32000], fmt: v => fmtN(v) + " tok" },
-    { id: "out", type: "range", label: L("Output length", "输出长度"), short: L("the output length", "输出长度"), value: 300, steps: [16, 32, 64, 128, 200, 300, 400, 500, 750, 1000, 1500, 2000, 4000], fmt: v => fmtN(v) + " tok",
-      hint: () => L("Each request varies by up to half either way.", "每条请求的长度在这个值上下浮动一半以内。") }],
-  questions: [
-    { k: L("SAME GPU, TWO MODELS", "同一张卡，两个模型"), q: L("Why does an older 7B model serve fewer people than a newer 8B one?", "为什么老的 7B 模型，能服务的人反而比新的 8B 少？"),
-      set: { model: "llama2-7b", gpu: "l40s", dtype: 2, rate: 1.5, prompt: 2000, out: 300 }, speed: 4,
-      try: L("Watch the KV cache fill up and the queue start to grow. Once the curve settles under the dashed demand line, switch the model to Llama 3.1 8B and watch what the curve does next.", "看 KV cache 怎样被占满、队列怎样开始变长。等曲线稳定在需求虚线下方，把模型换成 Llama 3.1 8B，看曲线接下来怎么走。"),
-      ans: () => L("Llama 2 7B keeps a key and a value for every one of its 32 heads in every layer, which comes to 512 KiB per token. Llama 3.1 8B lets four query heads share each KV head, so it needs only 128 KiB per token. The same free memory then holds four times as many tokens, which means four times as many requests can decode together, and each decode step reads a quarter of the KV bytes. That matters far more than the 8B model's extra weights. On the curve, the redeploy shows up as a short gap while the weights load, and then throughput climbs past the demand line and the queue drains.",
-        "Llama 2 7B 每层为全部 32 个头各存一份 key 和 value，每个 token 512 KiB。Llama 3.1 8B 让四个查询头共用一个 KV 头，每个 token 只要 128 KiB。同样的空闲显存能放下四倍的 token，于是能同时 decode 四倍的请求，每步 decode 读的 KV 也只有四分之一。这比 8B 多出的那点权重重要得多。曲线上，重新部署先是一小段空白（在加载权重），随后吞吐冲过需求线，队列被消化掉。"),
-      checks: [{ run: 240, expect: v => v.growing && v.frac > .9, says: "Llama 2 7B on an L40S fills its KV cache and the queue grows",
-        then: { set: { model: "llama31-8b" }, run: 300, expect: v => !v.growing && v.S.queue.length < 5 && v.frac < .6, says: "after switching to Llama 3.1 8B the queue drains and the KV cache has room" } }] },
-    { k: L("HALF THE BYTES", "字节数减半"), q: L("Does an FP8 KV cache let the same GPU take twice the load?", "KV cache 换成 FP8，同一张卡能接两倍的流量吗？"),
-      set: { model: "llama31-8b", gpu: "l4", dtype: 2, rate: 0.2, prompt: 4000, out: 500 }, speed: 16,
-      try: L("At BF16 the curve stays under the demand line and the queue keeps growing. Switch the KV format to FP8, wait for the queue to drain, then raise the arrivals to 0.3 per second.", "BF16 时曲线一直在需求线下方，队列不停地涨。把 KV 格式换成 FP8，等队列消化完，再把到达速率调到每秒 0.3 条。"),
-      ans: () => L("FP8 halves the bytes per token, so twice as many requests fit and each step reads half as much KV. But every decode step still reads all 16 GB of weights, and prefill needs the same compute as before, so the load this GPU can keep up with rises by well under two times. At 0.2 requests a second FP8 keeps up, and at 0.3 the queue grows again. Memory decides how many requests fit at once, while bandwidth and compute decide how fast they finish.",
-        "FP8 让每个 token 的字节数减半，能放下的请求翻倍，每步读的 KV 也减半。但每步 decode 仍要读完 16 GB 的权重，prefill 的计算量也没变，所以这张卡能跟上的流量远不到两倍。每秒 0.2 条时 FP8 跟得上，到 0.3 条队列又开始涨。显存决定同时能放下多少请求，带宽和算力决定它们多快做完。"),
-      checks: [{ run: 600, expect: v => v.growing, says: "BF16 on an L4 falls behind at 0.2 req/s",
-          then: { set: { dtype: 1 }, run: 1500, expect: v => !v.growing && v.S.queue.length < 5, says: "FP8 keeps up at 0.2 req/s once the backlog drains",
-            then: { set: { rate: 0.3 }, run: 600, expect: v => v.growing, says: "FP8 falls behind again at 0.3 req/s" } } }] },
-    { k: L("SIZING BEFORE YOU DEPLOY", "上线前先算容量"), q: L("How many 16k-token conversations fit on one H100?", "一张 H100 能同时放下多少个 16k token 的对话？"),
-      set: { model: "llama31-8b", gpu: "h100", dtype: 2, rate: 0.3, prompt: 16000, out: 2000 }, speed: 16,
-      try: L("Work it out from the formula under the numbers first. Then raise the arrivals to 0.6 per second, wait until the KV cache is full, and count how many requests decode together.", "先用指标下面的公式算一遍。再把到达速率调到每秒 0.6 条，等 KV cache 占满，数一数同时 decode 的有多少条。"),
-      ans: p => { const f = fit(p), m = model(p); return L(`Each token needs 2 × ${m.layers} layers × ${m.kv} KV heads × 128 × ${p.dtype} bytes, which is ${fmtB(f.kt)}. A conversation of ${fmtN(p.prompt)} prompt tokens and ${fmtN(p.out)} output tokens therefore needs about ${fmtB(f.perReq)}. After the weights and the activations, this GPU has ${fmtB(f.pool)} left for the KV cache, so about ${f.n} conversations fit at once. Any request past that waits in the queue, however fast the GPU is.`,
-        `每个 token 需要 2 × ${m.layers} 层 × ${m.kv} 个 KV 头 × 128 × ${p.dtype} 字节，也就是 ${fmtB(f.kt)}。一个 ${fmtN(p.prompt)} token 提示加 ${fmtN(p.out)} token 输出的对话约需 ${fmtB(f.perReq)}。去掉权重和激活后，这张卡留给 KV cache 的约有 ${fmtB(f.pool)}，所以同时能放下约 ${f.n} 个对话。再多的请求只能排队，GPU 再快也没用。`); },
-      checks: [{ run: 600, expect: v => !v.growing, says: "0.3 req/s of 16k conversations fits on one H100",
-        then: { set: { rate: 0.6 }, run: 900, expect: (v, p) => v.frac > .9 && v.S.run.length >= fit(p).n - 3 && v.S.run.length <= fit(p).n + 3, says: "at 0.6 req/s the KV cache fills with about the computed number of conversations" } }] }],
-
-  probe: (v, p) => ({ queue: v.S.queue.length, running: v.S.run.length, kv: Math.round(v.frac * 100) + "%", tput: Math.round(v.tput), demand: Math.round(p.rate * p.out), ttft: +v.ttft.toFixed(1) }),   // what lab_check prints
-  flow(v, p) {
-    const S = v.S, col = r => [r.id, r.id % 5];
-    return {
-      ctx: { text: v.down ? L("loading\nweights", "加载\n权重") : p.rate + (L(" req/s", " 条/秒")) },
-      sched: { dots: S.queue.slice(0, 40).map(col), count: S.queue.length },
-      prefill: { dots: S.run.filter(r => r.stage === 2).map(col) },
-      kv: { gauge: v.frac },
-      decode: { dots: S.run.filter(r => r.stage !== 2).slice(0, 40).map(col), count: S.run.length },
-      out: { dots: S.recent.map(col), text: "\n\n" + fmtN(v.tput) + " tok/s" }
-    };
+const INSIGHT = {
+  question: L(`The 8B model needs ${example} of KV cache at ${num(TALK)} tokens. At ${num(ASK)} tokens, which model fits more requests at once?`,
+    `8B 模型存 ${num(TALK)} 个 token 要 ${example} 的 KV cache。每条请求存 ${num(ASK)} 个 token，哪个模型能同时跑更多条？`),
+  setup: L(`One L40S runs either Llama 2 7B or Llama 3.1 8B, with a limit of ${MAXSEQ} requests per batch.`,
+    `同一张 L40S，分别跑 Llama 2 7B 和 Llama 3.1 8B，每个 batch 最多 ${MAXSEQ} 条请求。`),
+  choices: ["Llama 2 7B", "Llama 3.1 8B", L("Both fit the same number", "一样多")],
+  answer: a.count > b.count ? 0 : a.count < b.count ? 1 : 2,
+  reveal: () => L(`The 8B fits ${b.count} requests and the 7B fits ${a.count}. The 8B’s weights take up ${gb(eight.weights - seven.weights)} more, but its ${QUERY} query heads share ${eight.heads} KV heads. The 7B keeps a separate key and value for each query head, so each token costs ${fmtB(seven.perToken)} instead of ${fmtB(eight.perToken)}.`,
+    `8B 能同时跑 ${b.count} 条，7B 只能跑 ${a.count} 条。8B 的权重多占 ${gb(eight.weights - seven.weights)}，但 ${QUERY} 个查询头共用 ${eight.heads} 个 KV 头，每个 token 只占 ${fmtB(eight.perToken)}。7B 每个查询头各用一个 KV 头，每个 token 要 ${fmtB(seven.perToken)}。`),
+  x: {
+    label: L("Cached tokens per request", "每条请求缓存的 token 数"), value: ASK, fmt: num, log: true,
+    steps: [64, 80, 96, 112, 128, 160, 192, seven.lastFull, seven.lastFull + 1, 240, 288, 336, 384, 448,
+      ASK, 608, 704, eight.lastFull, eight.lastFull + 1, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096]
   },
-  verdict(v, p) {
-    const S = v.S;
-    if (!S.ok) return { head: L("Out of memory", "显存不够"), text: L("The weights alone fill this GPU. Pick a bigger GPU or a smaller model.", "单是权重就把这张卡占满了。换一张更大的卡，或者小一点的模型。"), cls: "bad", hot: "kv" };
-    if (v.down) return { head: L("Redeploying", "重新部署中"), text: L(`The server is loading ${(S.f.W / GB).toFixed(0)} GB of weights, so nothing runs and new requests queue up.`, `服务在加载 ${(S.f.W / GB).toFixed(0)} GB 权重，什么都不跑，新请求只能排队。`), cls: "warn", hot: "decode" };
-    if (S.readyAt > 0 && S.t - S.readyAt < 30 && S.queue.length > 3) return { head: L("Back up, re-running the backlog", "恢复服务，补跑积压的请求"), text: L("The requests that waited through the redeploy all need prefill again, so for a while the GPU spends most steps on prompts.", "重新部署期间积下的请求都要重新 prefill，所以有一阵子 GPU 大部分时间花在读提示上。"), cls: "warn", hot: "prefill" };
-    if (v.shrinking) return { head: L("Catching up", "正在消化积压"), text: L("Throughput is above demand, so the GPU is working through the requests that piled up.", "吞吐高于需求，GPU 正在处理之前积下的请求。"), cls: "warn", hot: "sched" };
-    if (v.growing && (v.frac > .9 || S.memWait)) return { head: L("KV cache full, requests wait for memory", "KV cache 满了，请求在等显存"), text: L("The GPU could fit more work into each step, but there's no memory left for another request's KV cache.", "GPU 每步还能多算几条，可已经没有显存放下新请求的 KV cache。"), cls: "bad", hot: "kv" };
-    if (v.growing && S.run.length >= MAXSEQ) return { head: L("Batch limit reached", "达到批大小上限"), text: L(`${MAXSEQ} requests already decode together.`, `已有 ${MAXSEQ} 条请求在一起 decode。`), cls: "bad", hot: "sched" };
-    if (v.growing) return { head: L("The GPU can't keep up", "GPU 算不过来"), text: L("There's memory to spare, but each step takes too long, so requests arrive faster than they finish.", "显存还有空，但每一步太慢，请求来得比做完得快。"), cls: "bad", hot: "decode" };
-    if (v.frac > .85) return { head: L("Memory is tight", "显存很紧"), text: L(`The KV cache is ${Math.round(v.frac * 100)}% full, and ${S.pre} requests have been evicted and recomputed so far.`, `KV cache 已用 ${Math.round(v.frac * 100)}%，到目前为止有 ${S.pre} 条请求被逐出后重算。`), cls: "warn", hot: "kv" };
-    return { head: L("Keeping up", "跟得上"), text: L("Every request starts soon after it arrives.", "每条请求来了很快就能开始。"), cls: "good" };
+  plot: {
+    fmt: num,
+    lines: [
+      { label: L("Llama 2 7B requests", "Llama 2 7B 并发请求数"), color: "orange", f: t => fit(seven, t).count },
+      { label: L("Llama 3.1 8B requests", "Llama 3.1 8B 并发请求数"), color: "blue", dash: true, f: t => fit(eight, t).count }],
+    marks: [{ y: MAXSEQ, label: L(`Batch limit of ${MAXSEQ}`, `batch 上限 ${MAXSEQ} 条`), color: "ink-3" }]
   },
-  metrics(v, p) {
-    const S = v.S;
-    return [
-      [L("Decoding together", "同时 decode"), S.run.length, L(`about ${v.f.n} fit at full length`, `满长度约放得下 ${v.f.n} 条`)],
-      [L("Waiting in queue", "排队中"), fmtN(S.queue.length), (S.pre ? L(`${S.pre} evicted · `, `逐出 ${S.pre} 次 · `) : "") + (v.growing ? L("growing", "在增长") : L("steady", "平稳")) + (S.rej ? L(` · ${S.rej} dropped`, ` · ${S.rej} 条被拒`) : "")],
-      [L("Time to first token", "首 token 延迟"), fmtT(v.ttft), L("median · p90 ", "中位数 · p90 ") + fmtT(v.ttft90)],
-      [L("Output tokens per second", "每秒输出 token"), fmtN(v.tput), L(`demand is about ${fmtN(p.rate * p.out)}`, `需求约 ${fmtN(p.rate * p.out)}`)]];
-  },
-  formula(p, v) {
-    const m = model(p), f = fit(p);
-    return L(`KV per token = 2 (K and V) × ${m.layers} layers × ${m.kv} KV heads × ${m.hd} × ${p.dtype} B = ${fmtB(f.kt)}\none request ≈ ${fmtN(p.prompt + p.out)} tok × ${fmtB(f.kt)} = ${fmtB(f.perReq)}\nKV space ${f.pool > 0 ? fmtB(f.pool) : "0"} → about ${f.n} requests at full length`,
-      `每个 token 的 KV = 2（K 和 V）× ${m.layers} 层 × ${m.kv} 个 KV 头 × ${m.hd} × ${p.dtype} B = ${fmtB(f.kt)}\n一条请求 ≈ ${fmtN(p.prompt + p.out)} tok × ${fmtB(f.kt)} = ${fmtB(f.perReq)}\nKV 空间 ${f.pool > 0 ? fmtB(f.pool) : "0"} → 满长度时约 ${f.n} 条请求`);
-  },
-  chart: {
-    title: L("OUTPUT TOKENS PER SECOND OVER TIME", "每秒输出 token 数随时间的变化"), every: 0.5, span: 60,
-    series: [
-      { key: "tput", label: L("output tokens per second", "每秒输出 token"), color: "blue" },
-      { key: "demand", label: L("demand: arrivals × output length", "需求：到达速率 × 输出长度"), color: "ink-3", dash: true },
-      { key: "queue", label: L("requests waiting", "排队的请求"), color: "orange", axis: "right" }],
-    sample: (v, p) => ({ tput: v.tput, demand: p.rate * p.out, queue: v.S.queue.length })
-  },
-  zoom: {
-    height: 190,
-    caption: () => L("ZOOM INTO THE KV CACHE · ALL OF THIS GPU'S MEMORY", "放大 KV cache 这一环 · 这张 GPU 的全部显存"),
-    note: (p) => { const g = gpu(p); return L(`${(g.mem / GB).toFixed(0)} GB`, `${(g.mem / GB).toFixed(0)} GB`); },
-    legend: [["ink-3", L("model weights", "模型权重")], ["line-2", L("activations and runtime", "激活与运行时")], ["blue", L("KV blocks, one color per request", "KV 块，每条请求一种颜色")], ["fill", L("free KV blocks", "空闲 KV 块")], ["line", L("left unused", "不分配的余量"), "hatch"]],
-    draw(g, w, h, C, v, p, K) {
-      const S = v.S, f = v.f, G = gpu(p), cell = w < 600 ? 6 : 8, cols = Math.floor(w / cell), rows = Math.floor(h / cell), N = cols * rows, per = G.mem / N;
-      const wc = Math.round(f.W / per), ac = Math.round(ACT / per), uc = Math.round(G.mem * (1 - UTIL) / per), kc = Math.max(0, N - wc - ac - uc), bpc = f.blocks / Math.max(1, kc);
-      for (let i = 0; i < N; i++) {
-        const x = (i % cols) * cell, y = Math.floor(i / cols) * cell; let col, a = 1;
-        if (i < wc) { col = C.ink3; a = v.down && i / wc > 1 - (S.readyAt - S.t) / (f.W / LOAD) ? .25 : 1; }   // reloading weights fill in cell by cell
-        else if (i < wc + ac) col = C.line2;
-        else if (i < wc + ac + kc && S.ok) {
-          const k = i - wc - ac, lo = Math.floor(k * bpc), hi = Math.max(lo + 1, Math.floor((k + 1) * bpc)); let used = 0, own = -1;
-          for (let j = lo; j < hi && j < f.blocks; j++) { const o = S.owner[j]; if (o >= 0) { used++; if (own < 0) own = o; } }
-          if (used) { col = C.req[own % 5]; a = .35 + .65 * used / (hi - lo); } else col = C.fill;
-        } else { col = C.line; a = .55; }
-        g.globalAlpha = a; g.fillStyle = col; g.fillRect(x, y, cell - 1.5, cell - 1.5);
-      }
-      g.globalAlpha = 1;
-      const banner = t => { g.fillStyle = C.paper; g.globalAlpha = .9; g.fillRect(0, h / 2 - 22, w, 44); g.globalAlpha = 1; g.fillStyle = C.ink; g.font = "700 15px Inter,system-ui,sans-serif"; g.textAlign = "center"; g.fillText(K.clip(g, t, w - 20), w / 2, h / 2 + 5); };
-      if (!S.ok) banner(L(`The weights alone (${(f.W / GB).toFixed(0)} GB) leave no room for a KV cache on this GPU.`, `单是权重（${(f.W / GB).toFixed(0)} GB）就把这张卡占满了，没有空间留给 KV cache。`));
-      else if (v.down) banner(L(`Redeploying · loading weights · ${fmtT(S.readyAt - S.t)} left`, `重新部署 · 正在加载权重 · 还剩 ${fmtT(S.readyAt - S.t)}`));
+  read: t => {
+    const s = fit(seven, t), e = fit(eight, t);
+    if (t <= seven.lastFull) return L(
+      `At ${num(t)} tokens, even the 7B has room for ${num(s.room)} requests. Both models hit the batch limit of <b>${MAXSEQ}</b>.`,
+      `每条请求存 ${num(t)} 个 token，连 7B 的 KV cache 都放得下 ${num(s.room)} 条。两个模型都能跑满一个 batch，同时跑 <b>${MAXSEQ}</b> 条。`);
+    if (t === seven.lastFull + 1 || t === eight.lastFull + 1) {
+      const first = t === seven.lastFull + 1;
+      return L(`At ${num(t)} tokens, each request needs another ${BLOCK}-token block. The ${first ? "7B" : "8B"} drops below the batch limit for the first time. The 7B now fits <b>${s.count}</b> requests and the 8B fits <b>${e.count}</b>.`,
+        `存到第 ${num(t)} 个 token，每条请求都得再分配一个 ${BLOCK} 个 token 的 block。${first ? "7B" : "8B"} 第一次跑不满一个 batch 了。此时 7B 能跑 <b>${s.count}</b> 条，8B 能跑 <b>${e.count}</b> 条。`);
     }
+    if (t <= eight.lastFull) return L(
+      `At ${num(t)} tokens, the 7B needs ${kvSize(s.perRequest)} per request, so <b>${s.count}</b> fit. The 8B needs only ${kvSize(e.perRequest)} each, so it has room for ${e.room} but the batch limit holds it to <b>${e.count}</b>.`,
+      `每条请求存 ${num(t)} 个 token，7B 每条要 ${kvSize(s.perRequest)}，只能放下 <b>${s.count}</b> 条。8B 每条只要 ${kvSize(e.perRequest)}，显存够放 ${e.room} 条，但一个 batch 最多只能跑 <b>${e.count}</b> 条。`);
+    return L(`At ${num(t)} tokens, KV space limits both models. The 7B fits <b>${s.count}</b> requests at ${kvSize(s.perRequest)} each, while the 8B fits <b>${e.count}</b> at ${kvSize(e.perRequest)} each.`,
+      `每条请求存 ${num(t)} 个 token，两个模型的并发数都取决于 KV cache 能放下多少条。7B 每条占 ${kvSize(s.perRequest)}，能放 <b>${s.count}</b> 条。8B 每条占 ${kvSize(e.perRequest)}，能放 <b>${e.count}</b> 条。`);
   },
-  how: [
-    [L("Requests arrive", "请求到达"), L("Requests come in at random times, on average at the rate you set. Each one brings a prompt and will write some output, and both lengths vary by up to half either way.", "请求在随机的时刻到来，平均速率就是你设的值。每条请求带着一段提示，之后要写出一段输出，两者的长度都在设定值上下浮动一半以内。")],
-    [L("They wait for memory", "它们等显存"), L("The scheduler only lets a request in when the KV cache has free blocks for its whole prompt. Until then the request waits in the queue, and that wait is most of the time to first token when the server is busy.", "调度器只有在 KV cache 有足够空闲块装下整段提示时才放请求进来。在那之前请求在队列里等着，服务忙的时候，首 token 延迟大部分就花在这里。")],
-    [L("Prefill reads the prompt", "Prefill 读完提示"), L("Once admitted, a request runs prefill. Every layer computes a key and a value for every prompt token and writes them into KV blocks. That costs compute in proportion to the prompt, and it produces the first output token.", "放进来以后先跑 prefill。每一层都为提示里的每个 token 算出一份 key 和 value，写进 KV 块。这一步的计算量和提示长度成正比，跑完就得到第一个输出 token。")],
-    [L("Decode runs everyone together", "Decode 让大家一起跑"), L("Then all running requests decode together, one new token each per step. Each step has to read every weight once and the KV cache of every running request, so steps get slower as the batch and its contexts grow. That's what limits tokens per second.", "之后所有在跑的请求一起 decode，每步各出一个新 token。每一步都要把权重读一遍，再读所有在跑请求的 KV cache，所以批越大、上下文越长，每步越慢。每秒能出多少 token，就卡在这里。")],
-    [L("The cache grows, then frees", "Cache 先长大，再释放"), L("Every new token adds to its request's KV cache, and a new block is taken each time one fills. When a request finishes, its blocks go back to the free pool. If a running request needs a block and none is free, the newest request is evicted and has to be recomputed later.", "每多一个 token，它所属请求的 KV cache 就多一份，一块写满就再拿一块。请求结束时，它的块全部还回空闲池。如果在跑的请求要新块却没有空闲块，最新的那条请求会被逐出，之后要重算。")],
-    [L("Reading the curve", "怎么读曲线"), L("The blue line is how many tokens the GPU puts out each second, and the dashed line is how many your traffic asks for. While blue stays under the dashed line the queue grows, which shows up as the orange line climbing. Each change you make is marked with a solid line, and the moments the system changes state are marked with dashed ones.", "蓝线是 GPU 每秒实际输出多少 token，虚线是流量要求多少。蓝线一直在虚线下方，队列就会涨，也就是橙线往上爬。你的每次改动用实线标出，系统状态发生变化的时刻用虚线标出。")]],
-  fine: L("This is an approximate model that runs live in your browser. The model shapes come from each model's config.json on Hugging Face, and the GPU memory, bandwidth and dense BF16 throughput from NVIDIA's datasheets. It assumes the server may use 90% of GPU memory, the weights are BF16, and 1.5 GB is kept for activations. A decode step reads all the weights and the KV cache of every running request at 80% of peak bandwidth, and prefill runs at half of peak compute, one whole prompt at a time. KV memory comes in blocks of 16 tokens, at most 256 requests decode together, and a redeploy reloads the weights at 2 GB per second. Real engines set all of these differently.",
-    "这是一个近似模型，在浏览器里实时运行。模型结构取自各模型在 Hugging Face 上的 config.json，显存容量、带宽和 BF16 稠密算力取自 NVIDIA 数据手册。假设服务最多用 90% 的显存，权重为 BF16，预留 1.5 GB 给激活。每步 decode 按峰值带宽的 80% 读完全部权重和所有在跑请求的 KV cache，prefill 按峰值算力的一半计算，一次做完一整段提示。KV 显存按每块 16 个 token 分配，最多 256 条请求一起 decode，重新部署时按每秒 2 GB 重新加载权重。真实推理引擎的这些设置各不相同。")
+  act: L("Drag the context length to find where the tie breaks and where the 8B also falls below the batch limit.",
+    "拖动上下文长度，看两个模型从哪里开始拉开差距，再看 8B 从哪里开始也跑不满一个 batch。"),
+  fine: L(`The server can use ${UTIL * 100}% of the L40S’s ${gb(MEM)} and reserves ${gb(ACT)} for activations. After BF16 weights, that leaves ${gb(seven.pool)} for the 7B’s KV cache and ${gb(eight.pool)} for the 8B’s. Both store BF16 keys and values across ${LAYERS} layers with ${WIDTH} numbers per key or value. Requests have equal lengths and each gets whole blocks of ${BLOCK} tokens. Divide the space left for KV by the bytes per request, round down and cap the batch at ${MAXSEQ}. This estimates capacity only. How fast requests finish also depends on compute and memory bandwidth.`,
+    `L40S 有 ${gb(MEM)} 显存，服务可用 ${UTIL * 100}%，其中 ${gb(ACT)} 留给激活值。扣掉 BF16 权重，7B 还剩 ${gb(seven.pool)} 存 KV cache，8B 剩 ${gb(eight.pool)}。两个模型都有 ${LAYERS} 层，每个 KV 头的 key 和 value 各存 ${WIDTH} 个 BF16 数。每条请求一样长，按每个 block ${BLOCK} 个 token 向上取整。用 KV 可用显存除以每条请求占的字节数，向下取整，最多同时跑 ${MAXSEQ} 条。这里只估算并发容量，不估算吞吐量。`)
 };
 
-/* ---------- /lab ---------- */
-/* ---------- lab runtime: templates/lab-kit.js ----------
-   Everything with the DOM lives here: the controls, the questions, the whole-job flow on the chapter's map,
-   the close-up, the record over time with your changes marked on it, and the loop. The episode's lab.js
-   supplies LAB (see sources/BRIEF-labs.md); it never touches the page itself. */
+/* ---------- one question, one action: templates/insight-kit.js ----------
+   Runs the page's INSIGHT (sources/<slug>/insight.js; sources/BRIEF-insight.md):
+     question, setup:  L(en, zh): the one question, and one sentence of situation;
+     choices, answer:  2–4 predictions, L(en, zh) each, and the index of the right one;
+     reveal:           L(en, zh) or () => text: the result at the question's point, and why;
+     x:                the one control: { label, steps: [values], value, fmt: v => text, log: bool };
+     plot:             { fmt: v => text, unit: the size of one tick unit (GiB), min: where the axis starts (default 0),
+                         lines: [{ label, color, dash, f: x => y }],
+                         marks: [{ y, label, color }] horizontal limits, optional; smooth: sample between steps };
+     read:             x => text: what the figure shows at the current value, with its numbers;
+     act:              L(en, zh): one line saying what to drag and what to look for;
+     fine:             L(en, zh): the simulated case's assumptions, folded.
+   The figure stays hidden until the reader predicts, so the answer is never on screen before the guess. */
 (function () {
-  const $ = id => document.getElementById(id);
-  const CTL = LAB.controls, SPEEDS = LAB.speeds || [1, 4, 16];
-  let P = {}, SIM = null, VIEW = null, paused = false, C = {}, hot = null;
-  let H = [], hStep = LAB.chart.every || 0.5, hLast = -Infinity, M = [], lastHead = null, pend = null, pendAt = 0;
-  const dots = new Map();
+  const $ = id => document.getElementById(id), I = INSIGHT, X = I.x, S = X.steps;
+  let k = Math.max(0, S.indexOf(X.value)), picked = null;
+  const cur = () => S[k];
+  $("q").innerHTML = I.question; $("setup").innerHTML = I.setup; $("fine").innerHTML = I.fine || "";
+  $("act").innerHTML = I.act; $("xlabel").textContent = X.label;
+  $("choices").innerHTML = I.choices.map((c, i) => `<button type="button" class="choice" data-i="${i}">${c}</button>`).join("");
+  $("legend").innerHTML = I.plot.lines.map(l => `<span style="color:var(--${l.color})"><i class="${l.dash ? "dash" : ""}" style="background:var(--${l.color})"></i><span style="color:var(--ink-2)">${l.label}</span></span>`).join("");
+  Object.assign($("x"), { min: 0, max: S.length - 1, step: 1, value: k });
 
-  /* ---------- controls ---------- */
-  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
-  function idx(c, v) {
-    const a = values(c); let k = a.findIndex(x => x === v);
-    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
-    return Math.max(0, k);
+  function reveal() {
+    document.querySelectorAll(".choice").forEach((b, i) => { b.disabled = true; if (i === I.answer) b.classList.add("right"); else if (i === picked) b.classList.add("wrong"); });
+    $("verdict").innerHTML = `<b>${picked === I.answer ? L("Right.", "猜对了。") : L("Not quite.", "不对。")}</b> ` + (typeof I.reveal === "function" ? I.reveal() : I.reveal);
+    $("hint").hidden = true; $("result").hidden = false; draw();
+    const r = $("result").getBoundingClientRect();
+    if (r.top > innerHeight * 0.7) $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   }
-  function html(c) {
-    const hint = `<div class="hint" id="h-${c.id}"></div>`;
-    if (c.type === "select") return `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
-    if (c.type === "seg") return `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
-    if (c.type === "range") return `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
-    if (c.type === "check") return `<div class="field"><label class="check"><input type="checkbox" id="c-${c.id}">${c.label}</label>${hint}</div>`;
-    throw new Error("control type " + c.type);
-  }
-  function write(c, v) {
-    const i = idx(c, v);
-    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
-    else if (c.type === "check") $("c-" + c.id).checked = !!v;
-    else $("c-" + c.id).value = i;
-  }
-  function read(c) {
-    if (c.type === "check") return $("c-" + c.id).checked;
-    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
-    return values(c)[i];
-  }
-  function shown(c, v) {
-    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
-    if (c.type === "check") return v ? L("on", "开") : L("off", "关");
-    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
-  }
-  function labels() {
-    for (const c of CTL) {
-      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
-      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
-    }
-  }
+  $("choices").onclick = e => { const b = e.target.closest(".choice"); if (b && picked == null) { picked = +b.dataset.i; reveal(); } };
+  $("x").oninput = () => { k = +$("x").value; draw(); };
 
-  /* ---------- runs, questions, changes ---------- */
-  function restart() {
-    P.seed = (Math.random() * 2 ** 31) | 0;
-    SIM = LAB.makeSim(Object.assign({}, P)); VIEW = SIM.view();
-    H = []; hStep = LAB.chart.every || 0.5; hLast = -Infinity; M = []; lastHead = null; pend = null; dots.clear();
-    labels(); log(); ui();
+  /* ---------- the figure: every line across the control's range, the current value marked ---------- */
+  const fit = v => X.log ? Math.log(v) : v;
+  function draw() {
+    const x = cur(), svg = $("plot"), W = Math.max(280, Math.floor(svg.getBoundingClientRect().width || 600)), H = W < 460 ? 210 : 250;
+    const L0 = 58, R0 = W - 14, T0 = 12, B0 = H - 26, x0 = fit(S[0]), x1 = fit(S[S.length - 1]);
+    const xs = I.plot.smooth ? Array.from({ length: 121 }, (_, i) => X.log ? Math.exp(x0 + (x1 - x0) * i / 120) : x0 + (x1 - x0) * i / 120) : S;
+    const ys = I.plot.lines.flatMap(l => xs.map(l.f)).concat((I.plot.marks || []).map(m => typeof m.y === "function" ? m.y(x) : m.y)).filter(isFinite);
+    const u = I.plot.unit || 1, base = I.plot.min != null ? I.plot.min / u : Math.min(0, ...ys.map(v => v / u));   // ticks fall on round numbers of the unit shown
+    const st = niceStep((Math.max(...ys) / u - base) / 4) || 1, lo = Math.floor(base / st) * st * u, top = lo + Math.ceil((Math.max(...ys) / u - lo / u) / st) * st * u || u;
+    const PX = v => L0 + (R0 - L0) * (fit(v) - x0) / (x1 - x0 || 1), PY = v => B0 - (B0 - T0) * (v - lo) / (top - lo);
+    let g = "";
+    for (let i = 0, n = Math.round((top - lo) / u / st); i <= n; i++) { const v = +(lo + st * u * i).toPrecision(10); g += `<line class="grid" x1="${L0}" x2="${R0}" y1="${PY(v)}" y2="${PY(v)}"/><text class="axis" x="${L0 - 8}" y="${PY(v) + 4}" text-anchor="end">${I.plot.fmt(v)}</text>`; }
+    const ticks = S.length <= 8 ? S : [S[0], S[Math.floor(S.length / 2)], S[S.length - 1]];
+    ticks.forEach((v, i) => { g += `<text class="axis" x="${PX(v)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle"}">${X.fmt(v)}</text>`; });
+    for (const m of I.plot.marks || []) { const y = PY(typeof m.y === "function" ? m.y(x) : m.y); g += `<line x1="${L0}" x2="${R0}" y1="${y}" y2="${y}" stroke="var(--${m.color || "red"})" stroke-dasharray="5 4" stroke-width="1.5"/><text class="mark" x="${R0}" y="${y + 15}" text-anchor="end">${m.label}</text>`; }   // under the line, where the curves have left it
+    for (const l of I.plot.lines) g += `<polyline fill="none" stroke="var(--${l.color})" stroke-width="2.6" stroke-linejoin="round" ${l.dash ? 'stroke-dasharray="7 5"' : ""} points="${xs.map(v => PX(v).toFixed(1) + "," + PY(l.f(v)).toFixed(1)).join(" ")}"/>`;
+    g += `<line x1="${PX(x)}" x2="${PX(x)}" y1="${T0}" y2="${B0}" stroke="var(--ink-2)" stroke-dasharray="3 3"/>`;
+    for (const l of I.plot.lines) g += `<circle cx="${PX(x)}" cy="${PY(l.f(x))}" r="5.5" fill="var(--${l.color})" stroke="var(--paper)" stroke-width="1.5"/>`;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = g;
+    $("xval").textContent = X.fmt(x);
+    const r = I.read(x); $("read").innerHTML = r; svg.setAttribute("aria-label", r.replace(/<[^>]+>/g, ""));
   }
-  function change(c) {
-    const v = read(c); if (v === P[c.id]) return;
-    P[c.id] = v; SIM.set(Object.assign({}, P), c.id); VIEW = SIM.view();
-    const what = c.short || c.label;   // Chinese puts a space between a Chinese character and a Latin word
-    mark("you", L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v), SIM.t);
-    labels(); ui();
-  }
-  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
-  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
-  function choose(i) {
-    const q = LAB.questions[i];
-    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
-    setAll(q.set); setSpeed(q.speed || LAB.speed || SPEEDS[1]);
-    $("scenario").innerHTML = `<b>${q.q}</b> ${q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
-    $("scenario").querySelector("details").ontoggle = e => { e.target.querySelector("p").textContent = q.ans(P, SIM.view()); };
-    restart();
-  }
-  function mark(kind, text, t) { M.push({ kind, text, t, n: M.length + 1 }); log(); }
-  function log() {
-    $("log").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.t)}</time><span>${m.text}</span></li>`).join("");
-    $("log").scrollTop = 1e9;
-  }
-
-  /* ---------- reading the state ---------- */
-  function ui() {
-    const v = VIEW, d = LAB.verdict(v, P);
-    hot = d.cls === "warn" || d.cls === "bad" ? d.hot || null : null;   // a stage turns red only while something is wrong
-    $("vhead").textContent = d.head; $("vhead").className = d.cls || ""; $("vtext").textContent = d.text || "";
-    /* the moments the state changes go on the curve, once a new state has held for `settle` simulated seconds */
-    if (lastHead === null) lastHead = d.head;
-    else if (d.head === lastHead) pend = null;
-    else if (!pend || pend.head !== d.head) pend = { head: d.head, cls: d.cls, at: SIM.t };
-    else if (SIM.t - pend.at >= (typeof LAB.settle === "function" ? LAB.settle(P) : LAB.settle || 3)) { mark(pend.cls || "", pend.head, pend.at); lastHead = pend.head; pend = null; }
-    $("clock").textContent = L("simulated time ", "模拟时间 ") + fmtClock(SIM.t) + (paused ? L(" · paused", " · 已暂停") : "");
-    $("metrics").innerHTML = LAB.metrics(v, P).map(([a, b, c]) => `<div class="m"><span>${a}</span><b>${b}</b><small>${c || ""}</small></div>`).join("");
-    $("formula").textContent = LAB.formula ? LAB.formula(P, v) : "";
-    $("zoomcap").textContent = LAB.zoom.caption(P, v); $("zoomnote").textContent = LAB.zoom.note ? LAB.zoom.note(P, v) : "";
-  }
-
-  /* ---------- drawing ---------- */
-  function colors() {
-    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim();
-    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
-    C.req = [C.blue, C.orange, C.green, C.red, C.amber];
-  }
-  function fit(cv, h) {
-    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // cv.height holds device pixels
-    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
-    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
-  }
-  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
-  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
-  function lines(g, s, w) {   // at most two lines; Chinese breaks between characters
-    if (g.measureText(s).width <= w) return [s];
-    const sp = s.includes(" ") ? " " : "", ws = sp ? s.split(" ") : [...s]; let a = ws[0], i = 1;
-    while (i < ws.length && g.measureText(a + sp + ws[i]).width <= w) a += sp + ws[i++];
-    return [clip(g, a, w), clip(g, ws.slice(i).join(sp), w)].filter(Boolean);
-  }
-  const col = n => C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;   // a palette name such as "ink-3"
-  const K = { round, clip, lines, col };
-
-  function drawFlow() {
-    const [g, w, h] = fit($("flow")), F = LAB.flow(VIEW, P), n = MAP.length, small = w < 600;
-    const gap = small ? 6 : 12, bw = (w - gap * (n - 1)) / n, top = 6, bh = h - 12, r = small ? 3 : 4;
-    const seen = new Set(), enter = MAP.findIndex(m => m.id === (LAB.enter || MAP[0].id));
-    const box = i => ({ x: i * (bw + gap), y: top, w: bw, h: bh });
-    MAP.forEach((node, i) => {
-      const b = box(i), s = F[node.id] || {}, isHot = hot === node.id, here = HERE.includes(node.id);
-      g.fillStyle = isHot ? C.redSoft : here ? C.blueSoft : C.paper; g.strokeStyle = isHot ? C.red : here ? C.blue : C.line2; g.lineWidth = isHot || here ? 2 : 1;
-      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
-      g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 12}px Inter,system-ui,sans-serif`; g.textAlign = "center";
-      lines(g, node.label, b.w - 10).forEach((t, k) => g.fillText(t, b.x + b.w / 2, b.y + 16 + k * 14));
-      if (i < n - 1) { g.fillStyle = C.line2; const ax = b.x + b.w + 1, ay = b.y + b.h / 2; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax + gap - 2, ay); g.lineTo(ax, ay + 4); g.fill(); }
-      if (s.text != null) {
-        g.fillStyle = C.ink3; g.font = `600 ${small ? 10 : 12}px ui-monospace,Menlo,monospace`;
-        String(s.text).split("\n").forEach((t, k, a) => g.fillText(clip(g, t, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 8 + (k - (a.length - 1) / 2) * 14));
-      }
-      if (s.gauge != null) {
-        const gx = b.x + 8, gw = b.w - 16, gy = b.y + b.h - 22, f = clamp(s.gauge, 0, 1);
-        g.fillStyle = C.fill; round(g, gx, gy, gw, 11, 5); g.fill();
-        g.fillStyle = f > .95 ? C.red : here ? C.blue : C.ink3; round(g, gx, gy, Math.max(0, gw * f), 11, 5); g.fill();
-        g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 13}px ui-monospace,Menlo,monospace`;
-        const gl = s.gaugeLabel != null ? String(s.gaugeLabel) : Math.round(f * 100) + "%";
-        if (s.count != null) {   // both: the gauge's label on the left above it, the count on the right
-          const c = fmtN(s.count); g.textAlign = "right"; g.fillText(c, b.x + b.w - 7, gy - 6);
-          g.textAlign = "left"; g.fillText(clip(g, gl, b.w - 20 - g.measureText(c).width), b.x + 7, gy - 6);
-        } else g.fillText(clip(g, gl, b.w - 8), b.x + b.w / 2, gy - 7);
-      } else if (s.count != null) { g.fillStyle = C.ink; g.font = `700 ${small ? 13 : 16}px ui-monospace,Menlo,monospace`; g.textAlign = "right"; g.fillText(clip(g, fmtN(s.count), b.w - 10), b.x + b.w - 7, b.y + b.h - 8); }
-      if (s.dots) {
-        const cap = small ? 18 : 40, cols = Math.max(1, Math.floor((b.w - 14) / (r * 2 + 4)));
-        s.dots.slice(0, cap).forEach(([id, c, from], k) => {   // from: the stage a new dot starts at, if not LAB.enter
-          const tx = b.x + 7 + r + (k % cols) * (r * 2 + 4), ty = b.y + 40 + r + Math.floor(k / cols) * (r * 2 + 4);
-          let p = dots.get(id); if (!p) { const fi = from ? MAP.findIndex(m => m.id === from) : -1, e = box(fi >= 0 ? fi : enter < 0 ? 0 : enter); p = { x: e.x + e.w / 2, y: e.y + e.h / 2 }; dots.set(id, p); }
-          p.x += (tx - p.x) * .18; p.y += (ty - p.y) * .18; seen.add(id);
-          g.fillStyle = C.req[((c % 5) + 5) % 5]; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
-        });
-      }
-    });
-    for (const k of dots.keys()) if (!seen.has(k)) dots.delete(k);
-  }
-  function drawZoom() { const [g, w, h] = fit($("zoom"), LAB.zoom.height || 190); LAB.zoom.draw(g, w, h, C, VIEW, P, K); }
-
-  function nice(x) { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; }   // a round step, so every tick is a round number
-  function sample() {
-    if (SIM.t - hLast < hStep) return;
-    H.push({ t: SIM.t, v: LAB.chart.sample(VIEW, P) }); hLast = SIM.t;
-    if (H.length > 600) {   // keep the whole run: halve the resolution instead of dropping the start
-      const out = []; for (let i = 0; i + 1 < H.length; i += 2) { const a = H[i], b = H[i + 1], v = {}; for (const k in b.v) v[k] = (a.v[k] + b.v[k]) / 2; out.push({ t: b.t, v }); }
-      H = out; hStep *= 2;
-    }
-  }
-  function drawChart() {
-    const [g, w, h] = fit($("chart")), CH = LAB.chart, S = CH.series, small = w < 600;
-    const right = S.some(s => s.axis === "right"), L0 = small ? 36 : 46, R0 = right ? (small ? 34 : 44) : 10, T0 = 22, B0 = 18;
-    const W = w - L0 - R0, Hh = h - T0 - B0, tmax = Math.max(CH.span || 60, SIM.t), x = t => L0 + W * t / tmax;
-    const top = axis => {   // four steps from 0; a series of whole numbers (a count) gets whole-number ticks
-      let m = 0, whole = true;
-      for (const p of H) for (const s of S) if ((s.axis === "right") === (axis === "right")) { const y = p.v[s.key]; if (isFinite(y)) { if (y > m) m = y; if (y !== Math.round(y)) whole = false; } }
-      const st = nice(Math.max(m * 1.1, axis === "right" ? (CH.rightMin || 1) : (CH.min || 1)) / 4);
-      return 4 * (whole ? Math.max(1, Math.ceil(st)) : st);
-    };
-    /* chart.base (a number or p => number) starts the left axis above 0, for a quantity that only moves near its top */
-    const b0 = typeof CH.base === "function" ? CH.base(P) : CH.base || 0;
-    const yl0 = b0 ? (() => { let m = b0; for (const p of H) for (const s of S) if (s.axis !== "right") { const v = p.v[s.key]; if (isFinite(v) && v > m) m = v; } return b0 + 4 * nice(Math.max((m - b0) * 1.1, CH.min || 1) / 4); })() : top("left");
-    const fixed = (k, auto) => { const m = typeof CH[k] === "function" ? CH[k](P) : CH[k]; return m != null ? m : auto; };   // chart.max / chart.rightMax pin an axis's top, e.g. 100 for a percentage
-    const yl = fixed("max", yl0), yr = right ? fixed("rightMax", top("right")) : 1, y = (val, ax) => ax === "right" ? T0 + Hh * (1 - val / yr) : T0 + Hh * (1 - (val - b0) / (yl - b0));
-    g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.lineWidth = 1;
-    for (let k = 0; k <= 4; k++) {
-      const yy = T0 + Hh * k / 4; g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(L0 + W, yy); g.stroke();
-      g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(fmtN(b0 + (yl - b0) * (1 - k / 4)), L0 - 5, yy + 4);
-      if (right) { g.textAlign = "left"; g.fillText(fmtN(yr * (1 - k / 4)), L0 + W + 5, yy + 4); }
-    }
-    g.textAlign = "center"; g.fillStyle = C.ink3;
-    [0, .5, 1].forEach(f => g.fillText(fmtClock(tmax * f), clamp(x(tmax * f), L0 + 14, L0 + W - 14), h - 4));
-    g.save(); g.beginPath(); g.rect(L0, T0 - 1, W, Hh + 2); g.clip();   // a value under chart.base or over chart.max stays inside the plot
-    for (const s of S) {
-      g.strokeStyle = col(s.color); g.lineWidth = s.dash ? 1.5 : 2.2; g.setLineDash(s.dash ? [5, 4] : []);
-      g.beginPath(); let on = false;
-      for (const p of H) { const val = p.v[s.key]; if (!isFinite(val)) { on = false; continue; } const X = x(p.t), Y = y(val, s.axis); on ? g.lineTo(X, Y) : g.moveTo(X, Y); on = true; }
-      g.stroke();
-    }
-    g.restore(); g.setLineDash([]);
-    if (CH.ticks) for (const [t, c] of CH.ticks(VIEW, P)) {   // one-off events (a failure, a retry): a small mark on the time axis, not a state
-      const X = x(t); if (X < L0 || X > L0 + W) continue;
-      g.fillStyle = col(c || "red"); g.beginPath(); g.moveTo(X, T0 + Hh - 7); g.lineTo(X - 4, T0 + Hh); g.lineTo(X + 4, T0 + Hh); g.fill();
-    }
-    let last = -Infinity;   // numbered circles never overlap: one that would is nudged right, with a short leader to its line
-    for (const m of M) {
-      const X = x(m.t), cx = Math.min(L0 + W, Math.max(X, last + 18)), col = m.kind === "you" ? C.ink : m.kind === "bad" ? C.red : m.kind === "warn" ? C.amber : m.kind === "good" ? C.green : C.ink3;
-      last = cx;
-      g.strokeStyle = col; g.lineWidth = m.kind === "you" ? 1.6 : 1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
-      g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
-      if (cx !== X) { g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(cx, T0 - 3); g.stroke(); }
-      g.fillStyle = col; g.beginPath(); g.arc(cx, T0 - 10, 8, 0, 7); g.fill();
-      g.fillStyle = C.paper; g.font = "700 10px ui-monospace,Menlo,monospace"; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 6.5);
-    }
-  }
-
-  /* ---------- the loop ---------- */
-  let prev = performance.now(), lastUI = 0, themeAt = 0, visible = true;
-  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  new IntersectionObserver(es => { visible = es[0].isIntersecting; prev = performance.now(); }, { threshold: .1 }).observe(document.querySelector("section.lab"));   // nothing runs off screen
-  function frame(now) {
-    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
-    if (!visible || document.hidden) { requestAnimationFrame(frame); return; }
-    if (now - themeAt > 800) { colors(); themeAt = now; }
-    if (!paused) { SIM.advance(dt * P.speed); VIEW = SIM.view(); sample(); }
-    drawFlow(); drawZoom(); drawChart();
-    if (now - lastUI > 250) { ui(); lastUI = now; }
-    requestAnimationFrame(frame);
-  }
-
-  /* ---------- page ---------- */
-  $("lede").innerHTML = LAB.lede;
-  $("how").innerHTML = LAB.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
-  $("fine").textContent = LAB.fine;
-  $("flowcap").textContent = LAB.flowTitle;
-  $("chartcap").textContent = LAB.chart.title;
-  $("zoom").dataset.h = LAB.zoom.height || 190;
-  const sw = (c, kind) => `<i class="${kind || ""}" style="${kind === "hatch" ? `background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px);border:1px solid var(--line-2)` : /dash/.test(kind || "") ? `color:var(--${c})` : `background:var(--${c})`}"></i>`;
-  $("zoomlegend").innerHTML = LAB.zoom.legend.map(([c, t, kind]) => `<span>${sw(c, kind)}${t}</span>`).join("");
-  $("chartlegend").innerHTML = LAB.chart.series.map(s => `<span>${sw(s.color, s.dash ? "line dash" : "line")}${s.label}${s.axis === "right" ? L(" (right axis)", "（右轴）") : ""}</span>`).join("")
-    + (LAB.chart.ticks ? (LAB.chart.tickLegend || [[LAB.chart.tickColor || "red", LAB.chart.tickLabel || L("an event", "事件")]])   // one swatch per kind of event
-      .map(([c, t]) => `<span><i style="background:var(--${c});width:8px;height:8px;clip-path:polygon(50% 0,0 100%,100% 100%)"></i>${t}</span>`).join("") : "")
-    + `<span><i style="background:var(--ink);width:3px"></i>${L("your change", "你的改动")}</span><span><i style="background:var(--red);width:3px"></i>${L("the state changed", "状态变化")}</span>`;
-  $("controls").innerHTML = CTL.map(html).join("");
-  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
-  $("qs").innerHTML = LAB.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
-  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
-  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
-  $("form").addEventListener("change", e => {
-    if (e.target.name === "speed") { P.speed = SPEEDS[+e.target.value]; return; }
-    const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c);
-  });
-  const pauseText = () => { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); };
-  $("pause").onclick = () => { paused = !paused; pauseText(); ui(); }; pauseText();
-  document.addEventListener("keydown", e => { if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); $("pause").click(); } });
-  $("restart").onclick = restart;
-  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
-  colors();
-  const rq = new URLSearchParams(location.search).get("q");
-  if (rq !== null && LAB.questions[+rq]) choose(+rq);
-  else { setAll(null); setSpeed(LAB.speed || SPEEDS[1]); $("scenario").innerHTML = LAB.start; restart(); }
-  if (RM) { paused = true; pauseText(); $("scenario").innerHTML += " " + L("Reduced motion is on, so the simulation waits until you press Play.", "系统开启了减少动态效果，模拟先停着，点继续再开始。"); }   // reduced motion: nothing moves until asked
-  requestAnimationFrame(frame);
+  addEventListener("resize", () => { if (picked != null) draw(); });
+  if (/[?&]reveal=1/.test(location.search)) { picked = I.answer; reveal(); }   // for review: show the result without predicting
 })();
-/* ---------- /lab runtime ---------- */
+/* ---------- /one question ---------- */
 
-</script></body></html>
+</script>
+</body></html>
