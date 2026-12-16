@@ -2223,6 +2223,14 @@ function openCard(kicker, tlines, play, M) {
   });
   return s;
 }
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
+  return s;
+}
 // the row of stages both opening scenes share; returns its geometry with it
 function jobRow(M, y, h) {
   const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
@@ -2367,6 +2375,11 @@ scene({
   svg() { return jobStops(JOB, ["batch", "bwd", "sync"], [{"n": 1, "node": "batch", "lvl": ["easy", "简单"], "label": ["图块与负载"]}, {"n": 2, "node": "sync", "lvl": ["easy", "简单"], "label": ["梯度加权"]}, {"n": 3, "node": "bwd", "lvl": ["medium", "中等"], "label": ["冻结与反传"]}, {"n": 4, "node": "bwd", "lvl": ["medium", "中等"], "label": ["训练显存峰值"]}, {"n": 5, "node": "bwd", "lvl": ["medium", "中等"], "label": ["显存碎片"]}], true); }
 });
 scene({
+  id: "q1-ask", act: 0, title: "两张卡的图块总数相同，为什么还有一张卡要等？",
+  steps: ["把图片切成图块，每张 GPU 分到的图块数一样多。为什么还是有一张卡要等另一张？"],
+  svg() { return askCard("第 1 个问题 · 共 5 个  ·  图块与负载", ["把图片切成图块，", "每张 GPU 分到的图块数一样多。", "为什么还是有一张卡要等另一张？"]); }
+});
+scene({
   id: "q1", act: 0, title: "两张卡的图块总数相同，为什么还有一张卡要等？",
   steps: ["算 loss 之前，batch 先分到各张卡上，每张卡对自己那份做前向计算。最慢的那张卡决定整步的快慢。", "把一批图片切成图块，每张卡分到的图块数一样多，可还是有一张卡要等另一张。为什么？"],
   svg() { return jobMap(JOB, ["batch", "fwd"], "where"); }
@@ -2385,6 +2398,11 @@ scene({
   id: "q1-take", act: 0, title: "两张卡的图块总数相同，为什么还有一张卡要等？",
   steps: ["给各卡分活，要按每份输入的计算量来分，不能只数输入的个数。"],
   svg() { return jobMap(JOB, ["batch", "fwd"], "take", ["给各卡分活，", "要按每份输入的计算量来分，", "不能只数输入的个数。"], "记住这一句"); }
+});
+scene({
+  id: "q2-ask", act: 1, title: "每张卡先求平均，合起来还是整个 batch 的梯度吗？",
+  steps: ["每张 GPU 先在自己的 token 上求平均 loss，再把各卡的平均值平均起来。各卡 token 数不同时，这还是整个 batch 的梯度吗？"],
+  svg() { return askCard("第 2 个问题 · 共 5 个  ·  梯度加权", ["每张 GPU 先在自己的 token 上求平均 loss，", "再把各卡的平均值平均起来。", "各卡 token 数不同时，", "这还是整个 batch 的梯度吗？"]); }
 });
 scene({
   id: "q2", act: 1, title: "每张卡先求平均，合起来还是整个 batch 的梯度吗？",
@@ -2407,6 +2425,11 @@ scene({
   svg() { return jobMap(JOB, ["sync"], "take", ["跨卡求平均，", "要把和与个数分别加起来，", "最后只除一次。"], "记住这一句"); }
 });
 scene({
+  id: "q3-ask", act: 2, title: "大模型都冻住了，为什么还要穿过它反向传播？",
+  steps: ["在视觉语言模型里，只训练一个小 adapter，它后面的语言模型是冻住的。为什么反向传播还要穿过这个冻住的模型？"],
+  svg() { return askCard("第 3 个问题 · 共 5 个  ·  冻结与反传", ["在视觉语言模型里，只训练一个小 adapter，", "它后面的语言模型是冻住的。", "为什么反向传播还要穿过这个冻住的模型？"]); }
+});
+scene({
   id: "q3", act: 2, title: "大模型都冻住了，为什么还要穿过它反向传播？",
   steps: ["反向传播从 loss 出发，把梯度一层层往回传，送到要更新的权重上。", "在图文多模态模型里，只训练中间的小适配器，后面的语言模型冻住不动。反向传播为什么还要穿过它？"],
   svg() { return jobMap(JOB, ["bwd"], "where"); }
@@ -2425,6 +2448,11 @@ scene({
   id: "q3-take", act: 2, title: "大模型都冻住了，为什么还要穿过它反向传播？",
   steps: ["冻结只是让权重不变，梯度照样要从它中间穿过去。"],
   svg() { return jobMap(JOB, ["bwd"], "take", ["冻结只是让权重不变，", "梯度照样要从它中间穿过去。"], "记住这一句"); }
+});
+scene({
+  id: "q4-ask", act: 3, title: "反向传播少存了激活，为什么显存峰值只降了一点？",
+  steps: ["用重算代替保存激活，反向传播要存的东西少了。为什么这一步的显存峰值几乎没降？"],
+  svg() { return askCard("第 4 个问题 · 共 5 个  ·  训练显存峰值", ["用重算代替保存激活，", "反向传播要存的东西少了。", "为什么这一步的显存峰值几乎没降？"]); }
 });
 scene({
   id: "q4", act: 3, title: "反向传播少存了激活，为什么显存峰值只降了一点？",
@@ -2447,6 +2475,11 @@ scene({
   svg() { return jobMap(JOB, ["bwd", "opt"], "take", ["显存峰值要看整个训练步：", "压低一个阶段，", "次高的阶段就成了新峰值。"], "记住这一句"); }
 });
 scene({
+  id: "q5-ask", act: 4, title: "缓存里还有 4 GiB，为什么申请 3 GiB 会失败？",
+  steps: ["PyTorch 的显存缓存里还空着 4 GiB，申请 3 GiB 却失败了。这是怎么回事？"],
+  svg() { return askCard("第 5 个问题 · 共 5 个  ·  显存碎片", ["PyTorch 的显存缓存里还空着 4 GiB，", "申请 3 GiB 却失败了。这是怎么回事？"]); }
+});
+scene({
   id: "q5", act: 4, title: "缓存里还有 4 GiB，为什么申请 3 GiB 会失败？",
   steps: ["反向传播时，保存的激活值、梯度和临时缓冲区同时占着显存。PyTorch 的缓存分配器从自己预留的显存里给它们分块。", "这时申请 3 GiB 失败了，可缓存里明明还空着 4 GiB。怎么回事？"],
   svg() { return jobMap(JOB, ["bwd"], "where"); }
@@ -2466,8 +2499,8 @@ scene({
   steps: ["一次申请要一整块够大的显存：要看最大的空闲块，不是空闲总量。"],
   svg() { return jobMap(JOB, ["bwd"], "take", ["一次申请要一整块够大的显存：", "要看最大的空闲块，", "不是空闲总量。"], "记住这一句"); }
 });
-const ZOOM = {"q1": "../../../episodes/patch-count-imbalance/zh/#where", "q1-setup": "../../../episodes/patch-count-imbalance/zh/#split", "q1-answer": "../../../episodes/patch-count-imbalance/zh/#compare", "q1-take": "../../../episodes/patch-count-imbalance/zh/#take", "q2": "../../../episodes/token-weighted-gradients/zh/#where", "q2-setup": "../../../episodes/token-weighted-gradients/zh/#shift", "q2-answer": "../../../episodes/token-weighted-gradients/zh/#combine", "q2-take": "../../../episodes/token-weighted-gradients/zh/#take", "q3": "../../../episodes/frozen-backward/zh/#where", "q3-setup": "../../../episodes/frozen-backward/zh/#loss", "q3-answer": "../../../episodes/frozen-backward/zh/#chain", "q3-take": "../../../episodes/frozen-backward/zh/#take", "q4": "../../../episodes/training-memory-peak/zh/#where", "q4-setup": "../../../episodes/training-memory-peak/zh/#peak", "q4-answer": "../../../episodes/training-memory-peak/zh/#shift", "q4-take": "../../../episodes/training-memory-peak/zh/#take", "q5": "../../../episodes/allocator-fragmentation/zh/#where", "q5-setup": "../../../episodes/allocator-fragmentation/zh/#split", "q5-answer": "../../../episodes/allocator-fragmentation/zh/#fit", "q5-take": "../../../episodes/allocator-fragmentation/zh/#take"};
-const LVL = {"q1": ["easy", "简单"], "q1-setup": ["easy", "简单"], "q1-answer": ["easy", "简单"], "q1-take": ["easy", "简单"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5": ["medium", "中等"], "q5-setup": ["medium", "中等"], "q5-answer": ["medium", "中等"], "q5-take": ["medium", "中等"]};
+const ZOOM = {"q1-ask": "../../../episodes/patch-count-imbalance/zh/", "q1": "../../../episodes/patch-count-imbalance/zh/#where", "q1-setup": "../../../episodes/patch-count-imbalance/zh/#split", "q1-answer": "../../../episodes/patch-count-imbalance/zh/#compare", "q1-take": "../../../episodes/patch-count-imbalance/zh/#take", "q2-ask": "../../../episodes/token-weighted-gradients/zh/", "q2": "../../../episodes/token-weighted-gradients/zh/#where", "q2-setup": "../../../episodes/token-weighted-gradients/zh/#shift", "q2-answer": "../../../episodes/token-weighted-gradients/zh/#combine", "q2-take": "../../../episodes/token-weighted-gradients/zh/#take", "q3-ask": "../../../episodes/frozen-backward/zh/", "q3": "../../../episodes/frozen-backward/zh/#where", "q3-setup": "../../../episodes/frozen-backward/zh/#loss", "q3-answer": "../../../episodes/frozen-backward/zh/#chain", "q3-take": "../../../episodes/frozen-backward/zh/#take", "q4-ask": "../../../episodes/training-memory-peak/zh/", "q4": "../../../episodes/training-memory-peak/zh/#where", "q4-setup": "../../../episodes/training-memory-peak/zh/#peak", "q4-answer": "../../../episodes/training-memory-peak/zh/#shift", "q4-take": "../../../episodes/training-memory-peak/zh/#take", "q5-ask": "../../../episodes/allocator-fragmentation/zh/", "q5": "../../../episodes/allocator-fragmentation/zh/#where", "q5-setup": "../../../episodes/allocator-fragmentation/zh/#split", "q5-answer": "../../../episodes/allocator-fragmentation/zh/#fit", "q5-take": "../../../episodes/allocator-fragmentation/zh/#take"};
+const LVL = {"q1-ask": ["easy", "简单"], "q1": ["easy", "简单"], "q1-setup": ["easy", "简单"], "q1-answer": ["easy", "简单"], "q1-take": ["easy", "简单"], "q2-ask": ["easy", "简单"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3-ask": ["medium", "中等"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4-ask": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5-ask": ["medium", "中等"], "q5": ["medium", "中等"], "q5-setup": ["medium", "中等"], "q5-answer": ["medium", "中等"], "q5-take": ["medium", "中等"]};
 
 /* ---------- the player ---------- */
 (function () {

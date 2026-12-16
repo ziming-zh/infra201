@@ -2203,7 +2203,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "一次推理请求", "back": [["out", "ctx", "工具结果"]], "nodes": [{"id": "ctx", "label": ["上下文组装"]}, {"id": "sched", "label": ["排队与组批"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["模型输出"]}]};
 scene( {
   id: "where", act : 0, title: "先看整个任务",
-  steps: ["prefill 在每一层给每个 token 留下一个 key 和一个 value，这就是 KV cache。decode 每生成一个新 token，都要把它全读一遍。", "这份 cache 一直占着显存，直到请求结束，而且每多一个 token 就多一份。一条请求要占多少？"],
+  steps: ["prefill 在每一层给每个 token 留下 key 和 value，这就是 KV cache。decode 每生成一个新 token，都要把它全读一遍。", "这份 cache 一直占着显存，直到请求结束，而且每多一个 token 就多一份。一条请求要占多少？"],
   svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -2212,7 +2212,7 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 scene( {
   id: "take", act : 2, title: "回到整个任务",
   steps: ["先按层数、KV 头数、头宽和字节数算出每个 token 的 KV cache，再乘上要留的 token 数。"],
-  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["先按层数、KV 头数、", "头宽和字节数算出每个 token 的 ", "KV cache，", "再乘上要留的 token 数。"], "记住这一句"); }
+  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["先按层数、KV 头数、", "头宽和字节数算出每个 token 的", "KV cache，", "再乘上要留的 token 数。"], "记住这一句"); }
 });
 /* ---------- /take ---------- */
 
@@ -4628,6 +4628,14 @@ function openCard(kicker, tlines, play, M) {
   });
   return s;
 }
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
+  return s;
+}
 // the row of stages both opening scenes share; returns its geometry with it
 function jobRow(M, y, h) {
   const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
@@ -4772,6 +4780,11 @@ scene({
   svg() { return jobStops(JOB, ["ctx", "sched", "prefill", "kv", "decode", "out"], [{"n": 1, "node": "prefill", "lvl": ["hard", "困难"], "label": ["prefill 与", "decode 的并行", "规模"]}, {"n": 2, "node": "out", "lvl": ["easy", "简单"], "label": ["推理有效吞吐"]}, {"n": 3, "node": "sched", "lvl": ["medium", "中等"], "label": ["首 token 延迟"]}, {"n": 4, "node": "sched", "lvl": ["medium", "中等"], "label": ["组批与调度"]}, {"n": 5, "node": "kv", "lvl": ["easy", "简单"], "label": ["KV 容量"]}, {"n": 6, "node": "kv", "lvl": ["medium", "中等"], "label": ["KV 分页分配"]}, {"n": 7, "node": "prefill", "lvl": ["medium", "中等"], "label": ["前缀命中后的", "注意力计算"]}, {"n": 8, "node": "kv", "lvl": ["hard", "困难"], "label": ["线性注意力"]}, {"n": 9, "node": "decode", "lvl": ["medium", "中等"], "label": ["推理量化"]}, {"n": 10, "node": "prefill", "lvl": ["medium", "中等"], "label": ["FP8 与", "prefill"]}, {"n": 11, "node": "decode", "lvl": ["medium", "中等"], "label": ["量化精度回归"]}, {"n": 12, "node": "ctx", "lvl": ["easy", "简单"], "label": ["回答溯源"]}, {"n": 13, "node": "out", "lvl": ["easy", "简单"], "label": ["Agent Loop"]}, {"n": 14, "node": "out", "lvl": ["medium", "中等"], "label": ["Agent Harness"]}, {"n": 15, "node": "ctx", "lvl": ["medium", "中等"], "label": ["Agent Memory"]}], true); }
 });
 scene({
+  id: "q1-ask", act: 0, title: "prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？",
+  steps: ["prefill 和 decode 分别跑在两组 GPU 上。每一组的张量、数据、专家并行各该开多大？"],
+  svg() { return askCard("第 1 个问题 · 共 15 个  ·  prefill 与 decode 的并行规模", ["prefill 和 decode 分别跑在两组 GPU 上。", "每一组的张量、数据、专家并行各该开多大？"]); }
+});
+scene({
   id: "q1", act: 0, title: "prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？",
   steps: ["每条请求分两段跑：prefill 一次读完整个 prompt，decode 再一个 token 一个 token 地写出回答。", "两段各用一组 GPU 时，每组该把模型切到几块 GPU 上？"],
   svg() { return jobMap(JOB, ["prefill", "decode"], "where"); }
@@ -4790,6 +4803,11 @@ scene({
   id: "q1-take", act: 0, title: "prefill 和 decode 分开部署：张量、数据、专家并行各该开多大？",
   steps: ["每组按自己的瓶颈定规模：prefill 看算力，decode 看显存。"],
   svg() { return jobMap(JOB, ["prefill", "decode"], "take", ["每组按自己的瓶颈定规模：", "prefill 看算力，", "decode 看显存。"], "记住这一句"); }
+});
+scene({
+  id: "q2-ask", act: 1, title: "同样的预算，能交付多少条达标请求？",
+  steps: ["一个服务把每条请求都做完了，却让很多用户等得太久。预算固定时，有多少条请求同时满足两个延迟目标？"],
+  svg() { return askCard("第 2 个问题 · 共 15 个  ·  推理有效吞吐", ["一个服务把每条请求都做完了，", "却让很多用户等得太久。预算固定时，", "有多少条请求同时满足两个延迟目标？"]); }
 });
 scene({
   id: "q2", act: 1, title: "同样的预算，能交付多少条达标请求？",
@@ -4812,6 +4830,11 @@ scene({
   svg() { return jobMap(JOB, ["out"], "take", ["只数每项延迟目标都达标的请求，", "再用整笔账单去除。"], "记住这一句"); }
 });
 scene({
+  id: "q3-ask", act: 2, title: "GPU 上的 kernel 快了，首个 token 能早到多久？",
+  steps: ["推理路径上的一个 GPU kernel 快了一倍。用户看到第一个 token 能早多久？"],
+  svg() { return askCard("第 3 个问题 · 共 15 个  ·  首 token 延迟", ["推理路径上的一个 GPU kernel 快了一倍。", "用户看到第一个 token 能早多久？"]); }
+});
+scene({
   id: "q3", act: 2, title: "GPU 上的 kernel 快了，首个 token 能早到多久？",
   steps: ["首个 token 出来之前，请求先排队，再由 prefill 在 GPU 上跑 kernel 处理 prompt，CPU 同时准备响应。", "其中一个 GPU kernel 提速了一倍。首个 token 能早到多久？"],
   svg() { return jobMap(JOB, ["sched", "prefill"], "where"); }
@@ -4830,6 +4853,11 @@ scene({
   id: "q3-take", act: 2, title: "GPU 上的 kernel 快了，首个 token 能早到多久？",
   steps: ["提速一条分支，只能提到另一条分支变成最后结束的那条为止。"],
   svg() { return jobMap(JOB, ["sched", "prefill"], "take", ["提速一条分支，", "只能提到另一条分支变成最后结束", "的那条为止。"], "记住这一句"); }
+});
+scene({
+  id: "q4-ask", act: 3, title: "LLM 推理中，组批和调度分别在优化什么？",
+  steps: ["新的 prompt 到了，其他回答还在生成。决定下一步跑什么时，组批和调度各自在权衡什么？"],
+  svg() { return askCard("第 4 个问题 · 共 15 个  ·  组批与调度", ["新的 prompt 到了，其他回答还在生成。", "决定下一步跑什么时，", "组批和调度各自在权衡什么？"]); }
 });
 scene({
   id: "q4", act: 3, title: "LLM 推理中，组批和调度分别在优化什么？",
@@ -4852,6 +4880,11 @@ scene({
   svg() { return jobMap(JOB, ["sched"], "take", ["组批让每一轮更划算；", "调度好不好，", "要看有多少请求同时达到两项延迟", "目标。"], "记住这一句"); }
 });
 scene({
+  id: "q5-ask", act: 4, title: "一条请求的 KV cache 要占多少显存？",
+  steps: ["生成过程中，每条请求都在显存里留一份 KV cache，每多一个 token 就大一点。一条请求要占多少显存？"],
+  svg() { return askCard("第 5 个问题 · 共 15 个  ·  KV 容量", ["生成过程中，", "每条请求都在显存里留一份 KV cache，", "每多一个 token 就大一点。", "一条请求要占多少显存？"]); }
+});
+scene({
   id: "q5", act: 4, title: "一条请求的 KV cache 要占多少显存？",
   steps: ["prefill 在每一层给每个 token 留下 key 和 value，这就是 KV cache。decode 每生成一个新 token，都要把它全读一遍。", "这份 cache 一直占着显存，直到请求结束，而且每多一个 token 就多一份。一条请求要占多少？"],
   svg() { return jobMap(JOB, ["kv"], "where"); }
@@ -4870,6 +4903,11 @@ scene({
   id: "q5-take", act: 4, title: "一条请求的 KV cache 要占多少显存？",
   steps: ["先按层数、KV 头数、头宽和字节数算出每个 token 的 KV cache，再乘上要留的 token 数。"],
   svg() { return jobMap(JOB, ["kv"], "take", ["先按层数、KV 头数、", "头宽和字节数算出每个 token 的", "KV cache，", "再乘上要留的 token 数。"], "记住这一句"); }
+});
+scene({
+  id: "q6-ask", act: 5, title: "KV cache 的空块不相邻，还能接新请求吗？",
+  steps: ["空闲的 KV cache 块加起来够一条新请求用，但它们不挨在一起。这条请求能开始吗？"],
+  svg() { return askCard("第 6 个问题 · 共 15 个  ·  KV 分页分配", ["空闲的 KV cache 块加起来够一条新请求用，", "但它们不挨在一起。这条请求能开始吗？"]); }
 });
 scene({
   id: "q6", act: 5, title: "KV cache 的空块不相邻，还能接新请求吗？",
@@ -4892,6 +4930,11 @@ scene({
   svg() { return jobMap(JOB, ["kv"], "take", ["KV cache 按固定大小的块分配、", "用一张表串起来，", "空闲显存不管在哪都能用上。"], "记住这一句"); }
 });
 scene({
+  id: "q7-ask", act: 6, title: "前缀缓存命中后，attention 还要算什么？",
+  steps: ["很多请求共用同一段很长的指令，前缀缓存可以跳过重算。命中之后，prefill 还要做哪些 attention 计算？"],
+  svg() { return askCard("第 7 个问题 · 共 15 个  ·  前缀命中后的注意力计算", ["很多请求共用同一段很长的指令，", "前缀缓存可以跳过重算。命中之后，", "prefill 还要做哪些 attention 计算？"]); }
+});
+scene({
   id: "q7", act: 6, title: "前缀缓存命中后，attention 还要算什么？",
   steps: ["prefill 会存下每个 prompt 的 key 和 value。prefix cache 把它们留着，之后开头相同的 prompt 就能跳过这一段。", "很多请求共用一大段相同的指令。命中之后，prefill 还剩哪些 attention 要算？"],
   svg() { return jobMap(JOB, ["prefill", "kv"], "where"); }
@@ -4910,6 +4953,11 @@ scene({
   id: "q7-take", act: 6, title: "前缀缓存命中后，attention 还要算什么？",
   steps: ["前缀命中省掉的，是缓存那部分自己的 query；每个新 token 仍要看完整个前缀。"],
   svg() { return jobMap(JOB, ["prefill", "kv"], "take", ["前缀命中省掉的，", "是缓存那部分自己的 query；", "每个新 token 仍要看完整个前缀。"], "记住这一句"); }
+});
+scene({
+  id: "q8-ask", act: 7, title: "线性注意力从预填充到解码，要留下什么？",
+  steps: ["线性注意力不存越来越长的 KV cache，只留一份固定大小的摘要。prefill 到底要把什么交给 decode？"],
+  svg() { return askCard("第 8 个问题 · 共 15 个  ·  线性注意力", ["线性注意力不存越来越长的 KV cache，", "只留一份固定大小的摘要。", "prefill 到底要把什么交给 decode？"]); }
 });
 scene({
   id: "q8", act: 7, title: "线性注意力从预填充到解码，要留下什么？",
@@ -4932,6 +4980,11 @@ scene({
   svg() { return jobMap(JOB, ["kv"], "take", ["线性注意力层交给 decode 的，", "是一份大小固定的状态；", "全注意力层的 cache 还是越存越", "多。"], "记住这一句"); }
 });
 scene({
+  id: "q9-ask", act: 8, title: "推理时，量化哪部分最划算？",
+  steps: ["推理量化让要读的字节变少，但用之前要多花工夫解开。模型的哪一部分值得量化？"],
+  svg() { return askCard("第 9 个问题 · 共 15 个  ·  推理量化", ["推理量化让要读的字节变少，", "但用之前要多花工夫解开。", "模型的哪一部分值得量化？"]); }
+});
+scene({
   id: "q9", act: 8, title: "推理时，量化哪部分最划算？",
   steps: ["decode 每走一步，都要从显存读一遍模型权重和 KV cache，给每条请求生成一个 token。", "量化用更少的 bit 存数，要读的数据就少了，可用之前得先解包。量化哪部分才划算？"],
   svg() { return jobMap(JOB, ["decode"], "where"); }
@@ -4950,6 +5003,11 @@ scene({
   id: "q9-take", act: 8, title: "推理时，量化哪部分最划算？",
   steps: ["量化卡住这一步的数据，而且省下的时间要大于多出来的解包时间。"],
   svg() { return jobMap(JOB, ["decode"], "take", ["量化卡住这一步的数据，", "而且省下的时间要大于多出来的解", "包时间。"], "记住这一句"); }
+});
+scene({
+  id: "q10-ask", act: 9, title: "KV cache 换成 FP8，prefill 能快一倍吗？",
+  steps: ["把 KV cache 从 16 位换成 FP8，字节数减半。prefill 会因此快一倍吗？"],
+  svg() { return askCard("第 10 个问题 · 共 15 个  ·  FP8 与 prefill", ["把 KV cache 从 16 位换成 FP8，", "字节数减半。prefill 会因此快一倍吗？"]); }
 });
 scene({
   id: "q10", act: 9, title: "KV cache 换成 FP8，prefill 能快一倍吗？",
@@ -4972,6 +5030,11 @@ scene({
   svg() { return jobMap(JOB, ["prefill", "kv"], "take", ["格式变小，", "只能加速它碰到的那部分时间；", "要量整个阶段。"], "记住这一句"); }
 });
 scene({
+  id: "q11-ask", act: 10, title: "量化后掉分，怎么找出原因、恢复精度？",
+  steps: ["量化之后，全精度模型答对的问题现在答错了。怎么找出误差从哪里开始，又怎么把精度找回来？"],
+  svg() { return askCard("第 11 个问题 · 共 15 个  ·  量化精度回归", ["量化之后，", "全精度模型答对的问题现在答错了。", "怎么找出误差从哪里开始，", "又怎么把精度找回来？"]); }
+});
+scene({
   id: "q11", act: 10, title: "量化后掉分，怎么找出原因、恢复精度？",
   steps: ["量化后的模型，照样根据得分挑出回答里的每个 token。", "现在有道题，高精度模型答能退，量化后却答不能退。误差从哪里开始，又该怎么修？"],
   svg() { return jobMap(JOB, ["decode", "out"], "where"); }
@@ -4990,6 +5053,11 @@ scene({
   id: "q11-take", act: 10, title: "量化后掉分，怎么找出原因、恢复精度？",
   steps: ["找到误差开始的那组数，给它合适的量化范围，再拿新题验证。"],
   svg() { return jobMap(JOB, ["decode", "out"], "take", ["找到误差开始的那组数，", "给它合适的量化范围，", "再拿新题验证。"], "记住这一句"); }
+});
+scene({
+  id: "q12-ask", act: 11, title: "助手答错了，怎么查到是哪次变更？",
+  steps: ["助手报出的数字和它读的原始数据对不上。系统最近的几次变更里，是哪一次让它出错的？"],
+  svg() { return askCard("第 12 个问题 · 共 15 个  ·  回答溯源", ["助手报出的数字和它读的原始数据对不上。", "系统最近的几次变更里，", "是哪一次让它出错的？"]); }
 });
 scene({
   id: "q12", act: 11, title: "助手答错了，怎么查到是哪次变更？",
@@ -5012,6 +5080,11 @@ scene({
   svg() { return jobMap(JOB, ["ctx"], "take", ["把错答沿着链路追到第一个输出不", "对的环节，再重放，", "只改这一个环节。"], "记住这一句"); }
 });
 scene({
+  id: "q13-ask", act: 12, title: "测试失败后，Agent 怎么选下一步？",
+  steps: ["一个写代码的 Agent 跑测试，有一个失败了。没有固定脚本可依，它怎么决定下一步用哪个工具？"],
+  svg() { return askCard("第 13 个问题 · 共 15 个  ·  Agent Loop", ["一个写代码的 Agent 跑测试，", "有一个失败了。没有固定脚本可依，", "它怎么决定下一步用哪个工具？"]); }
+});
+scene({
   id: "q13", act: 12, title: "测试失败后，Agent 怎么选下一步？",
   steps: ["模型的回复如果是工具调用，运行时就去执行工具，再把结果放进模型的下一次请求。", "一个写代码的 Agent 看到测试失败了。没有写死的流程，它怎么选下一个工具？"],
   svg() { return jobMap(JOB, ["out"], "where"); }
@@ -5030,6 +5103,11 @@ scene({
   id: "q13-take", act: 12, title: "测试失败后，Agent 怎么选下一步？",
   steps: ["每次工具结果都回到模型，决定下一次调用，直到检查通过。"],
   svg() { return jobMap(JOB, ["out"], "take", ["每次工具结果都回到模型，", "决定下一次调用，直到检查通过。"], "记住这一句"); }
+});
+scene({
+  id: "q14-ask", act: 13, title: "能调工具，Agent 就能提交补丁吗？",
+  steps: ["一个写代码的 Agent 手里有能用的提交补丁工具。有了这个工具，就可以让它提交了吗？"],
+  svg() { return askCard("第 14 个问题 · 共 15 个  ·  Agent Harness", ["一个写代码的 Agent 手里有能用的提交补丁", "工具。有了这个工具，就可以让它提交了吗？"]); }
 });
 scene({
   id: "q14", act: 13, title: "能调工具，Agent 就能提交补丁吗？",
@@ -5052,6 +5130,11 @@ scene({
   svg() { return jobMap(JOB, ["out"], "take", ["工具调用写入之前，", "先核对测试和确认，", "是不是正好针对要写的这一版。"], "记住这一句"); }
 });
 scene({
+  id: "q15-ask", act: 14, title: "换个任务，Agent 该带上哪些记忆？",
+  steps: ["Agent 存下了以前任务的笔记，新任务看起来和某个旧任务很像。哪些记忆该带上，哪些可能把它带偏？"],
+  svg() { return askCard("第 15 个问题 · 共 15 个  ·  Agent Memory", ["Agent 存下了以前任务的笔记，", "新任务看起来和某个旧任务很像。", "哪些记忆该带上，哪些可能把它带偏？"]); }
+});
+scene({
   id: "q15", act: 14, title: "换个任务，Agent 该带上哪些记忆？",
   steps: ["每次调用模型之前，Agent 都要重新组装上下文，里面可以带上之前任务存下的记忆。", "上次管用的记忆，碰上只是看起来一样的任务，反而可能误导它。该复用哪些记忆？"],
   svg() { return jobMap(JOB, ["ctx"], "where"); }
@@ -5071,8 +5154,8 @@ scene({
   steps: ["跨任务带走的是做法，答案要用这次的输入重新算。"],
   svg() { return jobMap(JOB, ["ctx"], "take", ["跨任务带走的是做法，", "答案要用这次的输入重新算。"], "记住这一句"); }
 });
-const ZOOM = {"q1": "../../../episodes/pd-disaggregation-parallelism/zh/#where", "q1-setup": "../../../episodes/pd-disaggregation-parallelism/zh/#bound", "q1-answer": "../../../episodes/pd-disaggregation-parallelism/zh/#ratio", "q1-take": "../../../episodes/pd-disaggregation-parallelism/zh/#take", "q2": "../../../episodes/serving-goodput/zh/#where", "q2-setup": "../../../episodes/serving-goodput/zh/#later", "q2-answer": "../../../episodes/serving-goodput/zh/#intersection", "q2-take": "../../../episodes/serving-goodput/zh/#take", "q3": "../../../episodes/inference-latency/zh/#where", "q3-setup": "../../../episodes/inference-latency/zh/#timeline", "q3-answer": "../../../episodes/inference-latency/zh/#join", "q3-take": "../../../episodes/inference-latency/zh/#take", "q4": "../../../episodes/batch-token-budget/zh/#where", "q4-setup": "../../../episodes/batch-token-budget/zh/#budget", "q4-answer": "../../../episodes/batch-token-budget/zh/#score", "q4-take": "../../../episodes/batch-token-budget/zh/#take", "q5": "../../../episodes/kv-cache-size/zh/#where", "q5-setup": "../../../episodes/kv-cache-size/zh/#layer", "q5-answer": "../../../episodes/kv-cache-size/zh/#capacity", "q5-take": "../../../episodes/kv-cache-size/zh/#take", "q6": "../../../episodes/paged-kv-allocation/zh/#where", "q6-setup": "../../../episodes/paged-kv-allocation/zh/#holes", "q6-answer": "../../../episodes/paged-kv-allocation/zh/#map", "q6-take": "../../../episodes/paged-kv-allocation/zh/#take", "q7": "../../../episodes/prefix-cache-attention/zh/#where", "q7-setup": "../../../episodes/prefix-cache-attention/zh/#miss", "q7-answer": "../../../episodes/prefix-cache-attention/zh/#hit", "q7-take": "../../../episodes/prefix-cache-attention/zh/#take", "q8": "../../../episodes/linear-attention-state/zh/#where", "q8-setup": "../../../episodes/linear-attention-state/zh/#rule", "q8-answer": "../../../episodes/linear-attention-state/zh/#stream", "q8-take": "../../../episodes/linear-attention-state/zh/#take", "q9": "../../../episodes/inference-quantization/zh/#where", "q9-setup": "../../../episodes/inference-quantization/zh/#time", "q9-answer": "../../../episodes/inference-quantization/zh/#cost", "q9-take": "../../../episodes/inference-quantization/zh/#take", "q10": "../../../episodes/fp8-kv-prefill/zh/#where", "q10-setup": "../../../episodes/fp8-kv-prefill/zh/#base", "q10-answer": "../../../episodes/fp8-kv-prefill/zh/#timing", "q10-take": "../../../episodes/fp8-kv-prefill/zh/#take", "q11": "../../../episodes/quantization-regression/zh/#where", "q11-setup": "../../../episodes/quantization-regression/zh/#clip", "q11-answer": "../../../episodes/quantization-regression/zh/#split", "q11-take": "../../../episodes/quantization-regression/zh/#take", "q12": "../../../episodes/answer-lineage/zh/#where", "q12-setup": "../../../episodes/answer-lineage/zh/#snapshot", "q12-answer": "../../../episodes/answer-lineage/zh/#replay", "q12-take": "../../../episodes/answer-lineage/zh/#take", "q13": "../../../episodes/agent-loop/zh/#where", "q13-setup": "../../../episodes/agent-loop/zh/#batch", "q13-answer": "../../../episodes/agent-loop/zh/#cycle", "q13-take": "../../../episodes/agent-loop/zh/#take", "q14": "../../../episodes/agent-harness/zh/#where", "q14-setup": "../../../episodes/agent-harness/zh/#patch", "q14-answer": "../../../episodes/agent-harness/zh/#gate", "q14-take": "../../../episodes/agent-harness/zh/#take", "q15": "../../../episodes/agent-memory/zh/#where", "q15-setup": "../../../episodes/agent-memory/zh/#old", "q15-answer": "../../../episodes/agent-memory/zh/#compare", "q15-take": "../../../episodes/agent-memory/zh/#take"};
-const LVL = {"q1": ["hard", "困难"], "q1-setup": ["hard", "困难"], "q1-answer": ["hard", "困难"], "q1-take": ["hard", "困难"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5": ["easy", "简单"], "q5-setup": ["easy", "简单"], "q5-answer": ["easy", "简单"], "q5-take": ["easy", "简单"], "q6": ["medium", "中等"], "q6-setup": ["medium", "中等"], "q6-answer": ["medium", "中等"], "q6-take": ["medium", "中等"], "q7": ["medium", "中等"], "q7-setup": ["medium", "中等"], "q7-answer": ["medium", "中等"], "q7-take": ["medium", "中等"], "q8": ["hard", "困难"], "q8-setup": ["hard", "困难"], "q8-answer": ["hard", "困难"], "q8-take": ["hard", "困难"], "q9": ["medium", "中等"], "q9-setup": ["medium", "中等"], "q9-answer": ["medium", "中等"], "q9-take": ["medium", "中等"], "q10": ["medium", "中等"], "q10-setup": ["medium", "中等"], "q10-answer": ["medium", "中等"], "q10-take": ["medium", "中等"], "q11": ["medium", "中等"], "q11-setup": ["medium", "中等"], "q11-answer": ["medium", "中等"], "q11-take": ["medium", "中等"], "q12": ["easy", "简单"], "q12-setup": ["easy", "简单"], "q12-answer": ["easy", "简单"], "q12-take": ["easy", "简单"], "q13": ["easy", "简单"], "q13-setup": ["easy", "简单"], "q13-answer": ["easy", "简单"], "q13-take": ["easy", "简单"], "q14": ["medium", "中等"], "q14-setup": ["medium", "中等"], "q14-answer": ["medium", "中等"], "q14-take": ["medium", "中等"], "q15": ["medium", "中等"], "q15-setup": ["medium", "中等"], "q15-answer": ["medium", "中等"], "q15-take": ["medium", "中等"]};
+const ZOOM = {"q1-ask": "../../../episodes/pd-disaggregation-parallelism/zh/", "q1": "../../../episodes/pd-disaggregation-parallelism/zh/#where", "q1-setup": "../../../episodes/pd-disaggregation-parallelism/zh/#bound", "q1-answer": "../../../episodes/pd-disaggregation-parallelism/zh/#ratio", "q1-take": "../../../episodes/pd-disaggregation-parallelism/zh/#take", "q2-ask": "../../../episodes/serving-goodput/zh/", "q2": "../../../episodes/serving-goodput/zh/#where", "q2-setup": "../../../episodes/serving-goodput/zh/#later", "q2-answer": "../../../episodes/serving-goodput/zh/#intersection", "q2-take": "../../../episodes/serving-goodput/zh/#take", "q3-ask": "../../../episodes/inference-latency/zh/", "q3": "../../../episodes/inference-latency/zh/#where", "q3-setup": "../../../episodes/inference-latency/zh/#timeline", "q3-answer": "../../../episodes/inference-latency/zh/#join", "q3-take": "../../../episodes/inference-latency/zh/#take", "q4-ask": "../../../episodes/batch-token-budget/zh/", "q4": "../../../episodes/batch-token-budget/zh/#where", "q4-setup": "../../../episodes/batch-token-budget/zh/#budget", "q4-answer": "../../../episodes/batch-token-budget/zh/#score", "q4-take": "../../../episodes/batch-token-budget/zh/#take", "q5-ask": "../../../episodes/kv-cache-size/zh/", "q5": "../../../episodes/kv-cache-size/zh/#where", "q5-setup": "../../../episodes/kv-cache-size/zh/#layer", "q5-answer": "../../../episodes/kv-cache-size/zh/#capacity", "q5-take": "../../../episodes/kv-cache-size/zh/#take", "q6-ask": "../../../episodes/paged-kv-allocation/zh/", "q6": "../../../episodes/paged-kv-allocation/zh/#where", "q6-setup": "../../../episodes/paged-kv-allocation/zh/#holes", "q6-answer": "../../../episodes/paged-kv-allocation/zh/#map", "q6-take": "../../../episodes/paged-kv-allocation/zh/#take", "q7-ask": "../../../episodes/prefix-cache-attention/zh/", "q7": "../../../episodes/prefix-cache-attention/zh/#where", "q7-setup": "../../../episodes/prefix-cache-attention/zh/#miss", "q7-answer": "../../../episodes/prefix-cache-attention/zh/#hit", "q7-take": "../../../episodes/prefix-cache-attention/zh/#take", "q8-ask": "../../../episodes/linear-attention-state/zh/", "q8": "../../../episodes/linear-attention-state/zh/#where", "q8-setup": "../../../episodes/linear-attention-state/zh/#rule", "q8-answer": "../../../episodes/linear-attention-state/zh/#stream", "q8-take": "../../../episodes/linear-attention-state/zh/#take", "q9-ask": "../../../episodes/inference-quantization/zh/", "q9": "../../../episodes/inference-quantization/zh/#where", "q9-setup": "../../../episodes/inference-quantization/zh/#time", "q9-answer": "../../../episodes/inference-quantization/zh/#cost", "q9-take": "../../../episodes/inference-quantization/zh/#take", "q10-ask": "../../../episodes/fp8-kv-prefill/zh/", "q10": "../../../episodes/fp8-kv-prefill/zh/#where", "q10-setup": "../../../episodes/fp8-kv-prefill/zh/#base", "q10-answer": "../../../episodes/fp8-kv-prefill/zh/#timing", "q10-take": "../../../episodes/fp8-kv-prefill/zh/#take", "q11-ask": "../../../episodes/quantization-regression/zh/", "q11": "../../../episodes/quantization-regression/zh/#where", "q11-setup": "../../../episodes/quantization-regression/zh/#clip", "q11-answer": "../../../episodes/quantization-regression/zh/#split", "q11-take": "../../../episodes/quantization-regression/zh/#take", "q12-ask": "../../../episodes/answer-lineage/zh/", "q12": "../../../episodes/answer-lineage/zh/#where", "q12-setup": "../../../episodes/answer-lineage/zh/#snapshot", "q12-answer": "../../../episodes/answer-lineage/zh/#replay", "q12-take": "../../../episodes/answer-lineage/zh/#take", "q13-ask": "../../../episodes/agent-loop/zh/", "q13": "../../../episodes/agent-loop/zh/#where", "q13-setup": "../../../episodes/agent-loop/zh/#batch", "q13-answer": "../../../episodes/agent-loop/zh/#cycle", "q13-take": "../../../episodes/agent-loop/zh/#take", "q14-ask": "../../../episodes/agent-harness/zh/", "q14": "../../../episodes/agent-harness/zh/#where", "q14-setup": "../../../episodes/agent-harness/zh/#patch", "q14-answer": "../../../episodes/agent-harness/zh/#gate", "q14-take": "../../../episodes/agent-harness/zh/#take", "q15-ask": "../../../episodes/agent-memory/zh/", "q15": "../../../episodes/agent-memory/zh/#where", "q15-setup": "../../../episodes/agent-memory/zh/#old", "q15-answer": "../../../episodes/agent-memory/zh/#compare", "q15-take": "../../../episodes/agent-memory/zh/#take"};
+const LVL = {"q1-ask": ["hard", "困难"], "q1": ["hard", "困难"], "q1-setup": ["hard", "困难"], "q1-answer": ["hard", "困难"], "q1-take": ["hard", "困难"], "q2-ask": ["easy", "简单"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3-ask": ["medium", "中等"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4-ask": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5-ask": ["easy", "简单"], "q5": ["easy", "简单"], "q5-setup": ["easy", "简单"], "q5-answer": ["easy", "简单"], "q5-take": ["easy", "简单"], "q6-ask": ["medium", "中等"], "q6": ["medium", "中等"], "q6-setup": ["medium", "中等"], "q6-answer": ["medium", "中等"], "q6-take": ["medium", "中等"], "q7-ask": ["medium", "中等"], "q7": ["medium", "中等"], "q7-setup": ["medium", "中等"], "q7-answer": ["medium", "中等"], "q7-take": ["medium", "中等"], "q8-ask": ["hard", "困难"], "q8": ["hard", "困难"], "q8-setup": ["hard", "困难"], "q8-answer": ["hard", "困难"], "q8-take": ["hard", "困难"], "q9-ask": ["medium", "中等"], "q9": ["medium", "中等"], "q9-setup": ["medium", "中等"], "q9-answer": ["medium", "中等"], "q9-take": ["medium", "中等"], "q10-ask": ["medium", "中等"], "q10": ["medium", "中等"], "q10-setup": ["medium", "中等"], "q10-answer": ["medium", "中等"], "q10-take": ["medium", "中等"], "q11-ask": ["medium", "中等"], "q11": ["medium", "中等"], "q11-setup": ["medium", "中等"], "q11-answer": ["medium", "中等"], "q11-take": ["medium", "中等"], "q12-ask": ["easy", "简单"], "q12": ["easy", "简单"], "q12-setup": ["easy", "简单"], "q12-answer": ["easy", "简单"], "q12-take": ["easy", "简单"], "q13-ask": ["easy", "简单"], "q13": ["easy", "简单"], "q13-setup": ["easy", "简单"], "q13-answer": ["easy", "简单"], "q13-take": ["easy", "简单"], "q14-ask": ["medium", "中等"], "q14": ["medium", "中等"], "q14-setup": ["medium", "中等"], "q14-answer": ["medium", "中等"], "q14-take": ["medium", "中等"], "q15-ask": ["medium", "中等"], "q15": ["medium", "中等"], "q15-setup": ["medium", "中等"], "q15-answer": ["medium", "中等"], "q15-take": ["medium", "中等"]};
 
 /* ---------- the player ---------- */
 (function () {

@@ -2008,7 +2008,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "一轮 RL 后训练", "back": [["update", "rollout", "权重同步"]], "nodes": [{"id": "prompts", "label": ["提示词"]}, {"id": "rollout", "label": ["rollout"]}, {"id": "tools", "label": ["工具与环境"]}, {"id": "reward", "label": ["奖励"]}, {"id": "adv", "label": ["优势"]}, {"id": "loss", "label": ["loss"]}, {"id": "update", "label": ["更新策略"]}]};
 scene( {
   id: "where", act : 0, title: "先看整个任务",
-  steps: ["loss 拿模型给的概率去跟一个目标比：微调时是数据，加 KL 惩罚时是参考策略。", "微调压低的是交叉熵，惩罚项算的是 KL 散度。为什么一个降，另一个也跟着降？"],
+  steps: ["loss 拿模型给的概率去跟一个目标比：微调时是数据，加 KL 惩罚时是参考策略。", "微调压低的是对数据的交叉熵。为什么从数据到模型的 KL 散度也跟着降？"],
   svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -5213,6 +5213,14 @@ function openCard(kicker, tlines, play, M) {
   });
   return s;
 }
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
+  return s;
+}
 // the row of stages both opening scenes share; returns its geometry with it
 function jobRow(M, y, h) {
   const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
@@ -5357,6 +5365,11 @@ scene({
   svg() { return jobStops(JOB, ["rollout", "tools", "reward", "adv", "loss"], [{"n": 1, "node": "tools", "lvl": ["medium", "中等"], "label": ["奖励只在最", "后才给"]}, {"n": 2, "node": "rollout", "lvl": ["medium", "中等"], "label": ["采样版本差"]}, {"n": 3, "node": "adv", "lvl": ["medium", "中等"], "label": ["策略与价值"]}, {"n": 4, "node": "loss", "lvl": ["medium", "中等"], "label": ["似然、", "交叉熵与 KL"]}, {"n": 5, "node": "reward", "lvl": ["easy", "简单"], "label": ["设计奖励"]}, {"n": 6, "node": "rollout", "lvl": ["medium", "中等"], "label": ["两种采样"]}, {"n": 7, "node": "rollout", "lvl": ["medium", "中等"], "label": ["探索与选择"]}, {"n": 8, "node": "reward", "lvl": ["hard", "困难"], "label": ["稳定性排查"]}, {"n": 9, "node": "adv", "lvl": ["medium", "中等"], "label": ["两种优势估", "计"]}, {"n": 10, "node": "loss", "lvl": ["hard", "困难"], "label": ["裁剪与梯度"]}, {"n": 11, "node": "loss", "lvl": ["hard", "困难"], "label": ["参考策略 KL"]}, {"n": 12, "node": "reward", "lvl": ["hard", "困难"], "label": ["隐式奖励"]}, {"n": 13, "node": "tools", "lvl": ["medium", "中等"], "label": ["工具超时与", "重试"]}, {"n": 14, "node": "rollout", "lvl": ["medium", "中等"], "label": ["采样权重切", "换"]}], true); }
 });
 scene({
+  id: "q1-ask", act: 0, title: "奖励只在最后才给，梯度要穿过环境传回去吗？",
+  steps: ["智能体的奖励只在最后才给出，来自没有导数的 shell 或测试。梯度一定要穿过这个环境传回来吗？"],
+  svg() { return askCard("第 1 个问题 · 共 14 个  ·  奖励只在最后才给", ["智能体的奖励只在最后才给出，", "来自没有导数的 shell 或测试。", "梯度一定要穿过这个环境传回来吗？"]); }
+});
+scene({
   id: "q1", act: 0, title: "奖励只在最后才给，梯度要穿过环境传回去吗？",
   steps: ["RL 后训练里，模型通过工具做事，最后拿回一个奖励，再由 loss 把奖励变成梯度。", "可 shell 和测试都没有导数。梯度还得穿过它们传回来吗？"],
   svg() { return jobMap(JOB, ["tools", "loss"], "where"); }
@@ -5375,6 +5388,11 @@ scene({
   id: "q1-take", act: 0, title: "奖励只在最后才给，梯度要穿过环境传回去吗？",
   steps: ["梯度只走模型给自己动作的概率，从不穿过执行动作的工具。"],
   svg() { return jobMap(JOB, ["tools", "loss"], "take", ["梯度只走模型给自己动作的概率，", "从不穿过执行动作的工具。"], "记住这一句"); }
+});
+scene({
+  id: "q2-ask", act: 1, title: "用同一版策略采样，为什么两条 rollout 落后的版本数不同？",
+  steps: ["两条 rollout 用的是同一版策略，训练端却发现它们落后的版本数不一样。这是怎么回事？"],
+  svg() { return askCard("第 2 个问题 · 共 14 个  ·  采样版本差", ["两条 rollout 用的是同一版策略，", "训练端却发现它们落后的版本数不一样。", "这是怎么回事？"]); }
 });
 scene({
   id: "q2", act: 1, title: "用同一版策略采样，为什么两条 rollout 落后的版本数不同？",
@@ -5397,6 +5415,11 @@ scene({
   svg() { return jobMap(JOB, ["rollout", "update"], "take", ["版本差量的是训练端选中 rollout", "之前走了多远，", "不是它用哪版策略采的。"], "记住这一句"); }
 });
 scene({
+  id: "q3-ask", act: 2, title: "有了 critic，为什么还要训练 actor？",
+  steps: ["critic 已经能估计每个状态有多好了。为什么还要再训练一个 actor 来选 token？"],
+  svg() { return askCard("第 3 个问题 · 共 14 个  ·  策略与价值", ["critic 已经能估计每个状态有多好了。", "为什么还要再训练一个 actor 来选 token？"]); }
+});
+scene({
   id: "q3", act: 2, title: "有了 critic，为什么还要训练 actor？",
   steps: ["奖励回来以后，训练端要看每个动作比预期好多少。PPO 里，这个预期由一个学出来的 critic 给。", "critic 既然知道当前状态有多好，为什么还要训练 actor，也就是负责选 token 的策略？"],
   svg() { return jobMap(JOB, ["adv"], "where"); }
@@ -5415,6 +5438,11 @@ scene({
   id: "q3-take", act: 2, title: "有了 critic，为什么还要训练 actor？",
   steps: ["预测状态价值的 critic 做不了选择，它给 actor 一个基线，让每次更新的波动小一些。"],
   svg() { return jobMap(JOB, ["adv"], "take", ["预测状态价值的 critic 做不了选", "择，它给 actor 一个基线，", "让每次更新的波动小一些。"], "记住这一句"); }
+});
+scene({
+  id: "q4-ask", act: 3, title: "为什么交叉熵最小时，KL 散度也最小？",
+  steps: ["微调让模型在数据上的交叉熵下降。为什么这同时也让数据到模型的 KL 散度下降？"],
+  svg() { return askCard("第 4 个问题 · 共 14 个  ·  似然、交叉熵与 KL", ["微调让模型在数据上的交叉熵下降。", "为什么这同时也让数据到模型的 KL 散度下降？"]); }
 });
 scene({
   id: "q4", act: 3, title: "为什么交叉熵最小时，KL 散度也最小？",
@@ -5437,6 +5465,11 @@ scene({
   svg() { return jobMap(JOB, ["loss"], "take", ["数据固定时，", "交叉熵就是一个常数加上 KL，", "让两者最小的是同一个模型。"], "记住这一句"); }
 });
 scene({
+  id: "q5-ask", act: 4, title: "跟用户来回聊好几轮，助手做对什么才该得分？",
+  steps: ["用户分几轮请助手改约一个会议，但要求先问过自己。助手的哪些行为应该得到奖励？"],
+  svg() { return askCard("第 5 个问题 · 共 14 个  ·  设计奖励", ["用户分几轮请助手改约一个会议，", "但要求先问过自己。", "助手的哪些行为应该得到奖励？"]); }
+});
+scene({
   id: "q5", act: 4, title: "跟用户来回聊好几轮，助手做对什么才该得分？",
   steps: ["rollout 结束时，奖励函数给它打分。哪里做对了，更新能知道的只有这个分数。", "比如用户让助手把会改到周五，但要先问过他。助手做对什么才该得分？"],
   svg() { return jobMap(JOB, ["reward"], "where"); }
@@ -5455,6 +5488,11 @@ scene({
   id: "q5-take", act: 4, title: "跟用户来回聊好几轮，助手做对什么才该得分？",
   steps: ["按能在现实里核实的结果给分，不按模型自己说的；硬性规矩交给工具去拦。"],
   svg() { return jobMap(JOB, ["reward"], "take", ["按能在现实里核实的结果给分，", "不按模型自己说的；", "硬性规矩交给工具去拦。"], "记住这一句"); }
+});
+scene({
+  id: "q6-ask", act: 5, title: "重要性采样和拒绝采样有什么区别？",
+  steps: ["从不对的分布里抽出的样本，可以重新加权，也可以丢掉一部分。重要性采样和拒绝采样有什么不同？"],
+  svg() { return askCard("第 6 个问题 · 共 14 个  ·  两种采样", ["从不对的分布里抽出的样本，可以重新加权，", "也可以丢掉一部分。", "重要性采样和拒绝采样有什么不同？"]); }
 });
 scene({
   id: "q6", act: 5, title: "重要性采样和拒绝采样有什么区别？",
@@ -5477,6 +5515,11 @@ scene({
   svg() { return jobMap(JOB, ["rollout", "loss"], "take", ["加权修正的是平均值，", "拒绝修正的是样本本身；", "用过滤之前，", "先弄清它做的是哪一种。"], "记住这一句"); }
 });
 scene({
+  id: "q7-ask", act: 6, title: "训练和推理时的探索有什么不同？",
+  steps: ["模型可以在训练时边试边更新权重，也可以在推理时冻住权重、多试几次。这两种探索有什么不同？"],
+  svg() { return askCard("第 7 个问题 · 共 14 个  ·  探索与选择", ["模型可以在训练时边试边更新权重，", "也可以在推理时冻住权重、多试几次。", "这两种探索有什么不同？"]); }
+});
+scene({
   id: "q7", act: 6, title: "训练和推理时的探索有什么不同？",
   steps: ["训练时，rollout 一次采好几个回答去探索，更新再把找到的东西写进权重，之后每个请求都受益。", "上线的模型也能多试几次，只是权重不动。探索挪到推理时，有什么不同？"],
   svg() { return jobMap(JOB, ["rollout", "update"], "where"); }
@@ -5495,6 +5538,11 @@ scene({
   id: "q7-take", act: 6, title: "训练和推理时的探索有什么不同？",
   steps: ["训练时的探索让以后每个请求都受益；推理时的探索只帮这一次，而且得挑得出对的那个。"],
   svg() { return jobMap(JOB, ["rollout", "update"], "take", ["训练时的探索让以后每个请求都受", "益；推理时的探索只帮这一次，", "而且得挑得出对的那个。"], "记住这一句"); }
+});
+scene({
+  id: "q8-ask", act: 7, title: "换掉 GRPO 之前，先查什么？",
+  steps: ["用 GRPO 做强化学习，训练开始抖动，很想换个算法。换掉 GRPO 之前，应该先查什么？"],
+  svg() { return askCard("第 8 个问题 · 共 14 个  ·  稳定性排查", ["用 GRPO 做强化学习，训练开始抖动，", "很想换个算法。换掉 GRPO 之前，", "应该先查什么？"]); }
 });
 scene({
   id: "q8", act: 7, title: "换掉 GRPO 之前，先查什么？",
@@ -5517,6 +5565,11 @@ scene({
   svg() { return jobMap(JOB, ["reward", "adv"], "take", ["换更新规则之前，", "先量一量奖励有多少次真能把回答", "分出高下。"], "记住这一句"); }
 });
 scene({
+  id: "q9-ask", act: 8, title: "PPO 和 GRPO 分别怎么算优势？",
+  steps: ["PPO 训练一个 critic 来评判回答，GRPO 拿同一个 prompt 的其他回答作比较。两者各自怎么把奖励分给每个 token？"],
+  svg() { return askCard("第 9 个问题 · 共 14 个  ·  两种优势估计", ["PPO 训练一个 critic 来评判回答，", "GRPO 拿同一个 prompt 的其他回答作比较。", "两者各自怎么把奖励分给每个 token？"]); }
+});
+scene({
   id: "q9", act: 8, title: "PPO 和 GRPO 分别怎么算优势？",
   steps: ["从奖励到 loss 之间，训练端要给每个 token 算优势：它比基准好了多少。", "PPO 的基准来自学出来的 critic，GRPO 的基准来自同一道题的其他回答。两者怎么分功劳？"],
   svg() { return jobMap(JOB, ["adv"], "where"); }
@@ -5535,6 +5588,11 @@ scene({
   id: "q9-take", act: 8, title: "PPO 和 GRPO 分别怎么算优势？",
   steps: ["critic 能给每个 token 分别记功；组内基线只给整条回答打分，而且组里得分得有差别。"],
   svg() { return jobMap(JOB, ["adv"], "take", ["critic 能给每个 token 分别记功；", "组内基线只给整条回答打分，", "而且组里得分得有差别。"], "记住这一句"); }
+});
+scene({
+  id: "q10-ask", act: 9, title: "PPO 做裁剪时，什么时候会让一个 token 的梯度归零？",
+  steps: ["PPO 会裁剪新旧策略的比值，让每次更新不至于太大。什么时候这个裁剪会让一个 token 的梯度变成零？"],
+  svg() { return askCard("第 10 个问题 · 共 14 个  ·  裁剪与梯度", ["PPO 会裁剪新旧策略的比值，", "让每次更新不至于太大。", "什么时候这个裁剪会让一个 token 的梯度变", "成零？"]); }
 });
 scene({
   id: "q10", act: 9, title: "PPO 做裁剪时，什么时候会让一个 token 的梯度归零？",
@@ -5557,6 +5615,11 @@ scene({
   svg() { return jobMap(JOB, ["loss"], "take", ["只有 token 已经朝优势想要的方", "向越过边界，", "裁剪才会让它的梯度归零。"], "记住这一句"); }
 });
 scene({
+  id: "q11-ask", act: 10, title: "GRPO 已经有旧策略，为什么还要参考策略？",
+  steps: ["GRPO 已经拿采样时的旧策略来和当前策略比较。为什么还要另外留一个冻住的参考策略？"],
+  svg() { return askCard("第 11 个问题 · 共 14 个  ·  参考策略 KL", ["GRPO 已经拿采样时的旧策略来和当前策略比", "较。为什么还要另外留一个冻住的参考策略？"]); }
+});
+scene({
   id: "q11", act: 10, title: "GRPO 已经有旧策略，为什么还要参考策略？",
   steps: ["策略 loss 里，正在训练的策略要跟采出这批数据的旧策略比，两者的比率限制每一步走多远。", "GRPO 另外还留着一份冻结的参考策略，偏离它要罚。为什么两个都要？"],
   svg() { return jobMap(JOB, ["loss"], "where"); }
@@ -5575,6 +5638,11 @@ scene({
   id: "q11-take", act: 10, title: "GRPO 已经有旧策略，为什么还要参考策略？",
   steps: ["跟采样策略的比率只管每一步；累计偏离了多远，只有固定的参考策略看得出来。"],
   svg() { return jobMap(JOB, ["loss"], "take", ["跟采样策略的比率只管每一步；", "累计偏离了多远，", "只有固定的参考策略看得出来。"], "记住这一句"); }
+});
+scene({
+  id: "q12-ask", act: 11, title: "DPO 的奖励从哪儿来？",
+  steps: ["DPO 用成对的回答训练，评审只说了更喜欢哪一个，没有打分。它的奖励从哪里来？"],
+  svg() { return askCard("第 12 个问题 · 共 14 个  ·  隐式奖励", ["DPO 用成对的回答训练，", "评审只说了更喜欢哪一个，没有打分。", "它的奖励从哪里来？"]); }
 });
 scene({
   id: "q12", act: 11, title: "DPO 的奖励从哪儿来？",
@@ -5597,6 +5665,11 @@ scene({
   svg() { return jobMap(JOB, ["reward", "loss"], "take", ["DPO 的奖励就是策略相对固定参考", "模型的偏移，标签偏向什么，", "它就学什么，偏差也一起学。"], "记住这一句"); }
 });
 scene({
+  id: "q13-ask", act: 12, title: "工具超时后，这条轨迹还能训练吗？",
+  steps: ["强化学习采样时，一次工具调用超时了，这个动作可能执行了，也可能没有。这条轨迹还能拿来训练吗？"],
+  svg() { return askCard("第 13 个问题 · 共 14 个  ·  工具超时与重试", ["强化学习采样时，一次工具调用超时了，", "这个动作可能执行了，也可能没有。", "这条轨迹还能拿来训练吗？"]); }
+});
+scene({
   id: "q13", act: 12, title: "工具超时后，这条轨迹还能训练吗？",
   steps: ["rollout 进行中，agent 的动作会发给真实的工具，工具的结果决定奖励。", "工具一超时，动作可能做成了，也可能没有。这条 rollout 还能拿来训练吗？"],
   svg() { return jobMap(JOB, ["tools", "reward"], "where"); }
@@ -5615,6 +5688,11 @@ scene({
   id: "q13-take", act: 12, title: "工具超时后，这条轨迹还能训练吗？",
   steps: ["给每个工具动作一个编号，重试时找回原结果而不是再做一遍；只拿核实过的结果训练。"],
   svg() { return jobMap(JOB, ["tools", "reward"], "take", ["给每个工具动作一个编号，", "重试时找回原结果而不是再做一遍；", "只拿核实过的结果训练。"], "记住这一句"); }
+});
+scene({
+  id: "q14-ask", act: 13, title: "新权重还差一片，采样能继续吗？",
+  steps: ["训练端正把新权重交给采样端，还有一片没到。采样能继续吗，用的是哪一版权重？"],
+  svg() { return askCard("第 14 个问题 · 共 14 个  ·  采样权重切换", ["训练端正把新权重交给采样端，", "还有一片没到。采样能继续吗，", "用的是哪一版权重？"]); }
 });
 scene({
   id: "q14", act: 13, title: "新权重还差一片，采样能继续吗？",
@@ -5636,8 +5714,8 @@ scene({
   steps: ["只用完整、核对过的权重：新版先放一边，收齐后所有采样端一起切换。"],
   svg() { return jobMap(JOB, ["rollout", "update"], "take", ["只用完整、核对过的权重：", "新版先放一边，", "收齐后所有采样端一起切换。"], "记住这一句"); }
 });
-const ZOOM = {"q1": "../../../episodes/policy-gradient-no-env-backprop/zh/#where", "q1-setup": "../../../episodes/policy-gradient-no-env-backprop/zh/#agent", "q1-answer": "../../../episodes/policy-gradient-no-env-backprop/zh/#loss", "q1-take": "../../../episodes/policy-gradient-no-env-backprop/zh/#take", "q2": "../../../episodes/rollout-version-lag/zh/#where", "q2-setup": "../../../episodes/rollout-version-lag/zh/#fork", "q2-answer": "../../../episodes/rollout-version-lag/zh/#lag", "q2-take": "../../../episodes/rollout-version-lag/zh/#take", "q3": "../../../episodes/actor-critic/zh/#where", "q3-setup": "../../../episodes/actor-critic/zh/#value", "q3-answer": "../../../episodes/actor-critic/zh/#advantage", "q3-take": "../../../episodes/actor-critic/zh/#take", "q4": "../../../episodes/kl-cross-entropy/zh/#where", "q4-setup": "../../../episodes/kl-cross-entropy/zh/#entropy", "q4-answer": "../../../episodes/kl-cross-entropy/zh/#gap", "q4-take": "../../../episodes/kl-cross-entropy/zh/#take", "q5": "../../../episodes/reward-design/zh/#where", "q5-setup": "../../../episodes/reward-design/zh/#proxy", "q5-answer": "../../../episodes/reward-design/zh/#gate", "q5-take": "../../../episodes/reward-design/zh/#take", "q6": "../../../episodes/importance-vs-rejection/zh/#where", "q6-setup": "../../../episodes/importance-vs-rejection/zh/#draw", "q6-answer": "../../../episodes/importance-vs-rejection/zh/#answer", "q6-take": "../../../episodes/importance-vs-rejection/zh/#take", "q7": "../../../episodes/train-test-exploration/zh/#where", "q7-setup": "../../../episodes/train-test-exploration/zh/#maze", "q7-answer": "../../../episodes/train-test-exploration/zh/#answer", "q7-take": "../../../episodes/train-test-exploration/zh/#take", "q8": "../../../episodes/rl-stability-check/zh/#where", "q8-setup": "../../../episodes/rl-stability-check/zh/#group", "q8-answer": "../../../episodes/rl-stability-check/zh/#odds", "q8-take": "../../../episodes/rl-stability-check/zh/#take", "q9": "../../../episodes/ppo-grpo-advantage/zh/#where", "q9-setup": "../../../episodes/ppo-grpo-advantage/zh/#reward", "q9-answer": "../../../episodes/ppo-grpo-advantage/zh/#answer", "q9-take": "../../../episodes/ppo-grpo-advantage/zh/#take", "q10": "../../../episodes/ppo-clip-cispo/zh/#where", "q10-setup": "../../../episodes/ppo-clip-cispo/zh/#ratio", "q10-answer": "../../../episodes/ppo-clip-cispo/zh/#answer", "q10-take": "../../../episodes/ppo-clip-cispo/zh/#take", "q11": "../../../episodes/grpo-reference-kl/zh/#where", "q11-setup": "../../../episodes/grpo-reference-kl/zh/#policies", "q11-answer": "../../../episodes/grpo-reference-kl/zh/#answer", "q11-take": "../../../episodes/grpo-reference-kl/zh/#take", "q12": "../../../episodes/dpo-reward/zh/#where", "q12-setup": "../../../episodes/dpo-reward/zh/#reference", "q12-answer": "../../../episodes/dpo-reward/zh/#reward", "q12-take": "../../../episodes/dpo-reward/zh/#take", "q13": "../../../episodes/tool-retry-rollout/zh/#where", "q13-setup": "../../../episodes/tool-retry-rollout/zh/#lost", "q13-answer": "../../../episodes/tool-retry-rollout/zh/#retry", "q13-take": "../../../episodes/tool-retry-rollout/zh/#take", "q14": "../../../episodes/rollout-handoff/zh/#where", "q14-setup": "../../../episodes/rollout-handoff/zh/#probe", "q14-answer": "../../../episodes/rollout-handoff/zh/#separate", "q14-take": "../../../episodes/rollout-handoff/zh/#take"};
-const LVL = {"q1": ["medium", "中等"], "q1-setup": ["medium", "中等"], "q1-answer": ["medium", "中等"], "q1-take": ["medium", "中等"], "q2": ["medium", "中等"], "q2-setup": ["medium", "中等"], "q2-answer": ["medium", "中等"], "q2-take": ["medium", "中等"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5": ["easy", "简单"], "q5-setup": ["easy", "简单"], "q5-answer": ["easy", "简单"], "q5-take": ["easy", "简单"], "q6": ["medium", "中等"], "q6-setup": ["medium", "中等"], "q6-answer": ["medium", "中等"], "q6-take": ["medium", "中等"], "q7": ["medium", "中等"], "q7-setup": ["medium", "中等"], "q7-answer": ["medium", "中等"], "q7-take": ["medium", "中等"], "q8": ["hard", "困难"], "q8-setup": ["hard", "困难"], "q8-answer": ["hard", "困难"], "q8-take": ["hard", "困难"], "q9": ["medium", "中等"], "q9-setup": ["medium", "中等"], "q9-answer": ["medium", "中等"], "q9-take": ["medium", "中等"], "q10": ["hard", "困难"], "q10-setup": ["hard", "困难"], "q10-answer": ["hard", "困难"], "q10-take": ["hard", "困难"], "q11": ["hard", "困难"], "q11-setup": ["hard", "困难"], "q11-answer": ["hard", "困难"], "q11-take": ["hard", "困难"], "q12": ["hard", "困难"], "q12-setup": ["hard", "困难"], "q12-answer": ["hard", "困难"], "q12-take": ["hard", "困难"], "q13": ["medium", "中等"], "q13-setup": ["medium", "中等"], "q13-answer": ["medium", "中等"], "q13-take": ["medium", "中等"], "q14": ["medium", "中等"], "q14-setup": ["medium", "中等"], "q14-answer": ["medium", "中等"], "q14-take": ["medium", "中等"]};
+const ZOOM = {"q1-ask": "../../../episodes/policy-gradient-no-env-backprop/zh/", "q1": "../../../episodes/policy-gradient-no-env-backprop/zh/#where", "q1-setup": "../../../episodes/policy-gradient-no-env-backprop/zh/#agent", "q1-answer": "../../../episodes/policy-gradient-no-env-backprop/zh/#loss", "q1-take": "../../../episodes/policy-gradient-no-env-backprop/zh/#take", "q2-ask": "../../../episodes/rollout-version-lag/zh/", "q2": "../../../episodes/rollout-version-lag/zh/#where", "q2-setup": "../../../episodes/rollout-version-lag/zh/#fork", "q2-answer": "../../../episodes/rollout-version-lag/zh/#lag", "q2-take": "../../../episodes/rollout-version-lag/zh/#take", "q3-ask": "../../../episodes/actor-critic/zh/", "q3": "../../../episodes/actor-critic/zh/#where", "q3-setup": "../../../episodes/actor-critic/zh/#value", "q3-answer": "../../../episodes/actor-critic/zh/#advantage", "q3-take": "../../../episodes/actor-critic/zh/#take", "q4-ask": "../../../episodes/kl-cross-entropy/zh/", "q4": "../../../episodes/kl-cross-entropy/zh/#where", "q4-setup": "../../../episodes/kl-cross-entropy/zh/#entropy", "q4-answer": "../../../episodes/kl-cross-entropy/zh/#gap", "q4-take": "../../../episodes/kl-cross-entropy/zh/#take", "q5-ask": "../../../episodes/reward-design/zh/", "q5": "../../../episodes/reward-design/zh/#where", "q5-setup": "../../../episodes/reward-design/zh/#proxy", "q5-answer": "../../../episodes/reward-design/zh/#gate", "q5-take": "../../../episodes/reward-design/zh/#take", "q6-ask": "../../../episodes/importance-vs-rejection/zh/", "q6": "../../../episodes/importance-vs-rejection/zh/#where", "q6-setup": "../../../episodes/importance-vs-rejection/zh/#draw", "q6-answer": "../../../episodes/importance-vs-rejection/zh/#answer", "q6-take": "../../../episodes/importance-vs-rejection/zh/#take", "q7-ask": "../../../episodes/train-test-exploration/zh/", "q7": "../../../episodes/train-test-exploration/zh/#where", "q7-setup": "../../../episodes/train-test-exploration/zh/#maze", "q7-answer": "../../../episodes/train-test-exploration/zh/#answer", "q7-take": "../../../episodes/train-test-exploration/zh/#take", "q8-ask": "../../../episodes/rl-stability-check/zh/", "q8": "../../../episodes/rl-stability-check/zh/#where", "q8-setup": "../../../episodes/rl-stability-check/zh/#group", "q8-answer": "../../../episodes/rl-stability-check/zh/#odds", "q8-take": "../../../episodes/rl-stability-check/zh/#take", "q9-ask": "../../../episodes/ppo-grpo-advantage/zh/", "q9": "../../../episodes/ppo-grpo-advantage/zh/#where", "q9-setup": "../../../episodes/ppo-grpo-advantage/zh/#reward", "q9-answer": "../../../episodes/ppo-grpo-advantage/zh/#answer", "q9-take": "../../../episodes/ppo-grpo-advantage/zh/#take", "q10-ask": "../../../episodes/ppo-clip-cispo/zh/", "q10": "../../../episodes/ppo-clip-cispo/zh/#where", "q10-setup": "../../../episodes/ppo-clip-cispo/zh/#ratio", "q10-answer": "../../../episodes/ppo-clip-cispo/zh/#answer", "q10-take": "../../../episodes/ppo-clip-cispo/zh/#take", "q11-ask": "../../../episodes/grpo-reference-kl/zh/", "q11": "../../../episodes/grpo-reference-kl/zh/#where", "q11-setup": "../../../episodes/grpo-reference-kl/zh/#policies", "q11-answer": "../../../episodes/grpo-reference-kl/zh/#answer", "q11-take": "../../../episodes/grpo-reference-kl/zh/#take", "q12-ask": "../../../episodes/dpo-reward/zh/", "q12": "../../../episodes/dpo-reward/zh/#where", "q12-setup": "../../../episodes/dpo-reward/zh/#reference", "q12-answer": "../../../episodes/dpo-reward/zh/#reward", "q12-take": "../../../episodes/dpo-reward/zh/#take", "q13-ask": "../../../episodes/tool-retry-rollout/zh/", "q13": "../../../episodes/tool-retry-rollout/zh/#where", "q13-setup": "../../../episodes/tool-retry-rollout/zh/#lost", "q13-answer": "../../../episodes/tool-retry-rollout/zh/#retry", "q13-take": "../../../episodes/tool-retry-rollout/zh/#take", "q14-ask": "../../../episodes/rollout-handoff/zh/", "q14": "../../../episodes/rollout-handoff/zh/#where", "q14-setup": "../../../episodes/rollout-handoff/zh/#probe", "q14-answer": "../../../episodes/rollout-handoff/zh/#separate", "q14-take": "../../../episodes/rollout-handoff/zh/#take"};
+const LVL = {"q1-ask": ["medium", "中等"], "q1": ["medium", "中等"], "q1-setup": ["medium", "中等"], "q1-answer": ["medium", "中等"], "q1-take": ["medium", "中等"], "q2-ask": ["medium", "中等"], "q2": ["medium", "中等"], "q2-setup": ["medium", "中等"], "q2-answer": ["medium", "中等"], "q2-take": ["medium", "中等"], "q3-ask": ["medium", "中等"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4-ask": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5-ask": ["easy", "简单"], "q5": ["easy", "简单"], "q5-setup": ["easy", "简单"], "q5-answer": ["easy", "简单"], "q5-take": ["easy", "简单"], "q6-ask": ["medium", "中等"], "q6": ["medium", "中等"], "q6-setup": ["medium", "中等"], "q6-answer": ["medium", "中等"], "q6-take": ["medium", "中等"], "q7-ask": ["medium", "中等"], "q7": ["medium", "中等"], "q7-setup": ["medium", "中等"], "q7-answer": ["medium", "中等"], "q7-take": ["medium", "中等"], "q8-ask": ["hard", "困难"], "q8": ["hard", "困难"], "q8-setup": ["hard", "困难"], "q8-answer": ["hard", "困难"], "q8-take": ["hard", "困难"], "q9-ask": ["medium", "中等"], "q9": ["medium", "中等"], "q9-setup": ["medium", "中等"], "q9-answer": ["medium", "中等"], "q9-take": ["medium", "中等"], "q10-ask": ["hard", "困难"], "q10": ["hard", "困难"], "q10-setup": ["hard", "困难"], "q10-answer": ["hard", "困难"], "q10-take": ["hard", "困难"], "q11-ask": ["hard", "困难"], "q11": ["hard", "困难"], "q11-setup": ["hard", "困难"], "q11-answer": ["hard", "困难"], "q11-take": ["hard", "困难"], "q12-ask": ["hard", "困难"], "q12": ["hard", "困难"], "q12-setup": ["hard", "困难"], "q12-answer": ["hard", "困难"], "q12-take": ["hard", "困难"], "q13-ask": ["medium", "中等"], "q13": ["medium", "中等"], "q13-setup": ["medium", "中等"], "q13-answer": ["medium", "中等"], "q13-take": ["medium", "中等"], "q14-ask": ["medium", "中等"], "q14": ["medium", "中等"], "q14-setup": ["medium", "中等"], "q14-answer": ["medium", "中等"], "q14-take": ["medium", "中等"]};
 
 /* ---------- the player ---------- */
 (function () {

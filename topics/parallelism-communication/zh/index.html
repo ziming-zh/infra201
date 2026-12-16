@@ -3897,6 +3897,14 @@ function openCard(kicker, tlines, play, M) {
   });
   return s;
 }
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
+  return s;
+}
 // the row of stages both opening scenes share; returns its geometry with it
 function jobRow(M, y, h) {
   const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
@@ -4041,6 +4049,11 @@ scene({
   svg() { return jobStops(JOB, ["init", "gather", "attn", "moe", "bwd", "sync"], [{"n": 1, "node": "bwd", "lvl": ["easy", "简单"], "label": ["关键路径"]}, {"n": 2, "node": "sync", "lvl": ["easy", "简单"], "label": ["PCIe、", "NVLink、RDMA"]}, {"n": 3, "node": "attn", "lvl": ["hard", "困难"], "label": ["是哪种并行慢", "了"]}, {"n": 4, "node": "gather", "lvl": ["hard", "困难"], "label": ["不均匀分片"]}, {"n": 5, "node": "gather", "lvl": ["easy", "简单"], "label": ["通信补齐"]}, {"n": 6, "node": "attn", "lvl": ["hard", "困难"], "label": ["按位置切，", "按头切"]}, {"n": 7, "node": "init", "lvl": ["medium", "中等"], "label": ["分片与初始化"]}, {"n": 8, "node": "moe", "lvl": ["medium", "中等"], "label": ["MoE 分发"]}, {"n": 9, "node": "attn", "lvl": ["hard", "困难"], "label": ["Ulysses 与", "Ring"]}], true); }
 });
 scene({
+  id: "q1-ask", act: 0, title: "一个 kernel 快了一倍，为什么整步用时没变？",
+  steps: ["反向传播里的一个 kernel 快了一倍，整个训练步的用时却一点没变。什么时候会这样，为什么？"],
+  svg() { return askCard("第 1 个问题 · 共 9 个  ·  关键路径", ["反向传播里的一个 kernel 快了一倍，", "整个训练步的用时却一点没变。", "什么时候会这样，为什么？"]); }
+});
+scene({
   id: "q1", act: 0, title: "一个 kernel 快了一倍，为什么整步用时没变？",
   steps: ["反向传播时，每块 GPU 一层层往回算梯度，同时把已经算好的梯度发给其他 GPU。", "有个反向的 kernel 快了一倍，整步用时却一点没变。"],
   svg() { return jobMap(JOB, ["bwd", "sync"], "where"); }
@@ -4059,6 +4072,11 @@ scene({
   id: "q1-take", act: 0, title: "一个 kernel 快了一倍，为什么整步用时没变？",
   steps: ["只有落在整步要等的那条最长链上，加速才能让这一步变短。"],
   svg() { return jobMap(JOB, ["bwd", "sync"], "take", ["只有落在整步要等的那条最长链上，", "加速才能让这一步变短。"], "记住这一句"); }
+});
+scene({
+  id: "q2-ask", act: 1, title: "PCIe、NVLink、RDMA：各自连接什么，哪一个是瓶颈？",
+  steps: ["训练数据在 GPU 之间流动，要经过 PCIe、NVLink 和 RDMA 网络。每条链路连的是什么，哪一条决定了用时？"],
+  svg() { return askCard("第 2 个问题 · 共 9 个  ·  PCIe、NVLink、RDMA", ["训练数据在 GPU 之间流动，要经过 PCIe、", "NVLink 和 RDMA 网络。", "每条链路连的是什么，哪一条决定了用时？"]); }
 });
 scene({
   id: "q2", act: 1, title: "PCIe、NVLink、RDMA：各自连接什么，哪一个是瓶颈？",
@@ -4081,6 +4099,11 @@ scene({
   svg() { return jobMap(JOB, ["sync"], "take", ["瓶颈是数据实际经过的最慢那条链", "路，所以先弄清路径，再去测量。"], "记住这一句"); }
 });
 scene({
+  id: "q3-ask", act: 2, title: "一个 step 变慢、一块 GPU 落后：是张量并行还是专家并行？",
+  steps: ["有一张 GPU 总是最后完成，其他卡都在等。在张量并行或专家并行下，怎么判断它是分到的活更多，还是本身更慢？"],
+  svg() { return askCard("第 3 个问题 · 共 9 个  ·  是哪种并行慢了", ["有一张 GPU 总是最后完成，其他卡都在等。", "在张量并行或专家并行下，", "怎么判断它是分到的活更多，还是本身更慢？"]); }
+});
+scene({
   id: "q3", act: 2, title: "一个 step 变慢、一块 GPU 落后：是张量并行还是专家并行？",
   steps: ["每一层里，几块 GPU 分摊工作：注意力用张量并行，专家用专家并行，算完再互相等齐。", "一块 GPU 总是最后算完，其他 GPU 都在等它。是它分到的活多，还是这块 GPU 本身慢？"],
   svg() { return jobMap(JOB, ["attn", "moe"], "where"); }
@@ -4099,6 +4122,11 @@ scene({
   id: "q3-take", act: 2, title: "一个 step 变慢、一块 GPU 落后：是张量并行还是专家并行？",
   steps: ["别只看谁落后，要比每个 token 的耗时：token 多是路由的问题，每 token 更慢才是 GPU 慢。"],
   svg() { return jobMap(JOB, ["attn", "moe"], "take", ["别只看谁落后，", "要比每个 token 的耗时：", "token 多是路由的问题，", "每 token 更慢才是 GPU 慢。"], "记住这一句"); }
+});
+scene({
+  id: "q4-ask", act: 3, title: "FSDP 本来就把每个权重均匀切开了，为什么还要一个不均匀的？",
+  steps: ["FSDP 本来就把每个权重平均切到各张 GPU 上。为什么有人反而想要不均匀的切法？"],
+  svg() { return askCard("第 4 个问题 · 共 9 个  ·  不均匀分片", ["FSDP 本来就把每个权重平均切到各张 GPU 上。", "为什么有人反而想要不均匀的切法？"]); }
 });
 scene({
   id: "q4", act: 3, title: "FSDP 本来就把每个权重均匀切开了，为什么还要一个不均匀的？",
@@ -4121,6 +4149,11 @@ scene({
   svg() { return jobMap(JOB, ["gather"], "take", ["按数据本身不能拆开的单位下刀，", "哪怕切出来不一样大。"], "记住这一句"); }
 });
 scene({
+  id: "q5-ask", act: 4, title: "每片都压小了，all-gather 为什么一字节也没省？",
+  steps: ["每张 GPU 上的权重分片都变小了，all-gather 传的字节数却和原来一样多。这是怎么回事？"],
+  svg() { return askCard("第 5 个问题 · 共 9 个  ·  通信补齐", ["每张 GPU 上的权重分片都变小了，", "all-gather 传的字节数却和原来一样多。", "这是怎么回事？"]); }
+});
+scene({
   id: "q5", act: 4, title: "每片都压小了，all-gather 为什么一字节也没省？",
   steps: ["某一层开算之前，all-gather 要收齐每块 GPU 的分片。为了少传点，每块 GPU 可以先把自己那片压缩。", "可每片都变小了，收齐之后的结果却可能跟原来一样大。"],
   svg() { return jobMap(JOB, ["gather"], "where"); }
@@ -4139,6 +4172,11 @@ scene({
   id: "q5-take", act: 4, title: "每片都压小了，all-gather 为什么一字节也没省？",
   steps: ["通信要把分片补成等长槽位时，最宽的那片决定了所有槽位的大小。"],
   svg() { return jobMap(JOB, ["gather"], "take", ["通信要把分片补成等长槽位时，", "最宽的那片决定了所有槽位的大小。"], "记住这一句"); }
+});
+scene({
+  id: "q6-ask", act: 5, title: "每张卡只有半段序列，注意力怎么读到全文？",
+  steps: ["一条长序列被切开，每张 GPU 只拿着一半的位置。每张卡上的注意力怎么还能读到整条序列？"],
+  svg() { return askCard("第 6 个问题 · 共 9 个  ·  按位置切，按头切", ["一条长序列被切开，", "每张 GPU 只拿着一半的位置。", "每张卡上的注意力怎么还能读到整条序列？"]); }
 });
 scene({
   id: "q6", act: 5, title: "每张卡只有半段序列，注意力怎么读到全文？",
@@ -4161,6 +4199,11 @@ scene({
   svg() { return jobMap(JOB, ["attn"], "take", ["注意力要读整段序列时，", "就临时改成按头切、不按位置切，", "算完再换回来。"], "记住这一句"); }
 });
 scene({
+  id: "q7-ask", act: 6, title: "种子相同，为什么换个分片权重就变了？",
+  steps: ["随机种子没变，只是权重在 GPU 之间换了一种切法。为什么模型的初始权重就不一样了？"],
+  svg() { return askCard("第 7 个问题 · 共 9 个  ·  分片与初始化", ["随机种子没变，", "只是权重在 GPU 之间换了一种切法。", "为什么模型的初始权重就不一样了？"]); }
+});
+scene({
   id: "q7", act: 6, title: "种子相同，为什么换个分片权重就变了？",
   steps: ["第一步之前，每块 GPU 用带种子的随机数生成器，给自己那一片权重抽出初始值。", "种子没变，只是换了一种切法，模型的初始权重就不一样了。"],
   svg() { return jobMap(JOB, ["init"], "where"); }
@@ -4179,6 +4222,11 @@ scene({
   id: "q7-take", act: 6, title: "种子相同，为什么换个分片权重就变了？",
   steps: ["每次随机抽样要对应权重在完整张量里的位置，而不是它在分片里的位置。"],
   svg() { return jobMap(JOB, ["init"], "take", ["每次随机抽样要对应权重在完整张", "量里的位置，", "而不是它在分片里的位置。"], "记住这一句"); }
+});
+scene({
+  id: "q8-ask", act: 7, title: "一个 token 选了两位专家，要传几份？",
+  steps: ["在混合专家模型里，一个 token 选了两位在别的 GPU 上的专家。它要传几份过去？"],
+  svg() { return askCard("第 8 个问题 · 共 9 个  ·  MoE 分发", ["在混合专家模型里，", "一个 token 选了两位在别的 GPU 上的专家。", "它要传几份过去？"]); }
 });
 scene({
   id: "q8", act: 7, title: "一个 token 选了两位专家，要传几份？",
@@ -4201,6 +4249,11 @@ scene({
   svg() { return jobMap(JOB, ["moe"], "take", ["算分发流量，", "要数每个 token 有几张不同的目", "的卡，而不是它选了几位专家。"], "记住这一句"); }
 });
 scene({
+  id: "q9-ask", act: 8, title: "DiT 和 AR 处理长序列时，Ulysses 和 Ring 各搬什么？",
+  steps: ["DiT 和自回归模型的长序列按位置切到多张 GPU 上。为了让注意力看到整条序列，Ulysses 和 Ring 各自搬的是什么？"],
+  svg() { return askCard("第 9 个问题 · 共 9 个  ·  Ulysses 与 Ring", ["DiT 和自回归模型的长序列按位置切到多张", "GPU 上。为了让注意力看到整条序列，", "Ulysses 和 Ring 各自搬的是什么？"]); }
+});
+scene({
   id: "q9", act: 8, title: "DiT 和 AR 处理长序列时，Ulysses 和 Ring 各搬什么？",
   steps: ["模型生成内容时，跑的也是同样的注意力：DiT 给一段视频去噪，或者语言模型读一段很长的 prompt。", "这么长的序列要按位置切到几张卡上。为了让注意力看到全文，Ulysses 和 Ring 各搬什么？"],
   svg() { return jobMap(JOB, ["attn"], "where"); }
@@ -4220,8 +4273,8 @@ scene({
   steps: ["头数能均分，就按头重排；计算盖得住传输，就让 key 和 value 沿环传。"],
   svg() { return jobMap(JOB, ["attn"], "take", ["头数能均分，就按头重排；", "计算盖得住传输，", "就让 key 和 value 沿环传。"], "记住这一句"); }
 });
-const ZOOM = {"q1": "../../../episodes/critical-path/zh/#where", "q1-setup": "../../../episodes/critical-path/zh/#join", "q1-answer": "../../../episodes/critical-path/zh/#faster", "q1-take": "../../../episodes/critical-path/zh/#take", "q2": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#where", "q2-setup": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#times", "q2-answer": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#path", "q2-take": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#take", "q3": "../../../episodes/tp-vs-ep-imbalance/zh/#where", "q3-setup": "../../../episodes/tp-vs-ep-imbalance/zh/#compare", "q3-answer": "../../../episodes/tp-vs-ep-imbalance/zh/#per-token", "q3-take": "../../../episodes/tp-vs-ep-imbalance/zh/#take", "q4": "../../../episodes/ragged-sharding/zh/#where", "q4-setup": "../../../episodes/ragged-sharding/zh/#block", "q4-answer": "../../../episodes/ragged-sharding/zh/#ragged", "q4-take": "../../../episodes/ragged-sharding/zh/#take", "q5": "../../../episodes/padded-all-gather/zh/#where", "q5-setup": "../../../episodes/padded-all-gather/zh/#padding", "q5-answer": "../../../episodes/padded-all-gather/zh/#gather", "q5-take": "../../../episodes/padded-all-gather/zh/#take", "q6": "../../../episodes/sequence-to-heads/zh/#where", "q6-setup": "../../../episodes/sequence-to-heads/zh/#need", "q6-answer": "../../../episodes/sequence-to-heads/zh/#exchange", "q6-take": "../../../episodes/sequence-to-heads/zh/#take", "q7": "../../../episodes/sharded-initialization/zh/#where", "q7-setup": "../../../episodes/sharded-initialization/zh/#split", "q7-answer": "../../../episodes/sharded-initialization/zh/#offset", "q7-take": "../../../episodes/sharded-initialization/zh/#take", "q8": "../../../episodes/moe-dispatch/zh/#where", "q8-setup": "../../../episodes/moe-dispatch/zh/#route", "q8-answer": "../../../episodes/moe-dispatch/zh/#copies", "q8-take": "../../../episodes/moe-dispatch/zh/#take", "q9": "../../../episodes/dit-ar-sequence/zh/#where", "q9-setup": "../../../episodes/dit-ar-sequence/zh/#work", "q9-answer": "../../../episodes/dit-ar-sequence/zh/#exchange", "q9-take": "../../../episodes/dit-ar-sequence/zh/#take"};
-const LVL = {"q1": ["easy", "简单"], "q1-setup": ["easy", "简单"], "q1-answer": ["easy", "简单"], "q1-take": ["easy", "简单"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3": ["hard", "困难"], "q3-setup": ["hard", "困难"], "q3-answer": ["hard", "困难"], "q3-take": ["hard", "困难"], "q4": ["hard", "困难"], "q4-setup": ["hard", "困难"], "q4-answer": ["hard", "困难"], "q4-take": ["hard", "困难"], "q5": ["easy", "简单"], "q5-setup": ["easy", "简单"], "q5-answer": ["easy", "简单"], "q5-take": ["easy", "简单"], "q6": ["hard", "困难"], "q6-setup": ["hard", "困难"], "q6-answer": ["hard", "困难"], "q6-take": ["hard", "困难"], "q7": ["medium", "中等"], "q7-setup": ["medium", "中等"], "q7-answer": ["medium", "中等"], "q7-take": ["medium", "中等"], "q8": ["medium", "中等"], "q8-setup": ["medium", "中等"], "q8-answer": ["medium", "中等"], "q8-take": ["medium", "中等"], "q9": ["hard", "困难"], "q9-setup": ["hard", "困难"], "q9-answer": ["hard", "困难"], "q9-take": ["hard", "困难"]};
+const ZOOM = {"q1-ask": "../../../episodes/critical-path/zh/", "q1": "../../../episodes/critical-path/zh/#where", "q1-setup": "../../../episodes/critical-path/zh/#join", "q1-answer": "../../../episodes/critical-path/zh/#faster", "q1-take": "../../../episodes/critical-path/zh/#take", "q2-ask": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/", "q2": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#where", "q2-setup": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#times", "q2-answer": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#path", "q2-take": "../../../episodes/interconnects-pcie-nvlink-rdma/zh/#take", "q3-ask": "../../../episodes/tp-vs-ep-imbalance/zh/", "q3": "../../../episodes/tp-vs-ep-imbalance/zh/#where", "q3-setup": "../../../episodes/tp-vs-ep-imbalance/zh/#compare", "q3-answer": "../../../episodes/tp-vs-ep-imbalance/zh/#per-token", "q3-take": "../../../episodes/tp-vs-ep-imbalance/zh/#take", "q4-ask": "../../../episodes/ragged-sharding/zh/", "q4": "../../../episodes/ragged-sharding/zh/#where", "q4-setup": "../../../episodes/ragged-sharding/zh/#block", "q4-answer": "../../../episodes/ragged-sharding/zh/#ragged", "q4-take": "../../../episodes/ragged-sharding/zh/#take", "q5-ask": "../../../episodes/padded-all-gather/zh/", "q5": "../../../episodes/padded-all-gather/zh/#where", "q5-setup": "../../../episodes/padded-all-gather/zh/#padding", "q5-answer": "../../../episodes/padded-all-gather/zh/#gather", "q5-take": "../../../episodes/padded-all-gather/zh/#take", "q6-ask": "../../../episodes/sequence-to-heads/zh/", "q6": "../../../episodes/sequence-to-heads/zh/#where", "q6-setup": "../../../episodes/sequence-to-heads/zh/#need", "q6-answer": "../../../episodes/sequence-to-heads/zh/#exchange", "q6-take": "../../../episodes/sequence-to-heads/zh/#take", "q7-ask": "../../../episodes/sharded-initialization/zh/", "q7": "../../../episodes/sharded-initialization/zh/#where", "q7-setup": "../../../episodes/sharded-initialization/zh/#split", "q7-answer": "../../../episodes/sharded-initialization/zh/#offset", "q7-take": "../../../episodes/sharded-initialization/zh/#take", "q8-ask": "../../../episodes/moe-dispatch/zh/", "q8": "../../../episodes/moe-dispatch/zh/#where", "q8-setup": "../../../episodes/moe-dispatch/zh/#route", "q8-answer": "../../../episodes/moe-dispatch/zh/#copies", "q8-take": "../../../episodes/moe-dispatch/zh/#take", "q9-ask": "../../../episodes/dit-ar-sequence/zh/", "q9": "../../../episodes/dit-ar-sequence/zh/#where", "q9-setup": "../../../episodes/dit-ar-sequence/zh/#work", "q9-answer": "../../../episodes/dit-ar-sequence/zh/#exchange", "q9-take": "../../../episodes/dit-ar-sequence/zh/#take"};
+const LVL = {"q1-ask": ["easy", "简单"], "q1": ["easy", "简单"], "q1-setup": ["easy", "简单"], "q1-answer": ["easy", "简单"], "q1-take": ["easy", "简单"], "q2-ask": ["easy", "简单"], "q2": ["easy", "简单"], "q2-setup": ["easy", "简单"], "q2-answer": ["easy", "简单"], "q2-take": ["easy", "简单"], "q3-ask": ["hard", "困难"], "q3": ["hard", "困难"], "q3-setup": ["hard", "困难"], "q3-answer": ["hard", "困难"], "q3-take": ["hard", "困难"], "q4-ask": ["hard", "困难"], "q4": ["hard", "困难"], "q4-setup": ["hard", "困难"], "q4-answer": ["hard", "困难"], "q4-take": ["hard", "困难"], "q5-ask": ["easy", "简单"], "q5": ["easy", "简单"], "q5-setup": ["easy", "简单"], "q5-answer": ["easy", "简单"], "q5-take": ["easy", "简单"], "q6-ask": ["hard", "困难"], "q6": ["hard", "困难"], "q6-setup": ["hard", "困难"], "q6-answer": ["hard", "困难"], "q6-take": ["hard", "困难"], "q7-ask": ["medium", "中等"], "q7": ["medium", "中等"], "q7-setup": ["medium", "中等"], "q7-answer": ["medium", "中等"], "q7-take": ["medium", "中等"], "q8-ask": ["medium", "中等"], "q8": ["medium", "中等"], "q8-setup": ["medium", "中等"], "q8-answer": ["medium", "中等"], "q8-take": ["medium", "中等"], "q9-ask": ["hard", "困难"], "q9": ["hard", "困难"], "q9-setup": ["hard", "困难"], "q9-answer": ["hard", "困难"], "q9-take": ["hard", "困难"]};
 
 /* ---------- the player ---------- */
 (function () {

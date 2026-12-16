@@ -2159,7 +2159,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Prefill leaves a key and a value for every token at every layer, which together make the KV cache. Decode reads all of it for each new token.", "That cache stays in GPU memory until the request ends, and grows with every token. How much does one request need?"],
+  steps: ["Prefill leaves keys and values for every token at every layer: the KV cache. Decode reads all of it for each new token.", "That cache stays in GPU memory until the request ends, and grows with every token. How much does one request need?"],
   svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -4513,6 +4513,14 @@ function openCard(kicker, tlines, play, M) {
   });
   return s;
 }
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
+  return s;
+}
 // the row of stages both opening scenes share; returns its geometry with it
 function jobRow(M, y, h) {
   const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
@@ -4657,6 +4665,11 @@ scene({
   svg() { return jobStops(JOB, ["ctx", "sched", "prefill", "kv", "decode", "out"], [{"n": 1, "node": "prefill", "lvl": ["hard", "Hard"], "label": ["Sizing", "prefill and", "decode"]}, {"n": 2, "node": "out", "lvl": ["easy", "Easy"], "label": ["Serving", "goodput"]}, {"n": 3, "node": "sched", "lvl": ["medium", "Medium"], "label": ["First-token", "latency"]}, {"n": 4, "node": "sched", "lvl": ["medium", "Medium"], "label": ["Batching and", "scheduling"]}, {"n": 5, "node": "kv", "lvl": ["easy", "Easy"], "label": ["KV cache size"]}, {"n": 6, "node": "kv", "lvl": ["medium", "Medium"], "label": ["Paged KV", "allocation"]}, {"n": 7, "node": "prefill", "lvl": ["medium", "Medium"], "label": ["Attention", "after a", "prefix hit"]}, {"n": 8, "node": "kv", "lvl": ["hard", "Hard"], "label": ["Linear", "attention"]}, {"n": 9, "node": "decode", "lvl": ["medium", "Medium"], "label": ["What to", "quantize"]}, {"n": 10, "node": "prefill", "lvl": ["medium", "Medium"], "label": ["FP8 prefill"]}, {"n": 11, "node": "decode", "lvl": ["medium", "Medium"], "label": ["Accuracy", "after", "quantizing"]}, {"n": 12, "node": "ctx", "lvl": ["easy", "Easy"], "label": ["Tracing a", "wrong answer"]}, {"n": 13, "node": "out", "lvl": ["easy", "Easy"], "label": ["Agent loop"]}, {"n": 14, "node": "out", "lvl": ["medium", "Medium"], "label": ["Agent harness"]}, {"n": 15, "node": "ctx", "lvl": ["medium", "Medium"], "label": ["Agent memory"]}], false); }
 });
 scene({
+  id: "q1-ask", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
+  steps: ["Prefill and decode run on separate GPU pools. How should each pool choose its tensor, data and expert parallel sizes?"],
+  svg() { return askCard("QUESTION 1 OF 15  ·  SIZING PREFILL AND DECODE", ["Prefill and decode run on separate GPU", "pools. How should each pool choose its", "tensor, data and expert parallel sizes?"]); }
+});
+scene({
   id: "q1", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
   steps: ["Every request runs in two phases. Prefill reads the whole prompt at once, then decode writes the answer one token at a time.", "With a GPU pool for each phase, how many GPUs should each pool split the model across?"],
   svg() { return jobMap(JOB, ["prefill", "decode"], "where"); }
@@ -4675,6 +4688,11 @@ scene({
   id: "q1-take", act: 0, title: "Prefill and decode on separate GPUs: how do you choose tensor, data and expert parallel sizes for each?",
   steps: ["Size each pool for what its phase waits on, compute for prefill, memory for decode."],
   svg() { return jobMap(JOB, ["prefill", "decode"], "take", ["Size each pool for what its phase waits on, compute", "for prefill, memory for decode."], "TAKEAWAY"); }
+});
+scene({
+  id: "q2-ask", act: 1, title: "How many requests meet both latency targets on this budget?",
+  steps: ["A service finishes every request but keeps many users waiting too long. On a fixed budget, how many requests meet both latency targets?"],
+  svg() { return askCard("QUESTION 2 OF 15  ·  SERVING GOODPUT", ["A service finishes every request but", "keeps many users waiting too long. On a", "fixed budget, how many requests meet", "both latency targets?"]); }
 });
 scene({
   id: "q2", act: 1, title: "How many requests meet both latency targets on this budget?",
@@ -4697,6 +4715,11 @@ scene({
   svg() { return jobMap(JOB, ["out"], "take", ["Divide the whole bill by the requests that met every", "latency target."], "TAKEAWAY"); }
 });
 scene({
+  id: "q3-ask", act: 2, title: "Did a faster GPU kernel get the first token out sooner?",
+  steps: ["One GPU kernel in the serving path becomes twice as fast. How much sooner does the user see the first token?"],
+  svg() { return askCard("QUESTION 3 OF 15  ·  FIRST-TOKEN LATENCY", ["One GPU kernel in the serving path", "becomes twice as fast. How much sooner", "does the user see the first token?"]); }
+});
+scene({
   id: "q3", act: 2, title: "Did a faster GPU kernel get the first token out sooner?",
   steps: ["Before the first token, a request queues, then prefill runs GPU kernels while the CPU readies the response.", "Say one of those kernels gets twice as fast. How much sooner does the first token arrive?"],
   svg() { return jobMap(JOB, ["sched", "prefill"], "where"); }
@@ -4715,6 +4738,11 @@ scene({
   id: "q3-take", act: 2, title: "Did a faster GPU kernel get the first token out sooner?",
   steps: ["Speeding up one branch helps only until another one finishes last, so time the whole request."],
   svg() { return jobMap(JOB, ["sched", "prefill"], "take", ["Speeding up one branch helps only until another one", "finishes last, so time the whole request."], "TAKEAWAY"); }
+});
+scene({
+  id: "q4-ask", act: 3, title: "What do batching and scheduling each optimize in LLM serving?",
+  steps: ["A new prompt arrives while other replies are still being generated. What do batching and scheduling each trade off in deciding what runs next?"],
+  svg() { return askCard("QUESTION 4 OF 15  ·  BATCHING AND SCHEDULING", ["A new prompt arrives while other replies", "are still being generated. What do", "batching and scheduling each trade off", "in deciding what runs next?"]); }
 });
 scene({
   id: "q4", act: 3, title: "What do batching and scheduling each optimize in LLM serving?",
@@ -4737,6 +4765,11 @@ scene({
   svg() { return jobMap(JOB, ["sched"], "take", ["Judge a scheduler by how many requests a second meet", "both latency targets."], "TAKEAWAY"); }
 });
 scene({
+  id: "q5-ask", act: 4, title: "How much KV cache does one request need?",
+  steps: ["During generation, each request keeps a KV cache in GPU memory that grows with every token. How much memory does one request need?"],
+  svg() { return askCard("QUESTION 5 OF 15  ·  KV CACHE SIZE", ["During generation, each request keeps a", "KV cache in GPU memory that grows with", "every token. How much memory does one", "request need?"]); }
+});
+scene({
   id: "q5", act: 4, title: "How much KV cache does one request need?",
   steps: ["Prefill leaves keys and values for every token at every layer: the KV cache. Decode reads all of it for each new token.", "That cache stays in GPU memory until the request ends, and grows with every token. How much does one request need?"],
   svg() { return jobMap(JOB, ["kv"], "where"); }
@@ -4755,6 +4788,11 @@ scene({
   id: "q5-take", act: 4, title: "How much KV cache does one request need?",
   steps: ["Size the KV cache from the model's shape and number format, then multiply by the tokens each request keeps."],
   svg() { return jobMap(JOB, ["kv"], "take", ["Size the KV cache from the model's shape and number", "format, then multiply by the tokens each request", "keeps."], "TAKEAWAY"); }
+});
+scene({
+  id: "q6-ask", act: 5, title: "Can a new request start when the free KV blocks are scattered?",
+  steps: ["The free KV cache blocks add up to enough room for a new request, but they are scattered. Can the request start?"],
+  svg() { return askCard("QUESTION 6 OF 15  ·  PAGED KV ALLOCATION", ["The free KV cache blocks add up to", "enough room for a new request, but they", "are scattered. Can the request start?"]); }
 });
 scene({
   id: "q6", act: 5, title: "Can a new request start when the free KV blocks are scattered?",
@@ -4777,6 +4815,11 @@ scene({
   svg() { return jobMap(JOB, ["kv"], "take", ["Allocate the KV cache in fixed-size blocks behind a", "table, so free memory counts wherever it sits."], "TAKEAWAY"); }
 });
 scene({
+  id: "q7-ask", act: 6, title: "What does attention still compute after a prefix cache hit?",
+  steps: ["Many requests share the same long instructions, and a prefix cache skips recomputing them. After a cache hit, what attention work does prefill still do?"],
+  svg() { return askCard("QUESTION 7 OF 15  ·  ATTENTION AFTER A PREFIX HIT", ["Many requests share the same long", "instructions, and a prefix cache skips", "recomputing them. After a cache hit,", "what attention work does prefill still", "do?"]); }
+});
+scene({
   id: "q7", act: 6, title: "What does attention still compute after a prefix cache hit?",
   steps: ["Prefill stores each prompt's keys and values, and a prefix cache keeps them, so a later prompt with the same start can skip that part.", "Many requests share long instructions. After a hit, what attention work does prefill still have to do?"],
   svg() { return jobMap(JOB, ["prefill", "kv"], "where"); }
@@ -4795,6 +4838,11 @@ scene({
   id: "q7-take", act: 6, title: "What does attention still compute after a prefix cache hit?",
   steps: ["Expect a hit to skip only the cached tokens' own queries, since every new token still attends to the whole prefix."],
   svg() { return jobMap(JOB, ["prefill", "kv"], "take", ["Expect a hit to skip only the cached tokens' own", "queries, since every new token still attends to the", "whole prefix."], "TAKEAWAY"); }
+});
+scene({
+  id: "q8-ask", act: 7, title: "What does linear attention keep between prefill and decode?",
+  steps: ["Linear attention keeps a fixed-size summary instead of a growing KV cache. What exactly must prefill hand over to decode?"],
+  svg() { return askCard("QUESTION 8 OF 15  ·  LINEAR ATTENTION", ["Linear attention keeps a fixed-size", "summary instead of a growing KV cache.", "What exactly must prefill hand over to", "decode?"]); }
 });
 scene({
   id: "q8", act: 7, title: "What does linear attention keep between prefill and decode?",
@@ -4817,6 +4865,11 @@ scene({
   svg() { return jobMap(JOB, ["kv"], "take", ["Hand decode one fixed-size state per linear layer,", "and budget a growing cache for the full attention", "layers."], "TAKEAWAY"); }
 });
 scene({
+  id: "q9-ask", act: 8, title: "Which part of inference should you quantize?",
+  steps: ["Quantizing for inference means fewer bytes to read but extra work to unpack them. Which part of the model is worth quantizing?"],
+  svg() { return askCard("QUESTION 9 OF 15  ·  WHAT TO QUANTIZE", ["Quantizing for inference means fewer", "bytes to read but extra work to unpack", "them. Which part of the model is worth", "quantizing?"]); }
+});
+scene({
   id: "q9", act: 8, title: "Which part of inference should you quantize?",
   steps: ["Each decode step reads the model's weights and the KV cache from GPU memory to make one token per request.", "Quantization stores numbers in fewer bits, so there's less to read, but they must be unpacked before use. Which part is worth it?"],
   svg() { return jobMap(JOB, ["decode"], "where"); }
@@ -4835,6 +4888,11 @@ scene({
   id: "q9-take", act: 8, title: "Which part of inference should you quantize?",
   steps: ["Quantize the data that limits your step, and time it, because unpacking can eat the whole saving."],
   svg() { return jobMap(JOB, ["decode"], "take", ["Quantize the data that limits your step, and time", "it, because unpacking can eat the whole saving."], "TAKEAWAY"); }
+});
+scene({
+  id: "q10-ask", act: 9, title: "Does FP8 KV cache make prefill twice as fast?",
+  steps: ["Storing the KV cache in FP8 halves its bytes compared with 16-bit. Does that make prefill twice as fast?"],
+  svg() { return askCard("QUESTION 10 OF 15  ·  FP8 PREFILL", ["Storing the KV cache in FP8 halves its", "bytes compared with 16-bit. Does that", "make prefill twice as fast?"]); }
 });
 scene({
   id: "q10", act: 9, title: "Does FP8 KV cache make prefill twice as fast?",
@@ -4857,6 +4915,11 @@ scene({
   svg() { return jobMap(JOB, ["prefill", "kv"], "take", ["Measure how much of the phase a smaller format", "touches, because the rest of the time stays the", "same."], "TAKEAWAY"); }
 });
 scene({
+  id: "q11-ask", act: 10, title: "How do you recover accuracy after quantization?",
+  steps: ["After quantization, a question the full-precision model got right now comes out wrong. How do you find where the error started and win the accuracy back?"],
+  svg() { return askCard("QUESTION 11 OF 15  ·  ACCURACY AFTER QUANTIZING", ["After quantization, a question the", "full-precision model got right now comes", "out wrong. How do you find where the", "error started and win the accuracy back?"]); }
+});
+scene({
   id: "q11", act: 10, title: "How do you recover accuracy after quantization?",
   steps: ["The quantized model still picks each token of the reply from its scores.", "But a question the full-precision model answered yes now gets no. Where did the error start, and how do you fix it?"],
   svg() { return jobMap(JOB, ["decode", "out"], "where"); }
@@ -4875,6 +4938,11 @@ scene({
   id: "q11-take", act: 10, title: "How do you recover accuracy after quantization?",
   steps: ["Fix the range where the error starts, then confirm on fresh prompts, because one fix can break another answer."],
   svg() { return jobMap(JOB, ["decode", "out"], "take", ["Fix the range where the error starts, then confirm", "on fresh prompts, because one fix can break another", "answer."], "TAKEAWAY"); }
+});
+scene({
+  id: "q12-ask", act: 11, title: "Which change made the assistant give a wrong answer?",
+  steps: ["An assistant reports a number that disagrees with the source it read from. Which of the recent changes to the system made it wrong?"],
+  svg() { return askCard("QUESTION 12 OF 15  ·  TRACING A WRONG ANSWER", ["An assistant reports a number that", "disagrees with the source it read from.", "Which of the recent changes to the", "system made it wrong?"]); }
 });
 scene({
   id: "q12", act: 11, title: "Which change made the assistant give a wrong answer?",
@@ -4897,6 +4965,11 @@ scene({
   svg() { return jobMap(JOB, ["ctx"], "take", ["Trace a wrong answer to the first step whose output", "differs, then replay changing only that step."], "TAKEAWAY"); }
 });
 scene({
+  id: "q13-ask", act: 12, title: "A test failed. How does an agent choose its next tool?",
+  steps: ["A coding agent runs the tests and one fails. With no fixed script to follow, how does it decide which tool to use next?"],
+  svg() { return askCard("QUESTION 13 OF 15  ·  AGENT LOOP", ["A coding agent runs the tests and one", "fails. With no fixed script to follow,", "how does it decide which tool to use", "next?"]); }
+});
+scene({
   id: "q13", act: 12, title: "A test failed. How does an agent choose its next tool?",
   steps: ["When a model's reply is a tool call, the runtime runs the tool and adds the result to the model's next request.", "A coding agent sees a test fail. With no fixed script, how does it pick its next tool?"],
   svg() { return jobMap(JOB, ["out"], "where"); }
@@ -4915,6 +4988,11 @@ scene({
   id: "q13-take", act: 12, title: "A test failed. How does an agent choose its next tool?",
   steps: ["Let each tool result pick the agent's next call, and stop only when a check passes."],
   svg() { return jobMap(JOB, ["out"], "take", ["Let each tool result pick the agent's next call, and", "stop only when a check passes."], "TAKEAWAY"); }
+});
+scene({
+  id: "q14-ask", act: 13, title: "The tool is available. Can the agent submit the patch?",
+  steps: ["A coding agent has a working tool for submitting patches. Is having that tool enough to let it submit one?"],
+  svg() { return askCard("QUESTION 14 OF 15  ·  AGENT HARNESS", ["A coding agent has a working tool for", "submitting patches. Is having that tool", "enough to let it submit one?"]); }
 });
 scene({
   id: "q14", act: 13, title: "The tool is available. Can the agent submit the patch?",
@@ -4937,6 +5015,11 @@ scene({
   svg() { return jobMap(JOB, ["out"], "take", ["A tool call should write only what its passing test", "and its approval both cover."], "TAKEAWAY"); }
 });
 scene({
+  id: "q15-ask", act: 14, title: "Which memories should an agent reuse on a new task?",
+  steps: ["An agent saved notes from earlier tasks, and a new task looks similar to an old one. Which memories should it bring along, and which could mislead it?"],
+  svg() { return askCard("QUESTION 15 OF 15  ·  AGENT MEMORY", ["An agent saved notes from earlier tasks,", "and a new task looks similar to an old", "one. Which memories should it bring", "along, and which could mislead it?"]); }
+});
+scene({
   id: "q15", act: 14, title: "Which memories should an agent reuse on a new task?",
   steps: ["Before each model call, the agent's context is assembled again, and it can include memories saved from earlier tasks.", "A memory that worked last time can mislead on a task that only looks the same. Which memories should it reuse?"],
   svg() { return jobMap(JOB, ["ctx"], "where"); }
@@ -4956,8 +5039,8 @@ scene({
   steps: ["Carry procedures across tasks, and recompute every answer from the current inputs."],
   svg() { return jobMap(JOB, ["ctx"], "take", ["Carry procedures across tasks, and recompute every", "answer from the current inputs."], "TAKEAWAY"); }
 });
-const ZOOM = {"q1": "../../episodes/pd-disaggregation-parallelism/#where", "q1-setup": "../../episodes/pd-disaggregation-parallelism/#bound", "q1-answer": "../../episodes/pd-disaggregation-parallelism/#ratio", "q1-take": "../../episodes/pd-disaggregation-parallelism/#take", "q2": "../../episodes/serving-goodput/#where", "q2-setup": "../../episodes/serving-goodput/#later", "q2-answer": "../../episodes/serving-goodput/#intersection", "q2-take": "../../episodes/serving-goodput/#take", "q3": "../../episodes/inference-latency/#where", "q3-setup": "../../episodes/inference-latency/#timeline", "q3-answer": "../../episodes/inference-latency/#join", "q3-take": "../../episodes/inference-latency/#take", "q4": "../../episodes/batch-token-budget/#where", "q4-setup": "../../episodes/batch-token-budget/#budget", "q4-answer": "../../episodes/batch-token-budget/#score", "q4-take": "../../episodes/batch-token-budget/#take", "q5": "../../episodes/kv-cache-size/#where", "q5-setup": "../../episodes/kv-cache-size/#layer", "q5-answer": "../../episodes/kv-cache-size/#capacity", "q5-take": "../../episodes/kv-cache-size/#take", "q6": "../../episodes/paged-kv-allocation/#where", "q6-setup": "../../episodes/paged-kv-allocation/#holes", "q6-answer": "../../episodes/paged-kv-allocation/#map", "q6-take": "../../episodes/paged-kv-allocation/#take", "q7": "../../episodes/prefix-cache-attention/#where", "q7-setup": "../../episodes/prefix-cache-attention/#miss", "q7-answer": "../../episodes/prefix-cache-attention/#hit", "q7-take": "../../episodes/prefix-cache-attention/#take", "q8": "../../episodes/linear-attention-state/#where", "q8-setup": "../../episodes/linear-attention-state/#rule", "q8-answer": "../../episodes/linear-attention-state/#stream", "q8-take": "../../episodes/linear-attention-state/#take", "q9": "../../episodes/inference-quantization/#where", "q9-setup": "../../episodes/inference-quantization/#time", "q9-answer": "../../episodes/inference-quantization/#cost", "q9-take": "../../episodes/inference-quantization/#take", "q10": "../../episodes/fp8-kv-prefill/#where", "q10-setup": "../../episodes/fp8-kv-prefill/#base", "q10-answer": "../../episodes/fp8-kv-prefill/#timing", "q10-take": "../../episodes/fp8-kv-prefill/#take", "q11": "../../episodes/quantization-regression/#where", "q11-setup": "../../episodes/quantization-regression/#clip", "q11-answer": "../../episodes/quantization-regression/#split", "q11-take": "../../episodes/quantization-regression/#take", "q12": "../../episodes/answer-lineage/#where", "q12-setup": "../../episodes/answer-lineage/#snapshot", "q12-answer": "../../episodes/answer-lineage/#replay", "q12-take": "../../episodes/answer-lineage/#take", "q13": "../../episodes/agent-loop/#where", "q13-setup": "../../episodes/agent-loop/#batch", "q13-answer": "../../episodes/agent-loop/#cycle", "q13-take": "../../episodes/agent-loop/#take", "q14": "../../episodes/agent-harness/#where", "q14-setup": "../../episodes/agent-harness/#patch", "q14-answer": "../../episodes/agent-harness/#gate", "q14-take": "../../episodes/agent-harness/#take", "q15": "../../episodes/agent-memory/#where", "q15-setup": "../../episodes/agent-memory/#old", "q15-answer": "../../episodes/agent-memory/#compare", "q15-take": "../../episodes/agent-memory/#take"};
-const LVL = {"q1": ["hard", "Hard"], "q1-setup": ["hard", "Hard"], "q1-answer": ["hard", "Hard"], "q1-take": ["hard", "Hard"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"], "q5": ["easy", "Easy"], "q5-setup": ["easy", "Easy"], "q5-answer": ["easy", "Easy"], "q5-take": ["easy", "Easy"], "q6": ["medium", "Medium"], "q6-setup": ["medium", "Medium"], "q6-answer": ["medium", "Medium"], "q6-take": ["medium", "Medium"], "q7": ["medium", "Medium"], "q7-setup": ["medium", "Medium"], "q7-answer": ["medium", "Medium"], "q7-take": ["medium", "Medium"], "q8": ["hard", "Hard"], "q8-setup": ["hard", "Hard"], "q8-answer": ["hard", "Hard"], "q8-take": ["hard", "Hard"], "q9": ["medium", "Medium"], "q9-setup": ["medium", "Medium"], "q9-answer": ["medium", "Medium"], "q9-take": ["medium", "Medium"], "q10": ["medium", "Medium"], "q10-setup": ["medium", "Medium"], "q10-answer": ["medium", "Medium"], "q10-take": ["medium", "Medium"], "q11": ["medium", "Medium"], "q11-setup": ["medium", "Medium"], "q11-answer": ["medium", "Medium"], "q11-take": ["medium", "Medium"], "q12": ["easy", "Easy"], "q12-setup": ["easy", "Easy"], "q12-answer": ["easy", "Easy"], "q12-take": ["easy", "Easy"], "q13": ["easy", "Easy"], "q13-setup": ["easy", "Easy"], "q13-answer": ["easy", "Easy"], "q13-take": ["easy", "Easy"], "q14": ["medium", "Medium"], "q14-setup": ["medium", "Medium"], "q14-answer": ["medium", "Medium"], "q14-take": ["medium", "Medium"], "q15": ["medium", "Medium"], "q15-setup": ["medium", "Medium"], "q15-answer": ["medium", "Medium"], "q15-take": ["medium", "Medium"]};
+const ZOOM = {"q1-ask": "../../episodes/pd-disaggregation-parallelism/", "q1": "../../episodes/pd-disaggregation-parallelism/#where", "q1-setup": "../../episodes/pd-disaggregation-parallelism/#bound", "q1-answer": "../../episodes/pd-disaggregation-parallelism/#ratio", "q1-take": "../../episodes/pd-disaggregation-parallelism/#take", "q2-ask": "../../episodes/serving-goodput/", "q2": "../../episodes/serving-goodput/#where", "q2-setup": "../../episodes/serving-goodput/#later", "q2-answer": "../../episodes/serving-goodput/#intersection", "q2-take": "../../episodes/serving-goodput/#take", "q3-ask": "../../episodes/inference-latency/", "q3": "../../episodes/inference-latency/#where", "q3-setup": "../../episodes/inference-latency/#timeline", "q3-answer": "../../episodes/inference-latency/#join", "q3-take": "../../episodes/inference-latency/#take", "q4-ask": "../../episodes/batch-token-budget/", "q4": "../../episodes/batch-token-budget/#where", "q4-setup": "../../episodes/batch-token-budget/#budget", "q4-answer": "../../episodes/batch-token-budget/#score", "q4-take": "../../episodes/batch-token-budget/#take", "q5-ask": "../../episodes/kv-cache-size/", "q5": "../../episodes/kv-cache-size/#where", "q5-setup": "../../episodes/kv-cache-size/#layer", "q5-answer": "../../episodes/kv-cache-size/#capacity", "q5-take": "../../episodes/kv-cache-size/#take", "q6-ask": "../../episodes/paged-kv-allocation/", "q6": "../../episodes/paged-kv-allocation/#where", "q6-setup": "../../episodes/paged-kv-allocation/#holes", "q6-answer": "../../episodes/paged-kv-allocation/#map", "q6-take": "../../episodes/paged-kv-allocation/#take", "q7-ask": "../../episodes/prefix-cache-attention/", "q7": "../../episodes/prefix-cache-attention/#where", "q7-setup": "../../episodes/prefix-cache-attention/#miss", "q7-answer": "../../episodes/prefix-cache-attention/#hit", "q7-take": "../../episodes/prefix-cache-attention/#take", "q8-ask": "../../episodes/linear-attention-state/", "q8": "../../episodes/linear-attention-state/#where", "q8-setup": "../../episodes/linear-attention-state/#rule", "q8-answer": "../../episodes/linear-attention-state/#stream", "q8-take": "../../episodes/linear-attention-state/#take", "q9-ask": "../../episodes/inference-quantization/", "q9": "../../episodes/inference-quantization/#where", "q9-setup": "../../episodes/inference-quantization/#time", "q9-answer": "../../episodes/inference-quantization/#cost", "q9-take": "../../episodes/inference-quantization/#take", "q10-ask": "../../episodes/fp8-kv-prefill/", "q10": "../../episodes/fp8-kv-prefill/#where", "q10-setup": "../../episodes/fp8-kv-prefill/#base", "q10-answer": "../../episodes/fp8-kv-prefill/#timing", "q10-take": "../../episodes/fp8-kv-prefill/#take", "q11-ask": "../../episodes/quantization-regression/", "q11": "../../episodes/quantization-regression/#where", "q11-setup": "../../episodes/quantization-regression/#clip", "q11-answer": "../../episodes/quantization-regression/#split", "q11-take": "../../episodes/quantization-regression/#take", "q12-ask": "../../episodes/answer-lineage/", "q12": "../../episodes/answer-lineage/#where", "q12-setup": "../../episodes/answer-lineage/#snapshot", "q12-answer": "../../episodes/answer-lineage/#replay", "q12-take": "../../episodes/answer-lineage/#take", "q13-ask": "../../episodes/agent-loop/", "q13": "../../episodes/agent-loop/#where", "q13-setup": "../../episodes/agent-loop/#batch", "q13-answer": "../../episodes/agent-loop/#cycle", "q13-take": "../../episodes/agent-loop/#take", "q14-ask": "../../episodes/agent-harness/", "q14": "../../episodes/agent-harness/#where", "q14-setup": "../../episodes/agent-harness/#patch", "q14-answer": "../../episodes/agent-harness/#gate", "q14-take": "../../episodes/agent-harness/#take", "q15-ask": "../../episodes/agent-memory/", "q15": "../../episodes/agent-memory/#where", "q15-setup": "../../episodes/agent-memory/#old", "q15-answer": "../../episodes/agent-memory/#compare", "q15-take": "../../episodes/agent-memory/#take"};
+const LVL = {"q1-ask": ["hard", "Hard"], "q1": ["hard", "Hard"], "q1-setup": ["hard", "Hard"], "q1-answer": ["hard", "Hard"], "q1-take": ["hard", "Hard"], "q2-ask": ["easy", "Easy"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3-ask": ["medium", "Medium"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4-ask": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"], "q5-ask": ["easy", "Easy"], "q5": ["easy", "Easy"], "q5-setup": ["easy", "Easy"], "q5-answer": ["easy", "Easy"], "q5-take": ["easy", "Easy"], "q6-ask": ["medium", "Medium"], "q6": ["medium", "Medium"], "q6-setup": ["medium", "Medium"], "q6-answer": ["medium", "Medium"], "q6-take": ["medium", "Medium"], "q7-ask": ["medium", "Medium"], "q7": ["medium", "Medium"], "q7-setup": ["medium", "Medium"], "q7-answer": ["medium", "Medium"], "q7-take": ["medium", "Medium"], "q8-ask": ["hard", "Hard"], "q8": ["hard", "Hard"], "q8-setup": ["hard", "Hard"], "q8-answer": ["hard", "Hard"], "q8-take": ["hard", "Hard"], "q9-ask": ["medium", "Medium"], "q9": ["medium", "Medium"], "q9-setup": ["medium", "Medium"], "q9-answer": ["medium", "Medium"], "q9-take": ["medium", "Medium"], "q10-ask": ["medium", "Medium"], "q10": ["medium", "Medium"], "q10-setup": ["medium", "Medium"], "q10-answer": ["medium", "Medium"], "q10-take": ["medium", "Medium"], "q11-ask": ["medium", "Medium"], "q11": ["medium", "Medium"], "q11-setup": ["medium", "Medium"], "q11-answer": ["medium", "Medium"], "q11-take": ["medium", "Medium"], "q12-ask": ["easy", "Easy"], "q12": ["easy", "Easy"], "q12-setup": ["easy", "Easy"], "q12-answer": ["easy", "Easy"], "q12-take": ["easy", "Easy"], "q13-ask": ["easy", "Easy"], "q13": ["easy", "Easy"], "q13-setup": ["easy", "Easy"], "q13-answer": ["easy", "Easy"], "q13-take": ["easy", "Easy"], "q14-ask": ["medium", "Medium"], "q14": ["medium", "Medium"], "q14-setup": ["medium", "Medium"], "q14-answer": ["medium", "Medium"], "q14-take": ["medium", "Medium"], "q15-ask": ["medium", "Medium"], "q15": ["medium", "Medium"], "q15-setup": ["medium", "Medium"], "q15-answer": ["medium", "Medium"], "q15-take": ["medium", "Medium"]};
 
 /* ---------- the player ---------- */
 (function () {
