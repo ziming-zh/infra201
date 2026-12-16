@@ -113,7 +113,7 @@ def check():
                 per = {}
                 for i in ids:
                     q = i.split("-")[0]
-                    if q == "start":
+                    if q == "start" or i.endswith("-ask"):   # the question's card only reads the question
                         continue
                     clips = [c for c in (top / v).glob(f"{i}-*.m4a") if re.fullmatch(re.escape(i) + r"-\d+\.m4a", c.name)]
                     per[q] = per.get(q, 0) + sum(m4a_seconds(c) + 0.6 for c in clips)

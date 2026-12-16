@@ -41,6 +41,7 @@ const failed=(o={})=>G(B(344,398,511,80,"D   ·   Installation failed",{size:25,
 const reset=(o={})=>B(671,218,434,118,"Uncertain",{sub:"Restore together",k:'orange',size:27,ss:23,...o});
 const keep=(o={})=>B(95,218,434,118,"A + B verified",{sub:"Keep the group",k:'blue',size:27,ss:23,...o});
 const ack=(i,o={})=>badge(1144,yy(i),18,'ok',o);
+const replies=(j,o={})=>B(351,489,498,59,stepNo(k+2)+'    ·    '+version(2)+'    ·    '+"Replied"+' '+j+'/'+full,{k:'orange',size:23,r:25,...o});
 const checks=(o={})=>G(["Input order","Optimizer","Next weights"].map((w,i)=>
  B(114+334*i,450,306,79,w,{k:'green',r:12,size:24})+badge(414+334*i,450,16,'ok')).join(''),o);
 function reference(count,y,labels,o={}){
@@ -150,16 +151,16 @@ scene({
 scene({
   cont: true, id: "agree", act: 1, title: "Switch the group and its routes together",
   steps: [
-    "So hold D's assignments back, and plan the whole split for A, B and D together, under one membership version.",
-    "Then every replica confirms the last committed step, the membership version and its draw ranges, and nothing changes until the last one has answered.",
-    "Only then do the new group and its routes switch on together. Each replica gets 2 draws, and every position appears exactly once."
+    "So hold D's assignments back. The job's coordinator, the process that tracks who is in the group, plans the whole batch again for A, B and D as version 3, and sends it to all three.",
+    "Before anyone computes, every replica answers with its last committed step, the version it now holds and its draws. Until A and B answer version 3, they could still be reading the old split.",
+    "Only when all three answers match, step 41 and version 3, do the group and its routes switch, at step 42: 2 draws each, every position exactly once. If any answer is missing or stale, nobody switches."
   ],
   svg() {
     return drawRow(2)+[0,1,2].map(i=>ver(i,2,{s:0,d:i*.24})).join('')+
      [0,1,3].map((v,i)=>row(2,full,i,v,{s:0,d:i*.24,fx:'rise'})).join('')+
-     B(351,489,498,59,stepNo(k+1)+'    ·    '+"A B D pending",{s:0,x:2,k:'orange',size:23,d:.65,r:25})+
-     [0,1,2].map(i=>ack(i,{s:1,d:.24+i*.68,fx:'pop'})).join('')+
-     B(351,489,498,59,stepNo(k+2)+'    ·    '+"A B D active",{s:2,k:'green',size:23,r:25,fx:'pop'});
+     replies(0,{s:0,x:2,d:.65})+
+     [0,1,2].map(i=>ack(i,{s:1,d:.24+i*.68,fx:'pop'})+replies(i+1,{s:1,x:2,d:.24+i*.68})).join('')+
+     B(351,489,498,59,stepNo(k+2)+'    ·    '+version(2)+'    ·    '+"Active",{s:2,k:'green',size:23,r:25,fx:'pop'});
   }
 });
 
@@ -216,7 +217,7 @@ const expected = {
   shrink:[[], [n,n/live], [k+1]],
   prepare:[[k+1], [], []],
   overlap:[[k+2,n/live], [...dup], [n+dup.length,n]],
-  agree:[[], [], [n/full]],
+  agree:[[full], [full], [k+1,full,k+2,n/full]],
   abort:[[], [], []],
   test:[[n], [sum,avg], []],
   answer:[[], [], []]

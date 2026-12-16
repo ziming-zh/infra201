@@ -18,6 +18,9 @@ Its scenes, in order:
   job                 a demo of the job: the work moves through the stages (intro.flow), then why it matters (intro.why)
   stops               the stages that hold questions, in work order; each question hangs under its stage (map.nodes[].say)
   then per question, from the whole job down to the example and back (sources/BRIEF-topics.md says how to write them):
+  q<n>-ask            the question's own card: which question this is, and the question in full, read aloud (ask),
+                      so a viewer knows what is being asked before the map and the case, and one question
+                      doesn't run on into the next
   q<n>                where: the chapter's map with this question's stages lit; at step 1 the camera pushes into them
   q<n>-setup          the case, on an earlier scene of the episode
   q<n>-answer         the answer, on the episode scene that carries it (q<n> itself when the chapter has no "where")
@@ -40,6 +43,8 @@ Spec (sources/topics/<topic>.json):
              "why": [{"say": "...", "say_zh": "..."}]},                               # 1-2 lines: why it matters (cost, failure)
    (each map node that holds a question also takes "say", "say_zh": one line naming what goes wrong there, i.e. its questions)
    "chapters": [{"slug": "...", "label": "...", "label_zh": "...",   ["stage": "id",]   # where its card hangs; default where.nodes[0]
+                 "ask": "...", "ask_zh": "...",   # the question as a newcomer needs it: the situation and what is asked, <= 30 words;
+                                                  # default: the episode's title
                  "where": {"nodes": ["id", ...], "steps": [stage, trouble], "steps_zh": [...]},
                  "setup": {"scene": "<scene id>", "steps": [...], "steps_zh": [...], ["at": [k, ...]]},
                  "scene": "<scene id>", ["at": [k, ...],]  # the answer: one line per step (or per step listed in at)
@@ -168,6 +173,14 @@ function openCard(kicker, tlines, play, M) {
     s += G(B(x, y, w, h, d.label.join(" "), { k: "card", size: 18, r: 12 }), { s: 0, d: 0.35 + 0.06 * i, fx: "rise" });
     if (i < n - 1) s += G(AR(x + w / 2, y + h + 2, x + w / 2, y + h + gap - 2, { col: "line2", sw: 2 }), { s: 0, d: 0.4 + 0.06 * i });
   });
+  return s;
+}
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
   return s;
 }
 // the row of stages both opening scenes share; returns its geometry with it
@@ -330,6 +343,8 @@ def build(topic, poster=True):
         if "setup" in c:
             assert 1 <= len(c["setup"]["steps"]) == len(c["setup"]["steps_zh"]) <= 3, f"{topic}/{c['slug']}: setup takes 1-3 lines"
         assert ("takeaway" in c) == ("takeaway_zh" in c), f"{topic}/{c['slug']}: takeaway in one language only"
+        assert ("ask" in c) == ("ask_zh" in c), f"{topic}/{c['slug']}: ask in one language only"
+        assert len(c.get("ask", "").split()) <= 30, f"{topic}/{c['slug']}: ask runs {len(c['ask'].split())} words; keep the question under 30"
         total = sum(len(x.split()) for x in c["steps"] + c.get("where", {}).get("steps", []) + c.get("setup", {}).get("steps", []) + [c.get("takeaway", "")])
         assert total <= 140, f"{topic}/{c['slug']}: {total} words in all; keep a question under about a minute (140 words)"
     # the opening: what the job does (intro.flow lights its stages in order), why it matters (intro.why),
@@ -439,6 +454,12 @@ def build(topic, poster=True):
             ep = f"{ep_root}{c['slug']}/{sub}"
             say = lambda part: esc_js(part["steps_zh"] if z else part["steps"])
             ans = f"q{n}-answer" if "where" in c else f"q{n}"
+            ask = (c.get("ask_zh") if z else c.get("ask")) or q
+            label = c["label_zh"] if z else c["label"].upper()
+            kicker = ui["q"].format(n=n, N=N) + "  ·  " + label
+            zoom[f"q{n}-ask"] = ep
+            L.append(f'scene({{\n  id: "q{n}-ask", act: {i}, title: {esc_js(q)},\n  steps: {esc_js([ask])},\n'
+                     f'  svg() {{ return askCard({esc_js(kicker)}, {esc_js(keep_punct(wrap(ask, 40, z)))}); }}\n}});')
             if "where" in c:
                 zoom[f"q{n}"] = f"{ep}#where"
                 L.append(f'scene({{\n  id: "q{n}", act: {i}, title: {esc_js(q)},\n  steps: {say(c["where"])},\n'
@@ -458,7 +479,7 @@ def build(topic, poster=True):
                 body = (f'jobMap(JOB, {esc_js(hi)}, "take", {esc_js(keep_punct(wrap(take, 30 if z else 52, z)))}, {esc_js(ui["take"])})' if "map" in spec
                         else f'T(150, 300, {esc_js(keep_punct(wrap(take, 30 if z else 52, z)))}, {{ f: "disp", size: 34, lh: 1.25, w: 600, s: 0, fx: "rise" }})')
                 L.append(f'scene({{\n  id: "q{n}-take", act: {i}, title: {esc_js(q)},\n  steps: {esc_js([take])},\n  svg() {{ return {body}; }}\n}});')
-            for k in [f"q{n}", f"q{n}-setup", ans, f"q{n}-take"]:
+            for k in [f"q{n}-ask", f"q{n}", f"q{n}-setup", ans, f"q{n}-take"]:
                 if lvls[i]:
                     lv_of[k] = lvls[i]
         L.append(f"const ZOOM = {esc_js(zoom)};")

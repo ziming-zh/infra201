@@ -1843,6 +1843,7 @@ const failed=(o={})=>G(B(344,398,511,80,"D   ·   安装失败",{size:25,k:'red'
 const reset=(o={})=>B(671,218,434,118,"版本不确定",{sub:"整组恢复",k:'orange',size:27,ss:23,...o});
 const keep=(o={})=>B(95,218,434,118,"确认 A 和 B 可用",{sub:"原组继续",k:'blue',size:27,ss:23,...o});
 const ack=(i,o={})=>badge(1144,yy(i),18,'ok',o);
+const replies=(j,o={})=>B(351,489,498,59,stepNo(k+2)+'    ·    '+version(2)+'    ·    '+"已回复"+' '+j+'/'+full,{k:'orange',size:23,r:25,...o});
 const checks=(o={})=>G(["输入顺序","优化器","更新后权重"].map((w,i)=>
  B(114+334*i,450,306,79,w,{k:'green',r:12,size:24})+badge(414+334*i,450,16,'ok')).join(''),o);
 function reference(count,y,labels,o={}){
@@ -1952,16 +1953,16 @@ scene( {
 scene( {
   cont: true, id: "agree", act : 1, title: "数据分配和训练成员要在同一边界切换",
   steps: [
-    "新方案先别启用。给 A、B 和 D 重新划分整批数据，标上同一个成员版本。",
-    "逐一核对上次提交的步号、成员版本和抽样范围，等所有参与方都确认。",
-    "全部对上，再一起启用新成员组和数据分配。每个副本拿 2 条，每个抽样位置只出现一次。"
+    "新方案先别启用。负责管理成员组的协调进程，给 A、B、D 重新划分整个 batch，记作第 3 版，发给三个副本。",
+    "开算之前，每个副本都要回报：上次提交的步号、手里的版本，和自己分到的样本。A 和 B 没答第 3 版之前，可能还在按旧分法领数据。",
+    "三个回答都对上，第 41 步、第 3 版，新成员组和数据分配才在第 42 步一起生效：每个副本 2 条，每个位置只出现一次。只要有一个没回，或者答的还是旧版，谁都不切换。"
   ],
   svg() {
     return drawRow(2)+[0,1,2].map(i=>ver(i,2,{s:0,d:i*.24})).join('')+
      [0,1,3].map((v,i)=>row(2,full,i,v,{s:0,d:i*.24,fx:'rise'})).join('')+
-     B(351,489,498,59,stepNo(k+1)+'    ·    '+"A B D 待确认",{s:0,x:2,k:'orange',size:23,d:.65,r:25})+
-     [0,1,2].map(i=>ack(i,{s:1,d:.24+i*.68,fx:'pop'})).join('')+
-     B(351,489,498,59,stepNo(k+2)+'    ·    '+"A B D 已生效",{s:2,k:'green',size:23,r:25,fx:'pop'});
+     replies(0,{s:0,x:2,d:.65})+
+     [0,1,2].map(i=>ack(i,{s:1,d:.24+i*.68,fx:'pop'})+replies(i+1,{s:1,x:2,d:.24+i*.68})).join('')+
+     B(351,489,498,59,stepNo(k+2)+'    ·    '+version(2)+'    ·    '+"已生效",{s:2,k:'green',size:23,r:25,fx:'pop'});
   }
 });
 
@@ -2018,7 +2019,7 @@ const expected = {
   shrink:[[], [n,n/live], [k+1]],
   prepare:[[k+1], [], []],
   overlap:[[k+2,n/live], [...dup], [n+dup.length,n]],
-  agree:[[], [], [n/full]],
+  agree:[[full], [full], [k+1,full,k+2,n/full]],
   abort:[[], [], []],
   test:[[n], [sum,avg], []],
   answer:[[], [], []]
@@ -2071,7 +2072,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "一个长时间运行的任务", "back": [["resume", "run", "继续运行"]], "nodes": [{"id": "run", "label": ["逐步执行"]}, {"id": "copy", "label": ["复制状态"]}, {"id": "commit", "label": ["提交检查点"]}, {"id": "fail", "label": ["故障"]}, {"id": "restore", "label": ["恢复状态"]}, {"id": "resume", "label": ["重组并继续"]}]};
 scene( {
   id: "where", act : 0, title: "先看整个任务",
-  steps: ["不是每次故障都得整体重启。几个模型副本里坏了一个，其余的接着训练，替补稍后再加入。", "每个副本只算每个 batch 里属于自己的那一份。有副本加入，这些份额就得重新分。"],
+  steps: ["几个模型副本里坏了一个，其余的接着训练，替补稍后再加入。", "每个副本只算每个 batch 里属于自己的那一份。有副本加入，这些份额就得重新分。"],
   svg() { return jobMap(WHERE_JOB, ["resume"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -2372,6 +2373,14 @@ function openCard(kicker, tlines, play, M) {
   });
   return s;
 }
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
+  return s;
+}
 // the row of stages both opening scenes share; returns its geometry with it
 function jobRow(M, y, h) {
   const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
@@ -2516,6 +2525,11 @@ scene({
   svg() { return jobStops(JOB, ["run", "commit", "fail", "restore", "resume"], [{"n": 1, "node": "fail", "lvl": ["easy", "简单"], "label": ["有效进度"]}, {"n": 2, "node": "commit", "lvl": ["medium", "中等"], "label": ["检查点提交"]}, {"n": 3, "node": "restore", "lvl": ["medium", "中等"], "label": ["换机恢复与归", "约顺序"]}, {"n": 4, "node": "run", "lvl": ["medium", "中等"], "label": ["异步快照"]}, {"n": 5, "node": "resume", "lvl": ["medium", "中等"], "label": ["副本补回"]}, {"n": 6, "node": "fail", "lvl": ["medium", "中等"], "label": ["沙箱恢复"]}], true); }
 });
 scene({
+  id: "q1-ask", act: 0, title: "单步跑得更快，为什么训练反而更晚完成？",
+  steps: ["每一步训练都变快了，可算上故障和恢复的时间，整个任务有没有可能反而更晚完成？"],
+  svg() { return askCard("第 1 个问题 · 共 6 个  ·  有效进度", ["每一步训练都变快了，", "可算上故障和恢复的时间，", "整个任务有没有可能反而更晚完成？"]); }
+});
+scene({
   id: "q1", act: 0, title: "单步跑得更快，为什么训练反而更晚完成？",
   steps: ["机器一出故障，长时间运行的任务就得退回最近的检查点，恢复状态，再把丢掉的步骤重算一遍。", "假设新方案每一步快 20%，可这一小时里出了一次故障。它会不会反而落后？"],
   svg() { return jobMap(JOB, ["fail", "restore"], "where"); }
@@ -2534,6 +2548,11 @@ scene({
   id: "q1-take", act: 0, title: "单步跑得更快，为什么训练反而更晚完成？",
   steps: ["衡量提速，要看扛过故障后留下的进度，而不是每一步有多快。"],
   svg() { return jobMap(JOB, ["fail", "restore"], "take", ["衡量提速，", "要看扛过故障后留下的进度，", "而不是每一步有多快。"], "记住这一句"); }
+});
+scene({
+  id: "q2-ask", act: 1, title: "检查点只写完四片中的三片，能恢复吗？",
+  steps: ["保存到一半出了故障，最新的检查点缺了一片。这时重启，能放心读回的是哪一份？"],
+  svg() { return askCard("第 2 个问题 · 共 6 个  ·  检查点提交", ["保存到一半出了故障，", "最新的检查点缺了一片。这时重启，", "能放心读回的是哪一份？"]); }
 });
 scene({
   id: "q2", act: 1, title: "检查点只写完四片中的三片，能恢复吗？",
@@ -2556,6 +2575,11 @@ scene({
   svg() { return jobMap(JOB, ["commit"], "take", ["只从每一片都校验过、", "一起提交的检查点恢复。"], "记住这一句"); }
 });
 scene({
+  id: "q3-ask", act: 2, title: "同一份检查点，换台机器怎么就算出了不同的更新？",
+  steps: ["同一份检查点，换一批机器读回来，为什么第一次更新就可能算得不一样？"],
+  svg() { return askCard("第 3 个问题 · 共 6 个  ·  换机恢复与归约顺序", ["同一份检查点，换一批机器读回来，", "为什么第一次更新就可能算得不一样？"]); }
+});
+scene({
   id: "q3", act: 2, title: "同一份检查点，换台机器怎么就算出了不同的更新？",
   steps: ["出故障后，任务读回最近提交的检查点，常常换了一批机器，再接着算第一次更新。", "状态一项不差地读回来了，新机器算出的第一次更新却和原来不同。"],
   svg() { return jobMap(JOB, ["restore", "resume"], "where"); }
@@ -2574,6 +2598,11 @@ scene({
   id: "q3-take", act: 2, title: "同一份检查点，换台机器怎么就算出了不同的更新？",
   steps: ["恢复以后，还要核对第一次更新：求和顺序一变，结果就可能变。"],
   svg() { return jobMap(JOB, ["restore", "resume"], "take", ["恢复以后，还要核对第一次更新：", "求和顺序一变，结果就可能变。"], "记住这一句"); }
+});
+scene({
+  id: "q4-ask", act: 3, title: "检查点每片都写完了，为什么拼不出任何一步的模型？",
+  steps: ["检查点每一片都完好，拼起来的模型状态，会不会是从来没出现过的？"],
+  svg() { return askCard("第 4 个问题 · 共 6 个  ·  异步快照", ["检查点每一片都完好，拼起来的模型状态，", "会不会是从来没出现过的？"]); }
 });
 scene({
   id: "q4", act: 3, title: "检查点每片都写完了，为什么拼不出任何一步的模型？",
@@ -2596,24 +2625,34 @@ scene({
   svg() { return jobMap(JOB, ["run", "copy"], "take", ["所有分片都得从同一步复制出来；", "复制完之前，", "不能让训练改动其中任何一片。"], "记住这一句"); }
 });
 scene({
+  id: "q5-ask", act: 4, title: "训练副本掉线又补回来，下一批数据归谁？",
+  steps: ["训练中途补进一个替补副本，下一批样本该怎么分，才不会有样本被算两遍？"],
+  svg() { return askCard("第 5 个问题 · 共 6 个  ·  副本补回", ["训练中途补进一个替补副本，", "下一批样本该怎么分，", "才不会有样本被算两遍？"]); }
+});
+scene({
   id: "q5", act: 4, title: "训练副本掉线又补回来，下一批数据归谁？",
-  steps: ["不是每次故障都得整体重启。几个模型副本里坏了一个，其余的接着训练，替补稍后再加入。", "每个副本只算每个 batch 里属于自己的那一份。有副本加入，这些份额就得重新分。"],
+  steps: ["几个模型副本里坏了一个，其余的接着训练，替补稍后再加入。", "每个副本只算每个 batch 里属于自己的那一份。有副本加入，这些份额就得重新分。"],
   svg() { return jobMap(JOB, ["resume"], "where"); }
 });
 scene({
   id: "q5-setup", act: 4, title: "训练副本掉线又补回来，下一批数据归谁？",
-  steps: ["剩下的两个副本 A 和 B，每批 6 条一人分 3 条。准备第 42 步时，A 领第 13 到 15 条，B 领第 16 到 18 条。", "替补 D 加入，按三个副本的新分法要第 17 和第 18 条，可这两条已经归了 B。"],
+  steps: ["A 和 B 每批 6 条，一人 3 条：准备第 42 步时，A 领第 13 到 15 条，B 领第 16 到 18 条。", "替补 D 加入，按三个副本的新分法要第 17 和第 18 条，可这两条已经归了 B。"],
   svg() { return atFrame(SRC[4].find(s => s.id === "overlap").svg(), [0, 1]); }
 });
 scene({
   id: "q5-answer", act: 4, title: "训练副本掉线又补回来，下一批数据归谁？",
-  steps: ["这两条会被算两遍。所以先别启用 D 的分法，给 A、B、D 一起重分整个 batch。", "每个副本都确认上次提交的步号，和自己分到的样本。", "都确认了，新成员组和新分法才在第 42 步一起生效：每个副本 2 条，每条只出现一次。"],
+  steps: ["这两条会被算两遍。所以 D 先等着，由协调进程给三个副本重分整个 batch，记作第 3 版。", "每个副本都回报已提交的步号和手里的版本，因为 A 和 B 可能还拿着旧分法。", "三个副本都报第 41 步、第 3 版，新分法才在第 42 步切换。有一个报的还是旧版，谁都不切换。"],
   svg() { return atFrame(SRC[4].find(s => s.id === "agree").svg(), null); }
 });
 scene({
   id: "q5-take", act: 4, title: "训练副本掉线又补回来，下一批数据归谁？",
   steps: ["谁参与训练、谁拿哪些数据，要在同一个已提交的步骤一起切换。"],
   svg() { return jobMap(JOB, ["resume"], "take", ["谁参与训练、谁拿哪些数据，", "要在同一个已提交的步骤一起切换。"], "记住这一句"); }
+});
+scene({
+  id: "q6-ask", act: 5, title: "沙箱断线了，补丁到底交上去没有？",
+  steps: ["Agent 刚把补丁发出去就断了线。恢复以后，怎么确认补丁交没交上，又不重复提交？"],
+  svg() { return askCard("第 6 个问题 · 共 6 个  ·  沙箱恢复", ["Agent 刚把补丁发出去就断了线。恢复以后，", "怎么确认补丁交没交上，又不重复提交？"]); }
 });
 scene({
   id: "q6", act: 5, title: "沙箱断线了，补丁到底交上去没有？",
@@ -2635,8 +2674,8 @@ scene({
   steps: ["写入成没成，要到接收方确认；把发送方恢复回来，证明不了它失败了。"],
   svg() { return jobMap(JOB, ["fail", "restore"], "take", ["写入成没成，要到接收方确认；", "把发送方恢复回来，", "证明不了它失败了。"], "记住这一句"); }
 });
-const ZOOM = {"q1": "../../../episodes/retained-progress/zh/#where", "q1-setup": "../../../episodes/retained-progress/zh/#recovery", "q1-answer": "../../../episodes/retained-progress/zh/#retained", "q1-take": "../../../episodes/retained-progress/zh/#take", "q2": "../../../episodes/checkpoint-commit/zh/#where", "q2-setup": "../../../episodes/checkpoint-commit/zh/#interrupt", "q2-answer": "../../../episodes/checkpoint-commit/zh/#commit", "q2-take": "../../../episodes/checkpoint-commit/zh/#take", "q3": "../../../episodes/resume-reduction-order/zh/#where", "q3-setup": "../../../episodes/resume-reduction-order/zh/#trees", "q3-answer": "../../../episodes/resume-reduction-order/zh/#order", "q3-take": "../../../episodes/resume-reduction-order/zh/#take", "q4": "../../../episodes/async-snapshot/zh/#where", "q4-setup": "../../../episodes/async-snapshot/zh/#pair", "q4-answer": "../../../episodes/async-snapshot/zh/#mixed", "q4-take": "../../../episodes/async-snapshot/zh/#take", "q5": "../../../episodes/replica-rejoin/zh/#where", "q5-setup": "../../../episodes/replica-rejoin/zh/#overlap", "q5-answer": "../../../episodes/replica-rejoin/zh/#agree", "q5-take": "../../../episodes/replica-rejoin/zh/#take", "q6": "../../../episodes/sandbox-recovery/zh/#where", "q6-setup": "../../../episodes/sandbox-recovery/zh/#lost", "q6-answer": "../../../episodes/sandbox-recovery/zh/#receipt", "q6-take": "../../../episodes/sandbox-recovery/zh/#take"};
-const LVL = {"q1": ["easy", "简单"], "q1-setup": ["easy", "简单"], "q1-answer": ["easy", "简单"], "q1-take": ["easy", "简单"], "q2": ["medium", "中等"], "q2-setup": ["medium", "中等"], "q2-answer": ["medium", "中等"], "q2-take": ["medium", "中等"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5": ["medium", "中等"], "q5-setup": ["medium", "中等"], "q5-answer": ["medium", "中等"], "q5-take": ["medium", "中等"], "q6": ["medium", "中等"], "q6-setup": ["medium", "中等"], "q6-answer": ["medium", "中等"], "q6-take": ["medium", "中等"]};
+const ZOOM = {"q1-ask": "../../../episodes/retained-progress/zh/", "q1": "../../../episodes/retained-progress/zh/#where", "q1-setup": "../../../episodes/retained-progress/zh/#recovery", "q1-answer": "../../../episodes/retained-progress/zh/#retained", "q1-take": "../../../episodes/retained-progress/zh/#take", "q2-ask": "../../../episodes/checkpoint-commit/zh/", "q2": "../../../episodes/checkpoint-commit/zh/#where", "q2-setup": "../../../episodes/checkpoint-commit/zh/#interrupt", "q2-answer": "../../../episodes/checkpoint-commit/zh/#commit", "q2-take": "../../../episodes/checkpoint-commit/zh/#take", "q3-ask": "../../../episodes/resume-reduction-order/zh/", "q3": "../../../episodes/resume-reduction-order/zh/#where", "q3-setup": "../../../episodes/resume-reduction-order/zh/#trees", "q3-answer": "../../../episodes/resume-reduction-order/zh/#order", "q3-take": "../../../episodes/resume-reduction-order/zh/#take", "q4-ask": "../../../episodes/async-snapshot/zh/", "q4": "../../../episodes/async-snapshot/zh/#where", "q4-setup": "../../../episodes/async-snapshot/zh/#pair", "q4-answer": "../../../episodes/async-snapshot/zh/#mixed", "q4-take": "../../../episodes/async-snapshot/zh/#take", "q5-ask": "../../../episodes/replica-rejoin/zh/", "q5": "../../../episodes/replica-rejoin/zh/#where", "q5-setup": "../../../episodes/replica-rejoin/zh/#overlap", "q5-answer": "../../../episodes/replica-rejoin/zh/#agree", "q5-take": "../../../episodes/replica-rejoin/zh/#take", "q6-ask": "../../../episodes/sandbox-recovery/zh/", "q6": "../../../episodes/sandbox-recovery/zh/#where", "q6-setup": "../../../episodes/sandbox-recovery/zh/#lost", "q6-answer": "../../../episodes/sandbox-recovery/zh/#receipt", "q6-take": "../../../episodes/sandbox-recovery/zh/#take"};
+const LVL = {"q1-ask": ["easy", "简单"], "q1": ["easy", "简单"], "q1-setup": ["easy", "简单"], "q1-answer": ["easy", "简单"], "q1-take": ["easy", "简单"], "q2-ask": ["medium", "中等"], "q2": ["medium", "中等"], "q2-setup": ["medium", "中等"], "q2-answer": ["medium", "中等"], "q2-take": ["medium", "中等"], "q3-ask": ["medium", "中等"], "q3": ["medium", "中等"], "q3-setup": ["medium", "中等"], "q3-answer": ["medium", "中等"], "q3-take": ["medium", "中等"], "q4-ask": ["medium", "中等"], "q4": ["medium", "中等"], "q4-setup": ["medium", "中等"], "q4-answer": ["medium", "中等"], "q4-take": ["medium", "中等"], "q5-ask": ["medium", "中等"], "q5": ["medium", "中等"], "q5-setup": ["medium", "中等"], "q5-answer": ["medium", "中等"], "q5-take": ["medium", "中等"], "q6-ask": ["medium", "中等"], "q6": ["medium", "中等"], "q6-setup": ["medium", "中等"], "q6-answer": ["medium", "中等"], "q6-take": ["medium", "中等"]};
 
 /* ---------- the player ---------- */
 (function () {

@@ -1843,6 +1843,7 @@ const failed=(o={})=>G(B(344,398,511,80,"D   ·   Installation failed",{size:25,
 const reset=(o={})=>B(671,218,434,118,"Uncertain",{sub:"Restore together",k:'orange',size:27,ss:23,...o});
 const keep=(o={})=>B(95,218,434,118,"A + B verified",{sub:"Keep the group",k:'blue',size:27,ss:23,...o});
 const ack=(i,o={})=>badge(1144,yy(i),18,'ok',o);
+const replies=(j,o={})=>B(351,489,498,59,stepNo(k+2)+'    ·    '+version(2)+'    ·    '+"Replied"+' '+j+'/'+full,{k:'orange',size:23,r:25,...o});
 const checks=(o={})=>G(["Input order","Optimizer","Next weights"].map((w,i)=>
  B(114+334*i,450,306,79,w,{k:'green',r:12,size:24})+badge(414+334*i,450,16,'ok')).join(''),o);
 function reference(count,y,labels,o={}){
@@ -1952,16 +1953,16 @@ scene( {
 scene( {
   cont: true, id: "agree", act : 1, title: "Switch the group and its routes together",
   steps: [
-    "So hold D's assignments back, and plan the whole split for A, B and D together, under one membership version.",
-    "Then every replica confirms the last committed step, the membership version and its draw ranges, and nothing changes until the last one has answered.",
-    "Only then do the new group and its routes switch on together. Each replica gets 2 draws, and every position appears exactly once."
+    "So hold D's assignments back. The job's coordinator, the process that tracks who is in the group, plans the whole batch again for A, B and D as version 3, and sends it to all three.",
+    "Before anyone computes, every replica answers with its last committed step, the version it now holds and its draws. Until A and B answer version 3, they could still be reading the old split.",
+    "Only when all three answers match, step 41 and version 3, do the group and its routes switch, at step 42: 2 draws each, every position exactly once. If any answer is missing or stale, nobody switches."
   ],
   svg() {
     return drawRow(2)+[0,1,2].map(i=>ver(i,2,{s:0,d:i*.24})).join('')+
      [0,1,3].map((v,i)=>row(2,full,i,v,{s:0,d:i*.24,fx:'rise'})).join('')+
-     B(351,489,498,59,stepNo(k+1)+'    ·    '+"A B D pending",{s:0,x:2,k:'orange',size:23,d:.65,r:25})+
-     [0,1,2].map(i=>ack(i,{s:1,d:.24+i*.68,fx:'pop'})).join('')+
-     B(351,489,498,59,stepNo(k+2)+'    ·    '+"A B D active",{s:2,k:'green',size:23,r:25,fx:'pop'});
+     replies(0,{s:0,x:2,d:.65})+
+     [0,1,2].map(i=>ack(i,{s:1,d:.24+i*.68,fx:'pop'})+replies(i+1,{s:1,x:2,d:.24+i*.68})).join('')+
+     B(351,489,498,59,stepNo(k+2)+'    ·    '+version(2)+'    ·    '+"Active",{s:2,k:'green',size:23,r:25,fx:'pop'});
   }
 });
 
@@ -2018,7 +2019,7 @@ const expected = {
   shrink:[[], [n,n/live], [k+1]],
   prepare:[[k+1], [], []],
   overlap:[[k+2,n/live], [...dup], [n+dup.length,n]],
-  agree:[[], [], [n/full]],
+  agree:[[full], [full], [k+1,full,k+2,n/full]],
   abort:[[], [], []],
   test:[[n], [sum,avg], []],
   answer:[[], [], []]
@@ -2071,7 +2072,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE LONG-RUNNING JOB", "back": [["resume", "run", "keep running"]], "nodes": [{"id": "run", "label": ["Run steps"]}, {"id": "copy", "label": ["Copy the", "state"]}, {"id": "commit", "label": ["Commit", "checkpoint"]}, {"id": "fail", "label": ["Failure"]}, {"id": "restore", "label": ["Restore", "state"]}, {"id": "resume", "label": ["Regroup and", "resume"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Not every failure forces a restart. If one replica fails, the others train on until a replacement joins.", "Each replica trains on its own share of every batch, so the shares change when one rejoins."],
+  steps: ["When one replica fails, the others train on until a replacement joins.", "Each replica trains on its share of every batch, so the shares change when one rejoins."],
   svg() { return jobMap(WHERE_JOB, ["resume"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -2372,6 +2373,14 @@ function openCard(kicker, tlines, play, M) {
   });
   return s;
 }
+// a question opens on its own card, so the viewer knows what is asked before the map and the case,
+// and the last question's takeaway doesn't run on into this one: which question it is, then the question in full
+function askCard(kicker, qlines) {
+  let s = T(80, 172, kicker, { f: "mono", size: 15, col: "blue-ink", ls: 1.6, s: 0, d: 0.05 });
+  s += G(`<rect x="80" y="196" width="64" height="4" rx="2" class="c-blue"/>`, { s: 0, d: 0.12 });
+  s += T(78, 268, qlines, { f: "disp", size: qlines.length > 3 ? 40 : 46, lh: 1.2, w: 700, s: 0, d: 0.2, fx: "rise" });
+  return s;
+}
 // the row of stages both opening scenes share; returns its geometry with it
 function jobRow(M, y, h) {
   const n = M.nodes.length, gap = 48, w = Math.min(176, (1110 - (n - 1) * gap) / n);
@@ -2516,6 +2525,11 @@ scene({
   svg() { return jobStops(JOB, ["run", "commit", "fail", "restore", "resume"], [{"n": 1, "node": "fail", "lvl": ["easy", "Easy"], "label": ["Progress", "after a", "failure"]}, {"n": 2, "node": "commit", "lvl": ["medium", "Medium"], "label": ["Checkpoint", "commit"]}, {"n": 3, "node": "restore", "lvl": ["medium", "Medium"], "label": ["Resuming on", "another", "machine"]}, {"n": 4, "node": "run", "lvl": ["medium", "Medium"], "label": ["Asynchronous", "snapshots"]}, {"n": 5, "node": "resume", "lvl": ["medium", "Medium"], "label": ["Rejoining a", "replica"]}, {"n": 6, "node": "fail", "lvl": ["medium", "Medium"], "label": ["Sandbox", "recovery"]}], false); }
 });
 scene({
+  id: "q1-ask", act: 0, title: "Why can faster training steps finish the job later?",
+  steps: ["If every training step runs faster, can the job still finish later, once failures and restarts are counted?"],
+  svg() { return askCard("QUESTION 1 OF 6  ·  PROGRESS AFTER A FAILURE", ["If every training step runs faster, can", "the job still finish later, once", "failures and restarts are counted?"]); }
+});
+scene({
   id: "q1", act: 0, title: "Why can faster training steps finish the job later?",
   steps: ["When a machine fails, a long job goes back to its last checkpoint, restores its state and redoes the lost steps.", "Now one loop runs each step 20 percent faster but fails once in the hour. Can it still end up behind?"],
   svg() { return jobMap(JOB, ["fail", "restore"], "where"); }
@@ -2534,6 +2548,11 @@ scene({
   id: "q1-take", act: 0, title: "Why can faster training steps finish the job later?",
   steps: ["Judge a faster loop by the progress it keeps through failures and restores, which can cost more than the speedup saves."],
   svg() { return jobMap(JOB, ["fail", "restore"], "take", ["Judge a faster loop by the progress it keeps through", "failures and restores, which can cost more than the", "speedup saves."], "TAKEAWAY"); }
+});
+scene({
+  id: "q2-ask", act: 1, title: "Can you restart from three of four checkpoint shards?",
+  steps: ["When a save is cut short and the newest checkpoint is missing a shard, what can a restart safely load?"],
+  svg() { return askCard("QUESTION 2 OF 6  ·  CHECKPOINT COMMIT", ["When a save is cut short and the newest", "checkpoint is missing a shard, what can", "a restart safely load?"]); }
 });
 scene({
   id: "q2", act: 1, title: "Can you restart from three of four checkpoint shards?",
@@ -2556,6 +2575,11 @@ scene({
   svg() { return jobMap(JOB, ["commit"], "take", ["Restart only from a step whose manifest was", "published after every shard was checked."], "TAKEAWAY"); }
 });
 scene({
+  id: "q3-ask", act: 2, title: "Why can the same checkpoint give a different first update?",
+  steps: ["Restore the same checkpoint on other machines: why can the very first update come out different?"],
+  svg() { return askCard("QUESTION 3 OF 6  ·  RESUMING ON ANOTHER MACHINE", ["Restore the same checkpoint on other", "machines: why can the very first update", "come out different?"]); }
+});
+scene({
   id: "q3", act: 2, title: "Why can the same checkpoint give a different first update?",
   steps: ["After a failure, the job loads its last committed checkpoint, often on other machines, and runs its first update.", "The state loads exactly, and yet the new machines compute a different first update."],
   svg() { return jobMap(JOB, ["restore", "resume"], "where"); }
@@ -2574,6 +2598,11 @@ scene({
   id: "q3-take", act: 2, title: "Why can the same checkpoint give a different first update?",
   steps: ["After a restore, check the first update too, because new machines may add the same gradients in another order."],
   svg() { return jobMap(JOB, ["restore", "resume"], "take", ["After a restore, check the first update too, because", "new machines may add the same gradients in another", "order."], "TAKEAWAY"); }
+});
+scene({
+  id: "q4-ask", act: 3, title: "Can a complete checkpoint contain a state that never existed?",
+  steps: ["Can a checkpoint whose every shard is intact still hold a model state that never existed?"],
+  svg() { return askCard("QUESTION 4 OF 6  ·  ASYNCHRONOUS SNAPSHOTS", ["Can a checkpoint whose every shard is", "intact still hold a model state that", "never existed?"]); }
 });
 scene({
   id: "q4", act: 3, title: "Can a complete checkpoint contain a state that never existed?",
@@ -2596,24 +2625,34 @@ scene({
   svg() { return jobMap(JOB, ["run", "copy"], "take", ["Don't let training change any shard until all of", "them are copied from the same step."], "TAKEAWAY"); }
 });
 scene({
+  id: "q5-ask", act: 4, title: "Who owns the next batch when a replica rejoins?",
+  steps: ["When a replacement replica joins mid-run, how should the next batch be split so that no sample is trained on twice?"],
+  svg() { return askCard("QUESTION 5 OF 6  ·  REJOINING A REPLICA", ["When a replacement replica joins", "mid-run, how should the next batch be", "split so that no sample is trained on", "twice?"]); }
+});
+scene({
   id: "q5", act: 4, title: "Who owns the next batch when a replica rejoins?",
-  steps: ["Not every failure forces a restart. If one replica fails, the others train on until a replacement joins.", "Each replica trains on its own share of every batch, so the shares change when one rejoins."],
+  steps: ["When one replica fails, the others train on until a replacement joins.", "Each replica trains on its share of every batch, so the shares change when one rejoins."],
   svg() { return jobMap(JOB, ["resume"], "where"); }
 });
 scene({
   id: "q5-setup", act: 4, title: "Who owns the next batch when a replica rejoins?",
-  steps: ["The two replicas left, A and B, split each batch of six. For step 42, A takes draws 13 to 15, B 16 to 18.", "Replacement D, splitting for three, asks for draws 17 and 18, which B holds."],
+  steps: ["A and B split each batch of six: for step 42, A takes draws 13 to 15, B 16 to 18.", "Replacement D, splitting for three, asks for draws 17 and 18, which B holds."],
   svg() { return atFrame(SRC[4].find(s => s.id === "overlap").svg(), [0, 1]); }
 });
 scene({
   id: "q5-answer", act: 4, title: "Who owns the next batch when a replica rejoins?",
-  steps: ["Two draws would count twice, so D's split waits while the batch is planned for all three.", "Each replica confirms the last committed step and its draws.", "Only then do the group and its split switch, at step 42: two draws each, every draw used once."],
+  steps: ["Two draws would count twice, so D waits while the job's coordinator re-plans the batch as version 3.", "Each replica reports its committed step and version, since A and B may still hold the old split.", "The split switches at step 42 only when all three report step 41 and version 3. One stale answer, and nobody switches."],
   svg() { return atFrame(SRC[4].find(s => s.id === "agree").svg(), null); }
 });
 scene({
   id: "q5-take", act: 4, title: "Who owns the next batch when a replica rejoins?",
   steps: ["Switch who trains and which data each one gets at one committed step, so every draw is used once."],
   svg() { return jobMap(JOB, ["resume"], "take", ["Switch who trains and which data each one gets at", "one committed step, so every draw is used once."], "TAKEAWAY"); }
+});
+scene({
+  id: "q6-ask", act: 5, title: "The sandbox went silent. Did the patch go through?",
+  steps: ["After a crash, how can an agent tell whether the patch it just sent was received, without sending it twice?"],
+  svg() { return askCard("QUESTION 6 OF 6  ·  SANDBOX RECOVERY", ["After a crash, how can an agent tell", "whether the patch it just sent was", "received, without sending it twice?"]); }
 });
 scene({
   id: "q6", act: 5, title: "The sandbox went silent. Did the patch go through?",
@@ -2635,8 +2674,8 @@ scene({
   steps: ["Ask the receiving service whether a write landed, because restoring the sender can't tell you."],
   svg() { return jobMap(JOB, ["fail", "restore"], "take", ["Ask the receiving service whether a write landed,", "because restoring the sender can't tell you."], "TAKEAWAY"); }
 });
-const ZOOM = {"q1": "../../episodes/retained-progress/#where", "q1-setup": "../../episodes/retained-progress/#recovery", "q1-answer": "../../episodes/retained-progress/#retained", "q1-take": "../../episodes/retained-progress/#take", "q2": "../../episodes/checkpoint-commit/#where", "q2-setup": "../../episodes/checkpoint-commit/#interrupt", "q2-answer": "../../episodes/checkpoint-commit/#commit", "q2-take": "../../episodes/checkpoint-commit/#take", "q3": "../../episodes/resume-reduction-order/#where", "q3-setup": "../../episodes/resume-reduction-order/#trees", "q3-answer": "../../episodes/resume-reduction-order/#order", "q3-take": "../../episodes/resume-reduction-order/#take", "q4": "../../episodes/async-snapshot/#where", "q4-setup": "../../episodes/async-snapshot/#pair", "q4-answer": "../../episodes/async-snapshot/#mixed", "q4-take": "../../episodes/async-snapshot/#take", "q5": "../../episodes/replica-rejoin/#where", "q5-setup": "../../episodes/replica-rejoin/#overlap", "q5-answer": "../../episodes/replica-rejoin/#agree", "q5-take": "../../episodes/replica-rejoin/#take", "q6": "../../episodes/sandbox-recovery/#where", "q6-setup": "../../episodes/sandbox-recovery/#lost", "q6-answer": "../../episodes/sandbox-recovery/#receipt", "q6-take": "../../episodes/sandbox-recovery/#take"};
-const LVL = {"q1": ["easy", "Easy"], "q1-setup": ["easy", "Easy"], "q1-answer": ["easy", "Easy"], "q1-take": ["easy", "Easy"], "q2": ["medium", "Medium"], "q2-setup": ["medium", "Medium"], "q2-answer": ["medium", "Medium"], "q2-take": ["medium", "Medium"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"], "q5": ["medium", "Medium"], "q5-setup": ["medium", "Medium"], "q5-answer": ["medium", "Medium"], "q5-take": ["medium", "Medium"], "q6": ["medium", "Medium"], "q6-setup": ["medium", "Medium"], "q6-answer": ["medium", "Medium"], "q6-take": ["medium", "Medium"]};
+const ZOOM = {"q1-ask": "../../episodes/retained-progress/", "q1": "../../episodes/retained-progress/#where", "q1-setup": "../../episodes/retained-progress/#recovery", "q1-answer": "../../episodes/retained-progress/#retained", "q1-take": "../../episodes/retained-progress/#take", "q2-ask": "../../episodes/checkpoint-commit/", "q2": "../../episodes/checkpoint-commit/#where", "q2-setup": "../../episodes/checkpoint-commit/#interrupt", "q2-answer": "../../episodes/checkpoint-commit/#commit", "q2-take": "../../episodes/checkpoint-commit/#take", "q3-ask": "../../episodes/resume-reduction-order/", "q3": "../../episodes/resume-reduction-order/#where", "q3-setup": "../../episodes/resume-reduction-order/#trees", "q3-answer": "../../episodes/resume-reduction-order/#order", "q3-take": "../../episodes/resume-reduction-order/#take", "q4-ask": "../../episodes/async-snapshot/", "q4": "../../episodes/async-snapshot/#where", "q4-setup": "../../episodes/async-snapshot/#pair", "q4-answer": "../../episodes/async-snapshot/#mixed", "q4-take": "../../episodes/async-snapshot/#take", "q5-ask": "../../episodes/replica-rejoin/", "q5": "../../episodes/replica-rejoin/#where", "q5-setup": "../../episodes/replica-rejoin/#overlap", "q5-answer": "../../episodes/replica-rejoin/#agree", "q5-take": "../../episodes/replica-rejoin/#take", "q6-ask": "../../episodes/sandbox-recovery/", "q6": "../../episodes/sandbox-recovery/#where", "q6-setup": "../../episodes/sandbox-recovery/#lost", "q6-answer": "../../episodes/sandbox-recovery/#receipt", "q6-take": "../../episodes/sandbox-recovery/#take"};
+const LVL = {"q1-ask": ["easy", "Easy"], "q1": ["easy", "Easy"], "q1-setup": ["easy", "Easy"], "q1-answer": ["easy", "Easy"], "q1-take": ["easy", "Easy"], "q2-ask": ["medium", "Medium"], "q2": ["medium", "Medium"], "q2-setup": ["medium", "Medium"], "q2-answer": ["medium", "Medium"], "q2-take": ["medium", "Medium"], "q3-ask": ["medium", "Medium"], "q3": ["medium", "Medium"], "q3-setup": ["medium", "Medium"], "q3-answer": ["medium", "Medium"], "q3-take": ["medium", "Medium"], "q4-ask": ["medium", "Medium"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"], "q5-ask": ["medium", "Medium"], "q5": ["medium", "Medium"], "q5-setup": ["medium", "Medium"], "q5-answer": ["medium", "Medium"], "q5-take": ["medium", "Medium"], "q6-ask": ["medium", "Medium"], "q6": ["medium", "Medium"], "q6-setup": ["medium", "Medium"], "q6-answer": ["medium", "Medium"], "q6-take": ["medium", "Medium"]};
 
 /* ---------- the player ---------- */
 (function () {
