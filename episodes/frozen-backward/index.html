@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -646,11 +753,11 @@ const numbers=(o={})=>G(mid(loc[1],321,'h = '+h,{col:'green-ink'})+
 scene({
   id: "start", act: 0, title: "Why backpropagate through a frozen language model?",
   steps: [
-    "Why backpropagate through a frozen language model?"
+    "If the language model is frozen and only a small adapter trains, why does backward still have to go through it?"
   ],
   svg() {
     return T(77,210,["Why backpropagate through", "a frozen language model?"],{f:'disp',size:59,w:760,lh:1.15,s:0,fx:'rise'})+
-      T(80,392,"Infra 201 · simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
+      T(80,392,"Infra 201 · model training  /  simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
       G(B(80,452,242,62,"Play the story",{k:'solid-blue',r:31,size:21,a:'start',pad:60})+
       '<path d="M105 470v25l20-12.5z" class="c-paper"/>',{s:0,d:.6,act:'play',c:'cta'});
   }
@@ -659,9 +766,9 @@ scene({
 scene({
   id: "path", act: 0, title: "Only the adapter learns from this picture",
   steps: [
-    "An image encoder turns a picture into features. Freeze its weights and leave the image itself unchanged.",
-    "A small adapter learns to turn those features into inputs the language model can use.",
-    "Freeze the language model too. Its prediction still determines the loss that trains the adapter."
+    "In this vision-language model, an image encoder turns a picture into features. Its weights are frozen, and nothing changes the image itself.",
+    "Next comes a small adapter, the only part that trains. It learns to turn those features into inputs the language model can use.",
+    "The language model is frozen too. But its prediction is what the loss scores, and that loss is what trains the adapter."
   ],
   svg() {
     return part(0,{s:0,fx:'rise'})+photo(loc[0],381,{s:0,d:.32})+
@@ -676,9 +783,9 @@ scene({
 scene({
   cont: true, id: "forward", act: 0, title: "A frozen weight still shapes the prediction",
   steps: [
-    "Follow one feature through a copy of that system with one number per part, so each step is plain arithmetic. The encoder gives 2.",
-    "The adapter multiplies it by a trainable weight that starts at 1. Its output is still 2.",
-    "Our frozen language model just multiplies by 3. Its prediction is 6."
+    "To check each step by hand, shrink every part to a single number and follow one feature through. The encoder gives 2.",
+    "The adapter multiplies it by its trainable weight, which starts at 1, so its output is still 2.",
+    "The frozen language model, in miniature, multiplies by 3, which makes the prediction 6."
   ],
   svg() {
     return chain()+photo(loc[0],381,{m:0,my:51,md:.05,x:1})+
@@ -693,9 +800,9 @@ scene({
 scene({
   cont: true, id: "loss", act: 0, title: "The prediction error gives the first gradient",
   steps: [
-    "Compare the prediction of 6 with a target of 4. The error is 2.",
-    "Use half the squared error as the loss. Its value here is 2.",
-    "The slope of that curve at the prediction equals the error, 2. This slope is the gradient we send back."
+    "The prediction is 6 and the target is 4, so the error is 2.",
+    "The loss is half the squared error, which here also comes to 2.",
+    "At the prediction, the slope of that curve equals the error, 2, and that slope is the gradient sent back through the model."
   ],
   svg() {
     return chain()+row(initial,{s:0})+
@@ -711,9 +818,9 @@ scene({
 scene({
   cont: true, id: "input", act: 1, title: "The frozen model scales the gradient at its input",
   steps: [
-    "Send that gradient of 2 back to the language model. How much does the loss change if its input moves a little?",
-    "The model multiplies every change in its input by 3, even with its weight fixed.",
-    "Multiply those slopes. The gradient at the model input is 6. That input came from the adapter."
+    "That gradient of 2 now reaches the language model, and the question there is how much the loss changes when the model's input moves a little.",
+    "Even with its weight fixed, the model multiplies every change in its input by 3.",
+    "So the two slopes multiply, and the gradient at the model's input is 6. That input is the adapter's output."
   ],
   svg() {
     return forward()+seed({s:0,fx:'draw'})+backwards(3,0)+
@@ -724,9 +831,9 @@ scene({
 scene({
   cont: true, id: "chain", act: 1, title: "The adapter receives a gradient through the frozen model",
   steps: [
-    "Trace the whole path. The loss sends back 2. Crossing the frozen multiplier gives 6 at the adapter output.",
-    "The adapter multiplies its weight by the feature, 2. So the slope with respect to its weight is 2.",
-    "The adapter weight gets a gradient of 12. Only this weight needs an update."
+    "Put the whole path together. The loss sends back 2, and crossing the frozen multiplier turns it into 6 at the adapter's output.",
+    "The adapter multiplies its weight by the feature, 2, so the slope of its output with respect to that weight is 2.",
+    "Multiplying the two gives the adapter's weight a gradient of 12, and that's the only weight that needs updating."
   ],
   svg() {
     return forward()+seed()+backwards(3,null)+turn(2,weight)+backwards(2,null)+
@@ -740,9 +847,9 @@ scene({
 scene({
   cont: true, id: "update", act: 1, title: "One small update lowers the loss",
   steps: [
-    "Use that gradient of 12 for a single step of gradient descent. Set the learning rate to 0.05.",
-    "Subtract the scaled gradient. The adapter weight falls from 1 to 0.4.",
-    "Run the same picture again. The prediction moves to 2.4 and the loss falls to 1.28. The frozen weights never moved."
+    "To check that this gradient of 12 points the right way, take one step of gradient descent with a learning rate of 0.05.",
+    "Subtracting the scaled gradient takes the adapter's weight from 1 down to 0.4.",
+    "Run the same picture again, and the prediction moves to 2.4 while the loss falls to 1.28. The frozen weights never moved."
   ],
   svg() {
     return chain()+row()+gradBox({m:0,mx:-283,my:-78,md:.24})+
@@ -755,9 +862,9 @@ scene({
 scene({
   cont: true, id: "cut", act: 2, title: "Turning off recording can leave the same prediction",
   steps: [
-    "Reset the adapter to 1. In PyTorch, try running the entire language model under no grad.",
-    "The prediction is still 6 and the loss is still 2. Forward tests pass.",
-    "That multiplication left no backward path. The loss here has no gradient function. Calling backward on it fails."
+    "What if you freeze the model by turning off recording instead? Reset the adapter to 1, and in PyTorch, run the whole language model under no grad.",
+    "The prediction is still 6 and the loss is still 2, so any test of the forward pass passes.",
+    "But under no grad, that multiplication left nothing for backward to go through. Here the loss has no gradient function at all, so calling backward on it fails."
   ],
   svg() {
     return chain()+numbers({s:1,d:.23,fx:'rise'})+
@@ -773,9 +880,9 @@ scene({
 scene({
   cont: true, id: "edge", act: 2, title: "The encoder can stop recording earlier",
   steps: [
-    "Restore recording through the language model. The adapter gradient returns.",
-    "Look upstream of the adapter. Neither the image nor the encoder needs gradients, so the encoder can run without recording.",
-    "Keep its output available. That feature still enters the adapter weight gradient."
+    "Turn recording back on through the language model, and the adapter's gradient comes back.",
+    "Upstream of the adapter it's a different story. Neither the image nor the encoder needs a gradient, so the encoder can run without recording.",
+    "Its output still has to be kept, though, because that feature is part of the adapter's weight gradient."
   ],
   svg() {
     return chain()+row()+seed({s:0})+backwards(3,0)+backwards(2,0,{d:.7})+
@@ -788,11 +895,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Freeze the weights and preserve the path back to the adapter",
+  id: "answer", act: 2, title: "The adapter learns only through the frozen model",
   steps: [
-    "In a real model, check the adapter gradient and the weight changes after a step: a matching forward result can hide a broken path.",
-    "Measure peak memory on the actual batch. Computing input gradients can still require saved activations inside the frozen model.",
-    "So backpropagate through it: the adapter needs the language model's input gradient, and freezing the model's weights still lets that gradient flow."
+    "A forward pass that matches can still hide a broken backward path. So in a real model, check that the adapter gets a gradient, and see which weights changed after one step.",
+    "That backward pass has a cost. To compute the gradient at its input, the frozen model may still have to keep activations, so measure peak memory on a real batch.",
+    "So backward has to go through the frozen model, because that's the only way the adapter gets its gradient. Freezing stops the model's weights from changing, and the gradient still flows through them."
   ],
   svg() {
     return chain()+seed({s:2})+backwards(3,2)+backwards(2,2,{d:.6})+
@@ -857,7 +964,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["From the loss, backward carries the gradient back through every layer to the weights that will be updated.", "In a vision-language model, only a small adapter trains; the language model after it is frozen. Why backpropagate through it?"],
+  steps: ["From the loss, backward carries the gradient through every layer to the weights being trained.", "In a vision-language model, only a small adapter trains, and the language model after it is frozen. Why backpropagate through it?"],
   svg() { return jobMap(WHERE_JOB, ["bwd"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -865,8 +972,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Freezing a model stops its weights from changing, not the gradients that pass through it."],
-  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["Freezing a model stops its weights from changing,", "not the gradients that pass through it."], "TAKEAWAY"); }
+  steps: ["When you freeze part of a network, keep its operations recorded, because the layers before it learn through it."],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["When you freeze part of a network, keep its", "operations recorded, because the layers before it", "learn through it."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

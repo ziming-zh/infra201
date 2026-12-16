@@ -146,7 +146,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 200, ["Can this kernel's", "cache hit rate", "still go up?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -158,9 +158,9 @@ scene({
 scene({
   id: "kernel", act: 0, title: "Each block reads one panel of X and one of W",
   steps: [
-    "The kernel here is the matrix multiply of a linear layer, the kind that does most of a model step's math: the activations of a batch of tokens, X, times the layer's weight, W. In this inference step, that is 512 tokens times an 8192 by 8192 weight, in FP16. The output, Y, is cut into 8 rows and 64 columns of tiles, one thread block per tile.",
-    "Each block reads its row panel of X, 1 MiB, and its column panel of W, 2 MiB, through the L2 cache. Over all 512 blocks, that is 1,536 MiB of reads requested from L2.",
-    "Say the profiler reports an L2 hit rate of 66 percent for these reads. Can it go higher?"
+    "The kernel here is the matrix multiply of a linear layer, the kind that does most of a model step's math. It multiplies the activations of a batch of tokens, X, by the layer's weight, W. In this inference step, that's 512 tokens times an 8192 by 8192 weight, in FP16. The output, Y, is cut into 8 rows and 64 columns of tiles, and each tile gets its own thread block.",
+    "To compute its tile, each block reads a row panel of X, 1 MiB, and a column panel of W, 2 MiB, through the L2 cache. Over all 512 blocks, that adds up to 1,536 MiB of reads requested from L2.",
+    "Say the profiler reports that 66 percent of these reads hit in the L2. Can that go higher?"
   ],
   svg() {
     let s = gemmPic({ s: 0, d: 0.2, fx: "rise" }, { s: 1, d: 0.3, fx: "pop" });
@@ -171,10 +171,10 @@ scene({
 
 /* 2 · hits and misses */
 scene({
-  cont: true, id: "misses", act: 0, title: "Only the misses reach DRAM, and DRAM bytes are what cost time",
+  cont: true, id: "misses", act: 0, title: "Only misses reach DRAM, and DRAM bytes cost time",
   steps: [
-    "Of those 1,536 MiB, the hits are served by the L2. The misses go to DRAM: at 66 percent hits, that is 520 MiB.",
-    "A memory-bound kernel spends its time moving DRAM bytes, so those bytes are the number that matters. The hit rate is a ratio of hits to requests: it also changes when the number of requests changes. It is a symptom, not the goal."
+    "Of those 1,536 MiB, the L2 serves the hits, and only the misses go on to DRAM. At 66 percent hits, that's 520 MiB.",
+    "A memory-bound kernel spends its time moving DRAM bytes, so those bytes are the number that matters. The hit rate is only hits divided by requests, so it also moves when the number of requests changes. Treat it as a symptom, and watch the bytes."
   ],
   svg() {
     let s = G(`<rect x="110" y="95" width="1040" height="390" fill="none" stroke="none"/>` + gemmPic(), { m: 0, md: 0.2, ms: 0.42, mx: -30, my: -185 });
@@ -188,10 +188,10 @@ scene({
 
 /* 3 · the floor */
 scene({
-  cont: true, id: "compulsory", act: 0, title: "Every byte has to cross from DRAM once: the floor is 144 MiB",
+  cont: true, id: "compulsory", act: 0, title: "Every byte crosses once, a floor of 144 MiB",
   steps: [
-    "Some misses can't be avoided. Every byte of X and W has to come from DRAM at least once, and every byte of Y has to go back once: 8 plus 128 plus 8, 144 MiB. That is the compulsory traffic, the floor.",
-    "So at least 136 MiB of the reads must miss, and the read hit rate can't go above 91 percent, however the blocks are ordered."
+    "Some misses can't be avoided, because every byte of X and W has to come from DRAM at least once, and every byte of Y has to go back once. That's 8 plus 128 plus 8, or 144 MiB, and it's called the compulsory traffic, the floor.",
+    "So at least 136 MiB of the reads must miss, which means the read hit rate can't go above 91 percent, however the blocks are ordered."
   ],
   svg() {
     let s = requests() + dram();
@@ -209,9 +209,9 @@ scene({
 scene({
   cont: true, id: "gap", act: 0, title: "Measured traffic is 3.7 times the floor",
   steps: [
-    "Now measure what the kernel actually moves. Nsight Compute reports the DRAM bytes read and written: here, 520 MiB read and 8 written, 528 MiB in all.",
-    "That is 3.7 times the floor. The 384 MiB above the floor is data read from DRAM more than once, and only that part can still turn into hits.",
-    "Had the measurement been close to the floor, the hit rate would have nowhere to go: the remaining misses are first reads. The ways forward would then be moving fewer bytes, by fusing kernels or using smaller types, or making the math faster."
+    "That's the least the kernel could move. To see what it does move, Nsight Compute reports the DRAM bytes read and written, here 520 MiB read and 8 written, 528 MiB in all.",
+    "That's 3.7 times the floor. The 384 MiB above it is data read from DRAM more than once, and only that part can still turn into hits.",
+    "If the measurement had been close to the floor, the hit rate would have nowhere to go, because every remaining miss would be a first read. Then the only ways forward would be moving fewer bytes, by fusing kernels or using smaller types, or making the math faster."
   ],
   svg() {
     let s = G(floorRow(455), { m: 0, md: 0.2, my: -275 });
@@ -227,11 +227,11 @@ scene({
 
 /* 5 · reuse distance */
 scene({
-  cont: true, id: "reuse", act: 1, title: "A W panel is needed again after it has left the L2",
+  cont: true, id: "reuse", act: 1, title: "W panels come back after leaving the L2",
   steps: [
-    "So why is W read more than once? Look at the order the blocks run in. Say the GPU runs 128 blocks at a time, launched row by row. Each wave then covers 2 rows of tiles and needs all 64 panels of W.",
-    "The next wave needs the same W panels again. But in between, the first wave pulled 130 MiB through an L2 of, say, 50 MiB. The amount of distinct data touched between two uses of the same data is its reuse distance. When it is larger than the cache, the data has usually been evicted by the second use.",
-    "So each of the 4 waves reads all of W from DRAM: 512 MiB instead of 128. That is the whole gap."
+    "So why is W read more than once? It comes down to the order the blocks run in. Say the GPU runs 128 blocks at a time, launched row by row. Then each wave covers 2 rows of tiles and needs all 64 panels of W.",
+    "The next wave needs the same W panels again, but in between, the first wave has pulled 130 MiB through an L2 of, say, 50 MiB. That amount, the distinct data touched between two uses of the same bytes, is called the reuse distance. When it's larger than the cache, the data has usually been evicted before its second use.",
+    "So each of the 4 waves reads all of W from DRAM again, 512 MiB instead of 128, and that's the whole gap."
   ],
   svg() {
     let s = G(HBOX + floorRow(180) + measuredRow(260), { m: 0, md: 0.2, ms: HS, mx: HMX, my: HMY });
@@ -253,11 +253,11 @@ scene({
 
 /* 6 · change the order */
 scene({
-  cont: true, id: "order", act: 1, title: "Launch the blocks that share a panel together",
+  cont: true, id: "order", act: 1, title: "Blocks that share a panel should run together",
   steps: [
-    "The fix changes the order, not the cache. Launch the blocks column by column instead: a wave now covers all 8 rows and 16 columns, so the 8 blocks that share a W panel run together and read it from DRAM once.",
-    "X, 8 MiB, is needed by every wave, and its reuse distance is now one wave, 40 MiB, which fits in the L2. Traffic drops to 144 MiB, the floor, and the read hit rate rises from 66 to 91 percent, its ceiling. On real hardware, expect a few percent above the floor.",
-    "In general, shrink the reuse distance until it fits: tile or block the loops, or reorder or swizzle the blocks. On NVIDIA GPUs since Ampere, an L2 persistence window can also keep a hot buffer from being evicted by data streaming past it."
+    "So the fix is in the order, and the cache can stay as it is. Launch the blocks column by column instead. Then a wave covers all 8 rows and 16 columns, so the 8 blocks that share a W panel run together and read it from DRAM once.",
+    "Every wave still needs all of X, which is 8 MiB, but its reuse distance is now one wave, 40 MiB, and that fits in the L2. So traffic drops to the floor, 144 MiB, and the read hit rate rises from 66 to 91 percent, as high as it can go. On real hardware, expect to land a few percent above the floor.",
+    "The general fix is to shrink the reuse distance until it fits in the cache, by tiling the loops or by reordering or swizzling the blocks. On NVIDIA GPUs since Ampere, an L2 persistence window can also keep a hot buffer from being evicted by data streaming past it."
   ],
   svg() {
     let s = header(floorRow(180) + measuredRow(260, p => (p === "excess" || p === "label" ? { x: 1, d: 0.2 } : p === "y" ? { m: 1, md: 0.6, mx: -(RM.wr - WS) * SX } : p === "fixed" ? { s: 1, d: 1.4 } : {}), "fixing"));
@@ -283,9 +283,9 @@ scene({
 scene({
   cont: true, id: "sectors", act: 1, title: "A request moves whole 32-byte sectors",
   steps: [
-    "A second cause: bytes fetched but never used. The caches and DRAM move data in 32-byte sectors. When the 32 threads of a warp read 32 neighbouring 2-byte values, the request touches 2 sectors, and every byte fetched is used.",
-    "When each thread reads a value 16 KiB away from its neighbour's, like walking down a column of a row-major matrix, the same request touches 32 sectors and uses 2 bytes of each. Unless other requests use the rest before it is evicted, 16 times the bytes cross from DRAM.",
-    "Nsight Compute shows this as sectors per request: the warp's bytes divided by 32 when the access is coalesced, more when it is not. Our multiply reads contiguous rows, so this is not its problem."
+    "A second cause is bytes that are fetched but never used. The caches and DRAM move data in 32-byte sectors, so when the 32 threads of a warp read 32 neighbouring 2-byte values, the request touches 2 sectors and uses every byte it fetches.",
+    "But when each thread reads a value 16 KiB away from its neighbour's, as when you walk down a column of a row-major matrix, the same request touches 32 sectors and uses 2 bytes of each. Unless other requests use the rest before it's evicted, 16 times as many bytes cross from DRAM.",
+    "Nsight Compute shows this as sectors per request. When the access is coalesced, that's the warp's bytes divided by 32, and when it's more, the warp is fetching bytes it doesn't use. Our multiply reads contiguous rows, so this isn't its problem."
   ],
   svg() {
     let s = header(floorRow(180) + fixedMeasured()) + assume(`say: ${WAVE} blocks at a time · L2 ${L2} MiB`);
@@ -318,9 +318,9 @@ scene({
 scene({
   cont: true, id: "evict", act: 1, title: "Other work in the same L2 can evict the data",
   steps: [
-    "A third cause: something else evicts the data. The L2 is shared by everything running on the GPU. A kernel running alongside, in another stream, pulls its own bytes through the same cache.",
-    "With the column-by-column order, X survives because only 40 MiB pass between its uses. If another kernel streams 20 MiB in that time, the distance becomes 60 MiB, more than the L2 holds. X then misses on every wave, and traffic rises to 168 MiB.",
-    "Either keep such kernels from overlapping, or mark X as persisting with an access policy window, so that the streamed data is evicted first."
+    "A third cause is other work evicting the data. Everything running on the GPU shares the L2, so a kernel running alongside in another stream pulls its own bytes through the same cache.",
+    "With the column-by-column order, X survives because only 40 MiB pass between its uses. But if another kernel streams 20 MiB through in that time, the distance grows to 60 MiB, more than the L2 holds. Then X misses on every wave, and traffic rises to 168 MiB.",
+    "To protect X, either keep such kernels from overlapping, or mark X as persisting with an access policy window, so the streamed data is evicted first."
   ],
   svg() {
     let s = header(floorRow(180) + fixedMeasured()) + assume(`say: ${WAVE} blocks at a time · L2 ${L2} MiB`);
@@ -340,9 +340,9 @@ scene({
 scene({
   cont: true, id: "roofline", act: 1, title: "More hits help only while the kernel is memory-bound",
   steps: [
-    "One last check, which is really the first one to make: is memory the limit at all? This multiply does 69 billion floating-point operations. Say the GPU does 1,000 teraflops in FP16 and reads 3.3 terabytes per second from DRAM, roughly a recent data-centre GPU.",
-    "With 528 MiB of traffic, moving the bytes takes at least 168 microseconds, and the math only 69. The kernel is memory-bound, so the re-reads cost real time.",
-    "At the floor, the bytes take 46 microseconds, less than the math. The kernel becomes compute-bound at about 69 microseconds, up to 2.4 times faster. From there, a higher hit rate, or even fewer bytes, would not make it faster."
+    "There's one more check, and it's the one to make first. Is memory the limit at all? This multiply does 69 billion floating-point operations. Say the GPU does 1,000 teraflops in FP16 and reads 3.3 terabytes per second from DRAM, roughly what a recent data-centre GPU does.",
+    "With 528 MiB of traffic, moving the bytes takes at least 168 microseconds, while the math takes only 69. So the kernel is memory-bound, and the re-reads cost real time.",
+    "At the floor, the bytes take 46 microseconds, less than the math, so the kernel turns compute-bound at about 69 microseconds, up to 2.4 times faster. From there, a higher hit rate, or even fewer bytes, won't make it any faster."
   ],
   svg() {
     let s = header(floorRow(180) + fixedMeasured());
@@ -364,9 +364,9 @@ scene({
 scene({
   id: "takeaways", act: 2, title: "Only as far as the traffic is above the floor",
   steps: [
-    "So, back to the question. Compute the floor: every input byte read once, every output byte written once. Measure the DRAM bytes. The hit rate can go up only as far as the measured traffic is above the floor: here, from 66 to at most 91 percent.",
-    "If there is a gap, find what makes it: data reused only after it has left the cache, sectors fetched but only partly used, or other work evicting it from the same L2. Each has its fix: reorder or tile, change the access pattern, or protect the data.",
-    "And check that the kernel is memory-bound at all. If it is compute-bound, the cache is not the lever. If it is memory-bound at the floor, only moving fewer bytes helps: fusing kernels, or smaller types."
+    "So, can the hit rate still go up? Only as far as the measured traffic sits above the floor, where every input byte is read once and every output byte is written once. Here, that means from 66 to at most 91 percent.",
+    "If there's a gap, find out what makes it, because each cause has its own fix. Data reused only after it has left the cache needs a new order or tiling. Sectors that are only partly used need a different access pattern. And data that other work evicts from the same L2 needs protecting.",
+    "And before any of this, check that the kernel is memory-bound at all. If it's compute-bound, the cache won't speed it up. If it's memory-bound and already at the floor, only moving fewer bytes helps, by fusing kernels or using smaller types."
   ],
   svg() {
     let s = "";

@@ -174,7 +174,7 @@ const raggedEnd = () => blockHdr() + cutLines(RCUT) + rankTags(RCUT) + raggedNot
 scene({
   id: "start", act: 0, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
   steps: [
-    "FSDP already splits every weight evenly across the GPUs, and DTensor has a placement that says exactly that: Shard, dimension zero. An uneven placement, RaggedShard, would take two copies out of FSDP and keep a quantization block from being cut in half. Why would an uneven split be the thing that does either?"
+    "FSDP already splits every weight evenly across the GPUs, and DTensor has a placement that says exactly that, Shard along dimension zero. Yet an uneven placement called RaggedShard is meant to take two copies out of FSDP and keep quantization blocks whole. Why would an uneven split do either?"
   ],
   svg() {
     let s = "";
@@ -191,8 +191,8 @@ scene({
 scene({
   id: "shard", act: 1, title: "Shard(0) cuts one dimension into equal pieces",
   steps: [
-    "Between those all-gathers, FSDP keeps only a slice of each weight on every GPU. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. In DTensor that slice is the placement Shard, dimension 0: equal pieces, one per rank, so with 4 GPUs, 3 rows each.",
-    "That is all of it. One tensor, one dimension, equal pieces. Before the layer runs, an all-gather brings the 12 rows back to every GPU; after it, each GPU drops the rest again."
+    "Between those all-gathers, FSDP keeps only a slice of each weight on every GPU. Take one weight of a transformer layer, W1, with 12 rows here so it fits on screen. DTensor calls this slicing Shard along dimension 0, which means equal pieces, one per rank, so with 4 GPUs each holds 3 rows.",
+    "That's the whole idea, one tensor cut into equal pieces along one dimension. Before the layer runs, an all-gather brings all 12 rows back to every GPU, and after the layer, each GPU drops the rows it doesn't own."
   ],
   svg() {
     let s = "";
@@ -214,9 +214,9 @@ scene({
 scene({
   cont: true, id: "batched", act: 1, title: "FSDP gathers a whole group of weights in one call",
   steps: [
-    "W1 does not travel alone. A layer has several weights; take 3, W1 with 12 rows and W2 and W3 with 8 each. Each is sharded the same way, so every GPU holds 3 rows of W1 and 2 rows each of W2 and W3.",
-    "FSDP does not all-gather them one at a time. A collective on a few hundred kilobytes spends most of its time on launch and latency, so FSDP gathers a whole group of weights in one call.",
-    "One call takes one contiguous input, and the three shards sit in three separate tensors. So FSDP copies them into one buffer first, 7 rows per GPU. That is the copy-in, and it runs before every all-gather."
+    "But W1 doesn't travel alone. A layer has several weights, so take 3 of them, W1 with 12 rows and W2 and W3 with 8 each. Each is sharded the same way, which leaves every GPU with 3 rows of W1 and 2 rows each of W2 and W3.",
+    "FSDP doesn't all-gather them one at a time, because a collective on a few hundred kilobytes spends most of its time on launch and latency. So it gathers a whole group of weights in one call.",
+    "One call takes one contiguous input, but the three shards sit in three separate tensors. So FSDP first copies them into one buffer, 7 rows per GPU. That's the copy-in, and it runs before every all-gather."
   ],
   svg() {
     let s = chips();
@@ -235,9 +235,9 @@ scene({
 scene({
   cont: true, id: "permute", act: 2, title: "The gathered buffer is ordered by rank, not by weight",
   steps: [
-    "Follow those four buffers into the collective. An all-gather concatenates them in rank order: rank 0's 7 rows, then rank 1's, then rank 2's, then rank 3's.",
-    "Look at where W1's rows landed. Each GPU contributed 3 of them, and the 4 groups sit 7 rows apart, with W2's and W3's rows in between. The buffer is ordered by rank; the layer needs each weight's rows together.",
-    "So FSDP copies a second time, after the collective: one pass that reads all 28 rows and writes them into 3 contiguous weights. That is the copy-out, and it is the price of doing one collective instead of 3."
+    "Follow those four buffers into the collective. An all-gather puts them end to end in rank order, rank 0's 7 rows first, then rank 1's, rank 2's and rank 3's.",
+    "Now look at where W1's rows landed. Each GPU contributed 3 of them, so they sit in 4 groups, 7 rows apart, with W2's and W3's rows in between. The buffer is ordered by rank, but the layer needs each weight's rows together.",
+    "So FSDP copies a second time, after the collective, in one pass that reads all 28 rows and writes them out as 3 contiguous weights. That's the copy-out, and it's the price of doing one collective instead of 3."
   ],
   svg() {
     let s = "";
@@ -256,10 +256,10 @@ scene({
 
 /* 4 · what the copies cost */
 scene({
-  cont: true, id: "cost", act: 2, title: "Two copies around every collective, forward and backward",
+  cont: true, id: "cost", act: 2, title: "Every collective needs two copies, in both passes",
   steps: [
-    "Count what the two copies move. Call the group's weights P bytes. On each GPU the copy-in reads and writes a quarter of P, and the copy-out reads all of P and writes all of P.",
-    "The backward pass mirrors it. The gradients come out as whole weights and have to be laid back out in rank order before the reduce-scatter. So each group moves about 4.5 times its own weights through memory every step, on top of the collectives, on the critical path, in the same bandwidth the compute kernels want. None of it is arithmetic the model needs."
+    "Now count the bytes those two copies move. If the group's weights take P bytes, the copy-in on each GPU reads and writes a quarter of P, and the copy-out reads all of P and writes all of it again.",
+    "The backward pass does the same in reverse, because the gradients come out as whole weights and have to be laid back out in rank order before the reduce-scatter. So each group moves about 4.5 times its own size through memory every step. That traffic sits on the critical path, on top of the collectives, and it takes memory bandwidth the compute kernels want without doing any arithmetic the model needs."
   ],
   svg() {
     let s = permuteBar();
@@ -271,11 +271,11 @@ scene({
 
 /* 5 · the other layout */
 scene({
-  cont: true, id: "flat", act: 3, title: "Shard one flat buffer instead, and nothing needs copying",
+  cont: true, id: "flat", act: 3, title: "Sharding one flat buffer needs no copies",
   steps: [
-    "There is another layout, and FSDP's first version used it. Put the group's weights end to end in one buffer first: W1's 12 rows, then W2's 8, then W3's 8.",
-    "Now cut that buffer into 4 equal pieces, 7 rows each. The all-gather has nothing left to undo. Each GPU's piece is already a contiguous span, the 4 pieces concatenated are the buffer itself, and every weight is a view into it. No copy before, no copy after.",
-    "So why did FSDP's second version give this up? Because of where the cut falls. Rank 0's piece ends in the middle of W1 and rank 1's begins there. For AdamW that is fine; it treats every element the same. The trouble starts when you want the collective to carry fewer bytes."
+    "FSDP's first version used a different layout. Put the group's weights end to end in one buffer first, W1's 12 rows, then W2's 8, then W3's 8.",
+    "Then cut that buffer into 4 equal pieces of 7 rows each, and the all-gather has nothing left to undo. Each GPU's piece is already a contiguous span, the 4 pieces end to end are the buffer itself, and every weight is a view into it. So there's no copy before the collective and none after.",
+    "So why did FSDP's second version give this up? Because of where the cut falls. Rank 0's piece ends in the middle of W1, and rank 1's begins there. AdamW doesn't mind, since it treats every element the same, but trouble starts once you want the collective to carry fewer bytes."
   ],
   svg() {
     let s = "";
@@ -299,9 +299,9 @@ scene({
 scene({
   cont: true, id: "block", act: 3, title: "An equal cut lands inside a quantization block",
   steps: [
-    "Here is how it carries fewer bytes: quantize the weights before the all-gather, and it moves half of them, or a quarter. To do that without an extra pass over the whole weight, each GPU quantizes its own piece and the collective moves the codes.",
-    "Block-wise quantization gives each block of values one scale, taken from the largest magnitude in that block. Say a block is 4 rows: this buffer holds 7 of them.",
-    "Now look at the cuts again. They are at rows 7, 14 and 21, and the block boundaries are at multiples of 4. 3 of the 7 blocks are split across two GPUs, and neither side can work out the block's scale from what it holds."
+    "The way to carry fewer bytes is to quantize the weights before the all-gather, so it moves half as many, or a quarter. To avoid an extra pass over the whole weight, each GPU quantizes its own piece, and the collective moves the codes.",
+    "Block-wise quantization gives each block of values one scale, taken from the largest magnitude in that block. Say a block is 4 rows, so this buffer holds 7 of them.",
+    "Now look at the cuts again. They fall at rows 7, 14 and 21, but the block boundaries sit at multiples of 4. So 3 of the 7 blocks are split across two GPUs, and neither side can work out the block's scale from what it holds."
   ],
   svg() {
     let s = barCells(WM) + wTags() + cutLines(ECUT) + rankTags(ECUT);
@@ -324,10 +324,10 @@ scene({
 scene({
   cont: true, id: "bits", act: 3, title: "A local scale makes the codes depend on the GPU count",
   steps: [
-    "Take the first of those three, the block at rows 4 to 7. Rank 0 holds 3 of its rows, rank 1 holds the fourth. There are two ways out of this, and both cost something.",
-    "One: agree on the scale with a small collective every step. A maximum is exact whichever order you take it in, so the numbers do not change. But it is one more collective, for every split block, in the tightest part of the step.",
-    "Two: let each side scale what it holds. Nothing extra to communicate. But say the largest magnitude in the whole block is 2.4 and in rank 0's 3 rows it is 0.9: the same weight is now divided by 0.9 instead of 2.4, a factor of 2.67.",
-    "Both of those numbers come from where the cut fell, and the cut fell there because there are 4 GPUs. Run the same model on 8 GPUs and on 64 and its weights quantize to different codes, and the two runs drift apart. The block has become a property of your cluster instead of a property of your model."
+    "Take the first of those three, the block at rows 4 to 7. Rank 0 holds 3 of its rows and rank 1 holds the fourth. There are two ways out, and both cost something.",
+    "The first is to agree on the scale with a small collective every step. A maximum comes out the same in any order, so the numbers don't change. But that's one more collective for every split block, in the tightest part of the step.",
+    "The second is to let each side scale what it holds, which sends nothing extra. But say the largest magnitude in the whole block is 2.4, and in rank 0's 3 rows it's 0.9. Then the same weight gets divided by 0.9 instead of 2.4, so its scale is off by a factor of 2.67.",
+    "Those numbers come from where the cut fell, and the cut fell there because there are 4 GPUs. Run the same model on 8 GPUs and on 64, and its weights quantize to different codes, so the two runs drift apart. The block now depends on your cluster, when it should depend only on your model."
   ],
   svg() {
     let s = blockHdr() + blockCuts();
@@ -346,10 +346,10 @@ scene({
 scene({
   cont: true, id: "ragged", act: 4, title: "Unequal pieces put every cut where you need it",
   steps: [
-    "Both problems want the same thing. Zero copy wants each GPU's piece to be one contiguous span of the buffer. A local scale wants every cut to land on a block boundary. Equal pieces give you the first and, except by luck, not the second.",
-    "So drop the equal. Move the cuts to rows 8, 16 and 24, all multiples of 4, and the ranks get 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split.",
-    "That is RaggedShard. dims names the view whose row is the unit you must not cut: read the buffer as 7 blocks of 4 rows and shard dimension zero of that. local units gives each rank its share counted in those units, here 2, 2, 2 and 1.",
-    "Shard's equal split and FSDP1's element-wise split are both special cases of it. How much faster training gets without the copies depends on how much of the copying already hides behind compute."
+    "Both problems ask for the same kind of layout. Avoiding the copies needs each GPU's piece to be one contiguous span of the buffer, and a local scale needs every cut to land on a block boundary. Equal pieces give you the first, but the second only by luck.",
+    "So give up on equal pieces. Move the cuts to rows 8, 16 and 24, all multiples of 4, and the ranks get 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split.",
+    "That's RaggedShard. Its dims argument says which view to cut, one where each row is a unit that mustn't be split, so here you read the buffer as 7 blocks of 4 rows and shard dimension zero of that. Its local units argument gives each rank its share counted in those units, here 2, 2, 2 and 1.",
+    "Shard's equal split and FSDP1's split by element are both special cases of it, each with its own unit. How much faster training gets without the copies depends on how much of the copying was already hidden behind compute."
   ],
   svg() {
     let s = blockHdr();
@@ -370,11 +370,11 @@ scene({
 
 /* 9 · what it costs DTensor */
 scene({
-  cont: true, id: "price", act: 4, title: "A placement that names memory needs a rule in every operator",
+  cont: true, id: "price", act: 4, title: "A placement over memory needs new operator rules",
   steps: [
-    "This is not free, and the cost is not in the kernels. Shard, dimension zero, names a tensor dimension. One rule per operator covers it without knowing any sizes: an element-wise op keeps it, a sum over dimension zero turns it into Partial, a matmul knows which operand to gather first.",
-    "RaggedShard names a span of memory: this many units, on this rank. Dimension zero of a reshaped view is not dimension zero of the tensor the user wrote, so those rules do not carry over. One way through is to change the dispatch for every operator that sees one. The cleaner way is for PyTorch to let a new placement register its own rules without doing that.",
-    "The pieces are unequal too, so the optimizer's work and its state are unequal. Here one rank holds half of what the others do, because 7 blocks do not divide by 4. A real buffer has thousands of units, so the imbalance is small, but it is now a number someone has to choose."
+    "None of this is free, though the cost isn't in the kernels. Shard along dimension zero names a tensor dimension, so one rule per operator covers it without knowing any sizes. An element-wise op keeps it, a sum over dimension zero turns it into Partial, and a matmul knows which operand to gather first.",
+    "RaggedShard names a span of memory instead, a number of units on one rank. Dimension zero of a reshaped view isn't dimension zero of the tensor the user wrote, so those rules don't carry over. One way through is to change the dispatch of every operator that sees one, and a cleaner way would be for PyTorch to let a new placement register its own rules.",
+    "And since the pieces are unequal, so are the optimizer's work and its state. Here one rank holds half of what the others do, because 7 blocks don't divide by 4. A real buffer has thousands of units, so the imbalance is small, but someone now has to choose it."
   ],
   svg() {
     let s = "";
@@ -404,9 +404,9 @@ scene({
 scene({
   id: "answer", act: 5, title: "The cuts have to fall where the layout needs them",
   steps: [
-    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. The copies around its all-gather are the price of batching a group into one collective: the result comes back ordered by rank, and each weight's rows then have to be collected.",
-    "Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it. Choosing the cut takes a placement that names memory rather than a tensor dimension, and what that does to every operator's sharding rule is still open.",
-    "Zero copy and a block-local scale want the same thing, and RaggedShard gives it: contiguous pieces whose cut points you choose."
+    "So the uneven split was never about balance. FSDP already shards every weight evenly, and the copies around its all-gather are the price of gathering a whole group in one collective, because the result comes back ordered by rank and each weight's rows then have to be pulled back together.",
+    "Shard one flat buffer instead and there's nothing to pull together, but an equal cut lands wherever the arithmetic puts it. Choosing where to cut takes a placement that names memory rather than a tensor dimension, and what that means for every operator's sharding rule is still an open question.",
+    "Skipping the copies and keeping each block's scale local both need the same thing, contiguous pieces whose cut points you choose, and that's what RaggedShard gives you."
   ],
   svg() {
     const Y = [160, 300, 430];

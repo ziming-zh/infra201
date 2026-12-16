@@ -16,18 +16,18 @@ const input=()=>row8(112,'Q K V',i=>i<half?'blue':'orange')+many(D,i=>mid(xs(i*h
 const weights=[3,1],av=[2,10],merged=weights.reduce((n,w,i)=>n+w*av[i],0)/weights.reduce((x,y)=>x+y);
 const rkv=(y)=>tile(474,y,296,74,'Q₁₋₄  +  KV₅₋₈','blue',25)+tile(936,y,296,74,'Q₅₋₈  +  KV₁₋₄','orange',25);
 scene({
-  id: "start", act: 0, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["DiT and AR with long sequences. What do Ulysses and Ring move?"],
+  id: "start", act: 0, title: "For long DiT and AR sequences, what do Ulysses and Ring move?",
+  steps: ["When a diffusion transformer or an autoregressive model works on a long sequence, what do Ulysses and Ring move between the GPUs?"],
   svg() {
-return T(78,209,["DiT and AR with long sequences.", "What do Ulysses and Ring move?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Parallelism  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+return T(78,209,["For long DiT and AR sequences,", "what do Ulysses and Ring move?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
+      T(81,387,"Infra 201 · parallelism and communication  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
-  id: "work", act: 0, title: "What changes at the next step?",
-  steps: ["A video's patches, across all of its frames, make one very long sequence. Eight image patches in a diffusion transformer are enough to show how it splits.", "At the next denoising step the whole latent can change. Ordinary full self-attention recomputes queries, keys and values across the sequence."],
+  id: "work", act: 0, title: "Each denoising step can change every patch",
+  steps: ["Take the diffusion model first. A video's patches, across all of its frames, make one very long sequence, but eight image patches are enough to show how it splits.", "At the next denoising step the whole latent can change, so ordinary full self-attention recomputes the queries, keys and values across the entire sequence."],
   svg() {
 return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07,'orange'))+
  reveal(1,row8(385,'t − 1','orange'),.6)+reveal(1,mid(632,515,"Denoise every patch again",31,'orange-ink'),1.13);
@@ -35,7 +35,7 @@ return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07
 });
 scene({
   cont: true, id: "causal", act: 0, title: "An autoregressive decoder extends a fixed prefix",
-  steps: ["An autoregressive model reads the eight prompt tokens in a causal prefill. Each query can use only its own position and earlier ones.", "Decode adds one position per active request here. It reuses the KV cache and reads the history for that new query.", "Start with the long pass. Two GPUs each hold four positions and all four attention heads. How does a query reach remote keys?"],
+  steps: ["An autoregressive language model works differently. It reads the eight prompt tokens in a causal prefill, where each query can use only its own position and the ones before it.", "Then decoding adds one position at a time for each active request, and the new query reads the history from the KV cache instead of recomputing it.", "Start with the long passes, the denoising step and the prefill. Split across two GPUs, each GPU holds four positions and all four attention heads, so a query needs keys that sit on the other GPU. How does it reach them?"],
   svg() {
 return row8(112,'Prefill','blue',0)+
  many(pos,i=>reveal(0,many(i+1,k=>tile(xs(k),182+i*35,85,29,'',i===pos-1?'green':'blue',20,{r:6})),.55+.1*i,1))+
@@ -45,8 +45,8 @@ return row8(112,'Prefill','blue',0)+
   }
 });
 scene({
-  cont: true, id: "exchange", act: 1, title: "Trade positions for heads, or circulate KV",
-  steps: ["Split eight positions across two GPUs for a DiT denoising step or a long AR prefill. Each GPU starts with four positions and four heads.", "Ulysses uses all-to-all to give each GPU all eight positions for two heads. An inverse exchange restores the original layout after attention.", "Ring keeps queries local and passes KV blocks between neighbors. Each GPU combines partial results as the blocks arrive."],
+  cont: true, id: "exchange", act: 1, title: "Ulysses swaps heads, Ring passes keys and values",
+  steps: ["Either way, each GPU starts with four of the eight positions and all four heads.", "Ulysses uses an all-to-all to give each GPU all eight positions for two of the heads, and after attention, a reverse all-to-all restores the original layout.", "Ring leaves the queries where they are and passes blocks of keys and values from GPU to GPU around a ring. Each GPU merges in a partial result as every block arrives."],
   svg() {
 return reveal(0,input())+reveal(0,mid(600,492,"Positions × heads per GPU",29,'ink2'),.2,1)+
  reveal(1,mid(167,290,'Ulysses',32,'blue-ink')+mid(167,326,'All-to-All',22,'ink2')+
@@ -61,7 +61,7 @@ return reveal(0,input())+reveal(0,mid(600,492,"Positions × heads per GPU",29,'i
 });
 scene({
   cont: true, id: "blocks", act: 1, title: "The two blocks share a softmax denominator",
-  steps: ["Follow the last query. Suppose its local and remote blocks have total attention weights of three and one on a common exponential scale.", "If the two block averages are two and ten, the right result is four. A plain average gives six. Ring updates the running maximum, sum and weighted values."],
+  steps: ["That merge has to be done carefully. Follow the last query, and suppose that on a common exponential scale, its local block carries a total attention weight of three and the remote block one.", "If the two blocks average two and ten, the right result weights them three to one, which gives four. A plain average would give six. So Ring keeps a running maximum, a running sum and the weighted values, and updates all three as each block comes in."],
   svg() {
 return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,296,74,'Q₈  +  KV₁₋₄','blue',25),{m:0,my:-330,mx:-100})+
  reveal(0,mid(596,199,"Last query   ·   common scale",27,'ink2'),.48)+
@@ -72,7 +72,7 @@ return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,29
 });
 scene({
   id: "choice", act: 2, title: "The useful split depends on the pass",
-  steps: ["For long passes, check whether heads divide evenly and measure all-to-all time. With Ring, check how much transfer fits under block computation.", "For a causal prefill, skip future positions and check load balance. At decode, a single new query may leave little computation to hide transfers.", "There the cache is far larger than the one new query reading it, so move the smaller side: keep the keys and values in place and send the query to them."],
+  steps: ["Which one to use depends on the pass. For the long passes, Ulysses needs a head count that divides evenly across the GPUs, and it costs an all-to-all. Ring's cost depends on how much of each transfer hides behind the computation of a block.", "A causal prefill can skip future positions, which leaves some GPUs with less work than others, so check the load on each one. At decode, a single new query leaves little computation to hide any transfer behind.", "There the cache is far larger than the one new query reading it, so it's cheaper to move the query. Keep the keys and values where they are and send the query to them."],
   svg() {
 return reveal(0,mid(600,70,"DiT   /   AR prefill",28,'ink2'))+
  reveal(0,tile(345,177,469,118,'Ulysses','blue',33,{sub:"Head count  ·  All-to-All",ss:24}))+

@@ -2,41 +2,72 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KV cache 的空块不相邻，还能接新请求吗？ · Infra 201</title>
+<title>KV cache 的空块不相邻，还能接新请求吗？ · 实时模拟 · Infra 201</title>
+<meta name="description" content="把 7 个 token 放进两个不相邻的空块，再看第 9 个 token 要等到什么时候才能写进共享块。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.lab{display:grid;grid-template-columns:290px 1fr;border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+form{padding:20px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:15px;align-content:start}
+.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
+.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
+select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
+input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.check{justify-content:flex-start!important;align-items:flex-start;cursor:pointer}.check input{width:17px;height:17px;accent-color:var(--blue);margin:2px 0 0;flex:none}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
+.btns{display:flex;gap:8px}.btns button{flex:1;cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:8px}
+.btns button:hover{border-color:var(--blue)}
+.view{padding:18px 20px 20px;min-width:0;background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+#verdict{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+#vhead{font:750 clamp(20px,2.2vw,27px)/1.2 system-ui,sans-serif;letter-spacing:-.02em}
+#vtext{color:var(--ink-2);font-size:14.5px}
+.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
+canvas{display:block;width:100%}
+.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:14px 0 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:3px;width:16px;border-radius:2px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.m{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0}
+.m span{display:block;font-size:12px;color:var(--ink-3);font-weight:600}
+.m b{font:700 19px/1.25 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m small{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#formula{font:600 13px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fill);white-space:pre-line}
+#formula:empty{display:none}
+#log{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px;color:var(--ink-2);max-height:150px;overflow:auto}
+#log li{display:grid;grid-template-columns:22px 52px 1fr;align-items:baseline;gap:4px}
+#log li i{font:700 11px/18px ui-monospace,Menlo,monospace;font-style:normal;width:18px;height:18px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink-3)}
+#log li.you i{background:var(--ink)}#log li.bad i{background:var(--red)}#log li.warn i{background:var(--amber)}#log li.good i{background:var(--green)}
+#log li time{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}#log li.you span{color:var(--ink);font-weight:600}
+#log:empty::before{content:"还没有标记。改一个设置，曲线上就会出现。";color:var(--ink-3);font-size:13px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+@media(max-width:900px){.lab{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.qs{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.btns{grid-column:1/-1}}
+@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:14px 12px}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,94 +112,1027 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>KV cache 的空块不相邻，还能接新请求吗？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">实时模拟　/　在线推理</div>
+<h1>KV cache 的空块不相邻，还能接新请求吗？</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="lab">
+<form id="form" autocomplete="off">
+ <div id="controls" style="display:contents"></div>
+ <div class="field"><span class="lbl">播放速度</span><div class="seg" id="speeds"></div></div>
+ <div class="btns"><button type="button" id="pause"></button><button type="button" id="restart">↺ 重新开始</button></div>
+</form>
+<div class="view">
+ <div id="verdict" aria-live="polite"><span id="vhead"></span><span id="vtext"></span></div>
+ <div class="cap"><span id="flowcap"></span><span id="clock"></span></div>
+ <canvas id="flow" data-h="165" aria-label="整个任务的实时状态"></canvas>
+ <div class="cap"><span id="zoomcap"></span><span id="zoomnote"></span></div>
+ <canvas id="zoom" aria-label="一个环节的放大图"></canvas>
+ <div class="legend" id="zoomlegend"></div>
+ <div class="metrics" id="metrics"></div>
+ <div id="formula"></div>
+ <div class="cap"><span id="chartcap"></span><span>你的改动和随后发生的变化都标在曲线上</span></div>
+ <canvas id="chart" data-h="170" aria-label="随时间变化的记录"></canvas>
+ <div class="legend" id="chartlegend"></div>
+ <ol id="log"></ol>
+</div>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<h2>从头到尾，它是怎么运转的</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#map">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/prefix-cache-attention/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#map">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "ctx", "label": "上下文组装"}, {"id": "sched", "label": "排队与组批"}, {"id": "prefill", "label": "Prefill"}, {"id": "kv", "label": "KV cache"}, {"id": "decode", "label": "Decode"}, {"id": "out", "label": "模型输出"}], HERE = ["kv"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
+  }
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='从相同的 6 个物理块出发，重新判断能不能接下请求 A。两种方案都按整块分配，每块能放 4 个 token。试试把长度拉到 9，依次释放 B 和 C 的引用，再让 GPU 读完。';
-slider('length','请求 A 的长度',1,13,7,' tokens');
-pick('mode','分配方式',['按块分页','预留连续显存']);
-pick('owners','谁还在引用 P4？',['B 和 C','只有 C','都已释放']);
-check('done','GPU 对 P4 的最后一次读取已完成');
-function run(){
- const n=read('length'),paged=read('mode')===0,refs=2-read('owners'),done=read('done');
- const safe=refs===0&&done, width=4;
- const available=safe?[2,5,4]:[2,5],need=Math.ceil(n/width);
- let maxRun=0,span=0,first=0;
- for(let p=1;p<=6;p++){
-   span=available.includes(p)?span+1:0;
-   if(span>maxRun){maxRun=span;first=p-span+1}
- }
- const fitsPaged=need<=available.length,fitsRange=need<=maxRun;
- const ok=paged?fitsPaged:fitsRange;
- const ids=ok?(paged?available.slice(0,need):Array.from({length:need},(_,i)=>first+i)):[];
- const can=ok?'可以执行 A':'A 继续排队';
- status(n+' / '+(paged?available.length:maxRun)*width+' tokens',can,ok);
- const result=(label,limit,pass)=>[label,limit*width+'　'+(pass?'✓':'×'),pass?'green':'orange'];
- const p4=refs===2?'B+C':refs?'C':safe?'':'待回收';
- const pool=['D','', 'E',p4,'','F'];
- const cells=pool.map((name,i)=>{
-    const rank=ids.indexOf(i+1),used=Math.min(n-rank*width,width);
-    let value=name||'空闲',color=name?(i===3&&!refs?'orange':''):'green';
-    if(rank!==-1){
-      value=paged?'L'+(rank+1):'A';
-      value+='<small>'+(rank*width+1)+(used>1?'–'+(rank*width+used):'')+'</small>';
-      color='blue';
-    }
-    return ['<small>P'+(i+1)+'</small>'+value,color];
- });
- const free=available.filter(id=>!ids.includes(id));
- let fig=cap('分配前能放下的 token 数')+
-   steps([result('最大连续空档',maxRun,fitsRange),result('所有空块合计',available.length,fitsPaged)])+
-   '<div class="rule"></div>'+cap('物理块 · L 表示 A 的逻辑块')+grid(6,cells)+
-   steps([['P4 引用数',String(refs),refs?'':'blue'],
-     ['空闲链表','[ '+free.join(', ')+' ]',''],
-     [paged?'A 的块表':'A 的连续区域',ids.length?ids.map(i=>'P'+i).join(' → '):'—',ok?'blue':'']]);
- if(ok)fig+='<div class="rule"></div>'+cap('尾块里留给 A 的位置')+grid(width,Array.from({length:width},(_,i)=>{
-    const t=(need-1)*width+i+1;
-    return t<=n?[String(t),'blue']:['空位','orange'];
- }));
- let why=ok?(paged?'分页时，物理块编号即使不按大小排列，块表也保留了 token 的顺序。尾块空位留给 A。':'当前长度能放进最长的连续空档。如果预留得更长，即使总空间够也可能分配失败。'):
-    fitsPaged?'外部碎片让连续分配失败。切换到分页就能把几段空档一起用上。':
-    refs?'P4 还有请求在用。只释放一份引用，或者只等 GPU 读完，都不能回收。':
-    !done?'P4 的引用已经清零，但旧的读取可能还没结束。本例的分配器等到完成事件后才会归还 P4。':
-    '即使归还 P4，总空间也不够。A 需要等其他块释放，或改用其他调度策略。';
- show(fig,why);
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
+
+/* ---------- this episode's lab: sources/paged-kv-allocation/lab.js ---------- */
+/* A slowed allocation from story.js beside a running L40S workload. Both use the
+   same admission test. The close-up isolates fragmentation by holding the size
+   fixed. Only the server reserves the maximum reply for contiguous requests. */
+const LAYERS = 32, HEADS = 8, DIM = 128, BF16 = 2, PARAMS = 8.03e9;
+const KVTOK = 2 * LAYERS * HEADS * DIM * BF16, WB = PARAMS * BF16;
+const MEM = 48 * GB, BW = 864e9, FLOPS = 362e12, UTIL = .9, ACT = 1.5 * GB;
+const BLK = 16, NB = Math.floor((MEM * UTIL - WB - ACT) / (KVTOK * BLK));
+const SPARE = Math.ceil(NB * .01), MAXSEQ = 256, QCAP = 3000, BUDGET = 8192;
+const BWEFF = .8, MFU = .5, LOAD = 2 * GB, OVERHEAD = .0003, SEED = 201;
+const WINDOW = 4, BEAT = 2 * WINDOW;
+const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const pc = x => Math.round(x * 100) + "%";
+const blocks = (n, width) => Math.ceil(n / width);
+const contig = p => p.alloc === "contig";
+
+// Physical addresses are one-based in both views. The free list retains return order.
+function longest(free) {
+  let run = 0, best = 0, last = -1;
+  for (const b of free) {
+    run = b === last + 1 ? run + 1 : 1;
+    best = Math.max(run, best); last = b;
+  }
+  return best;
+}
+function take(free, count, range) {
+  if (free.length < count) return [];
+  if (!range) return free.splice(0, count);
+  // First fit. Range releases keep the list sorted by address.
+  for (let i = 0; i + count <= free.length; i++) {
+    if (free[i + count - 1] - free[i] === count - 1) return free.splice(i, count);
+  }
+  return [];
 }
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
+const WIDTH = 4, PROMPT = 7, QUERY = 6;
+const OWNERS = ["D", "", "E", "BC", "", "F"];
+const SHARED = OWNERS.indexOf("BC") + 1, PEERS = OWNERS[SHARED - 1];
+const HOLES = OWNERS.flatMap((name, i) => name ? [] : [i + 1]);
+const CAP = HOLES.length * WIDTH, NEXT = CAP + 1, GAP = longest(HOLES) * WIDTH;
+const NEED = blocks(PROMPT, WIDTH);
+const PAGES = take(HOLES.slice(), NEED, false);
+const locate = (ids, t) => {
+  const logical = blocks(t, WIDTH), slot = (t - 1) % WIDTH + 1;
+  return { logical, slot, physical: ids[logical - 1] || 0 };
+};
+const EVENTS = [
+  L("Arrival", "到达"), L("Split", "分块"), L("Admission", "接纳请求"),
+  L("Lookup", "查表"), L("Last slot", "填满尾块"), L("Wait", "等待新块"),
+  L("B finishes", "B 结束"), L("C cancels", "C 取消"),
+  L("GPU read ends", "GPU 读完"), L("Resume", "恢复执行")
+];
+const END = EVENTS.length - 1, LIVE = END + 1;
+const address = ids => ids.map(b => "P" + b).join(" → ");
+
+// Replay from the same pool at any checkpoint, including when stepping backwards.
+function snapshot(range, step) {
+  const free = HOLES.slice(), table = [], pool = OWNERS.slice();
+  let refs = PEERS.length, read = true, written = 0, focus = 0, waiting = false;
+  function append(n) {
+    const k = blocks(n, WIDTH) - table.length;
+    const ids = take(free, k, range);
+    if (ids.length !== k) { waiting = true; return; }
+    for (const b of ids) { table.push(b); pool[b - 1] = "A"; }
+    written = n; waiting = false;
+  }
+  if (step >= 2) append(PROMPT);
+  if (written) {
+    if (step >= 3) focus = QUERY;
+    if (step >= 4) append(focus = CAP);
+    if (step >= 5) append(focus = NEXT);
+    if (step >= 6) refs--;
+    if (step >= 7) refs--;
+    if (step >= 8) read = false;
+    pool[SHARED - 1] = PEERS.slice(PEERS.length - refs);
+    if (!refs && !read) free.push(SHARED);
+    if (step >= END) append(NEXT);
+  }
+  const at = locate(table, focus || PROMPT);
+  return { step, pool, free, table, refs, read, written, focus, at, waiting,
+    tail: table.length * WIDTH - written, pending: !refs && read,
+    wanted: Math.max(PROMPT, focus), capacity: CAP, gap: GAP };
 }
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+
+function explain(a) {
+  const { step, written, table, focus, at, tail, free, refs } = a;
+  const b = "P" + SHARED;
+  if (step === 0) return L(`A needs ${PROMPT} slots. The ${CAP} free slots lie in separate blocks, and the longest gap holds ${GAP}.`,
+    `A 要存 ${PROMPT} 个 token。空位一共 ${CAP} 个，最长的一段只有 ${GAP} 个。`);
+  if (step === 1) return L(`A needs ${NEED} blocks for ${PROMPT} tokens. The first holds ${WIDTH} and the last holds ${PROMPT % WIDTH}.`,
+    `${PROMPT} 个 token 要分成 ${NEED} 块，第一块放 ${WIDTH} 个，末块放 ${PROMPT % WIDTH} 个。`);
+  if (!written) return L(`A waits because the longest gap holds ${GAP} of the ${PROMPT} tokens, even with ${CAP} slots free.`,
+    `虽然有 ${CAP} 个空位，最长的一段只能放 ${GAP} 个 token，放不下 A 的 ${PROMPT} 个，只能等。`);
+  if (step === 2) return L(`A starts with ${written} tokens on ${address(table)}, leaving ${tail} slot for A.`,
+    `A 用 ${address(table)} 存下 ${written} 个 token，尾块还留了 ${tail} 个位置给 A。`);
+  if (step === 3) return L(`Token ${focus} sits in L${at.logical}, slot ${at.slot}, so the kernel reads P${at.physical}, slot ${at.slot}.`,
+    `token ${focus} 在 L${at.logical} 的第 ${at.slot} 格。查表后，kernel 读 P${at.physical} 的第 ${at.slot} 格。`);
+  if (step === 4) return L(`Token ${focus} fills slot ${at.slot} of P${at.physical}. A still owns ${table.length} blocks and has ${tail} slots left.`,
+    `token ${focus} 填进 P${at.physical} 的第 ${at.slot} 格。A 仍占 ${table.length} 块，尾块还剩 ${tail} 个空位。`);
+  if (step === 5) return L(`Token ${focus} needs L${at.logical}, but A has ${tail} spare slots and the pool has ${free.length} free blocks.`,
+    `token ${focus} 需要 L${at.logical}，可 A 的尾块剩 ${tail} 格，池里还有 ${free.length} 个空块。`);
+  if (step === 6) return L(`B finished, but C still holds ${b}. With ${refs} reference left, token ${focus} waits.`,
+    `B 结束了，C 还在用 ${b}。引用还剩 ${refs} 个，token ${focus} 继续等。`);
+  if (step === 7) return L(`C canceled, so ${b} has ${refs} references. A GPU read is still in flight, leaving ${free.length} free blocks.`,
+    `C 取消后，${b} 的引用数降到 ${refs}。GPU 还没读完，空闲块仍是 ${free.length} 个。`);
+  if (step === 8) return L(`The GPU finished reading ${b}. With ${refs} references, it returns to the free list, which now has ${free.length} block.`,
+    `GPU 读完了 ${b}，引用数也是 ${refs}，现在空闲链表里有 ${free.length} 块。`);
+  return L(`Token ${focus} takes slot ${at.slot} in P${at.physical}. A follows ${address(table)} and its first ${CAP} tokens stay put.`,
+    `token ${focus} 写入 P${at.physical} 的第 ${at.slot} 格。A 按 ${address(table)} 读，前 ${CAP} 个 token 都没搬。`);
+}
+
+// The server advances by batch completions. Arrivals during a batch join the
+// next admission pass. Samples count completed work in disjoint windows.
+const admissionTokens = (p, prompt, limit, gen) => prompt + (contig(p) ? limit : gen + 1);
+function server(initial) {
+  const random = makeRng(SEED);
+  let p = initial, t = 0, next = expo(random, p.rate), ready = 0, batch = null;
+  let free, running = [], queue = [], dropped = 0, evicted = 0, cut = 0, finished = 0;
+  let output = 0, incoming = 0, recent = [];
+  function deploy() {
+    free = Array.from({ length: NB }, (_, i) => i + 1);
+    for (const r of running) r.ids = [];
+    queue = running.concat(queue); running = []; batch = null;
+  }
+  deploy();
+  function arrive() {
+    const z = Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+    const reply = Math.max(1, Math.round(p.out * Math.exp(.8 * z - .32)));
+    const prompt = Math.round(p.prompt * (.5 + random()));
+    const cap = Math.min(reply, p.maxout);
+    incoming += cap;
+    if (queue.length < QCAP) queue.push({ prompt, cap, limit: p.maxout, cut: reply > cap, gen: 0, ids: [] });
+    else dropped++;
+    next += expo(random, p.rate);
+  }
+  function release(r) {
+    free.push(...r.ids); r.ids = [];
+    if (contig(p)) free.sort((a, b) => a - b);
+  }
+  function begin() {
+    let kv = 0, prefill = 0;
+    for (let i = 0; i < running.length; i++) {
+      const r = running[i], len = r.prompt + r.gen;
+      if (blocks(len + 1, BLK) > r.ids.length) {
+        if (!free.length) {
+          const victim = running.pop(); release(victim); queue.unshift(victim); evicted++;
+          if (victim === r) break;
+        }
+        r.ids.push(free.shift());
+      }
+      kv += len * KVTOK;
+    }
+    const decoding = running.length;
+    while (queue.length && running.length < MAXSEQ) {
+      const r = queue[0], redo = r.prompt + r.gen;
+      if (prefill && prefill + redo > BUDGET) break;
+      const count = blocks(admissionTokens(p, r.prompt, r.limit, r.gen), BLK);
+      if (!contig(p) && free.length - count < SPARE) break;
+      r.ids = take(free, count, contig(p));
+      if (!r.ids.length) break;
+      queue.shift(); running.push(r); prefill += redo;
+    }
+    const decode = decoding ? (WB + kv) / (BW * BWEFF) : 0;
+    batch = { end: t + decode + 2 * PARAMS * prefill / (FLOPS * MFU) + OVERHEAD, decoding };
+  }
+  function complete() {
+    for (let i = running.length - 1; i >= 0; i--) {
+      const r = running[i];
+      // Rebuilding an evicted prefix doesn't emit its previous tokens again.
+      if (i < batch.decoding || !r.gen) { r.gen++; output++; }
+      if (r.gen === r.cap) {
+        release(r); running.splice(i, 1); finished++; if (r.cut) cut++;
+      }
+    }
+    batch = null;
+  }
+  function advance() {
+    const end = t + WINDOW;
+    while (t < end) {
+      if (!batch && t >= ready && (running.length || queue.length)) begin();
+      t = Math.min(end, next, batch ? batch.end : t < ready ? ready : Infinity);
+      if (next <= t) arrive();
+      if (batch && batch.end <= t) complete();
+    }
+    recent.push({ output, incoming });
+    if (recent.length > 2) recent.shift();
+    output = incoming = 0;
+  }
+  function view() {
+    const rate = key => recent.reduce((s, x) => s + x[key], 0) / (Math.max(1, recent.length) * WINDOW);
+    // A prefill owns slots before it finishes writing them.
+    let used = 0, writing = 0;
+    running.forEach((r, i) => {
+      if (batch && i >= batch.decoding) writing += r.prompt + r.gen;
+      else used += r.prompt + r.gen;
+    });
+    return { t, used, writing, held: (NB - free.length) * BLK, free: free.length, q: queue.length,
+      running: running.length, prefill: batch ? running.length - batch.decoding : 0,
+      down: t < ready, dropped, evicted, finished, cut, tput: rate("output"), demand: rate("incoming") };
+  }
+  return { advance, view, set(settings, id) {
+    p = settings;
+    if (id === "alloc") { deploy(); ready = t + WB / LOAD; }
+    if (id === "rate") next = t + expo(random, p.rate);
+  } };
+}
+
+// The kit supplies a clock and transport, but no checkpoint callback. Hold both
+// clocks at the chosen event. Moving the stop forward releases the same run.
+function makeSim(initial) {
+  const gpu = server(initial);
+  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let continuous = initial.stop === LIVE;
+  let p = initial, step = 0, elapsed = 0, remainder = 0, v, held = false, peak = 0;
+  const target = () => contig(p) ? 2 : Math.min(END, p.stop);
+  function refresh() {
+    const a = v && v.a.step === step && v.range === contig(p) ? v.a : snapshot(contig(p), step);
+    const stats = gpu.view();
+    peak = Math.max(peak, stats.demand, stats.tput);
+    const awaiting = p.guess === "ask";
+    const text = awaiting ? L("Pick A, B or C under Prediction, or skip to run the simulation.",
+      "在「预测」里选 A、B 或 C，也可以跳过预测直接运行。") : a === (v && v.a) && !v.awaiting ? v.text : explain(a);
+    const head = awaiting ? L("What do you expect?", "你觉得会怎样？") : held ? L("At the checkpoint", "已停在检查点") : L("Request A", "请求 A");
+    const lookup = !reduced && step === 2 && target() > step && elapsed % BEAT === WINDOW;
+    v = { a, range: contig(p), awaiting, stats, held, peak, text, lookup, progress: 0, result: { head, text } };
+  }
+  function tick() {
+    gpu.advance(); elapsed += WINDOW;
+    step = Math.min(target(), Math.floor(elapsed / BEAT));
+    held = !continuous && step === target();
+    refresh();
+  }
+  function jump() {
+    if (reduced && p.guess !== "ask") while (step < target()) tick();
+    refresh();
+  }
+  jump();
+  return {
+    get t() { return v.stats.t; },
+    advance(seconds) {
+      if (held || v.awaiting) return;
+      remainder += seconds;
+      while (remainder + 1e-9 >= WINDOW && !held) { remainder -= WINDOW; tick(); }
+    },
+    set(settings, id) {
+      const choosing = v.awaiting || id === "guess";
+      p = settings; gpu.set(p, id);
+      if (id === "guess" && p.guess === "ask") { step = elapsed = remainder = 0; }
+      if (id === "alloc") { elapsed = step = 0; }
+      if (id === "stop" && step > target()) { step = target(); elapsed = step * BEAT; }
+      // A change to traffic continues the workload with the close-up in place.
+      continuous = p.stop === LIVE || (!choosing && id !== "stop" && id !== "alloc");
+      held = !continuous && step === target();
+      remainder = 0;
+      jump();
+    },
+    view() {
+      if (v.lookup) v.progress = clamp(remainder / WINDOW, 0, 1);
+      return v;
+    }
+  };
+}
+
+// The two bottom snapshots always replay admission from the same holes.
+const comparisons = [snapshot(true, 2), snapshot(false, 2)];
+function drawAllocation(g, w, h, C, v, p, K) {
+  if (w < 1) return;
+  const a = v.a, small = w < 480, fs = small ? 11 : 13;
+  const logicalW = w * .315, tableX = w * .345, tableW = w * .215;
+  const poolX = w * .615, poolW = w - poolX, center = tableX + tableW / 2;
+  const leftID = Math.min(32, logicalW * .24), rightID = Math.min(40, poolW * .23);
+  const row = i => 66 + i * 61, phys = b => 39 + (b - 1) * 34;
+  const palette = { A: C.orange, B: C.blue, C: C.green, D: C.ink3, E: C.amber, F: C.blueInk };
+  function label(s, x, y, max, color = C.ink, size = fs, weight = 620) {
+    g.fillStyle = color; g.font = `${weight} ${size}px Inter,system-ui,sans-serif`;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(String(s), x, y, Math.max(1, max));
+  }
+  function box(x, y, width, height, fill, edge, thick = 1) {
+    K.round(g, x + 1, y - height / 2 + 1, width - 2, height - 2, 5);
+    g.fillStyle = fill; g.fill();
+    if (edge) { g.strokeStyle = edge; g.lineWidth = thick; g.stroke(); }
+  }
+  function owner(name, x, y, width, height, mini) {
+    const pending = !name && !mini && a.pending && y === phys(SHARED);
+    box(x, y, width, height, name === "A" ? C.orangeSoft : name ? C.paper : C.fill,
+      name === "A" ? C.orange : C.line2);
+    for (let j = 0; j < name.length; j++) {
+      const unit = (width - 8) / name.length;
+      g.fillStyle = palette[name[j]]; g.fillRect(x + 4 + j * unit, y + height / 2 - 5, unit, 3);
+    }
+    const text = name ? name === "BC" && !mini ? "B + C" : name
+      : pending ? L("Reading", "读取中") : mini ? "·" : L("Free", "空闲");
+    label(text, x + width / 2, y - 1, width - 5, name ? C.ink : C.ink2, mini ? 10 : fs);
+  }
+
+  g.save();
+  label(small ? L("A · logical", "A · 逻辑块") : L("A’s logical blocks", "A 的逻辑块"), logicalW / 2, 11, logicalW, C.ink2);
+  label(contig(p) ? L("Range", "连续区间") : small ? L("Table", "块表") : L("Block table", "块表"), center, 11, tableW, C.ink2);
+  label(L("Physical pool", "物理块池"), poolX + poolW / 2, 11, poolW, C.ink2);
+
+  // Token numbers stay in sequence order in both columns. Only the lookup
+  // outline travels, stopping in turn on the token, table entry and GPU slot.
+  const selected = v.lookup ? QUERY : a.focus, at = locate(a.table, selected || PROMPT);
+  const cursor = v.lookup ? v.progress : 1;
+  const onLeft = !v.lookup || cursor < .33, onTable = !v.lookup || (cursor >= .33 && cursor < .66);
+  const onRight = !v.lookup || cursor >= .66;
+  function slots(x, y, width, i, physical) {
+    const cell = width / WIDTH;
+    for (let j = 0; j < WIDTH; j++) {
+      const token = i * WIDTH + j + 1, occupied = token <= a.written;
+      const requested = token <= a.wanted, active = token === selected && (physical ? onRight : onLeft);
+      const xx = x + cell * j;
+      box(xx, y, cell, 29, occupied ? C.orangeSoft : C.paper,
+        active ? C.blue : occupied ? C.orange : C.line2, active ? 2 : 1);
+      if (requested) label(token, xx + cell / 2, y, cell - 3, active ? C.blueInk : occupied ? C.ink : C.ink2);
+    }
+  }
+  for (let i = 0; i < blocks(NEXT, WIDTH); i++) {
+    const y = row(i), show = i < blocks(a.wanted, WIDTH), b = a.table[i];
+    const active = selected && at.logical === i;
+    label("L" + (i + 1), leftID / 2, y, leftID - 2, show ? C.ink : C.ink3);
+    if (show && a.step > 0) slots(leftID, y, logicalW - leftID, i, false);
+    else box(leftID, y, logicalW - leftID, 29, C.fill);
+    label("→", (logicalW + tableX) / 2, y, tableX - logicalW, C.ink3);
+    box(tableX, y, tableW, 32, b ? C.orangeSoft : C.fill, active && onTable ? C.blue : C.line2, active && onTable ? 2 : 1);
+    const entry = b ? "L" + (i + 1) + " → P" + b : show && a.waiting ? L("Wait", "等待") : "—";
+    label(entry, center, y, tableW - 7, active && onTable ? C.blueInk : b ? C.ink : C.ink3);
+    if (b) {
+      const x = tableX + tableW, end = poolX, dy = phys(b), d = (end - x) * .6;
+      g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + d, y, end - d, dy, end, dy);
+      g.strokeStyle = active && onRight ? C.blue : C.line2;
+      g.lineWidth = active && onRight ? 2 : 1.3; g.stroke();
+    }
+  }
+  a.pool.forEach((name, i) => {
+    const b = i + 1, y = phys(b);
+    label("P" + b, poolX + rightID / 2, y, rightID - 2, name === "A" ? C.ink : C.ink2);
+    if (name === "A") slots(poolX + rightID, y, poolW - rightID, a.table.indexOf(b), true);
+    else owner(name, poolX + rightID, y, poolW - rightID, 29, false);
+  });
+  const list = a.free.length ? address(a.free) : "∅";
+  const status = a.read ? L("reading", "读取中") : L("read done", "已读完");
+  const refs = L(`P${SHARED} · refs ${a.refs} · ${status}`, `P${SHARED} · 引用 ${a.refs} · ${status}`);
+  box(0, 246, w, 32, C.fill);
+  label(L(`Free list  ${list}`, `空闲链表  ${list}`), w * .24, 246, w * .46, C.ink2);
+  label(a.pool[SHARED - 1] === "A" ? L(`P${SHARED} · A · slot ${a.at.slot}`, `P${SHARED} · A · 第 ${a.at.slot} 格`) : refs,
+    w * .735, 246, w * .49, C.ink2);
+
+  const cellW = (w - 10) / 2;
+  comparisons.forEach((m, i) => {
+    const x = i * (cellW + 10), width = cellW / m.pool.length, active = i === (contig(p) ? 0 : 1);
+    const title = i ? L("Paged", "分页") : L("One range", "连续");
+    const capacity = i ? m.capacity : m.gap;
+    label(L(`${title} · ${capacity} slots`, `${title} · ${capacity} 个位置`), x + cellW / 2, 282, cellW - 4,
+      active ? C.blueInk : C.ink2, fs, active ? 740 : 560);
+    m.pool.forEach((s, j) => owner(a.step < 2 ? OWNERS[j] : s, x + j * width, 309, width, 26, true));
+    const outcome = a.step < 2 ? L(`A needs ${PROMPT}`, `A 需要 ${PROMPT} 格`)
+      : m.waiting ? L(`${capacity} < ${PROMPT} · A waits`, `${capacity} < ${PROMPT} · A 等待`)
+      : L(`${address(m.table)} · A starts`, `${address(m.table)} · A 开跑`);
+    label(outcome, x + cellW / 2, 338, cellW - 4, C.ink2, fs);
+  });
+  g.restore();
+}
+
+const DEFAULTS = { guess: "skip", alloc: "paged", stop: END, rate: 3.5, prompt: 1000, out: 300, maxout: 4096 };
+const meanBlocks = p => blocks(admissionTokens(p, p.prompt, p.maxout, 0), BLK);
+const rangeBlocks = meanBlocks({ ...DEFAULTS, alloc: "contig" }), pageBlocks = meanBlocks(DEFAULTS);
+const admission = comparisons[1], lookup = snapshot(false, 3), lastSlot = snapshot(false, 4);
+const blocked = snapshot(false, 5), canceled = snapshot(false, 7), returned = snapshot(false, 8), resumed = snapshot(false, END);
+const LETTERS = ["A", "B", "C"];
+const guesses = {
+  2: [L("Both", "两种都行"), L("Only paging", "只有分页"), L("Neither", "都不行")],
+  3: [L(`P${PAGES[0]}, slot ${lookup.at.slot}`, `P${PAGES[0]} 第 ${lookup.at.slot} 格`),
+    L(`P${PAGES[1]}, slot ${lookup.at.slot}`, `P${PAGES[1]} 第 ${lookup.at.slot} 格`),
+    L(`P${PAGES[1]}, slot ${WIDTH}`, `P${PAGES[1]} 第 ${WIDTH} 格`)],
+  7: [EVENTS[6], EVENTS[7], EVENTS[8]]
+};
+function prediction(options, instruction) {
+  const choices = options.map((option, i) => `<span><b>${LETTERS[i]}</b> · ${option}</span>`).join("");
+  const prompt = L("Make a prediction", "选择你的预测");
+  return `<div style="display:flex;flex-wrap:wrap;gap:4px 18px;margin:6px 0"><a href="#c-guess">${prompt} ↓</a>${choices}</div>${instruction}`;
+}
+const stopped = (v, step) => v.held && v.a.step === step && v.text === explain(v.a);
+const firstTwo = a => a.table[0] === 2 && a.table[1] === 5 && a.pool[1] === "A" && a.pool[4] === "A";
+const questions = [
+  {
+    k: L("SCATTERED SPACE", "空位不相邻"),
+    q: L(`Which allocator can fit ${PROMPT} tokens in the ${CAP} free slots?`, `${CAP} 个空位分散在不同的块里，哪种分配方式放得下 ${PROMPT} 个 token？`),
+    set: { ...DEFAULTS, guess: "ask", alloc: "contig", stop: 2 },
+    try: prediction(guesses[2],
+      L("When A stops, switch to Paged. The two snapshots use the same starting pool, so you can compare where A lands.",
+        "等 A 停下来，把分配方式切到「分页」。下方两张快照从同一个池子出发，可以直接对照 A 占了哪些块。")),
+    ans: () => L(`Only paging works. The longest gap holds ${GAP} tokens, so A can't fit its ${PROMPT} tokens in one range. Its table joins ${address(admission.table)}, which together hold ${CAP}. The remaining ${admission.tail} slot belongs to A. At the server preset, a ${num(DEFAULTS.prompt)}-token prompt with a ${num(DEFAULTS.maxout)}-token reply limit reserves ${rangeBlocks} blocks in one range. Paging starts with ${pageBlocks} because it only needs room for the prompt and the first output token.`,
+      `只有分页能接下 A。最长的连续空位只有 ${GAP} 格，放不下 ${PROMPT} 个 token。块表把 ${address(admission.table)} 串起来，一共能放 ${CAP} 个，剩下的 ${admission.tail} 格也归 A。按服务器预设，prompt 长 ${num(DEFAULTS.prompt)} 个 token，回答上限为 ${num(DEFAULTS.maxout)} 个，连续分配要预留 ${rangeBlocks} 块。分页只需先放下 prompt 和首个输出 token，起步用 ${pageBlocks} 块。`),
+    checks: [{
+      set: { guess: "B" }, run: 2 * BEAT, expect: (v, p) => stopped(v, 2) && v.a.waiting && !v.a.table.length && v.a.wanted === 7 &&
+        v.a.free.length * WIDTH === 8 && longest(v.a.free) * WIDTH === 4 && v.a.gap === 4 && v.a.capacity === 8 &&
+        p.prompt === 1000 && p.maxout === 4096 && meanBlocks(p) === 319 && v.stats.held > 4 * v.stats.used,
+      says: L("7 tokens wait with 8 free slots and a longest run of 4", "空闲 8 格，最长连续 4 格，7 个 token 只能等"),
+      then: { set: { alloc: "paged" }, run: 2 * BEAT, expect: (v, p) => stopped(v, 2) && meanBlocks(p) === 63 && firstTwo(v.a) &&
+        v.a.written === 7 && v.a.table.length === 2 && v.a.tail === 1 && !v.a.free.length && !v.a.waiting &&
+        !v.stats.down && v.stats.used > 0 && v.stats.held >= v.stats.used + v.stats.writing &&
+        v.stats.held - v.stats.used - v.stats.writing <= BLK * v.stats.running,
+        says: L("P2 and P5 hold 7 tokens and leave 1 private slot", "P2 和 P5 放下 7 个 token，尾块还剩 1 格") }
+    }]
+  },
+  {
+    k: L("TOKEN LOOKUP", "查找 token"),
+    q: L(`Where does the kernel read token ${QUERY}?`, `kernel 去哪里读 token ${QUERY}？`),
+    set: { ...DEFAULTS, guess: "ask", stop: 3 },
+    try: prediction(guesses[3],
+      L(`Follow the blue outline. At the stop, change Run to from “${EVENTS[3]}” to “${EVENTS[4]}”, then “${EVENTS[5]}”.`,
+        `跟着蓝框看。停下后，把「运行到」从「${EVENTS[3]}」改到「${EVENTS[4]}」，再选「${EVENTS[5]}」。`)),
+    ans: () => L(`The first block takes ${WIDTH} tokens, so token ${QUERY} is in L${lookup.at.logical}, slot ${lookup.at.slot}. The table points to P${lookup.at.physical} and the slot stays the same. Token ${lastSlot.written} fills slot ${lastSlot.at.slot} there, so token ${blocked.focus} needs L${blocked.at.logical}. The free list has ${blocked.free.length} blocks left.`,
+      `第一块装了 ${WIDTH} 个 token，所以 token ${QUERY} 在 L${lookup.at.logical} 的第 ${lookup.at.slot} 格。查表找到 P${lookup.at.physical}，块内位置不变。token ${lastSlot.written} 填满那里的第 ${lastSlot.at.slot} 格，token ${blocked.focus} 得另开 L${blocked.at.logical}，可空闲链表还剩 ${blocked.free.length} 块。`),
+    checks: [{
+      set: { guess: "B" }, run: 3 * BEAT, expect: v => stopped(v, 3) && firstTwo(v.a) && WIDTH === 4 && v.a.focus === 6 &&
+        v.a.at.logical === 2 && v.a.at.physical === 5 && v.a.at.slot === 2,
+      says: L("Token 6 goes through L2 to P5, slot 2", "token 6 经 L2 找到 P5 第 2 格"),
+      then: { set: { stop: 4 }, run: BEAT, expect: v => stopped(v, 4) && firstTwo(v.a) && v.a.focus === 8 &&
+        v.a.written === 8 && v.a.at.physical === 5 && v.a.at.slot === 4 && v.a.tail === 0 && v.a.table.length === 2,
+        says: L("Token 8 fills P5 slot 4 without a new block", "token 8 填满 P5 第 4 格，无需新块"),
+        then: { set: { stop: 5 }, run: BEAT, expect: v => stopped(v, 5) && v.a.waiting && v.a.focus === 9 &&
+          v.a.at.logical === 3 && !v.a.at.physical && v.a.tail === 0 && !v.a.free.length && v.a.written === 8,
+          says: L("Token 9 needs L3 but 0 blocks are free", "token 9 需要 L3，空闲块为 0") } }
+    }]
+  },
+  {
+    k: L("A SHARED PREFIX", "共享前缀"),
+    q: L(`When can token ${NEXT} reuse P${SHARED}?`, `token ${NEXT} 什么时候能用上 P${SHARED}？`),
+    set: { ...DEFAULTS, guess: "ask", stop: 7 },
+    try: prediction(guesses[7],
+      L(`Watch the reference count below the pool. When C cancels, set Run to “${EVENTS[8]}”, then “${EVENTS[9]}”.`,
+        `看池子下方的引用数。C 取消后，把「运行到」改为「${EVENTS[8]}」，再选「${EVENTS[9]}」。`)),
+    ans: () => L(`B and C release their references, so the count falls from ${PEERS.length} to ${canceled.refs}. While the GPU is reading P${SHARED}, ${canceled.free.length} blocks are free. Once it finishes, ${returned.free.length} block is available and token ${NEXT} takes slot ${resumed.at.slot}. A reads ${address(resumed.table)} in order without moving its first ${CAP} tokens.`,
+      `B 和 C 先后释放引用，引用数从 ${PEERS.length} 降到 ${canceled.refs}。GPU 还在读 P${SHARED}，空闲块仍是 ${canceled.free.length} 个。等它读完，池里才有 ${returned.free.length} 个空块，token ${NEXT} 写进第 ${resumed.at.slot} 格。A 按 ${address(resumed.table)} 读，前 ${CAP} 个 token 都没搬。`),
+    checks: [{
+      set: { guess: "C" }, run: 7 * BEAT, expect: v => stopped(v, 7) && firstTwo(v.a) && SHARED === 4 && PEERS.length === 2 &&
+        snapshot(false, 6).refs === 1 && snapshot(false, 6).pool[3] === "C" && v.a.pending && v.a.refs === 0 &&
+        v.a.read && v.a.waiting && !v.a.free.length && v.a.written === 8,
+      says: L("P4 drops from 2 references to 1 to 0 but a GPU read still holds it", "P4 引用数从 2 降到 1 再到 0，GPU 还在读"),
+      then: { set: { stop: 8 }, run: BEAT, expect: v => stopped(v, 8) && !v.a.read && !v.a.refs &&
+        v.a.free.length === 1 && v.a.free[0] === 4 && v.a.table.length === 2 && v.a.waiting,
+        says: L("The last read returns exactly 1 block, P4", "最后一次读取完成，归还 1 块 P4"),
+        then: { set: { stop: END }, run: BEAT, expect: v => stopped(v, END) && firstTwo(v.a) && v.a.table.length === 3 &&
+          v.a.focus === 9 && v.a.written === 9 && v.a.at.physical === 4 && v.a.at.slot === 1 &&
+          v.a.pool[3] === "A" && !v.a.waiting && !v.a.free.length && v.a.tail === 3,
+          says: L("Token 9 takes P4 slot 1 and the table reads P2, P5, P4", "token 9 写入 P4 第 1 格，块表为 P2、P5、P4") } }
+    }]
+  }
+];
+
+const where = MAP.map(m => {
+  const style = HERE.includes(m.id) ? "background:var(--blue-soft);border-color:var(--blue);color:var(--blue-ink);font-weight:650" : "";
+  return `<span style="border:1px solid var(--line-2);border-radius:999px;padding:2px 9px;${style}">${m.label}</span>`;
+}).join(" → ");
+const tokens = n => L(`${num(n)} tok`, `${num(n)} token`);
+const runOn = L("Keep serving", "持续运行");
+const LAB = {
+  makeSim, questions, speed: 4, speeds: [1, 2, 4], settle: WINDOW,
+  lede: L(`Can you start A without moving anyone else's KV cache? Choose how the server allocates memory and how far to follow A. The close-up uses the talk's ${OWNERS.length} blocks so you can see every slot. The curve records your changes on a simulated L40S serving Llama 3.1 8B.`,
+    `不搬别人的 KV cache，能让 A 直接开跑吗？选一种分配方式，再选跟着 A 看到哪一步。放大图沿用讲解里的 ${OWNERS.length} 个块，每个位置都看得见。曲线记录你每次改动后，一张模拟的 L40S 跑 Llama 3.1 8B 的表现。`)
+    + `<span style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:14px;color:var(--ink-3);font-size:12.5px">${where}</span>`,
+  start: L(`<b>Pick a question to predict the next move.</b> Or watch A once through. Run to lets you revisit a stop or choose “${runOn}” for a longer server run.`,
+    `<b>选一个问题，先猜下一步。</b>也可以先看完 A 的全过程。用「运行到」回看任一步，或选「${runOn}」看更长时间的服务器曲线。`),
+  flowTitle: L("ONE L40S · SERVER COUNTS", "一张 L40S · 服务器统计"),
+  controls: [
+    { id: "guess", type: "select", value: DEFAULTS.guess, label: L("Prediction", "预测"), short: L("your prediction", "预测"),
+      options: [
+        ["ask", L("Choose to start…", "选择后开始…")], ...LETTERS.map(letter => [letter, letter]),
+        ["skip", L("Skip and run", "跳过，直接运行")]
+      ],
+      hint: p => p.guess === "ask" && guesses[p.stop] ?
+        guesses[p.stop].map((choice, i) => LETTERS[i] + " · " + choice).join("   /   ") :
+        L("Pick a question above for a new prediction.", "点上方问题可重新预测。") },
+    { id: "alloc", type: "seg", value: DEFAULTS.alloc, label: L("KV allocation", "KV 分配方式"), short: L("allocation", "分配方式"),
+      options: [
+        ["contig", L("One range", "连续")], ["paged", L("Paged", "分页")]
+      ],
+      hint: p => L(`Switching replays A and reloads the server in ${fmtT(WB / LOAD)}.`, `切换后重放 A，服务器用 ${fmtT(WB / LOAD)} 重新加载权重。`) },
+    { id: "stop", type: "select", value: DEFAULTS.stop, label: L("Run to", "运行到"), short: L("the stop", "停止位置"),
+      options: EVENTS.map((event, i) => [i, event]).slice(2).concat([ [LIVE, runOn] ]),
+      hint: p => contig(p) ? L("A needs a single gap, so its close-up ends at admission. Switch to Paged to follow it further.",
+        "A 需要一段连续空位，放大图停在接纳请求这一步。切到「分页」可以继续看。")
+        : L("At a checkpoint, choose a later stop to continue. The workload controls below keep the server running.",
+          "到达检查点后，选后面的一步继续。调整下方负载参数，服务器会持续运行。") },
+    { id: "rate", type: "range", value: DEFAULTS.rate, label: L("Server arrivals", "服务器到达速率"), short: L("arrivals", "到达速率"),
+      steps: [.25, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10], fmt: n => L(`${n} req/s`, `${n} 条/秒`) },
+    { id: "prompt", type: "range", value: DEFAULTS.prompt, label: L("Mean prompt", "平均 prompt 长度"), short: L("the mean prompt", "平均 prompt 长度"),
+      steps: [250, 500, 1000, 2000, 4000, 8000], fmt: tokens },
+    { id: "out", type: "range", value: DEFAULTS.out, label: L("Mean reply", "平均回答长度"), short: L("the mean reply", "平均回答长度"),
+      steps: [100, 200, 300, 500, 800, 1200], fmt: tokens },
+    { id: "maxout", type: "range", value: DEFAULTS.maxout, label: L("Reply limit", "回答上限"), short: L("the reply limit", "回答上限"),
+      steps: [256, 512, 1024, 2048, 4096], fmt: tokens,
+      hint: () => L("The limit cuts longer replies short. Lengths apply to new arrivals only.", "回答超过上限就截断。长度设置只影响新到的请求。") }
+  ],
+  probe: ({ a, stats }) => ({ written: a.written, table: a.table, refs: a.refs, free: a.free, read: a.read,
+    slot: a.focus && a.at.slot, serverUsed: stats.used, reserved: stats.held }),
+  flow({ stats: s }, p) {
+    return {
+      ctx: { text: L(`${p.rate}\nreq/s`, `${p.rate}\n条/秒`) },
+      sched: { count: s.q },
+      prefill: { count: s.prefill },
+      kv: { text: pc(s.held / (NB * BLK)) },
+      decode: { count: s.running - s.prefill },
+      out: { count: s.finished }
+    };
+  },
+  verdict: v => v.result,
+  metrics({ stats: s }) {
+    return [
+      [L("Output tok/s", "每秒输出 token"), fmtN(s.tput), L(`${fmtN(s.demand)} requested`, `需求 ${fmtN(s.demand)}`)],
+      [L("Queued", "排队中"), num(s.q), L(`${num(s.running)} running`, `${num(s.running)} 条在跑`)],
+      [L("KV allocated", "已分配 KV"), pc(s.held / (NB * BLK)), L(`${num(s.free)} free blocks`, `空闲 ${num(s.free)} 块`)],
+      [L("KV with tokens", "已写入 KV"), pc(s.used / (NB * BLK)), L(`${num(s.cut)} cut short`, `截断 ${num(s.cut)} 条`)]
+    ];
+  },
+  formula(p, { stats: s }) {
+    const n = admissionTokens(p, p.prompt, p.maxout, 0), k = blocks(n, BLK);
+    const reason = contig(p) ? L("prompt + reply limit", "prompt 加回答上限") : L("prompt + first token", "prompt 加首个 token");
+    const state = s.down ? L("Reloading weights", "正在重新加载权重") :
+      L(`The server holds ${num(s.held)} slots, of which ${num(s.used)} contain tokens.`, `服务器分出 ${num(s.held)} 个位置，其中 ${num(s.used)} 个已存入 token。`);
+    return L(`${state}\nAt the mean prompt length, ${reason} = ${num(n)} tokens → ${num(k)} blocks × ${fmtB(BLK * KVTOK)}.\n${num(s.evicted)} preemptions · ${num(s.dropped)} dropped requests`,
+      `${state}\n按平均长度算，${reason} = ${num(n)} 个 token → ${num(k)} 块 × ${fmtB(BLK * KVTOK)}。\n抢占 ${num(s.evicted)} 次 · 拒绝 ${num(s.dropped)} 条请求`);
+  },
+  chart: {
+    title: L(`L40S · TOKEN RATES AND KV USE · EVERY ${WINDOW} S`, `L40S · token 速率和 KV 占用 · 每 ${WINDOW} 秒采样`),
+    every: WINDOW, span: BEAT * END, rightMax: 100,
+    series: [
+      { key: "output", label: L("output tok/s", "每秒输出 token"), color: "blue" },
+      { key: "incoming", label: L("requested tok/s", "每秒请求的输出 token"), color: "ink-3", dash: true },
+      { key: "held", label: L("KV allocated %", "已分配 KV %"), color: "orange", axis: "right" },
+      { key: "used", label: L("KV with tokens %", "已写入 KV %"), color: "green", axis: "right", dash: true }
+    ],
+    sample({ stats: s, peak }) {
+      // Retain the peak even when the kit downsamples its history.
+      this.max = 4 * niceStep(Math.max(100, peak * 1.05) / 4);
+      return { output: s.tput, incoming: s.demand, held: 100 * s.held / (NB * BLK), used: 100 * s.used / (NB * BLK) };
+    }
+  },
+  zoom: {
+    height: 354, draw: drawAllocation,
+    caption: (p, v) => L(`REQUEST A · ${EVENTS[v.a.step]}`, `请求 A · ${EVENTS[v.a.step]}`),
+    note: () => L(`${OWNERS.length} blocks × ${WIDTH} tokens · ${fmtB(WIDTH * KVTOK)} each`,
+      `${OWNERS.length} 块 × ${WIDTH} token · 每块 ${fmtB(WIDTH * KVTOK)}`),
+    legend: [
+      ["orange", L("A’s KV", "A 的 KV")], ["blue", L("lookup outline", "查找路径的边框"), "line"],
+      ["fill", L("free or waiting", "空闲或等待")], ["ink-3", L("letters identify requests", "字母表示请求"), "line"]
+    ]
+  },
+  how: [
+    [L("Find room for the prompt", "先给 prompt 找位置"),
+      L(`The scheduler checks the first request in the queue. The small pool shows why the distinction matters. A needs ${PROMPT} slots, and the free list contains ${address(HOLES)}. The snapshots compare the same request at admission.`,
+        `调度器先看队首请求能不能放下。放大图里 A 要 ${PROMPT} 个位置，空闲链表里有 ${address(HOLES)}。下方两张快照对比同一条请求到达时的分配结果。`)],
+    [L("Read the block table", "按块表读取"),
+      L(`Prefill writes a key and a value for each token in every layer. Count from one in the picture. For token ${QUERY}, skip the first ${WIDTH} positions and look up L${lookup.at.logical}. The kernel reads slot ${lookup.at.slot} in P${lookup.at.physical}.`,
+        `prefill 为每个 token 在每层写入一份 key 和 value。图中从 1 开始编号。找 token ${QUERY} 时，跳过前 ${WIDTH} 个位置，查 L${lookup.at.logical}，kernel 就能读到 P${lookup.at.physical} 的第 ${lookup.at.slot} 格。`)],
+    [L("Grow during decode", "decode 时按需扩容"),
+      L(`Only A can write into its last block. Token ${CAP} fills it, so token ${NEXT} has to wait for a whole block. Other requests keep their original addresses.`,
+        `A 的尾块只有 A 能写。token ${CAP} 写满了尾块，token ${NEXT} 就得等一个完整的空块。其他请求都留在原处。`)],
+    [L("Wait for the last reader", "等最后一次读取完成"),
+      L(`B and C share a read-only prefix. Even after both references disappear, a kernel can still be reading P${SHARED}. A completion event lets the allocator put it back on the free list, so A can append it to the table.`,
+        `B 和 C 共用一块只读前缀。两条请求都释放引用后，kernel 仍可能在读 P${SHARED}。收到完成事件，分配器才把它放回空闲链表，A 就能把它接到块表末尾。`)],
+    [L("Try a longer run", "看服务器长时间运行"),
+      L(`Choose “${runOn}” to keep the L40S running after A stops. The server has ${num(NB)} blocks of ${BLK} tokens. A range reserves the longest allowed reply up front. Paging takes a block when the current one fills. Raise the reply limit and compare how much memory each policy reserves.`,
+        `选「${runOn}」，A 停下后 L40S 还会继续跑。服务器有 ${num(NB)} 块，每块放 ${BLK} 个 token。连续分配会预留最长回答的空间，分页则在当前块写满后再拿一块。调高回答上限，看看两种方式各占多少显存。`)],
+    [L("Reading the curve", "怎么读曲线"),
+      L(`The dashed grey line counts output tokens requested by new arrivals after the reply limit applies. Blue counts tokens produced. Both average up to ${2 * WINDOW} seconds. When output trails demand, check the queue and the gap between allocated and written KV. The gap includes space held for future tokens and unfinished prefill writes.`,
+        `灰色虚线是新请求按回答上限截断后的输出需求，蓝线是实际输出，两者都取最近最多 ${2 * WINDOW} 秒的平均值。输出低于需求时，看队列和两条 KV 曲线的间距。间距包括给后续 token 预留的位置和 prefill 还没写完的部分。`)]
+  ],
+  fine: L(`This is a simulation. The close-up replays the episode's pool with one event every ${BEAT} simulated seconds for readability. Its timing and shared prefix are illustrative. The separate server model uses private blocks and a fixed seed of ${SEED}. The block table follows Kwon et al., “Efficient Memory Management for Large Language Model Serving with PagedAttention” and the vLLM PagedAttention walkthrough. Meta’s Llama 3.1 8B model card and config.json give the model shape. BF16 KV takes 2 × ${LAYERS} layers × ${HEADS} KV heads × ${DIM} × ${BF16} bytes = ${fmtB(KVTOK)} per token. NVIDIA’s L40S datasheet gives ${MEM / GB} GB, ${BW / 1e9} GB/s and ${FLOPS / 1e12} dense BF16 TFLOPS. The KV budget is ${pc(UTIL)} of memory less ${WB / GB} GB of weights and ${ACT / GB} GB for activations. Decode reads weights and active KV at ${pc(BWEFF)} of peak bandwidth. Prefill uses ${pc(MFU)} of peak compute. Each batch adds ${fmtT(OVERHEAD)}. Reloads run at ${LOAD / GB} GB/s. Arrivals are Poisson, prompts vary by half either way and replies are lognormal before truncation. Batches admit up to ${MAXSEQ} requests with a soft prefill budget of ${num(BUDGET)} tokens. The queue drops arrivals at ${num(QCAP)} waiting. Paging keeps ${num(SPARE)} blocks spare at admission and can preempt the newest request for recomputation. Contiguous allocation uses first fit. All server timings are estimates.`,
+    `这是模拟。放大图重放讲解中的显存池，为了看清过程，每 ${BEAT} 秒模拟时间演示一步，共享前缀和时间安排都用于举例。服务器单独模拟，每条请求独占自己的块，随机种子固定为 ${SEED}。块表机制参考 Kwon 等人的 PagedAttention 论文《Efficient Memory Management for Large Language Model Serving with PagedAttention》和 vLLM 的 PagedAttention 图解。模型结构取自 Meta 的 Llama 3.1 8B 模型卡和 config.json。BF16 下，每个 token 的 KV 占 2 × ${LAYERS} 层 × ${HEADS} 个 KV 头 × ${DIM} 维 × ${BF16} 字节 = ${fmtB(KVTOK)}。NVIDIA L40S 数据手册给出 ${MEM / GB} GB 显存、${BW / 1e9} GB/s 带宽和 ${FLOPS / 1e12} TFLOPS 的 BF16 稠密算力。取显存的 ${pc(UTIL)}，扣除 ${WB / GB} GB 权重和 ${ACT / GB} GB 激活，剩下的留给 KV。假设 decode 按峰值带宽的 ${pc(BWEFF)} 读取权重和活跃 KV，prefill 用峰值算力的 ${pc(MFU)}。每个 batch 另加 ${fmtT(OVERHEAD)}，重新加载权重按 ${LOAD / GB} GB/s 算。请求按泊松过程到达，prompt 长度上下浮动一半，截断前的回答长度服从对数正态分布。每批最多 ${MAXSEQ} 条请求，prefill 软预算为 ${num(BUDGET)} 个 token。排队达到 ${num(QCAP)} 条后拒绝新请求。分页接纳请求时留出 ${num(SPARE)} 块，必要时抢占最新请求，稍后重算。连续分配采用首次适配。这些参数用于模拟，耗时为估算值。`)
+};
+
+/* ---------- /lab ---------- */
+/* ---------- lab runtime: templates/lab-kit.js ----------
+   Everything with the DOM lives here: the controls, the questions, the whole-job flow on the chapter's map,
+   the close-up, the record over time with your changes marked on it, and the loop. The episode's lab.js
+   supplies LAB (see sources/BRIEF-labs.md); it never touches the page itself. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const CTL = LAB.controls, SPEEDS = LAB.speeds || [1, 4, 16];
+  let P = {}, SIM = null, VIEW = null, paused = false, C = {}, hot = null;
+  let H = [], hStep = LAB.chart.every || 0.5, hLast = -Infinity, M = [], lastHead = null, pend = null, pendAt = 0;
+  const dots = new Map();
+
+  /* ---------- controls ---------- */
+  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
+  function idx(c, v) {
+    const a = values(c); let k = a.findIndex(x => x === v);
+    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
+    return Math.max(0, k);
+  }
+  function html(c) {
+    const hint = `<div class="hint" id="h-${c.id}"></div>`;
+    if (c.type === "select") return `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
+    if (c.type === "seg") return `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
+    if (c.type === "range") return `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
+    if (c.type === "check") return `<div class="field"><label class="check"><input type="checkbox" id="c-${c.id}">${c.label}</label>${hint}</div>`;
+    throw new Error("control type " + c.type);
+  }
+  function write(c, v) {
+    const i = idx(c, v);
+    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
+    else if (c.type === "check") $("c-" + c.id).checked = !!v;
+    else $("c-" + c.id).value = i;
+  }
+  function read(c) {
+    if (c.type === "check") return $("c-" + c.id).checked;
+    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
+    return values(c)[i];
+  }
+  function shown(c, v) {
+    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
+    if (c.type === "check") return v ? L("on", "开") : L("off", "关");
+    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
+  }
+  function labels() {
+    for (const c of CTL) {
+      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
+      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
+    }
+  }
+
+  /* ---------- runs, questions, changes ---------- */
+  function restart() {
+    P.seed = (Math.random() * 2 ** 31) | 0;
+    SIM = LAB.makeSim(Object.assign({}, P)); VIEW = SIM.view();
+    H = []; hStep = LAB.chart.every || 0.5; hLast = -Infinity; M = []; lastHead = null; pend = null; dots.clear();
+    labels(); log(); ui();
+  }
+  function change(c) {
+    const v = read(c); if (v === P[c.id]) return;
+    P[c.id] = v; SIM.set(Object.assign({}, P), c.id); VIEW = SIM.view();
+    const what = c.short || c.label;   // Chinese puts a space between a Chinese character and a Latin word
+    mark("you", L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v), SIM.t);
+    labels(); ui();
+  }
+  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
+  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
+  function choose(i) {
+    const q = LAB.questions[i];
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
+    setAll(q.set); setSpeed(q.speed || LAB.speed || SPEEDS[1]);
+    $("scenario").innerHTML = `<b>${q.q}</b> ${q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
+    $("scenario").querySelector("details").ontoggle = e => { e.target.querySelector("p").textContent = q.ans(P, SIM.view()); };
+    restart();
+  }
+  function mark(kind, text, t) { M.push({ kind, text, t, n: M.length + 1 }); log(); }
+  function log() {
+    $("log").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.t)}</time><span>${m.text}</span></li>`).join("");
+    $("log").scrollTop = 1e9;
+  }
+
+  /* ---------- reading the state ---------- */
+  function ui() {
+    const v = VIEW, d = LAB.verdict(v, P);
+    hot = d.cls === "warn" || d.cls === "bad" ? d.hot || null : null;   // a stage turns red only while something is wrong
+    $("vhead").textContent = d.head; $("vhead").className = d.cls || ""; $("vtext").textContent = d.text || "";
+    /* the moments the state changes go on the curve, once a new state has held for `settle` simulated seconds */
+    if (lastHead === null) lastHead = d.head;
+    else if (d.head === lastHead) pend = null;
+    else if (!pend || pend.head !== d.head) pend = { head: d.head, cls: d.cls, at: SIM.t };
+    else if (SIM.t - pend.at >= (typeof LAB.settle === "function" ? LAB.settle(P) : LAB.settle || 3)) { mark(pend.cls || "", pend.head, pend.at); lastHead = pend.head; pend = null; }
+    $("clock").textContent = L("simulated time ", "模拟时间 ") + fmtClock(SIM.t) + (paused ? L(" · paused", " · 已暂停") : "");
+    $("metrics").innerHTML = LAB.metrics(v, P).map(([a, b, c]) => `<div class="m"><span>${a}</span><b>${b}</b><small>${c || ""}</small></div>`).join("");
+    $("formula").textContent = LAB.formula ? LAB.formula(P, v) : "";
+    $("zoomcap").textContent = LAB.zoom.caption(P, v); $("zoomnote").textContent = LAB.zoom.note ? LAB.zoom.note(P, v) : "";
+  }
+
+  /* ---------- drawing ---------- */
+  function colors() {
+    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim();
+    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
+    C.req = [C.blue, C.orange, C.green, C.red, C.amber];
+  }
+  function fit(cv, h) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // cv.height holds device pixels
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
+  }
+  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
+  function lines(g, s, w) {   // at most two lines; Chinese breaks between characters
+    if (g.measureText(s).width <= w) return [s];
+    const sp = s.includes(" ") ? " " : "", ws = sp ? s.split(" ") : [...s]; let a = ws[0], i = 1;
+    while (i < ws.length && g.measureText(a + sp + ws[i]).width <= w) a += sp + ws[i++];
+    return [clip(g, a, w), clip(g, ws.slice(i).join(sp), w)].filter(Boolean);
+  }
+  const col = n => C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;   // a palette name such as "ink-3"
+  const K = { round, clip, lines, col };
+
+  function drawFlow() {
+    const [g, w, h] = fit($("flow")), F = LAB.flow(VIEW, P), n = MAP.length, small = w < 600;
+    const gap = small ? 6 : 12, bw = (w - gap * (n - 1)) / n, top = 6, bh = h - 12, r = small ? 3 : 4;
+    const seen = new Set(), enter = MAP.findIndex(m => m.id === (LAB.enter || MAP[0].id));
+    const box = i => ({ x: i * (bw + gap), y: top, w: bw, h: bh });
+    MAP.forEach((node, i) => {
+      const b = box(i), s = F[node.id] || {}, isHot = hot === node.id, here = HERE.includes(node.id);
+      g.fillStyle = isHot ? C.redSoft : here ? C.blueSoft : C.paper; g.strokeStyle = isHot ? C.red : here ? C.blue : C.line2; g.lineWidth = isHot || here ? 2 : 1;
+      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
+      g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 12}px Inter,system-ui,sans-serif`; g.textAlign = "center";
+      lines(g, node.label, b.w - 10).forEach((t, k) => g.fillText(t, b.x + b.w / 2, b.y + 16 + k * 14));
+      if (i < n - 1) { g.fillStyle = C.line2; const ax = b.x + b.w + 1, ay = b.y + b.h / 2; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax + gap - 2, ay); g.lineTo(ax, ay + 4); g.fill(); }
+      if (s.text != null) {
+        g.fillStyle = C.ink3; g.font = `600 ${small ? 10 : 12}px ui-monospace,Menlo,monospace`;
+        String(s.text).split("\n").forEach((t, k, a) => g.fillText(clip(g, t, b.w - 6), b.x + b.w / 2, b.y + b.h / 2 + 8 + (k - (a.length - 1) / 2) * 14));
+      }
+      if (s.gauge != null) {
+        const gx = b.x + 8, gw = b.w - 16, gy = b.y + b.h - 22, f = clamp(s.gauge, 0, 1);
+        g.fillStyle = C.fill; round(g, gx, gy, gw, 11, 5); g.fill();
+        g.fillStyle = f > .95 ? C.red : here ? C.blue : C.ink3; round(g, gx, gy, Math.max(0, gw * f), 11, 5); g.fill();
+        g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 13}px ui-monospace,Menlo,monospace`;
+        const gl = s.gaugeLabel != null ? String(s.gaugeLabel) : Math.round(f * 100) + "%";
+        if (s.count != null) {   // both: the gauge's label on the left above it, the count on the right
+          const c = fmtN(s.count); g.textAlign = "right"; g.fillText(c, b.x + b.w - 7, gy - 6);
+          g.textAlign = "left"; g.fillText(clip(g, gl, b.w - 20 - g.measureText(c).width), b.x + 7, gy - 6);
+        } else g.fillText(clip(g, gl, b.w - 8), b.x + b.w / 2, gy - 7);
+      } else if (s.count != null) { g.fillStyle = C.ink; g.font = `700 ${small ? 13 : 16}px ui-monospace,Menlo,monospace`; g.textAlign = "right"; g.fillText(clip(g, fmtN(s.count), b.w - 10), b.x + b.w - 7, b.y + b.h - 8); }
+      if (s.dots) {
+        const cap = small ? 18 : 40, cols = Math.max(1, Math.floor((b.w - 14) / (r * 2 + 4)));
+        s.dots.slice(0, cap).forEach(([id, c, from], k) => {   // from: the stage a new dot starts at, if not LAB.enter
+          const tx = b.x + 7 + r + (k % cols) * (r * 2 + 4), ty = b.y + 40 + r + Math.floor(k / cols) * (r * 2 + 4);
+          let p = dots.get(id); if (!p) { const fi = from ? MAP.findIndex(m => m.id === from) : -1, e = box(fi >= 0 ? fi : enter < 0 ? 0 : enter); p = { x: e.x + e.w / 2, y: e.y + e.h / 2 }; dots.set(id, p); }
+          p.x += (tx - p.x) * .18; p.y += (ty - p.y) * .18; seen.add(id);
+          g.fillStyle = C.req[((c % 5) + 5) % 5]; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+        });
+      }
+    });
+    for (const k of dots.keys()) if (!seen.has(k)) dots.delete(k);
+  }
+  function drawZoom() { const [g, w, h] = fit($("zoom"), LAB.zoom.height || 190); LAB.zoom.draw(g, w, h, C, VIEW, P, K); }
+
+  function nice(x) { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; }   // a round step, so every tick is a round number
+  function sample() {
+    if (SIM.t - hLast < hStep) return;
+    H.push({ t: SIM.t, v: LAB.chart.sample(VIEW, P) }); hLast = SIM.t;
+    if (H.length > 600) {   // keep the whole run: halve the resolution instead of dropping the start
+      const out = []; for (let i = 0; i + 1 < H.length; i += 2) { const a = H[i], b = H[i + 1], v = {}; for (const k in b.v) v[k] = (a.v[k] + b.v[k]) / 2; out.push({ t: b.t, v }); }
+      H = out; hStep *= 2;
+    }
+  }
+  function drawChart() {
+    const [g, w, h] = fit($("chart")), CH = LAB.chart, S = CH.series, small = w < 600;
+    const right = S.some(s => s.axis === "right"), L0 = small ? 36 : 46, R0 = right ? (small ? 34 : 44) : 10, T0 = 22, B0 = 18;
+    const W = w - L0 - R0, Hh = h - T0 - B0, tmax = Math.max(CH.span || 60, SIM.t), x = t => L0 + W * t / tmax;
+    const top = axis => {   // four steps from 0; a series of whole numbers (a count) gets whole-number ticks
+      let m = 0, whole = true;
+      for (const p of H) for (const s of S) if ((s.axis === "right") === (axis === "right")) { const y = p.v[s.key]; if (isFinite(y)) { if (y > m) m = y; if (y !== Math.round(y)) whole = false; } }
+      const st = nice(Math.max(m * 1.1, axis === "right" ? (CH.rightMin || 1) : (CH.min || 1)) / 4);
+      return 4 * (whole ? Math.max(1, Math.ceil(st)) : st);
+    };
+    /* chart.base (a number or p => number) starts the left axis above 0, for a quantity that only moves near its top */
+    const b0 = typeof CH.base === "function" ? CH.base(P) : CH.base || 0;
+    const yl0 = b0 ? (() => { let m = b0; for (const p of H) for (const s of S) if (s.axis !== "right") { const v = p.v[s.key]; if (isFinite(v) && v > m) m = v; } return b0 + 4 * nice(Math.max((m - b0) * 1.1, CH.min || 1) / 4); })() : top("left");
+    const fixed = (k, auto) => { const m = typeof CH[k] === "function" ? CH[k](P) : CH[k]; return m != null ? m : auto; };   // chart.max / chart.rightMax pin an axis's top, e.g. 100 for a percentage
+    const yl = fixed("max", yl0), yr = right ? fixed("rightMax", top("right")) : 1, y = (val, ax) => ax === "right" ? T0 + Hh * (1 - val / yr) : T0 + Hh * (1 - (val - b0) / (yl - b0));
+    g.font = `500 ${small ? 10 : 11}px ui-monospace,Menlo,monospace`; g.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) {
+      const yy = T0 + Hh * k / 4; g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(L0 + W, yy); g.stroke();
+      g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(fmtN(b0 + (yl - b0) * (1 - k / 4)), L0 - 5, yy + 4);
+      if (right) { g.textAlign = "left"; g.fillText(fmtN(yr * (1 - k / 4)), L0 + W + 5, yy + 4); }
+    }
+    g.textAlign = "center"; g.fillStyle = C.ink3;
+    [0, .5, 1].forEach(f => g.fillText(fmtClock(tmax * f), clamp(x(tmax * f), L0 + 14, L0 + W - 14), h - 4));
+    g.save(); g.beginPath(); g.rect(L0, T0 - 1, W, Hh + 2); g.clip();   // a value under chart.base or over chart.max stays inside the plot
+    for (const s of S) {
+      g.strokeStyle = col(s.color); g.lineWidth = s.dash ? 1.5 : 2.2; g.setLineDash(s.dash ? [5, 4] : []);
+      g.beginPath(); let on = false;
+      for (const p of H) { const val = p.v[s.key]; if (!isFinite(val)) { on = false; continue; } const X = x(p.t), Y = y(val, s.axis); on ? g.lineTo(X, Y) : g.moveTo(X, Y); on = true; }
+      g.stroke();
+    }
+    g.restore(); g.setLineDash([]);
+    if (CH.ticks) for (const [t, c] of CH.ticks(VIEW, P)) {   // one-off events (a failure, a retry): a small mark on the time axis, not a state
+      const X = x(t); if (X < L0 || X > L0 + W) continue;
+      g.fillStyle = col(c || "red"); g.beginPath(); g.moveTo(X, T0 + Hh - 7); g.lineTo(X - 4, T0 + Hh); g.lineTo(X + 4, T0 + Hh); g.fill();
+    }
+    let last = -Infinity;   // numbered circles never overlap: one that would is nudged right, with a short leader to its line
+    for (const m of M) {
+      const X = x(m.t), cx = Math.min(L0 + W, Math.max(X, last + 18)), col = m.kind === "you" ? C.ink : m.kind === "bad" ? C.red : m.kind === "warn" ? C.amber : m.kind === "good" ? C.green : C.ink3;
+      last = cx;
+      g.strokeStyle = col; g.lineWidth = m.kind === "you" ? 1.6 : 1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
+      g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
+      if (cx !== X) { g.beginPath(); g.moveTo(X, T0 + 1); g.lineTo(cx, T0 - 3); g.stroke(); }
+      g.fillStyle = col; g.beginPath(); g.arc(cx, T0 - 10, 8, 0, 7); g.fill();
+      g.fillStyle = C.paper; g.font = "700 10px ui-monospace,Menlo,monospace"; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 6.5);
+    }
+  }
+
+  /* ---------- the loop ---------- */
+  let prev = performance.now(), lastUI = 0, themeAt = 0, visible = true;
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  new IntersectionObserver(es => { visible = es[0].isIntersecting; prev = performance.now(); }, { threshold: .1 }).observe(document.querySelector("section.lab"));   // nothing runs off screen
+  function frame(now) {
+    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    if (!visible || document.hidden) { requestAnimationFrame(frame); return; }
+    if (now - themeAt > 800) { colors(); themeAt = now; }
+    if (!paused) { SIM.advance(dt * P.speed); VIEW = SIM.view(); sample(); }
+    drawFlow(); drawZoom(); drawChart();
+    if (now - lastUI > 250) { ui(); lastUI = now; }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- page ---------- */
+  $("lede").innerHTML = LAB.lede;
+  $("how").innerHTML = LAB.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  $("fine").textContent = LAB.fine;
+  $("flowcap").textContent = LAB.flowTitle;
+  $("chartcap").textContent = LAB.chart.title;
+  $("zoom").dataset.h = LAB.zoom.height || 190;
+  const sw = (c, kind) => `<i class="${kind || ""}" style="${kind === "hatch" ? `background:repeating-linear-gradient(45deg,var(--line) 0 2px,transparent 2px 4px);border:1px solid var(--line-2)` : /dash/.test(kind || "") ? `color:var(--${c})` : `background:var(--${c})`}"></i>`;
+  $("zoomlegend").innerHTML = LAB.zoom.legend.map(([c, t, kind]) => `<span>${sw(c, kind)}${t}</span>`).join("");
+  $("chartlegend").innerHTML = LAB.chart.series.map(s => `<span>${sw(s.color, s.dash ? "line dash" : "line")}${s.label}${s.axis === "right" ? L(" (right axis)", "（右轴）") : ""}</span>`).join("")
+    + (LAB.chart.ticks ? (LAB.chart.tickLegend || [[LAB.chart.tickColor || "red", LAB.chart.tickLabel || L("an event", "事件")]])   // one swatch per kind of event
+      .map(([c, t]) => `<span><i style="background:var(--${c});width:8px;height:8px;clip-path:polygon(50% 0,0 100%,100% 100%)"></i>${t}</span>`).join("") : "")
+    + `<span><i style="background:var(--ink);width:3px"></i>${L("your change", "你的改动")}</span><span><i style="background:var(--red);width:3px"></i>${L("the state changed", "状态变化")}</span>`;
+  $("controls").innerHTML = CTL.map(html).join("");
+  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
+  $("qs").innerHTML = LAB.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
+  $("form").addEventListener("change", e => {
+    if (e.target.name === "speed") { P.speed = SPEEDS[+e.target.value]; return; }
+    const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c);
+  });
+  const pauseText = () => { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); };
+  $("pause").onclick = () => { paused = !paused; pauseText(); ui(); }; pauseText();
+  document.addEventListener("keydown", e => { if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); $("pause").click(); } });
+  $("restart").onclick = restart;
+  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && LAB.questions[+rq]) choose(+rq);
+  else { setAll(null); setSpeed(LAB.speed || SPEEDS[1]); $("scenario").innerHTML = LAB.start; restart(); }
+  if (RM) { paused = true; pauseText(); $("scenario").innerHTML += " " + L("Reduced motion is on, so the simulation waits until you press Play.", "系统开启了减少动态效果，模拟先停着，点继续再开始。"); }   // reduced motion: nothing moves until asked
+  requestAnimationFrame(frame);
+})();
+/* ---------- /lab runtime ---------- */
+
 </script></body></html>

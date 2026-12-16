@@ -13,8 +13,8 @@ TITLE="What can speed up a short chain of PyTorch operations?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Trace a tensor through Python dispatch, GPU kernels and graph replay to distinguish fewer memory accesses from fewer launches."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Trace a tensor through Python dispatch, GPU kernels and graph replay to distinguish fewer memory accesses from fewer launches."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Follow one small tensor through three PyTorch kernels to see what graph replay saves, what fusion saves, and how a trace tells you which one you need."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="Follow one small tensor through three PyTorch kernels to see what graph replay saves, what fusion saves, and how a trace tells you which one you need."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 14, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

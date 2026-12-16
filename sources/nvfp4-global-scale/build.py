@@ -12,8 +12,8 @@ TITLE="Can the batch change how NVFP4 quantizes a request?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Whether the other requests in a batch can change how NVFP4 quantizes yours, built up from the four bits of an FP4 value. A narrated, animated story."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Whether the other requests in a batch can change how NVFP4 quantizes yours."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Built up from the four bits of an FP4 value, this story shows how the other requests in a batch can change the bits NVFP4 stores for yours. A narrated, animated story."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="How the other requests in a batch can change the bits NVFP4 stores for yours, when the activation scale is computed from the whole batch."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

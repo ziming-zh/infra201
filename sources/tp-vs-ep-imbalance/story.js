@@ -223,13 +223,13 @@ const colTot = (g, n, o = {}) => T(COLX[g] + CW / 2, segY(0, n) - 12, String(n),
 
 /* 0 · the question */
 scene({
-  id: "start", act: 0, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  id: "start", act: 0, title: "One GPU is behind. Is it tensor or expert parallelism?",
   steps: [
-    "A step of a training or inference job is slow, and the trace shows one GPU finishing late while the others wait. The model uses both tensor parallelism and expert parallelism. Which one is unbalanced, and how can you tell from measurements?"
+    "One GPU is behind, and every step waits for it. Is it tensor or expert parallelism, and what measurement tells you?"
   ],
   svg() {
     let s = "";
-    s += T(80, 200, ["A step is slow and", "one GPU is behind:", "tensor or expert parallelism?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(80, 200, ["One GPU is behind.", "Is it tensor or", "expert parallelism?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
     s += T(84, 420, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
@@ -242,9 +242,9 @@ scene({
 scene({
   id: "wait", act: 0, title: "A collective waits for the slowest GPU",
   steps: [
-    "Start with what every parallel step has in common. Each GPU computes its share, then all of them meet in a collective, such as an all-reduce or an all-to-all. Here four GPUs finish computing after 9.5, 11, 12.5 and 10 milliseconds.",
+    "Every parallel step has the same shape. Each GPU computes its share, and then all of them meet in a collective, such as an all-reduce or an all-to-all. Here four GPUs finish computing after 9.5, 11, 12.5 and 10 milliseconds.",
     "A collective can't finish until every GPU has joined it. So the GPUs that finish early sit inside it, waiting for GPU 2.",
-    "A profiler counts that waiting as time spent in the collective. So the late GPU shows the least of it, 1.5 milliseconds, while GPU 0 shows 4.5. The step lasts as long as the slowest GPU's compute, plus the collective itself."
+    "A profiler counts that waiting as time spent in the collective, which is why the late GPU shows the least of it, 1.5 milliseconds, while GPU 0 shows 4.5. The whole step lasts as long as the slowest GPU's compute plus the collective itself."
   ],
   svg() {
     let s = chips({ s: 0, fx: "pop" });
@@ -263,9 +263,9 @@ scene({
 scene({
   cont: true, id: "tp", act: 1, title: "Tensor parallelism gives every GPU the same work",
   steps: [
-    "Which GPU is late, and why, depends on how the work was split. Tensor parallelism splits each weight matrix of a layer into slices, one per GPU: here, four quarters.",
-    "Every GPU gets the same tokens and multiplies them by its own slice. The shapes are the same on every GPU, so the work is equal by construction.",
-    "Each GPU now holds only part of the result, so an all-reduce adds the parts together, and that all-reduce is where the GPUs meet. In Megatron-LM's layout, a transformer layer needs two of them in the forward pass and two in the backward pass."
+    "Which GPU ends up late, and why, depends on how the work was split. Tensor parallelism cuts each weight matrix of a layer into slices, one per GPU, so here each GPU holds a quarter.",
+    "Every GPU gets the same tokens and multiplies them by its own slice. Since the shapes match on every GPU, the work is equal by construction.",
+    "Each GPU now holds only part of the result, so an all-reduce adds the parts together, and that's where the GPUs meet. In Megatron-LM's layout, a transformer layer needs two of these in the forward pass and two in the backward pass."
   ],
   svg() {
     let s = chips();
@@ -279,9 +279,9 @@ scene({
 scene({
   cont: true, id: "tp-straggler", act: 1, title: "With equal work, a late GPU is a slow GPU",
   steps: [
-    "Put four tensor-parallel GPUs on that timeline. This step has 4000 tokens, and a healthy GPU needs 10 milliseconds for its share. Say GPU 2 runs at 80 percent of the others' speed: it needs 12.5.",
-    "The other three wait 2.5 milliseconds in the all-reduce. The work is the same on every GPU, so the data can't be the cause. The cause is GPU 2 itself.",
-    "Equal work can take longer on one GPU for a few reasons: heat or a power limit has lowered its clock, a part is failing, or its host CPU is busy and launches kernels late. Each of these stays with that GPU or its node, so the same GPU is late step after step."
+    "Put the four tensor-parallel GPUs on that timeline. This step has 4000 tokens, and a healthy GPU needs 10 milliseconds for its share. Say GPU 2 runs at 80 percent of the others' speed, so it needs 12.5.",
+    "The other three wait 2.5 milliseconds in the all-reduce. Every GPU had the same work, so the data can't be the cause, and that leaves GPU 2 itself.",
+    "Equal work can take longer on one GPU if heat or a power limit has lowered its clock, if a part is failing, or if its host CPU is busy and launches kernels late. Each of these stays with that GPU or its node, so the same GPU is late step after step."
   ],
   svg() {
     let s = chips();
@@ -301,9 +301,9 @@ scene({
 scene({
   cont: true, id: "ep", act: 2, title: "Expert parallelism sends each token to its expert's GPU",
   steps: [
-    "Now the same four GPUs run a mixture-of-experts layer with expert parallelism. Each GPU holds two of the eight experts, and starts with its own 1000 tokens.",
-    "A router picks an expert for each token, shown here by the color of the GPU that holds it. In this example each token goes to one expert; many models send each token to several, and then each copy counts.",
-    "An all-to-all sends every token to the GPU that holds its expert. Now the GPUs hold 900, 1400, 1000 and 700 tokens. A GPU's work is the number of tokens it received, and the router decides that."
+    "Now the same four GPUs run a mixture-of-experts layer with expert parallelism. Each GPU holds two of the eight experts and starts with its own 1000 tokens.",
+    "A router picks an expert for each token, and the color shows which GPU holds that expert. Here each token goes to one expert. Many models send each token to several, and then every copy counts as work.",
+    "An all-to-all then sends every token to the GPU that holds its expert, and now the GPUs hold 900, 1400, 1000 and 700 tokens. So each GPU's work is however many tokens it received, and the router decides that."
   ],
   svg() {
     let s = chips();
@@ -325,8 +325,8 @@ scene({
   cont: true, id: "ep-imbalance", act: 2, title: "In expert parallelism, compute time follows the token count",
   steps: [
     "Put these four on the same timeline. All four run at the same speed, 10 milliseconds per 1000 tokens, so their compute times are 9, 14, 10 and 7 milliseconds.",
-    "After the experts run, a second all-to-all sends the results back, and it can't finish until GPU 1 is done. So the other three wait in it, GPU 3 for 7 milliseconds.",
-    "Nothing is wrong with GPU 1. The router sent it 1400 tokens, against an even share of 1000, and its time grew with them."
+    "After the experts run, a second all-to-all sends the results back, and it can't finish until GPU 1 is done. So the other three wait in it, GPU 3 for as long as 7 milliseconds.",
+    "Nothing is wrong with GPU 1. The router sent it 1400 tokens against an even share of 1000, and its time grew with them."
   ],
   svg() {
     let s = chips() + counts();
@@ -343,11 +343,11 @@ scene({
 
 /* 6 · four steps of each group */
 scene({
-  cont: true, id: "compare", act: 3, title: "Over several steps, one lag stays on a GPU and the other moves with the tokens",
+  cont: true, id: "compare", act: 3, title: "One lag stays on its GPU, one moves",
   steps: [
-    "One step can't tell these two cases apart, so record several. For each GPU and each step, record three numbers: compute time, time waiting in the collective, and tokens received. Here are four steps of each group.",
-    "Mark the late GPU in each step. In the tensor-parallel group it is GPU 2 every time, though every step has a different batch.",
-    "In the expert-parallel group it moves with the batch: GPU 1, then GPU 3, then GPU 0, then GPU 2. Each time, it is the GPU that received the most tokens."
+    "A single step can't tell these two cases apart, so record several. For each GPU at each step, write down how long it computed, how long it waited in the collective, and how many tokens it received. Here are four steps of each group.",
+    "Now mark the late GPU in each step. In the tensor-parallel group it's GPU 2 every time, even though every step has a different batch.",
+    "In the expert-parallel group the late GPU moves with the batch, from GPU 1 to GPU 3, then GPU 0, then GPU 2, and each time it's the one that received the most tokens."
   ],
   svg() {
     let s = legend();
@@ -369,10 +369,10 @@ scene({
 scene({
   cont: true, id: "per-token", act: 3, title: "Time per token separates routing from a slow GPU",
   steps: [
-    "But which GPU is late is not proof. Some experts stay popular over many steps, which is why expert load balancers can plan from past counts. Say expert 5, on GPU 2, is popular in every batch: now GPU 2 is late in every step of both groups.",
-    "So compare each GPU's compute time with the tokens it processed, one point per GPU per step.",
-    "In the expert-parallel group, every point lies on one line: 10 milliseconds per 1000 tokens on every GPU, GPU 2 included. GPU 2 is late only because it has more tokens.",
-    "In the tensor-parallel group, all four GPUs process the same tokens, yet GPU 2's points sit above the line: 25 percent more time for the same work. That is a slow GPU."
+    "But which GPU is late doesn't settle it, because some experts stay popular over many steps. That's why expert load balancers can plan from past counts. Say expert 5, on GPU 2, is popular in every batch. Then GPU 2 is late in every step of both groups.",
+    "So plot each GPU's compute time against the tokens it processed, with one point per GPU per step.",
+    "In the expert-parallel group, every point lies on one line, 10 milliseconds per 1000 tokens on every GPU, GPU 2 included. So GPU 2 is late only because it has more tokens.",
+    "In the tensor-parallel group, all four GPUs process the same tokens, yet GPU 2's points sit above the line, taking 25 percent more time for the same work. That's a slow GPU."
   ],
   svg() {
     let tr = legend() + record() + tpTrack() + epFrame();
@@ -392,10 +392,10 @@ scene({
 scene({
   cont: true, id: "fix-gpu", act: 4, title: "A slow GPU is fixed on the GPU, not in the router",
   steps: [
-    "That is the hardware case, and moving tokens won't fix it: GPU 2 already has the same work as the others. The fix is to find out why that one GPU is slow.",
-    "Check its clocks, and the reasons the driver reports for lowering them, such as a thermal slowdown or a power cap. Check its temperature and power draw.",
-    "Check its error counters, such as ECC memory errors and the driver's Xid errors. Check its links too: an NVLink or PCIe link running below its normal width or speed slows every collective that crosses it.",
-    "Some frameworks report this per rank. Megatron-Core's straggler detector, for example, measures each rank's timing, power, temperature and clock, and logs which ranks are fastest and slowest. Once found, the GPU is drained or replaced."
+    "That's the hardware case, and moving tokens won't help, because GPU 2 already has the same work as the others. What helps is finding out why that one GPU is slow.",
+    "Start with its clocks, because the driver reports why it lowered them, such as a thermal slowdown or a power cap. Then look at its temperature and power draw.",
+    "Next come its error counters, such as ECC memory errors and the driver's Xid errors. Then its links, because an NVLink or PCIe link running below its normal width or speed slows every collective that crosses it.",
+    "Some frameworks track this for you. Megatron-Core's straggler detector, for example, times each rank, reads its power, temperature and clock, and logs which ranks are fastest and slowest. Once you've found the slow GPU, drain it or replace it."
   ],
   svg() {
     let s = G(epPanel(), { m: 0, mx: 700, md: 0.1 });
@@ -412,10 +412,10 @@ scene({
 scene({
   cont: true, id: "fix-routing", act: 4, title: "Routing imbalance is fixed in the router or the placement",
   steps: [
-    "In the routing case the GPUs are fine, so the fix is to change where the tokens go. Here is one step's count for each of the eight experts, stacked by GPU. Expert 5 got 800 tokens, so GPU 2 has 1400, against an even share of 1000.",
-    "During training, the usual fix is an auxiliary load-balancing loss that teaches the router to spread tokens out. The Switch Transformer's version is smallest when every expert gets an equal share of the tokens and of the router's probability. DeepSeek-V3 relies mainly on a routing bias for each expert instead, nudged up or down, and keeps only a very small auxiliary loss.",
-    "A capacity factor caps what each expert takes in one step. With a factor of 1.25, each expert takes at most 625 tokens. Expert 5's other 175 tokens skip the expert and continue through the residual connection, so GPU 2 drops to 1225 tokens, but those tokens miss this layer's expert.",
-    "In serving, a third fix is an expert-placement load balancer, such as DeepSeek's EPLB: it copies popular experts and re-places them, using token counts from the past. Copy expert 5 to GPU 3 and split its tokens: GPU 2 has 1000 and GPU 3 has 1050."
+    "In the routing case the GPUs are fine, so the fix is to change where the tokens go. Here are one step's counts for each of the eight experts, stacked by GPU. Expert 5 got 800 tokens, which gives GPU 2 a total of 1400 against an even share of 1000.",
+    "During training, the usual fix is an auxiliary loss that teaches the router to spread tokens out. The Switch Transformer's version is smallest when every expert gets an equal share of the tokens and of the router's probability. DeepSeek-V3 instead leans mainly on a bias for each expert, nudged up or down as the load shifts, and keeps only a very small auxiliary loss.",
+    "A capacity factor caps how many tokens each expert takes in one step. With a factor of 1.25, that's at most 625 tokens per expert. Expert 5's other 175 tokens skip it and carry on through the residual connection, so GPU 2 drops to 1225 tokens, at the price of those tokens missing this layer's expert.",
+    "In serving, there's a third fix, an expert-placement load balancer such as DeepSeek's EPLB. It copies popular experts and places the copies using token counts from the past. Copy expert 5 to GPU 3 and split its tokens, and GPU 2 has 1000 while GPU 3 has 1050."
   ],
   svg() {
     let s = G(tpThumb() + gpuCard() + [0, 1, 2, 3, 4, 5].map(i => checkRow(i)).join(""), OUT_L);
@@ -461,18 +461,18 @@ scene({
 
 /* 10 · the answer */
 scene({
-  id: "answer", act: 5, title: "Time that follows the tokens is routing; a GPU slow at equal work is hardware",
+  id: "answer", act: 5, title: "Time per token tells routing from hardware",
   steps: [
-    "So, back to the question. If the late GPU is the one with the most tokens, and every GPU spends the same time per token, expert parallelism is unbalanced: fix the routing or the placement.",
-    "If the late GPU is slower at the same work, it is a slow GPU. Tensor parallelism shows this most plainly, because its work is equal by construction; a slow GPU in an expert-parallel group also sits above the line.",
-    "To tell them apart, record compute time, collective wait and tokens for every GPU at every step, and compare time per token. Which GPU is late is not enough, because a popular expert can keep the same GPU late too."
+    "So if the late GPU is the one with the most tokens, and every GPU spends the same time per token, the imbalance is in expert parallelism, and the fix belongs in the routing or the placement.",
+    "If the late GPU is slower at the same work, the GPU itself is slow. Tensor parallelism shows this most plainly, because its work is equal by construction, but a slow GPU in an expert-parallel group sits above the line too.",
+    "Knowing which GPU is late isn't enough, because a popular expert can keep the same GPU late as well. So record compute time, time in the collective and tokens for every GPU at every step, and compare the time each one spends per token."
   ],
   svg() {
     let s = "";
     [
-      ["More tokens, same time per token: expert routing.", "Fix the router or the expert placement.", "blue"],
-      ["Same work, more time: a slow GPU.", "Check its clocks, heat, error counters and links.", "orange"],
-      ["Record compute, wait and tokens per GPU, per step.", "Which GPU is late is not enough: divide time by tokens.", "green"]
+      ["More tokens at the same rate means routing.", "Fix the router or the expert placement.", "blue"],
+      ["Same work taking longer means a slow GPU.", "Check its clocks, heat, error counters and links.", "orange"],
+      ["Record compute, wait and tokens per GPU, per step.", "Who's late isn't enough, so divide time by tokens.", "green"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });

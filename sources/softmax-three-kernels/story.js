@@ -20,14 +20,14 @@ scene({
   steps: ["How do three GPU kernels compute one very long 1D softmax?"],
   svg() {
 return T(78,209,["How do three GPU kernels compute", "one very long 1D softmax?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Kernels  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,387,"Infra 201 · kernels and numerics  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
   id: "row", act: 0, title: "One row means one denominator",
-  steps: ["Consider a single row too long for one block to hold. A sum reduction would finish with one scalar. Softmax has to write one probability for every input.", "Shrink the row to two tiles. The left one holds two zeros and the right one holds two twos. Normalize each separately and the four outputs sum to two."],
+  steps: ["Take a single row, too long for one block to hold. A plain sum over it would end in one number, but softmax has to write a probability for every input, and all of them share one denominator.", "To check it by hand, shrink the row to two tiles, with two zeros in the left one and two twos in the right. If each tile normalizes on its own, every output is a half, and the four of them add up to two instead of one."],
   svg() {
 return reveal(0,inputs()+mid(600,202,'x[0 … N − 1]',25,'ink2'))+
  reveal(0,tile(600,335,712,86,"Sum   →   1      /      Softmax   →   N", 'card',30),.3,1)+
@@ -37,7 +37,7 @@ return reveal(0,inputs()+mid(600,202,'x[0 … N − 1]',25,'ink2'))+
 });
 scene({
   cont: true, id: "local", act: 0, title: "Kernel one keeps a maximum and a scaled sum",
-  steps: ["The first kernel gives each block part of the row. Find its maximum m. Subtract m from each value before exponentiating, then sum those terms to get ell.", "The left block gives zero and two. The right gives two and two. Both sums are two, but they use different reference points.", "Each block writes just this pair. It can compute the pair online, updating the maximum and rescaling the accumulated sum as larger values arrive."],
+  steps: ["So the first kernel gives each block a part of the row. The block finds its maximum, m, subtracts m from each value before taking the exponential, so that nothing overflows, and adds up those terms to get ell.", "The left block gives a maximum of zero and a sum of two, and the right block gives two and two. Both sums are two, but they're measured from different reference points.", "Each block writes only this pair. It can even build the pair in one pass, raising the maximum and rescaling the sum so far whenever a larger value arrives."],
   svg() {
 return inputs()+reveal(0,mid(600,453,'m = max(xᵢ)       ℓ = Σ exp(xᵢ − m)',37,'ink'))+
  many(4,i=>arr(xs(i),150,359+Math.floor(i/2)*480,217,0,.12*i))+
@@ -46,8 +46,8 @@ return inputs()+reveal(0,mid(600,453,'m = max(xᵢ)       ℓ = Σ exp(xᵢ − 
   }
 });
 scene({
-  cont: true, id: "merge", act: 1, title: "Kernel two changes both sums to the same scale",
-  steps: ["One block scans the pairs with a stride across threads. Merge two pairs by taking the larger maximum, here two.", "For each old sum, multiply by the exponential of its own maximum minus the new one. The left sum shrinks to about zero point two seven. The right stays at two.", "Add the rescaled sums. The global denominator is about two point two seven. Adding the original sums directly would give four."],
+  cont: true, id: "merge", act: 1, title: "Kernel two puts both sums on one scale",
+  steps: ["The second kernel runs as a single block, whose threads stride across all the pairs. To merge two pairs, it first takes the larger maximum, here two.", "Then it multiplies each old sum by the exponential of its own maximum minus the new one. The left sum shrinks to about zero point two seven, and the right one stays at two.", "Only now can the sums be added, which gives a global denominator of about two point two seven. Adding the original sums as they were would have given four."],
   svg() {
 return G(both(),{m:0,my:-167})+reveal(0,mid(600,212,'M = max('+stats.map(a=>a[0]).join(', ')+') = '+M,35,'green-ink'),.45)+
  many(2,i=>reveal(1,tile(359+480*i,313,445,79,stats[i][1]+' × exp('+stats[i][0]+' − '+M+') ≈ '+scales[i].toFixed(4),i?'orange':'blue',26),.31*i))+
@@ -56,7 +56,7 @@ return G(both(),{m:0,my:-167})+reveal(0,mid(600,212,'M = max('+stats.map(a=>a[0]
 });
 scene({
   cont: true, id: "write", act: 2, title: "Kernel three writes all N outputs",
-  steps: ["Every block can now read the global pair. Reread each input, subtract the global maximum, exponentiate and divide by the global sum.", "Each zero gets about six percent. Each two gets about forty-four percent. The whole row sums to one, even if we shift every input by a thousand."],
+  steps: ["Now every block can read the global pair. The third kernel rereads each input, subtracts the global maximum, takes the exponential and divides by the global sum.", "Each zero gets about six percent and each two about forty-four, so the whole row sums to one, and it still would if every input were shifted by a thousand."],
   svg() {
 return G(globalPair(),{m:0,my:-385})+reveal(0,mid(600,208,'yᵢ = exp(xᵢ − M) / L',36,'ink'),.4)+
  G(inputs(),{s:0,m:0,my:201,d:.65})+
@@ -65,8 +65,8 @@ return G(globalPair(),{m:0,my:-385})+reveal(0,mid(600,208,'yᵢ = exp(xᵢ − M
   }
 });
 scene({
-  id: "passes", act: 2, title: "Two reduction stages and one parallel write",
-  steps: ["One long softmax needs a shared scale. Kernel one writes local maxima and shifted exponential sums for blocks of the vector.", "Kernel two merges the pairs in one block, or in one more reduction level if that block becomes a bottleneck. Launched in the same stream, each kernel waits for the one before.", "Kernel three rereads the vector and normalizes every element in parallel. And the rule that makes the split correct sits in kernel two: rescale each partial sum to the common maximum before adding."],
+  id: "passes", act: 2, title: "Two kernels reduce, and the third writes in parallel",
+  steps: ["So one long softmax takes three kernels, because every output needs the same scale. In kernel one, each block writes its local maximum and its shifted sum of exponentials.", "Kernel two merges the pairs in one block, or adds another level of reduction if that block becomes a bottleneck. Because all three are launched on the same stream, each one waits for the one before.", "Kernel three rereads the vector and normalizes every element in parallel. But what makes the split correct happens in kernel two, where each partial sum is rescaled to the common maximum before any of them are added."],
   svg() {
 const cx=i=>318+186*i;
 return reveal(0,mid(118,112,'K1',31,'blue-ink')+many(4,i=>tile(cx(i),102,167,77,'(m, ℓ) '+(i+1),'blue',25))+

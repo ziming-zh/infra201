@@ -2,41 +2,126 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Why backpropagate through a frozen language model? · Infra 201</title>
+<title>Why backpropagate through a frozen language model? · Take it apart · Infra 201</title>
+<meta name="description" content="Follow the gradient from the loss through a frozen language model back to the adapter, and see what breaks when recording is switched off instead.">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+button{font:600 13px/1.4 Inter,system-ui,"PingFang SC",sans-serif;color:var(--ink);background:var(--paper);cursor:pointer;border:1px solid var(--line-2);border-radius:18px;padding:7px 12px}
+button:hover,button[aria-expanded=true]{border-color:var(--blue)}
+button[aria-pressed=true]{background:var(--blue-soft);color:var(--blue-ink);border-color:var(--blue)}
+button:focus-visible,summary:focus-visible,#feedback:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+[hidden]{display:none!important}
+#scenario{border-left:3px solid var(--blue);padding:2px 0 2px 14px;margin:0 0 18px;color:var(--ink-2)}
+#ask{color:var(--ink);font-weight:650;margin-bottom:8px}
+.line,.chips,.key,.topline,.scale,.readout{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.topline,.readout,.scale{justify-content:space-between}
+.topline{gap:10px}
+.key,.scale,.muted,.guide,#note,.fine{color:var(--ink-2)}
+#skip{background:none;border-color:transparent;text-decoration:underline;text-underline-offset:3px}
+.bench{border:1px solid var(--line-2);border-radius:20px;background:var(--paper);font-variant-numeric:tabular-nums}
+.toolbar,.diagram,.budget{padding:16px 20px}
+.toolbar{background:var(--panel);border-top:1px solid var(--line)}
+.cap,.scale{font:600 12px/1.5 ui-monospace,Menlo,monospace}
+.cap{color:var(--ink-2);letter-spacing:.035em}
+.chips>.cap{margin-right:5px}
+.diagram{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+.guide{font-size:14px;margin:4px 0 12px}
+.key{font-size:12.5px;gap:5px 13px}
+.key span,.item{display:flex;align-items:center;gap:5px}
+.swatch{display:inline-block;width:12px;height:12px;flex:none;border-radius:2px;background:var(--tone,var(--ink-2))}
+.hatch{background:repeating-linear-gradient(135deg,var(--tone,var(--ink-2)) 0 2px,var(--paper) 2px 4px)}
+.dots{background:radial-gradient(var(--tone,var(--ink-2)) 1.35px,transparent 1.5px) 0 0/4px 4px}
+#map{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:5px;margin:12px 0}
+.fold{grid-column:var(--start)/var(--end);grid-row:1;text-align:center;color:var(--ink-2);font-size:12.5px;border:1px solid var(--line-2);border-bottom:0;border-radius:9px 9px 0 0;padding:3px;background:var(--panel);box-shadow:0 -3px var(--paper),0 -4px var(--line-2)}
+.part{border:1px solid var(--line);border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-width:0;padding:8px 1px;font-size:12.5px;overflow-wrap:anywhere}
+.part svg{width:86%;height:76px;display:block;background:linear-gradient(transparent calc(100% - 1px),var(--line-2) 0)}
+.part .dim,.tag,.store small{font:500 11.5px/1.35 ui-monospace,Menlo,monospace;color:var(--ink-2)}
+.tag{display:inline-flex;align-items:center;gap:3px;font-weight:650;color:var(--tone-ink,var(--ink-2));white-space:nowrap}
+.tag .swatch{width:9px;height:9px}.part .tag{font-size:10.5px;white-space:normal;max-width:100%}.op{justify-content:center;color:var(--ink-2);background:var(--panel)}
+@media(min-width:1191px){#map:has(.fold) .part{grid-row:2}}
+.part[aria-expanded=true],.store[aria-expanded=true]{outline:2px solid var(--tone,var(--ink));outline-offset:0}
+.picking .part[aria-expanded=false] svg,.picking .store[aria-expanded=false] .rail{opacity:.42}
+#summary{font-weight:650}
+.inventory{border-block:1px solid var(--line);padding:10px 0;margin-bottom:10px}
+.inventory .topline{font-size:13px;margin-bottom:6px}
+.store{display:grid;gap:5px 12px;width:100%;text-align:left;grid-template-columns:minmax(205px,1fr) repeat(2,minmax(0,2fr));padding:6px 9px;margin-top:5px;border-radius:8px;font-size:12.5px;align-items:center}
+.store small{display:block;overflow-wrap:anywhere}
+.store .rail{height:10px;margin-top:3px}
+.common{border:1px solid transparent;font-size:12px;color:var(--ink-2);font-weight:600}
+.common .rail i{cursor:pointer;box-shadow:inset -1px 0 var(--paper)}
+.common .rail i:hover{outline:2px solid var(--ink);outline-offset:-2px}
+.op:focus-visible{outline:3px solid var(--blue)}
+#scenario:has(#prediction[hidden] + #feedback:empty){display:none}
+.rail{display:flex;position:relative;background:var(--fill);height:18px;border-radius:3px;overflow:hidden}
+.rail>i{display:block;flex:none;background-color:var(--tone,var(--ink-2))}
+.rail>i:is(.dots,.hatch){background-color:var(--paper)}
+#note{min-height:3.2em;font-size:13.5px;padding:8px 0 0}
+#editor,#lane{background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:12px;margin-top:8px}
+#editor .line{margin-top:8px}
+#close{margin-left:auto}
+#lane p{margin:5px 0;font-size:14px}
+#lane .rail{margin:4px 0 9px;height:14px}
+.tick{position:absolute;height:100%;border-left:2px dashed var(--ink)}
+.budget{border-top:1px solid var(--line-2)}
+.budget h2{margin:0}
+#device{gap:0}
+#device button{border-radius:0}
+#device button:first-of-type{border-radius:9px 0 0 9px}
+#device button:last-of-type{border-radius:0 9px 9px 0}
+#device [aria-pressed=true]{color:var(--on-blue);background:var(--blue)}
+#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.point{min-width:0;overflow-wrap:anywhere}
+.point h3{margin:0;font-size:18px}
+.point .muted,.point .key,.fit,.readout{font-size:13.5px}
+.readout{margin:12px 0 4px;font-weight:620}
+.readout b{font:700 20px/1.3 ui-monospace,Menlo,monospace}
+.scale{font-weight:500;font-size:11px;margin:2px 0 6px}
+.item{color:var(--tone-ink)}
+.fit{margin:10px 0 6px;font-weight:700}
+.loss{color:var(--red-ink)}
+.result{margin:0;border-top:1px solid var(--line);padding-top:8px}
+details{margin-top:20px;padding:12px 16px;border:1px solid var(--line-2);background:var(--paper);border-radius:12px}
+summary{cursor:pointer;font-weight:650;color:var(--blue-ink)}
+details p{margin:8px 0 0}
+.bench.blind :is(.part,.store,.key,.rail,.tag){filter:grayscale(1)}
+@media(max-width:1190px){
+ #map{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+ .fold{grid-column:1/-1}
+}
+@media(max-width:900px){
+ .qs{grid-template-columns:1fr;gap:6px}.q{padding:9px 12px}.q small{display:inline;margin-right:8px}
+ .store{grid-template-columns:repeat(2,minmax(0,1fr))}.store>span:first-child{grid-column:1/-1}.store small{display:inline;margin-left:5px}
+}
+@media(max-width:650px){
+ .toolbar,.diagram,.budget{padding:12px 10px}
+ #map{grid-template-columns:repeat(auto-fill,minmax(82px,1fr))}
+ .part svg{height:42px}.part{font-size:12px}.part .dim,.tag{font-size:11px}
+ #results{gap:12px}.point h3{font-size:15px}.point .muted,.fit,.point .key,.readout{font-size:12px}
+ .readout{display:grid;gap:2px}.readout b{font-size:17px}.result{font-size:13px}
+ .point .key{display:grid}.point .item{flex-wrap:wrap;gap:2px 4px;justify-content:space-between}
+ button{padding:7px 9px}.chips{gap:5px}.chips>.cap{width:100%}
+ .store{gap:5px;padding:7px;font-size:12px}.common{font-size:11.5px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,70 +166,1016 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
+<body>
+<nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
 <main>
-<div class="head"><div><div class="kicker">EXPERIMENT　 /　Simulated case</div><h1>Why backpropagate through a frozen language model?</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　Reset example</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">TAKE IT APART　/　MODEL TRAINING</div>
+<h1>Why backpropagate through a frozen language model?</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario">
+ <div id="prediction"><div id="ask"></div><div class="line" id="answers" role="group" aria-labelledby="ask"></div></div>
+ <div id="feedback" tabindex="-1" role="status"></div>
+</div>
+<section class="bench blind" id="bench" aria-labelledby="mapTitle">
+ <div class="diagram" id="diagram">
+  <div class="topline"><b id="mapTitle"></b><div class="key" id="key"></div></div>
+  <p class="guide" id="guide"></p>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs id="patterns"></defs></svg>
+  <div id="map"></div>
+  <div class="inventory">
+   <div class="topline"><b id="storeTitle"></b><span id="summary"></span></div>
+   <div id="stores"></div>
+  </div>
+  <div class="chips" id="groups"><span class="cap">SET A GROUP</span></div>
+  <div id="note"></div>
+  <div id="editor" hidden>
+   <b id="selection"></b>
+   <div class="line" id="formats" role="group" aria-labelledby="selection"></div>
+   <div id="lane" hidden></div>
+  </div>
+ </div>
+ <div class="toolbar chips" id="recipes"><span class="cap">RECIPES</span></div>
+ <div class="budget">
+  <div class="topline"><h2 id="budgetTitle"></h2><div class="line" id="device" role="group"></div></div>
+  <p class="guide" id="budgetHint"></p>
+  <div id="results" aria-live="polite" aria-atomic="true"></div>
+  <div id="extra"></div>
+ </div>
 </section>
-<p class="fine">All data and thresholds are invented. Each case is a simplified, simulated decision.</p>
+<details><summary id="problem"></summary><p id="solution"></p></details>
+<h2>How it works, from start to finish</h2>
+<ol class="how" id="how"></ol>
+<div class="fine" id="fine"></div>
 </main>
-<footer><a href="index.html#chain">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../episodes/training-memory-peak/interactive.html">Next experiment →</a></footer>
+<footer><a href="index.html#chain">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = false;
+const MAP = [{"id": "batch", "label": "Batch per GPU"}, {"id": "fwd", "label": "Forward pass"}, {"id": "loss", "label": "Loss"}, {"id": "bwd", "label": "Backward pass"}, {"id": "sync", "label": "Gradient all-reduce"}, {"id": "opt", "label": "Optimizer step"}], HERE = ["bwd"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
+  }
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='The image encoder produces a fixed feature of 2. The adapter multiplies it by a weight a. A tiny language model multiplies that output by b = 3. Use half the squared error against the target. Try freezing a weight and then turn off recording for the same operation.';
-slider('adapter','Adapter weight a',0,2,1,'',.1);
-slider('target','Target value',0,12,4);
-check('freeze','Freeze language model weight b',true);
-check('record','Record the language model operation',true);
-check('vision','Use no_grad on the frozen encoder',true);
-function run(){
- const x=2,a=read('adapter'),b=3,h=x*a,y=b*h,t=read('target'),err=y-t,loss=err**2/2;
- const freeze=read('freeze'),trace=read('record'),dh=b*err,da=x*dh,db=h*err,lr=.05;
- const f=n=>String(+n.toFixed(4)),na=trace?a-lr*da:a,nb=trace&&!freeze?b-lr*db:b;
- const dash='—',gradient=trace?f(da):dash,next=(v,u)=>f(v)+' → '+f(u);
- status('∂L/∂a = '+gradient,!trace?'Path cut':da===0?'Zero gradient':'Gradient reaches a',!trace?false:da===0?null:true);
- const path=trace?'green':'red',block=trace?'Recorded':'no_grad';
- const msg=!trace?'The model output is detached. This loss has no other path to a trainable weight, so calling backward fails. A missing gradient differs from a computed zero.':
- da===0?'The prediction already matches the target. The path is intact and the derivative is zero.':
- freeze?'The gradient at h passes through the frozen multiplier. Only a gets a weight gradient.':'Both weights now receive gradients computed from the same forward pass.';
- show(cap('Forward pass')+grid(3,[
-  ['x = '+x+'<small>'+(read('vision')?'no_grad':'Fixed inputs')+'</small>','blue'],
-  ['h = '+f(h)+'<small> x × a </small>','green'],['y = '+f(y)+'<small>'+block+'</small>',path]])+
-  steps([['Loss','½ × ('+f(y)+' − '+t+')² = '+f(loss),'blue'],
-  ['∂L/∂h',trace?f(err)+' × '+b+' = '+f(dh):dash,path],
-  ['∂L/∂a',trace?f(dh)+' × '+x+' = '+gradient:dash,path],
-  ['∂L/∂b',!trace?dash:freeze?'Frozen':f(err)+' × '+f(h)+' = '+f(db),!trace?'red':freeze?'blue':'green']])+
-  (trace?'<div class="rule"></div>'+cap('One step · learning rate '+lr)+steps([['a',next(a,na),'green'],['b',next(b,nb),freeze?'blue':'green'],['New loss',f((x*na*nb-t)**2/2),'blue']]):''),
-  msg+' The image and its encoder stay fixed, so changing recording there leaves the feature unchanged.');
-}
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+/* ---------- sources/frozen-backward/bench.js ---------- */
+/* One scalar autograd check from story.js, then the batch model from lab.js.
+   The two columns differ only in the grad context around the language model. */
+const BENCH = (() => {
+  const config = {
+    x: 2, a: 1, b: 3, target: 4, rate: .05,
+    encoder: 400e6, adapter: 12.6e6, lm: 3e9, layers: 28, hidden: 3072, vocab: 128256,
+    image: 576, text: 256, bf: 2, fp: 4, train: 32, frozen: 22,
+    gpu: "L40S", memory: 48 * GB, reserve: .5 * GiB, throughput: 362e12, bandwidth: 864 * GB,
+    compute: .45, bandwidthUse: .8, ramp: 512, load: .02, lossFraction: .02, sync: .002, update: .002, optBytes: 30
+  };
+  const c = config, tokens = c.image + c.text, limit = c.memory - c.reserve;
+  const { x, a, b, target, rate } = c;
+  const h = x * a, y = h * b, error = y - target, loss = error ** 2 / 2;
+  const round = n => +n.toFixed(6);
+  const bytes = n => n >= GB ? (n / GB).toFixed(2) + " GB" : n ? (n / 1e6).toFixed(1) + " MB" : "0 B";
+  const time = s => Math.round(s * 1000) + " ms";
+  const devices = [8, 32].map(batch => ({ batch, label: L(`Batch ${batch}`, `batch ${batch}`) }));
+  const points = [
+    { label: L("Grad mode", "正常记录"), detail: L("y = lm(h)", "y = lm(h)"), record: true },
+    { label: L("LM in no_grad", "语言模型用 no_grad"), detail: L("with torch.no_grad()", "with torch.no_grad()"), record: false }
+  ];
+  const kinds = {
+    w: { label: L("Weights", "权重"), color: "blue" },
+    s: { label: L("Adam + master", "Adam 和主副本"), color: "ink-3" },
+    g: { label: L("Gradients", "梯度"), color: "amber" },
+    v: { label: L("Activations + work", "激活和临时缓冲"), color: "green" }
+  };
+  const formats = {
+    train: { label: L("Train", "训练"), pattern: "solid" },
+    freeze: { label: L("Freeze", "冻结"), pattern: "hatch" },
+    save: { label: L("Save", "保存"), pattern: "solid" },
+    ckpt: { label: L("Checkpoint", "重算"), pattern: "dots" }
+  };
+  const weights = [
+    { id: "encoder", label: L("Image encoder", "图像编码器"), choices: ["freeze"],
+      why: L(`The image and encoder stay fixed, so the adapter can take its ${c.image} feature tokens from no_grad.`,
+        `图片和编码器都固定，编码器可以在 no_grad 里运行，把 ${c.image} 个特征 token 交给适配器。`) },
+    { id: "adapter", label: L("Adapter · a", "适配器 · a"), choices: ["train", "freeze"],
+      why: L("The adapter maps image features into the language model’s input space. Its weight gradient needs the original features.",
+        "适配器把图像特征映射到语言模型的输入空间，算权重梯度时还要用到原始特征。") },
+    { id: "lm", label: L("Language model · b", "语言模型 · b"), choices: ["train", "freeze"],
+      why: L(`The ${c.layers} layers mix image and text tokens. Freezing sets requires_grad_(False) on their weights.`,
+        `这 ${c.layers} 层一起处理图像和文字 token。冻结时，给权重设置 requires_grad_(False)。`) }
+  ];
+  for (const p of weights) {
+    p.kind = "w";
+    const n = c[p.id] / 1e6;
+    p.shape = L(`${n}M × BF16`, `${n}M × BF16`);
+  }
+  const parts = weights.concat(
+    { label: L("Loss", "损失"), note: L(`${c.text} × ${c.vocab}`, `${c.text} × ${c.vocab}`),
+      why: L("Each caption position scores the whole vocabulary. The small example below scores a single prediction.",
+        "每个文字位置都给整个词表打分。下方的小算例只给一个预测值打分。") },
+    { id: "saved", kind: "v", label: L("LM activations", "模型激活"), choices: ["save", "ckpt"],
+      shape: L(`B × ${tokens} × ${c.hidden} × ${c.layers} layers`, `B × ${tokens} × ${c.hidden} × ${c.layers} 层`),
+      why: L("Checkpointing keeps each layer’s input and runs the layer again during backward. With no graph there’s nothing to replay.",
+        "开激活检查点后，每层只存输入，反向时再跑一遍。没有计算图就不用重算。") }
+  );
+  const groups = [
+    [L("Adapter and language model", "适配器和语言模型"), ["adapter", "lm"]]
+  ];
+  const base = { encoder: "freeze", adapter: "train", lm: "freeze", saved: "save" };
+  const recipes = [
+    { label: L("Train the adapter", "只训练适配器"), set: base },
+    { label: L("Train both", "两者都训练"), set: { ...base, lm: "train" } },
+    { label: L("Freeze both", "两者都冻结"), set: { ...base, adapter: "freeze" } },
+    { label: L("Adapter + checkpoints", "只训练适配器，开检查点"), set: { ...base, saved: "ckpt" } }
+  ];
+
+  // "None" means no autograd edge. A computed zero would still be a number.
+  function probe(state, point) {
+    const A = state.adapter === "train", B = state.lm === "train";
+    const graph = point.record && (A || B);
+    const dy = graph ? error : "None", dh = graph && A ? dy * b : "None";
+    const da = graph && A ? dh * x : "None", db = graph && B ? dy * h : "None";
+    const nextA = da === "None" ? a : round(a - rate * da);
+    const nextB = db === "None" ? b : round(b - rate * db);
+    const nextY = round(x * nextA * nextB), nextLoss = round((nextY - target) ** 2 / 2);
+    return { graph, h, y, loss, dy, dh, da, db, nextA, nextB, nextY, nextLoss };
+  }
+
+  const sizes = Object.fromEntries(weights.map(p => [p.id, c[p.id] * c.bf]));
+  const stored = Object.values(sizes).reduce((s, n) => s + n, 0);
+  function measure(state, batch, point) {
+    const p = probe(state, point), A = state.adapter === "train", B = state.lm === "train";
+    const ck = p.graph && state.saved === "ckpt", n = batch * tokens;
+    const factor = !p.graph ? 0 : ck ? c.bf : B ? c.train : c.frozen;
+    const keep = factor * n * c.hidden * c.layers;
+    const scratch = c.train * n * c.hidden, scores = batch * c.text * c.vocab;
+    const logits = scores * (c.bf + c.fp), logitGrad = scores * c.bf;
+    // A warm optimizer and a preallocated adapter grad buffer, even for the failed call.
+    const master = 3 * c.fp * ((A ? c.adapter : 0) + (B ? c.lm : 0));
+    const buffer = A ? sizes.adapter : 0, grad = B && p.graph ? sizes.lm : 0;
+    const flops = c.throughput * c.compute * n / (n + c.ramp);
+    const enc = 2 * batch * c.encoder * c.image / flops, ad = 2 * batch * c.adapter * c.image / flops;
+    const lm = batch * (2 * c.lm * tokens + 4 * c.layers * tokens ** 2 * c.hidden) / flops;
+    const start = c.load + enc + ad, forward = start + lm, backward = forward + c.lossFraction * lm;
+    const passes = p.graph ? Number(A) + Number(B) + Number(ck) : 0;
+    const end = backward + passes * lm + (p.graph && A ? ad : 0);
+    const opt = B ? c.optBytes * c.lm / (c.bandwidth * c.bandwidthUse) : c.update;
+    const duration = p.graph ? end + c.sync + opt : backward;
+
+    // The trace and the budget use the very same allocation events.
+    const trace = [];
+    function sample(t, v, g = 0) {
+      const reads = { w: stored, s: master, g: buffer + g, v };
+      trace.push({ t, reads, total: stored + master + buffer + g + v });
+    }
+    sample(0, 0);
+    sample(start, 0);
+    sample(start, scratch);
+    sample(forward, scratch + keep);
+    sample(forward, scratch + keep + logits);
+    sample(backward, scratch + keep + logits);
+    if (p.graph) {
+      const replay = ck ? scratch : 0;
+      sample(backward, keep + logits + replay, logitGrad);
+      sample(backward, keep + replay);
+      sample(end, replay, grad);
+      sample(end, 0, grad);
+      sample(duration, 0, grad);
+    }
+    const peak = trace.reduce((best, s) => s.total > best.total ? s : best);
+    const { total, reads } = peak, fits = total <= limit;
+    const fail = !fits ? (trace.some(s => s.t <= forward && s.total > limit) ? "forward" : "backward")
+      : p.graph ? "" : "graph";
+    const status = !fits ? (fail === "forward" ? L("Out of memory in forward", "前向显存不足") : L("Out of memory in backward", "反向显存不足"))
+      : p.graph ? L(`${bytes(limit - total)} free at peak`, `峰值时还剩 ${bytes(limit - total)}`)
+      : L("loss.backward() → RuntimeError", "loss.backward() → RuntimeError");
+    const trained = A && B ? L("both weights", "两个权重") : A ? L("the adapter", "适配器") : L("the language model", "语言模型");
+    const result = !fits ? L(`The batch needs ${bytes(total - limit)} more than the GPU can spare. No weights change.`,
+        `这个 batch 超出可用显存 ${bytes(total - limit)}，权重没能更新。`)
+      : !p.graph ? L(`The prediction is still ${y}, but loss.grad_fn is None. Neither weight gets a gradient.`,
+        `预测仍是 ${y}，但 loss.grad_fn 为 None，两个权重都拿不到梯度。`)
+      : L(`The model saves ${bytes(keep)} for backward. The ${time(duration)} step updates ${trained}.`,
+        `模型为反向留了 ${bytes(keep)} 激活。整步用时 ${time(duration)}，更新了${trained}。`);
+    const formula = p.graph ? L(`LM backward ≈ ${passes} × ${time(lm)}${ck ? " including replay" : ""}`,
+        `模型反向约 ${passes} × ${time(lm)}${ck ? "，含重算" : ""}`)
+      : L("Forward and loss only", "只算前向和 loss");
+    return { point, batch, p, ck, keep, factor, trace, total, reads, duration, backward, passes, lm, fits, fail,
+      view: { headline: bytes(total), estimate: time(duration), formula, fit: status, result,
+        breakdown: Object.keys(kinds).map(k => [k, bytes(reads[k])]) } };
+  }
+
+  function model(state, device) {
+    const batch = devices[device].batch, rows = points.map(pt => measure(state, batch, pt));
+    const kept = rows.map(r => r.keep);
+    return { rows, sizes: { ...sizes, saved: kept[0] }, stores: [{ id: "saved", values: kept }],
+      details: { saved: L(`${bytes(kept[0])} in grad mode · ${bytes(kept[1])} in no_grad`,
+        `正常记录 ${bytes(kept[0])} · no_grad ${bytes(kept[1])}`) },
+      summary: L(`Batch ${batch} · ${bytes(stored)} in weights`, `batch ${batch} · 权重共 ${bytes(stored)}`) };
+  }
+
+  const small = model(base, 0).rows[0], large = model(base, 1).rows[0];
+  const both = model(recipes[1].set, 0).rows[0];
+  const presets = [
+    { k: L("Frozen weights", "冻结权重"), q: L("Which gradient crosses the language model?", "哪个梯度能穿过语言模型？"),
+      ask: L(`The adapter makes h = ${x} × ${a}. The frozen model multiplies by ${b}, and the loss sends back ${error}. What will a.grad hold?`,
+        `适配器输出 h = ${x} × ${a}，冻结的模型再乘 ${b}。loss 传回 ${error}，a.grad 会是多少？`),
+      choices: [L("None", "None"), String(small.p.dh), String(small.p.da)], answer: 2, recipe: 0, device: 0,
+      says: L("The adapter gets a gradient through the frozen multiplier.", "梯度穿过冻结的乘法，回到了适配器。"),
+      explain: m => {
+        const p = m.rows[0].p;
+        return L(`At h the gradient is ${p.dy} × ${b} = ${p.dh}. The saved feature gives a.grad = ${p.dh} × ${x} = ${p.da}, while b.grad stays None. With a learning rate of ${rate}, a moves from ${a} to ${p.nextA} and loss falls from ${p.loss} to ${p.nextLoss}.`,
+          `传到 h 的梯度是 ${p.dy} × ${b} = ${p.dh}。乘上存下的特征，a.grad = ${p.dh} × ${x} = ${p.da}，b.grad 仍是 None。学习率取 ${rate}，a 从 ${a} 变成 ${p.nextA}，loss 从 ${p.loss} 降到 ${p.nextLoss}。`);
+      },
+      check: m => {
+        const r = m.rows[0], p = r.p;
+        return x === 2 && a === 1 && b === 3 && target === 4 && rate === .05 && !r.fail &&
+          p.h === 2 && p.y === 6 && p.loss === 2 && p.dy === 2 && p.dh === 6 && p.da === 12 && p.db === "None" &&
+          p.nextA === .4 && p.nextB === 3 && p.nextY === 2.4 && p.nextLoss === 1.28 &&
+          r.passes === 1 && r.keep === 12595494912 && r.total === 21827416064 && Math.round(r.duration * 1000) === 609 &&
+          both.batch === 8 && both.p.db === 4 && both.p.nextA === .4 && both.p.nextB === 2.8 &&
+          both.reads.s - small.reads.s === 36 * GB && both.total === 63552641024 && both.fail === "forward";
+      } },
+    { k: L("Recording", "计算图"), q: L("Where can you use no_grad?", "哪里可以用 no_grad？"),
+      ask: L(`The encoder already runs in no_grad. If you wrap the language model too, what happens to the prediction of ${y} and the adapter update?`,
+        `编码器已经用了 no_grad。语言模型也包进 no_grad 后，预测值 ${y} 和适配器更新会怎样？`),
+      choices: [L("The prediction changes", "预测值变了"), L("Same prediction, backward fails", "预测不变，反向报错"), L("Same prediction and update", "预测和更新都不变")],
+      answer: 1, recipe: 0, device: 0,
+      says: L("The prediction still matches, but the loss has no grad_fn.", "预测值还对得上，loss 却没有 grad_fn 了。"),
+      explain: m => {
+        const [on, off] = m.rows;
+        return L(`Both give y = ${off.p.y} and loss = ${off.p.loss}. The adapter needs the encoder’s feature ${x} and the slope at h. With the model in no_grad, backward fails about ${time(off.duration)} into the step, so a.grad stays None instead of reaching ${on.p.da}.`,
+          `两边都是 y = ${off.p.y}、loss = ${off.p.loss}。编码器只要留下特征 ${x} 就够了，语言模型还得把梯度传回 h。模型用了 no_grad，大约 ${time(off.duration)} 后反向报错，a.grad 是 None，拿不到原来的 ${on.p.da}。`);
+      },
+      check: m => {
+        const [on, off] = m.rows;
+        return x === 2 && on.p.y === 6 && off.p.y === 6 && on.p.loss === 2 && off.p.loss === 2 &&
+          on.p.da === 12 && off.fail === "graph" && !off.p.graph && off.p.dh === "None" && off.p.da === "None" &&
+          off.p.db === "None" && off.p.nextA === a && off.p.nextB === b && off.keep === 0 &&
+          off.total === 9231921152 && Math.round(off.duration * 1000) === 327 && off.duration === off.backward;
+      } },
+    { k: L("Peak memory", "显存峰值"), q: L("Can the adapter still learn on a larger batch?", "batch 变大后，怎样让适配器继续训练？"),
+      ask: L(`With ${large.batch} images the frozen model runs out of memory on an ${c.gpu}. Which change fits the batch and keeps a.grad?`,
+        `冻结模型后，${c.gpu} 还是放不下 ${large.batch} 张图。哪种改法能装下这个 batch，又保住 a.grad？`),
+      choices: [L("Checkpoint the layers", "给每层开激活检查点"), L("Run the LM in no_grad", "语言模型用 no_grad"), L("Train both weights", "两个权重都训练")],
+      answer: 0, recipe: 3, device: 1,
+      says: L("Recomputing each layer keeps the path intact.", "逐层重算，反向路径还在。"),
+      explain: m => {
+        const r = m.rows[0];
+        return L(`Saving layer inputs cuts saved activations from ${bytes(large.keep)} to ${bytes(r.keep)}. The peak drops from ${bytes(large.total)} to ${bytes(r.total)}, under the ${bytes(limit)} available. Replaying the model costs about ${time(r.lm)} of the ${time(r.duration)} step.`,
+          `只存各层输入，保留的激活从 ${bytes(large.keep)} 减到 ${bytes(r.keep)}。峰值从 ${bytes(large.total)} 降到 ${bytes(r.total)}，低于可用的 ${bytes(limit)}。整步 ${time(r.duration)}，其中重算模型约占 ${time(r.lm)}。`);
+      },
+      check: m => {
+        const r = m.rows[0];
+        return large.batch === 32 && large.fail === "forward" && large.keep === 50381979648 && large.total === 66304864256 &&
+          r.batch === 32 && r.ck && r.keep === 4580179968 && r.total === 22604410880 && r.total < limit &&
+          limit === 47463129088 && r.passes === 2 && Math.round(r.lm * 1000) === 1047 && Math.round(r.duration * 1000) === 3285 &&
+          r.p.da === 12 && !r.fail && m.rows[1].fail === "graph" && model(recipes[1].set, 1).rows[0].fail === "forward";
+      } }
+  ];
+
+  const max = measure(recipes[1].set, devices[1].batch, points[0]);
+  const limits = { part: sizes.lm, store: max.keep, total: Math.ceil(max.total / (10 * GB)) * 10 * GB,
+    duration: Math.ceil(measure({ ...recipes[1].set, saved: "ckpt" }, devices[1].batch, points[0]).duration) };
+
+  // Both halves of the inspection use the same columns as the kit. SVG points
+  // are in data units and all text is HTML so it wraps at phone widths.
+  function extra(el, { view }) {
+    function add(parent, tag, text, cls) {
+      const e = document.createElement(tag);
+      if (text !== undefined) e.textContent = text;
+      if (cls) e.className = cls;
+      parent.appendChild(e);
+      return e;
+    }
+    if (!el.firstChild) {
+      const where = document.createElement("div");
+      where.className = "where";
+      MAP.forEach((m, i) => {
+        if (i) where.append("→");
+        add(where, "span", m.label, HERE.includes(m.id) ? "here" : "");
+      });
+      document.getElementById("lede").after(where);
+      add(el, "style", `
+        .where{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 18px;font-size:12.5px;color:var(--ink-3)}
+        .where span{border:1px solid var(--line-2);border-radius:999px;padding:2px 10px;background:var(--paper)}
+        .where .here{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-ink);font-weight:650}
+        #bench{--ink-3-ink:var(--ink-2)}
+        #w-hatch path{stroke:var(--ink-3)} #w-hatch rect{fill:var(--fill)}
+        #map .tag:has(.hatch),#stores .common i.hatch{--tone:var(--ink-3)!important;color:var(--ink-2)}
+        #bench.blind #results,#bench.blind #extra{display:none}
+        #extra figure{margin:18px 0 0;border-top:1px solid var(--line-2);padding-top:14px;font-size:14px}
+        #extra .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+        #extra .probe{border:1px solid var(--line-2);border-radius:10px;background:var(--panel);padding:10px;text-align:center;overflow-wrap:anywhere}
+        #extra .path{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:relative;gap:4px;margin:8px 0}
+        #extra .path span{font:600 13px/1.65 ui-monospace,Menlo,monospace;white-space:pre-line}
+        #extra .path .edge{position:absolute;left:50%;transform:translateX(-50%);top:1.65em;white-space:nowrap}
+        #extra .grad{color:var(--amber-ink)} #extra .cut{color:var(--red-ink)}
+        #extra .plot{display:block;width:100%;height:155px;background:var(--panel);border-bottom:1px solid var(--line-2)}
+        #extra .scale{overflow-wrap:anywhere} #extra figcaption{margin-top:8px}
+        @media(max-width:410px){#map{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media(max-width:650px){
+          #extra .pair{gap:12px} #extra figure{font-size:12px} #extra .probe{padding:7px 2px}
+          #extra .path span{font-size:11px} #extra .scale{font-size:10px}
+          #stores .tag{white-space:normal}
+        }`);
+      add(el, "figure");
+    }
+    const fig = el.querySelector("figure");
+    fig.replaceChildren();
+    const [left, right] = view.rows;
+    add(fig, "b", L("What would a backward check show?", "单独跑一次反向，会看到什么？"));
+    add(fig, "p", L(`One feature, before the GPU size check. Both runs give h = ${x} × ${a} = ${h}, y = ${h} × ${b} = ${y} and loss = ½ × (${y} − ${target})² = ${loss}.`,
+      `先用一个特征验算，不受整批显存限制。两边都是 h = ${x} × ${a} = ${h}，y = ${h} × ${b} = ${y}，loss = ½ × (${y} − ${target})² = ${loss}。`), "guide");
+    const probes = add(fig, "div", undefined, "pair");
+    for (const { p, point } of view.rows) {
+      const box = add(probes, "div", undefined, "probe");
+      add(box, "b", point.label);
+      const path = add(box, "div", undefined, "path");
+      const flow = p.dh !== "None";
+      const branch = (name, val) => val === "None" ? `╵\n${name}.grad\nNone` : `↓\n${name}.grad\n${val}`;
+      add(path, "span", `dL/dh\n${p.dh}`, flow ? "grad" : "muted");
+      add(path, "span", `dL/dy\n${p.dy}`, p.graph ? "grad" : "muted");
+      add(path, "span", flow ? `← ×${b}` : p.graph ? "⊣" : "×", "edge " + (flow ? "grad" : p.graph ? "muted" : "cut"));
+      add(path, "span", branch("a", p.da), flow ? "grad" : "muted");
+      add(path, "span", branch("b", p.db), p.db === "None" ? "muted" : "grad");
+      add(box, "div", p.graph ? `a ${a} → ${p.nextA} · b ${b} → ${p.nextB}` : L("loss.grad_fn = None", "loss.grad_fn = None"), p.graph ? "" : "cut");
+      add(box, "div", p.graph ? L(`y′ = ${p.nextY} · loss′ = ${p.nextLoss}`, `y′ = ${p.nextY} · loss′ = ${p.nextLoss}`)
+        : L("No update", "没有更新"), "muted");
+    }
+    add(fig, "p", L(`← carries the input gradient. ↓ computes a weight gradient. A grey stub means autograd skipped that calculation. To inspect h.grad and y.grad, call retain_grad() on each tensor that requires a gradient. Updates use SGD with learning rate ${rate}.`,
+      `← 回传输入梯度，↓ 计算权重梯度，灰色短线表示跳过该计算。要查看 h.grad 和 y.grad，先在需要梯度的张量上调用 retain_grad()。更新用 SGD，学习率为 ${rate}。`), "guide");
+
+    // Grow in whole seconds and 50 GB increments. The pair always shares axes.
+    const unit = 50 * GB;
+    const top = Math.max(+fig.dataset.top || 0, Math.ceil(Math.max(left.total, right.total) / unit) * unit);
+    const span = Math.max(+fig.dataset.span || 0, Math.ceil(Math.max(left.duration, right.duration)));
+    fig.dataset.top = top;
+    fig.dataset.span = span;
+    add(fig, "b", L(`How much memory does batch ${left.batch} need over time?`, `batch ${left.batch} 在各个时刻需要多少显存？`));
+    add(fig, "p", L(`The horizontal line marks ${bytes(limit)} available. The dot marks peak demand. The vertical line marks the start of backward at ${time(left.backward)} if memory allows. The no_grad trace stops there.`,
+      `横向虚线标出可用的 ${bytes(limit)}，圆点标出需求峰值。竖线是显存足够时反向开始的时刻（${time(left.backward)}），no_grad 的曲线到这里就结束了。`), "guide");
+    const charts = add(fig, "div", undefined, "pair");
+    for (const r of view.rows) {
+      const panel = add(charts, "div");
+      add(panel, "b", r.point.label);
+      add(panel, "div", L(`Peak ${bytes(r.total)}`, `峰值 ${bytes(r.total)}`), r.fits ? "muted" : "cut");
+      const scale = add(panel, "div", undefined, "scale");
+      add(scale, "span", `${top / GB} GB`);
+      add(scale, "span", L(`End ${time(r.duration)}`, `结束 ${time(r.duration)}`));
+      function svg(tag, attrs, parent) {
+        const item = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [k, v] of Object.entries(attrs)) item.setAttribute(k, v);
+        parent.appendChild(item);
+        return item;
+      }
+      const plot = svg("svg", { class: "plot", role: "img",
+        "aria-label": L(`${r.point.label}, ${bytes(r.total)} peak over ${time(r.duration)}. ${r.view.fit}.`,
+          `${r.point.label}，${time(r.duration)} 内峰值 ${bytes(r.total)}。${r.view.fit}。`) }, panel);
+      const chart = svg("svg", { width: "100%", height: "100%", viewBox: "0 0 100 100", preserveAspectRatio: "none" }, plot);
+      const X = s => 100 * s.t / span, Y = n => 100 * (1 - n / top);
+      let low = r.trace.map(() => 0);
+      const line = values => values.map((n, i) => `${X(r.trace[i])},${Y(n)}`);
+      for (const [key, kind] of Object.entries(kinds)) {
+        const high = low.map((n, i) => n + r.trace[i].reads[key]);
+        const area = svg("polygon", { points: line(low).concat(line(high).reverse()).join(" "),
+          fill: `var(--${kind.color})`, opacity: .72 }, chart);
+        const title = svg("title", {}, area);
+        title.textContent = L(`${kind.label} at peak · ${bytes(r.reads[key])}`, `峰值时的${kind.label} · ${bytes(r.reads[key])}`);
+        low = high;
+      }
+      svg("polyline", { points: line(low).join(" "), stroke: "var(--ink)", "stroke-width": 1.4,
+        fill: "none", "vector-effect": "non-scaling-stroke" }, chart);
+      const yLimit = Y(limit) + "%";
+      svg("line", { x1: 0, x2: "100%", y1: yLimit, y2: yLimit, stroke: "var(--ink-2)", "stroke-dasharray": "5 4" }, plot);
+      const at = 100 * r.backward / span + "%";
+      svg("line", { x1: at, x2: at, y1: 0, y2: "100%", stroke: "var(--ink-2)", "stroke-dasharray": "2 3" }, plot);
+      const peak = r.trace.find(s => s.total === r.total);
+      svg("circle", { cx: X(peak) + "%", cy: Y(peak.total) + "%", r: 3.5, fill: r.fits ? "var(--ink)" : "var(--red)" }, plot);
+      const axis = add(panel, "div", undefined, "scale");
+      for (const t of [0, span / 2, span]) add(axis, "span", t + " s");
+    }
+    const caption = !left.fits ? L(`Demand exceeds the limit by ${bytes(left.total - limit)} in grad mode. The trace projects the full step on a larger device.`,
+        `正常记录时超出上限 ${bytes(left.total - limit)}。图中按显存足够时的情况推算整步需求。`)
+      : left.p.graph ? L(`Grad mode saves ${bytes(left.keep)} for the language model. The smaller no_grad trace ends at ${time(right.duration)} with no adapter update.`,
+        `正常记录时，语言模型留了 ${bytes(left.keep)} 激活。no_grad 占用更少，但到 ${time(right.duration)} 就停了，适配器没有更新。`)
+      : L(`Both traces stop at ${time(left.duration)} because neither weight requires a gradient.`,
+        `两个权重都不求梯度，两条曲线都在 ${time(left.duration)} 停下。`);
+    add(fig, "figcaption", caption);
+  }
+
+  return {
+    config, kinds, formats, parts, groups, recipes, devices, presets, model, extra, limits, bytes, time, laneValue: time,
+    lede: L("You’re training a vision adapter between two frozen networks. Can you turn off recording to save memory? Choose which weights train and what each layer saves, then compare the same step with and without recording through the language model.",
+      "你要训练一个视觉适配器，前后的网络都冻住了。能关掉计算图记录来省显存吗？点选要训练的权重和每层要保留的激活，看看语言模型开关记录时，同一步训练有什么不同。"),
+    mapTitle: L("From image features to caption loss", "从图像特征到文字 loss"),
+    guide: L("Bar area shows BF16 weight bytes. Grey hatching marks frozen weights. The adapter is tiny, so its name is also a button.",
+      "色块面积按 BF16 权重的字节数画，灰色斜纹表示冻结。适配器很小，也可以点名称修改。"),
+    storeTitle: L("What stays in memory for backward?", "反向要留多少显存？"),
+    common: L("All weights", "全部权重"),
+    hint: L("The two columns use identical weights. Select LM activations to keep just the layer inputs and recompute the rest.",
+      "两列用同一套权重。点模型激活，试试每层只存输入，其余部分反向时重算。"),
+    budgetTitle: L(`Does a step fit on the ${c.gpu}?`, `${c.gpu} 能跑完一步吗？`),
+    mode: L("Images per batch", "每批图片数"),
+    budgetHint: L(`The ${c.memory / GB} GB card has ${bytes(limit)} available after the runtime reserve. Each bar counts what’s live at the peak. A failed backward ends the clock before any update.`,
+      `这张卡共 ${c.memory / GB} GB，扣掉运行时预留，还能用 ${bytes(limit)}。色条按峰值时同时占用的显存拆分。反向报错时计时结束，权重还没更新。`),
+    cost: L("Peak demand", "峰值需求"), duration: L("Time to update or error", "到更新或报错的时间"),
+    hypothetical: L("Time if memory allowed", "假设显存足够时的耗时"),
+    worked: [
+      L(`What if you train both weights at batch ${small.batch}?`, `batch ${small.batch} 时，把两个权重都解冻会怎样？`),
+      L(`In the small example, the same error gives b.grad = ${error} × ${h} = ${both.p.db}. Updating both weights together gives a = ${both.p.nextA} and b = ${both.p.nextB}. At full size, a master copy and Adam’s two moments add ${bytes(both.reads.s - small.reads.s)} for the language model alone. Peak demand grows from ${bytes(small.total)} to ${bytes(both.total)}, so the batch runs out of memory in forward.`,
+        `小算例中，同一个误差给出 b.grad = ${error} × ${h} = ${both.p.db}。一起更新后 a = ${both.p.nextA}，b = ${both.p.nextB}。换到完整模型，光是语言模型的主副本和 Adam 的一阶、二阶矩就多占 ${bytes(both.reads.s - small.reads.s)}。峰值从 ${bytes(small.total)} 涨到 ${bytes(both.total)}，前向就放不下了。`)
+    ],
+    how: [
+      [L("Keep the encoder’s output", "留下编码器的输出"),
+        L(`The image and encoder stay fixed, so recording can start at the adapter. It still needs the feature x = ${x} because h = x × a.`,
+          `图片和编码器都固定，可以从适配器才开始记录。因为 h = x × a，算 a 的梯度还得用到特征 x = ${x}。`)],
+      [L("Follow the input gradient", "看输入梯度往哪走"),
+        L(`For y = h × b the loss sends back y − ${target}. Even a frozen b scales that slope by ${b} on the way to h. The separate product with h is needed only when b trains.`,
+          `y = h × b，loss 传回 y − ${target}。即使 b 冻住了，传给 h 时仍要乘 ${b}。只有训练 b 时，才另算一次传回的梯度乘 h。`)],
+      [L("Check the first update", "核对第一次更新"),
+        L("With fresh gradients, inspect loss.grad_fn before calling backward. If the call succeeds, check a.grad and compare both weights after the step. A separate penalty on a can give it a gradient even when the task path is broken.",
+          "先清空梯度，在 backward 前检查 loss.grad_fn。反向成功后看 a.grad，再对比更新前后的两份权重。如果另加了 a 的惩罚项，即使任务梯度断了，a 也可能有梯度。")],
+      [L("Measure the peak", "实测显存峰值"),
+        L("A frozen transformer can still need activations for its input gradient. Because kernels save different tensors, reset peak memory stats and read torch.cuda.max_memory_allocated() after a real batch.",
+          "冻结的 Transformer 算输入梯度时仍可能要用到激活。各个 kernel 保存的张量不同，先重置峰值统计，再跑一个真实 batch，读取 torch.cuda.max_memory_allocated()。")]
+    ],
+    fine: [
+      L(`The scalar check uses the episode’s half squared error and one SGD step. The GPU estimate uses the episode lab’s rounded Llama 3.2 3B dimensions, with ${c.layers} layers of width ${c.hidden}, ${c.image} image tokens and ${c.text} caption tokens per example. The encoder and adapter sizes are illustrative. We assume warm Adam state with an FP32 master copy and two FP32 moments per trainable weight. The adapter reserves BF16 gradients in advance. LM gradients accumulate during backward.`,
+        `小算例按本集的半平方误差做一步 SGD。显存估算沿用原实验取整后的 Llama 3.2 3B 规模，${c.layers} 层、宽度 ${c.hidden}，每条样本含 ${c.image} 个图像 token 和 ${c.text} 个文字 token。编码器和适配器大小为示例值。假设 Adam 已初始化，每个可训练权重有 FP32 主副本和两份 FP32 矩估计。适配器预留 BF16 梯度，语言模型梯度在反向时逐层累积。`),
+      L(`Saved LM bytes = batch × ${tokens} × ${c.hidden} × ${c.layers} × a factor. Following the lab’s approximation to Korthikanti et al., the factor is ${c.train} for training. We assume ${c.frozen} for frozen layers, ${c.bf} for checkpoints and zero without a graph. We include a layer of scratch at factor ${c.train}, BF16 and FP32 caption logits and their BF16 gradient. The traces interpolate between allocations and omit encoder workspace, adapter features, fragmentation and allocator caching. The runtime reserve is ${c.reserve / GiB} GiB. All GB are decimal.`,
+        `语言模型保留的激活字节数 = batch × ${tokens} × ${c.hidden} × ${c.layers} × 系数。原实验参考 Korthikanti 等人的估算，训练时系数取 ${c.train}，冻结时假设为 ${c.frozen}，开检查点取 ${c.bf}，没有计算图则为零。另算系数为 ${c.train} 的单层临时空间、BF16 和 FP32 文字 logits，以及 BF16 的 logits 梯度。曲线在分配事件间做线性插值，略去编码器工作区、适配器特征、碎片和分配器缓存。运行时预留 ${c.reserve / GiB} GiB，GB 按十进制。`),
+      L(`These are estimates. For N tokens the lab uses ${100 * c.compute}% of NVIDIA’s ${c.throughput / 1e12} dense BF16 TFLOPS times N / (N + ${c.ramp}). Each input gradient, weight gradient and replay costs about one forward through the LM. We count only the adapter’s weight gradient since its input is fixed. Loading takes ${time(c.load)}, loss takes ${100 * c.lossFraction}% of LM forward and synchronization takes ${time(c.sync)}. The update takes ${time(c.update)} for the adapter alone or moves ${c.optBytes} bytes per LM parameter at ${100 * c.bandwidthUse}% of ${c.bandwidth / GB} GB/s.`,
+        `耗时均为估算。N 个 token 时，按 NVIDIA 稠密 BF16 峰值 ${c.throughput / 1e12} TFLOPS 的 ${100 * c.compute}% 再乘 N / (N + ${c.ramp})。语言模型的输入梯度、权重梯度和重算各约相当于一次前向。适配器输入固定，所以只算权重梯度。加载用 ${time(c.load)}，loss 用模型前向的 ${100 * c.lossFraction}%，同步用 ${time(c.sync)}。只更新适配器按 ${time(c.update)} 算，更新语言模型按每个参数读写 ${c.optBytes} 字节、带宽取 ${c.bandwidth / GB} GB/s 的 ${100 * c.bandwidthUse}% 估算。`)
+    ],
+    links: [
+      [L("PyTorch autograd mechanics", "PyTorch 自动求导机制"), "https://docs.pytorch.org/docs/stable/notes/autograd.html"],
+      [L("PyTorch checkpointing", "PyTorch 激活检查点"), "https://docs.pytorch.org/docs/stable/checkpoint.html"],
+      [L("Llama 3.2 3B config", "Llama 3.2 3B 配置"), "https://huggingface.co/meta-llama/Llama-3.2-3B/blob/main/config.json"],
+      [L("NVIDIA L40S", "NVIDIA L40S"), "https://www.nvidia.com/en-us/data-center/l40s/"],
+      [L("Korthikanti et al. on activation memory", "Korthikanti 等人的激活显存估算"), "https://arxiv.org/abs/2205.05198"]
+    ]
+  };
+})();
+
+/* Optional BENCH.extra(el, ctx): the page's own figure for what the kit can't draw. The kit calls it after each redraw with #extra (an empty div inside the view) and the current state; build a canvas or table in el once and redraw it. Use the theme colors from getComputedStyle, size the canvas with devicePixelRatio, and keep it to one figure. */
+/* BENCH contract (pure data and functions, localized with L in the episode).
+   kinds[id] = {label,color} uses a theme color. formats[id] = {label,pattern}
+   uses solid, hatch or dots. parts in reading order have id, label, kind, shape,
+   why and choices (format ids). One choice means fixed. An operation can omit
+   id and provide note instead. Optional fold = {first,last,label} brackets a run.
+   groups = [[label,partIds]]. recipes = [{label,set}] patch a partId -> formatId
+   state. Recipe 0 is complete. devices = [{label,...}]. A preset has k, q, ask,
+   choices, answer index, recipe and device indices, optional open part id, says,
+   check(model) and explain(model). Presets start from recipe 0.
+   model(state, deviceIndex) returns
+     sizes by part, summary, optional details by part, stores [{id,values:[amount per point]}] drawn below
+     the main parts, optional lanes by part {title,note,rows:[[label,value]],
+     reference,result}, and two rows, each with point {label,detail}, reads by
+     kind, total, duration, fits, view {headline,breakdown:[[kind,text]],estimate,
+     formula,fit,result}. limits fixes part, store, total and duration scales.
+   bytes(amount), time(seconds) and laneValue(value) format quantities. Text fields match the
+   shell ids plus hint, common, mode, cost, duration, hypothetical, worked [question,solution],
+   how [[heading,body]], fine [paragraphs], links [[label,href]]. No HTML needed. */
+(function (B) {
+  const $ = id => document.getElementById(id);
+  const el = (tag, parent, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  };
+  function button(parent, text, click, cls) {
+    const b = el("button", parent, cls, text);
+    b.type = "button";
+    b.onclick = click;
+    return b;
+  }
+  const press = (b, on) => b.setAttribute("aria-pressed", String(on));
+  const label = (e, text) => e.setAttribute("aria-label", text);
+  const percent = f => 100 * f + "%";
+  const part = id => B.parts.find(p => p.id === id);
+  const byId = {}, shapes = {}, tags = {}, inventories = {}, strips = {};
+  let state = { ...B.recipes[0].set }, device = 0, view, active = null;
+  let trigger = null, question = null;
+
+  // SVG stays sharp at any pixel ratio. Theme variables update even while idle.
+  function colors(e, kind) {
+    const c = B.kinds[kind].color;
+    e.style.setProperty("--tone", "var(--" + c + ")");
+    e.style.setProperty("--tone-ink", "var(--" + c + "-ink)");
+  }
+  function svg(tag, parent, attrs) {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e);
+    return e;
+  }
+  function patterns() {
+    for (const [kind, k] of Object.entries(B.kinds)) {
+      const s = el("span", $("key"));
+      colors(el("i", s, "swatch"), kind);
+      el("span", s, "", k.label);
+      for (const type of ["hatch", "dots"]) {
+        const pat = svg("pattern", $("patterns"), { id: kind + "-" + type, patternUnits: "userSpaceOnUse", width: 6, height: 6 });
+        svg("rect", pat, { width: 6, height: 6, fill: "var(--" + k.color + "-soft)" });
+        if (type === "dots") svg("circle", pat, { cx: 3, cy: 3, r: 1.5, fill: "var(--" + k.color + ")" });
+        else svg("path", pat, { d: "M-1 1L1 -1 M0 6L6 0 M5 7L7 5", stroke: "var(--" + k.color + ")", "stroke-width": 2 });
+      }
+    }
+    for (const f of Object.values(B.formats)) {
+      const s = el("span", $("key"));
+      el("i", s, "swatch " + f.pattern);
+      el("span", s, "", f.label);
+    }
+  }
+
+  function detail(p) {
+    return view.details && view.details[p.id] || B.bytes(view.sizes[p.id]);
+  }
+  function hint(p) {
+    $("note").textContent = p ? p.label + (p.id ? " · " + detail(p) : "") + "　" + p.why : B.hint;
+  }
+  function explain(b, p) {
+    b.onmouseenter = b.onfocus = () => hint(p);
+    b.onmouseleave = b.onblur = () => hint(active && active.ids.length === 1 ? part(active.ids[0]) : null);
+    b.title = p.why;
+  }
+  function wire(b, p) {
+    byId[p.id] = b;
+    colors(b, p.kind);
+    explain(b, p);
+    b.setAttribute("aria-controls", "editor");
+    b.onclick = () => select(b, p.label, [p.id]);
+  }
+  function map() {
+    const main = B.parts.filter(p => !view.stores.some(s => s.id === p.id));
+    const grid = $("map");
+    grid.style.setProperty("--count", main.length);
+    if (B.fold) {
+      const fold = el("div", grid, "fold", B.fold.label);
+      fold.style.setProperty("--start", main.findIndex(p => p.id === B.fold.first) + 1);
+      fold.style.setProperty("--end", main.findIndex(p => p.id === B.fold.last) + 2);
+    }
+    for (const p of main) {
+      if (!p.id) {
+        const op = el("div", grid, "part op");
+        op.tabIndex = 0;
+        explain(op, p);
+        el("b", op, "", p.label);
+        el("span", op, "dim", p.note);
+        label(op, p.label + " " + p.why);
+        continue;
+      }
+      const b = button(grid, "", null, "part");
+      wire(b, p);
+      el("b", b, "", p.label);
+      el("span", b, "dim", p.shape);
+      const chart = svg("svg", b, { "aria-hidden": "true" });
+      shapes[p.id] = svg("rect", chart, { width: "100%" });
+      tags[p.id] = el("span", b, "tag");
+    }
+    // The magnified parts above and the two stores below share a common
+    // reference here. The small segments duplicate the keyboard targets above.
+    const common = el("div", $("stores"), "store common");
+    el("span", common, "", B.common);
+    for (const m of view.rows) {
+      const col = el("span", common);
+      el("span", col, "", m.point.label + " · " + m.point.detail);
+      const rail = el("span", col, "rail");
+      rail.setAttribute("aria-hidden", "true");
+      for (const p of main.filter(p => p.id)) {
+        const segment = el("i", rail);
+        colors(segment, p.kind);
+        segment.onclick = () => byId[p.id].click();
+        segment.onmouseenter = () => hint(p);
+        segment.onmouseleave = () => hint(null);
+        if (!strips[p.id]) strips[p.id] = [];
+        strips[p.id].push(segment);
+      }
+    }
+    for (const s of view.stores) {
+      const p = part(s.id), b = button($("stores"), "", null, "store");
+      wire(b, p);
+      const head = el("span", b);
+      el("b", head, "", p.label + " · ");
+      tags[p.id] = el("span", head, "tag");
+      el("small", head, "", p.shape);
+      inventories[p.id] = view.rows.map(() => {
+        const col = el("span", b), number = el("b", col);
+        return { number, fill: el("i", el("span", col, "rail")) };
+      });
+    }
+  }
+  function draw() {
+    $("summary").textContent = view.summary;
+    for (const [id, b] of Object.entries(byId)) {
+      const p = part(id), f = B.formats[state[id]], fixed = p.choices.length === 1;
+      const t = tags[id];
+      t.textContent = "";
+      el("i", t, "swatch " + f.pattern);
+      el("span", t, "", f.label + (fixed ? " · " + L("fixed", "固定") : ""));
+      const r = shapes[id];
+      if (r) {
+        const ratio = view.sizes[id] / B.limits.part;
+        r.setAttribute("height", percent(ratio));
+        r.setAttribute("y", percent(1 - ratio));
+        r.setAttribute("fill", f.pattern === "solid" ? "var(--tone)" : "url(#" + p.kind + "-" + f.pattern + ")");
+        for (const s of strips[id]) {
+          s.title = [p.label, f.label, B.bytes(view.sizes[id])].join(" · ");
+          s.className = f.pattern;
+          s.style.width = percent(view.sizes[id] / B.limits.store);
+        }
+      }
+      const store = view.stores.find(s => s.id === id);
+      if (store) store.values.forEach((v, i) => {
+        const item = inventories[id][i];
+        item.number.textContent = B.bytes(v);
+        item.fill.style.width = percent(v / B.limits.store);
+        item.fill.className = f.pattern;
+      });
+      const size = store ? store.values.map((v, i) => view.rows[i].point.label + " " + B.bytes(v)).join(" / ") : detail(p);
+      label(b, [p.label, p.shape, t.textContent, size, p.why].join(" · "));
+    }
+  }
+
+  // Focus the choices. Escape returns to the originating part or group.
+  function select(b, name, ids) {
+    if (trigger === b) return closeEditor();
+    trigger = b;
+    active = { name, ids };
+    edit();
+    $("formats").firstElementChild.focus({ preventScroll: true });
+    $("editor").scrollIntoView({ block: "nearest" });
+  }
+  function closeEditor(back = true) {
+    const b = trigger;
+    trigger = active = null;
+    edit();
+    if (back && b) b.focus();
+  }
+  function edit() {
+    $("diagram").classList.toggle("picking", !!active);
+    for (const [id, b] of Object.entries(byId)) b.setAttribute("aria-expanded", String(!!active && active.ids.includes(id)));
+    groups.forEach(b => b.setAttribute("aria-expanded", String(b === trigger)));
+    $("editor").hidden = !active;
+    const p = active && part(active.ids[0]);
+    hint(active && active.ids.length === 1 ? p : null);
+    if (!active) return;
+    const ids = active.ids, single = ids.length === 1;
+    $("selection").textContent = active.name + " · " + (single ? detail(p) : B.bytes(ids.reduce((a, id) => a + view.sizes[id], 0)));
+    $("formats").textContent = "";
+    if (p.choices.length > 1) {
+      for (const f of p.choices.filter(x => ids.every(id => part(id).choices.includes(x)))) {
+        const b = button($("formats"), B.formats[f].label, () => {
+          const set = Object.fromEntries(ids.map(id => [id, f]));
+          apply(set, device, true);
+          $("formats").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+        });
+        press(b, ids.every(id => state[id] === f));
+      }
+    }
+    button($("formats"), L("Done", "完成"), () => closeEditor()).id = "close";
+    lane(single && view.lanes && view.lanes[p.id]);
+  }
+  function lane(l) {
+    const box = $("lane");
+    box.hidden = !l;
+    if (!l) return;
+    box.textContent = "";
+    el("b", box, "", l.title);
+    el("p", box, "muted", l.note);
+    const max = Math.max(l.reference, ...l.rows.map(r => r[1]));
+    for (const [title, n] of l.rows) {
+      el("span", box, "cap", title + " · " + B.laneValue(n));
+      const rail = el("div", box, "rail");
+      el("i", rail).style.width = percent(n / max);
+      el("span", rail, "tick").style.left = percent(l.reference / max);
+    }
+    el("p", box, "", l.result);
+  }
+
+  // Only the budget changes over time. One 600 ms ease-out, with no idle loop.
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const tracks = [];
+  let frameId = 0, moving = [];
+  function visible(e) {
+    const r = e.getBoundingClientRect();
+    return !document.hidden && r.bottom > 0 && r.top < innerHeight && r.width > 0;
+  }
+  function frame(t) {
+    const eased = 1 - Math.pow(1 - clamp(t / .6, 0, 1), 3);
+    for (const a of moving) {
+      if (!a.done && (reduced.matches || !visible(a.rail))) a.done = true;
+      a.fill.style.width = percent(a.from + (a.to - a.from) * (a.done ? 1 : eased));
+    }
+  }
+  window.__seek = t => { cancelAnimationFrame(frameId); frame(t); };
+  function finish() { window.__seek(.6); }
+  document.addEventListener("visibilitychange", finish);
+  reduced.addEventListener("change", finish);
+  function animate() {
+    cancelAnimationFrame(frameId);
+    moving = [];
+    for (const { rail, fill, to } of tracks) {
+      const from = parseFloat(fill.style.width) / 100;
+      if (Number.isFinite(from) && from !== to && !reduced.matches && visible(rail)) moving.push({ rail, fill, from, to });
+      else fill.style.width = percent(to);
+    }
+    if (!moving.length) return;
+    const start = performance.now();
+    function tick(now) {
+      const t = (now - start) / 1000;
+      frame(t);
+      if (t < .6 && moving.some(a => !a.done)) frameId = requestAnimationFrame(tick);
+    }
+    frameId = requestAnimationFrame(tick);
+  }
+  function track(rail, kind) {
+    const fill = el("i", rail);
+    if (kind) colors(fill, kind);
+    const item = { rail, fill, to: 0 };
+    tracks.push(item);
+    return item;
+  }
+  function scale(parent, max) {
+    const line = el("div", parent, "scale");
+    el("span", line, "", "0");
+    el("span", line, "", max);
+  }
+  function panel(m) {
+    const box = el("section", $("results"), "point");
+    el("h3", box, "", m.point.label);
+    el("div", box, "muted", m.point.detail);
+    const row = el("div", box, "readout");
+    el("span", row, "", B.cost);
+    const total = el("b", row), rail = el("div", box, "rail");
+    const bars = m.view.breakdown.map(([k]) => track(rail, k));
+    scale(box, B.bytes(B.limits.total));
+    const key = el("div", box, "key");
+    const amounts = m.view.breakdown.map(([k]) => {
+      const s = el("span", key, "item");
+      colors(s, k);
+      el("i", s, "swatch");
+      el("span", s, "", B.kinds[k].label);
+      return el("b", s);
+    });
+    const line = el("div", box, "readout"), title = el("span", line), time = el("b", line);
+    const duration = track(el("div", box, "rail"));
+    scale(box, B.time(B.limits.duration));
+    const formula = el("div", box, "muted"), fit = el("div", box), result = el("p", box, "result");
+    return data => {
+      const v = data.view;
+      total.textContent = v.headline;
+      v.breakdown.forEach(([k, text], i) => {
+        bars[i].to = data.reads[k] / B.limits.total;
+        amounts[i].textContent = text;
+      });
+      duration.to = data.duration / B.limits.duration;
+      title.textContent = data.fits ? B.duration : B.hypothetical;
+      time.textContent = v.estimate;
+      formula.textContent = v.formula;
+      fit.className = data.fits ? "fit" : "fit loss";
+      fit.textContent = v.fit;
+      result.textContent = v.result;
+      const breakdown = v.breakdown.map(([k, value]) => B.kinds[k].label + " " + value);
+      label(box, [data.point.label, data.point.detail, v.result, ...breakdown, title.textContent, v.estimate, v.fit].join(" · "));
+    };
+  }
+
+  function render() {
+    draw();
+    edit();
+    devices.forEach((b, i) => press(b, device === i));
+    recipes.forEach((b, i) => press(b, Object.entries(B.recipes[i].set).every(([id, f]) => state[id] === f)));
+    view.rows.forEach((row, i) => panels[i](row));
+    animate();
+    if (B.extra) B.extra($("extra"), { state, device, view });   // a page's own figure, redrawn with the bench
+  }
+  function reveal() {
+    $("bench").classList.remove("blind");
+    $("prediction").hidden = true;
+  }
+  function apply(set, nextDevice, keep) {
+    // Editing directly also skips the prediction. Only a submitted prediction
+    // loads its preset, so opening a question never changes the current recipe.
+    reveal();
+    $("feedback").textContent = "";
+    cards.forEach(b => press(b, false));
+    if (!keep) closeEditor(false);
+    if (device === nextDevice && Object.keys(set).every(id => state[id] === set[id])) return;
+    state = { ...state, ...set };
+    device = nextDevice;
+    view = B.model(state, device);
+    render();
+  }
+  function predict(i, focus) {
+    question = B.presets[i];
+    closeEditor(false);
+    cards.forEach((b, n) => press(b, n === i));
+    $("feedback").textContent = "";
+    $("prediction").hidden = false;
+    $("bench").classList.add("blind");
+    $("ask").textContent = question.ask;
+    const list = $("answers");
+    list.textContent = "";
+    question.choices.forEach((choice, j) => button(list, choice, () => answer(j)));
+    button(list, L("Skip", "跳过"), () => answer(-1)).id = "skip";
+    if (focus) list.firstElementChild.focus();
+  }
+  function answer(choice) {
+    const q = question;
+    reveal();
+    closeEditor(false);
+    device = q.device;
+    state = { ...B.recipes[0].set, ...B.recipes[q.recipe].set };
+    view = B.model(state, device);
+    const feedback = $("feedback");
+    const prefix = choice === q.answer ? L("Yes. ", "猜对了。") : "";
+    el("b", feedback, "", prefix + q.says + " ");
+    el("span", feedback, "", q.explain(view));
+    if (q.open) {
+      active = { name: part(q.open).label, ids: [q.open] };
+      trigger = byId[q.open];
+    }
+    render();
+    feedback.focus({ preventScroll: true });
+  }
+
+  for (const id of ["lede", "mapTitle", "guide", "storeTitle", "budgetTitle", "budgetHint"]) $(id).textContent = B[id];
+  $("problem").textContent = B.worked[0];
+  $("solution").textContent = B.worked[1];
+  for (const [title, text] of B.how) {
+    const li = el("li", $("how"));
+    el("b", li, "", title);
+    el("span", li, "", text);
+  }
+  for (const text of B.fine) el("p", $("fine"), "", text);
+  const links = el("div", $("fine"), "key");
+  for (const [title, url] of B.links) el("a", links, "", title).href = url;
+  const cards = B.presets.map((q, i) => {
+    const b = button($("qs"), "", () => predict(i, true), "q");
+    el("small", b, "", q.k);
+    el("span", b, "", q.q);
+    return b;
+  });
+  const recipes = B.recipes.map(r => button($("recipes"), r.label, () => apply(r.set, device, false)));
+  const groups = B.groups.map(([name, ids]) => {
+    const b = button($("groups"), name, () => select(b, name, ids));
+    b.setAttribute("aria-controls", "editor");
+    return b;
+  });
+  label($("device"), B.mode);
+  const devices = B.devices.map((g, i) => button($("device"), g.label, () => apply({}, i, true)));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && active) closeEditor();
+  });
+  view = B.model(state, device);
+  patterns();
+  map();
+  const panels = view.rows.map(panel);
+  const q = new URLSearchParams(location.search).get("q");
+  predict(q !== null && B.presets[+q] ? +q : 0, false);
+  render();
+})(BENCH);
+
 </script></body></html>

@@ -54,7 +54,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Why does lower precision help", "on one GPU and hurt on another?"],{f:'disp',size:60,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · hardware portability",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · kernels and numerics",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -63,8 +63,8 @@ scene({
 scene({
   id: "baseline", act: 0, title: "Time the same work on each device",
   steps: [
-    "Real GPUs differ in many ways at once, which would blur the cost of scaling and packing. Devices A and B are made up to differ in that extra work alone. Follow one layer on both, with the input shape, output layout and accuracy target fixed.",
-    "Time the original layer on each device. To make the comparison easy, both baselines take 10 time units in this example."
+    "Real GPUs differ in many ways at once, which would blur the cost of scaling and packing. So devices A and B here are made up, and they differ only in that extra work. Follow one layer on both, with its input shape, output layout and accuracy target held fixed.",
+    "Start by timing the original layer on each device. To keep the comparison easy, it takes 10 time units on both."
   ],
   svg() {
     return lineTitle("One layer  ·  same accuracy target")+names()+
@@ -77,8 +77,8 @@ scene({
 scene({
   cont: true, id: "multiply", act: 0, title: "A faster multiply leaves a budget for everything else",
   steps: [
-    "The new low-precision multiply takes 6 units on either device. Stop the timer there and both devices seem to win.",
-    "Subtract that time from the baseline. Only 4 units remain for everything else if the new layer is to break even."
+    "The new low-precision multiply takes 6 units on either device, so if you stop the timer there, both devices seem to win.",
+    "But the multiply isn't the whole layer. Take it away from the baseline and only 4 units are left for everything else, if the new layer is to be no slower than the old one."
   ],
   svg() {
     return axis()+names()+lineTitle("Time the multiply alone")+
@@ -91,8 +91,8 @@ scene({
 scene({
   cont: true, id: "blocks", act: 1, title: "The multiply needs values, scales and a layout",
   steps: [
-    "What is missing from the timer? In our format a block of values shares a scale. The scale lets small stored numbers represent a larger range.",
-    "We have to prepare the scales and arrange the data in the order the multiply expects. Count both costs. In this example none of the work overlaps."
+    "So what did the timer leave out? In this format, each block of values shares one scale, which lets small stored numbers stand for a larger range.",
+    "Before the multiply can start, something has to compute those scales and pack the data in the order the multiply expects. Both take time, and in this example none of that work overlaps, so count all of it."
   ],
   svg() {
     const values=[2,6,4,8],scale=Math.min(...values);
@@ -108,8 +108,8 @@ scene({
 scene({
   cont: true, id: "cost", act: 1, title: "The same format takes two different paths",
   steps: [
-    "On the first device the data is close to the expected layout. Scaling takes 1 unit and packing takes 1 more. Add the multiply and the total is 8.",
-    "On the second device our implementation needs extra instructions and a separate copy. Scaling takes 4 units and packing takes 2. Now the total is 12."
+    "On device A the data is already close to the layout the multiply wants. Scaling takes 1 unit and packing 1 more, so with the multiply the total is 8.",
+    "On device B, the same steps need extra instructions and a separate copy. Scaling takes 4 units and packing 2, so the total comes to 12."
   ],
   svg() {
     return axis()+legend()+names()+stacked(a,0)+stacked(b,1,{},1)+
@@ -120,8 +120,8 @@ scene({
 scene({
   cont: true, id: "compare", act: 1, title: "The overhead crosses the break-even point",
   steps: [
-    "Compare each total with its own baseline. The first layer saves 2 units. The second costs 2 extra, even though the multiply takes exactly the same time.",
-    "The dividing line is 4 units of overhead. Below that line the layer finishes earlier. Exactly on the line, the two versions tie."
+    "Against its own baseline, device A saves 2 units, while device B loses 2, even though the multiply takes exactly the same time on both.",
+    "So the line falls at 4 units of overhead. Below it the layer finishes earlier, above it later, and exactly on it the two versions tie."
   ],
   svg() {
     return axis()+legend()+names()+stacked(a,0)+stacked(b,1)+
@@ -133,8 +133,8 @@ scene({
 scene({
   cont: true, id: "fuse", act: 2, title: "Test a layout change separately",
   steps: [
-    "Keep the second device and the same multiply. Suppose the preceding operation can write the packed layout directly at no extra cost. That removes 2 units.",
-    "The layer now takes 10 units. Removing the copy got us back to a tie. Check the preceding operation in the trace to make sure the cost did not move there."
+    "Can device B be rescued? Keep the same multiply, and suppose the operation before it can write the packed layout directly at no extra cost. That removes the 2 units of packing.",
+    "The layer now takes 10 units, back to a tie. But check the operation before it in the trace, because the cost may have moved there instead."
   ],
   svg() {
     return lineCompare(b,direct,dev(1),"Direct write");
@@ -144,8 +144,8 @@ scene({
 scene({
   cont: true, id: "attribute", act: 2, title: "Measure what changed in the winning version",
   steps: [
-    "With packing already removed, change only the scale implementation. Let its cost fall from 4 units to 3. The total falls to 9.",
-    "The multiply never changed during these last two tests. We can now say what the layout change saved and what the scale change saved."
+    "With packing gone, change only how the scales are computed. If that falls from 4 units to 3, the layer takes 9 and beats the baseline at last.",
+    "Because the multiply stayed the same through these last two tests, each saving belongs to one change, two units to the layout and one to the scaling."
   ],
   svg() {
     return lineCompare(direct,tuned,"Direct write","New scaling");
@@ -155,8 +155,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Measure the full layer on the target device",
   steps: [
-    "Lower precision helps when the time it saves exceeds the extra work on that device. If operations overlap, measure how much of that work actually delays the finish.",
-    "Before changing the default, repeat on representative shapes, keep the accuracy check, and time the full training step. On both devices the multiply got faster; the work around it decided which way the layer went."
+    "So lower precision helps only when the time it saves in the multiply is more than the extra work it adds on that device. And if operations overlap, what counts is how much of that work holds up the finish.",
+    "On both devices the multiply got faster, but the work around it decided which way the layer went. So before you change the default, repeat the test on representative shapes, keep the accuracy check, and time the whole training step."
   ],
   svg() {
     let s=lineTitle("Compare the complete layer");

@@ -157,18 +157,18 @@ scene({
   ],
   svg() {
     return T(78, 216, ["Which training shards need a", "rebuild after a parser change?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · data pipeline  /  simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         '<path d="M104 474v24l20-12z" class="c-paper"/>', { s: 0, d: 0.55, act: "play", c: "cta" });
   }
 });
 
 scene({
-  id: "input", act: 0, title: "Each source produces a pair of training examples",
+  id: "input", act: 0, title: "Each document gives two training examples",
   steps: [
-    "Imagine a tiny training set built from 6 documents. A through D are plain text. E is a receipt and F is a table.",
-    "Each document yields 2 question and answer pairs. That gives us 12 training examples, each named after its source and row.",
-    "Only the receipt and table use the parser we're updating. It separates questions from answers."
+    "To follow every example by hand, take a tiny training set built from 6 documents. A through D are plain text, E is a receipt, and F is a table.",
+    "Each document yields 2 question and answer pairs, so there are 12 training examples, each named after its document and row.",
+    "The parser being updated splits each question from its answer, and only the receipt and the table go through it."
   ],
   svg() {
     let s = "";
@@ -186,8 +186,8 @@ scene({
 scene({
   cont: true, id: "compare", act: 0, title: "Both builds pass the same number of checks",
   steps: [
-    "An example passes our check if some answer text still contributes to the training loss. Out of 12 examples, 11 pass with the old parser.",
-    "Out of those 12 examples, the new parser also passes 11. But look at which answer went missing."
+    "A simple check runs on every build. An example passes if some of its answer text still counts toward the training loss, and of the 12 examples, 11 pass with the old parser.",
+    "Built with the new parser, the same 12 examples again give 11 passes. So the total looks fine, but a different answer has gone missing."
   ],
   svg() {
     return papers(107) + mid(70,274,"Old",{s:0,size:20}) +
@@ -199,9 +199,9 @@ scene({
 scene({
   cont: true, id: "slice", act: 0, title: "A receipt improves while a table gets worse",
   steps: [
-    "Split those totals by source. All 8 plain text examples pass both times.",
-    "The receipt goes from 1 passing example to 2. The table drops from 2 to 1. The changes cancel in the total.",
-    "Follow the failed example back to its table row. The source version and tokenizer are unchanged."
+    "To find it, split the totals by kind of document. All 8 plain text examples pass with both parsers.",
+    "The receipt goes from 1 passing example to 2, but the table drops from 2 to 1, so in the total the two changes cancel out.",
+    "The failed example comes from a table row. Its source file and the tokenizer are the same as before, so the parser is the only thing that changed."
   ],
   svg() {
     return titleN(526,{m:0,my:-434,md:0.15}) + bySource(0,{s:0,d:0.85,fx:"rise"}) +
@@ -215,9 +215,9 @@ scene({
 scene({
   cont: true, id: "mask", act: 1, title: "The new parser puts the answer inside the prompt",
   steps: [
-    "The failed table row asks for a day. The answer is Tuesday. In this example each field is a single token.",
-    "The old parser marks the answer for training. The loss mask tells training which tokens to score.",
-    "The new parser misses the boundary. It treats the whole row as the prompt, leaving no answer token to learn from."
+    "That table row asks for a day, and the answer is Tuesday. To keep it small, each field here is a single token.",
+    "The loss mask tells training which tokens to score, and the old parser marks Tuesday, so the model learns the answer.",
+    "The new parser misses the boundary between question and answer. It treats the whole row as the prompt, so there's no answer token left to learn from."
   ],
   svg() {
     return B(810,468,292,62,"Table row   "+target,{m:0,mx:-356,my:-413,md:0.08,k:"orange",size:24}) +
@@ -229,11 +229,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "trace", act: 1, title: "The parser version belongs to both rows",
+  cont: true, id: "trace", act: 1, title: "Both table rows have to be rebuilt",
   steps: [
-    "Keep the receipt improvement. For tables, switch back to the old parser. The missing answer is marked for training again.",
-    "Even the table row that passed came through the changed parser. Regenerate both rows so the recorded version agrees with how each was built.",
-    "Follow the recorded links from each example to its shard, the file that stores it."
+    "The fix is to keep the new parser for receipts, where it helped, and switch tables back to the old one. Then the missing answer is marked for training again.",
+    "The other table row passed, but it went through the new parser too. So regenerate both rows, and the version recorded with each row will match how it was built.",
+    "Each example also records the shard it lives in, the file that stores it, so you can follow those links to the files that need fixing."
   ],
   svg() {
     let s = B(454,55,292,62,"Table row   "+target,{k:"orange",size:24,x:1}) +
@@ -251,11 +251,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "owners", act: 1, title: "A deletion can touch one of the same shards",
+  cont: true, id: "owners", act: 1, title: "A deletion touches one of the same shards",
   steps: [
-    "Those table rows land in shards 2 and 3. Each sample has a fixed slot. Repairing it leaves other slots in place.",
-    "Now a deletion request comes in for document D. Block its use, including access through old builds. Track removal of its copies separately.",
-    "The samples from D occupy shards 3 and 4. That puts one shard on both lists."
+    "The table rows sit in shards 2 and 3. Every sample has a fixed slot in its shard, so repairing one leaves the others where they are.",
+    "Then a request arrives to delete document D. Block any use of it right away, including through old builds, and track the removal of every copy as a task of its own.",
+    "D's samples sit in shards 3 and 4, so one shard is now on both lists."
   ],
   svg() {
     return repairTag() + shelves() + stable() + tableRows() + activeRows({x:1}) +
@@ -269,9 +269,9 @@ scene({
 scene({
   cont: true, id: "rebuild", act: 2, title: "Rebuild each affected file once",
   steps: [
-    "Start with the repair list. The table affects shards 2 and 3.",
-    "Combine it with the deletion list. Shard 3 is on both, so a single rewrite can handle the repair and the deletion together.",
-    "Rebuild 3 files and reuse shard 1. This works because each shard is independent. Global repacking could move other samples too."
+    "Start with the repair list, where the table touches shards 2 and 3.",
+    "Then add the deletion list. Shard 3 is on both, so one rewrite can do the repair and the deletion together.",
+    "That's 3 files to rebuild, while shard 1 is reused as it is. This only works because each shard is stored on its own. If a rebuild repacked the whole dataset, other samples could move too."
   ],
   svg() {
     return repairTag() + deleteTag() + shelves() + stable() + tableRows({x:2}) + deletedRows({x:2}) +
@@ -288,9 +288,9 @@ scene({
 scene({
   cont: true, id: "replay", act: 2, title: "Equal counts can hide a stale mask",
   steps: [
-    "The new build has 10 examples. To check this small dataset, start with just the permitted sources and rebuild every shard from scratch.",
-    "Suppose a cache returns the old table mask. The count still matches. Compare the ordered sample identifiers, token values and masks to find the stale row.",
-    "With that row regenerated, all 10 examples match. Check the source and parser versions too, and confirm that no sample from D remains."
+    "The new build has 10 examples. Because this dataset is small, you can check it against a full replay, which rebuilds every shard from scratch out of the sources you're still allowed to use.",
+    "Now suppose a cache hands back the old mask for the table row. The count still matches, so counting can't catch it. Comparing the examples in order, with their IDs, tokens and masks, finds the stale row.",
+    "Once that row is regenerated, all 10 examples match. Then check the recorded source and parser versions as well, and make sure nothing from D is left."
   ],
   svg() {
     return G(shelves()+stable()+layer([tableDoc],"green"),{x:0,xd:0.36}) +
@@ -309,10 +309,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Follow source changes to the files that depend on them",
+  id: "answer", act: 2, title: "Rebuild the shards that depend on the change",
   steps: [
-    "Rebuild every shard that depends on a changed or removed input. A stable average can hide a problem in one source, so check each source separately.",
-    "Reuse an unaffected file only after checking its dependencies and permissions. Verify the result against a clean replay."
+    "So rebuild every shard that depends on an input you changed or removed. And because a steady total can hide a problem in one source, check each source on its own.",
+    "A shard you leave alone is safe to reuse only if none of its inputs changed and all of them are still allowed. Then compare the result with a clean rebuild."
   ],
   svg() {
     return G(repairTag()+deleteTag(),{s:0,fx:"rise"}) +

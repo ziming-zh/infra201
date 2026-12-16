@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -655,7 +762,7 @@ scene({
   ],
   svg() {
     return T(78, 216, ["When does a faster kernel", "leave the step time unchanged?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · training systems", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · parallelism and communication", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         `<path d="M104 474v24l20-12z" class="c-paper"/>`, { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -664,8 +771,8 @@ scene({
 scene({
   id: "fork", act: 0, title: "Independent work can start together",
   steps: [
-    "Reduce that overlap to its two parts: one kernel for the backward compute, and one transfer for the gradient all-reduce. The gradients it sends are already computed, so the transfer has its input.",
-    "Start both together. Assume they can run concurrently without slowing each other down."
+    "Strip that overlap down to two pieces of work. One kernel stands for the backward compute, and one transfer stands for the all-reduce of the gradients. The transfer sends gradients that are already finished, so it doesn't have to wait for the kernel.",
+    "That means both can start at the same moment. For now, assume they run side by side without slowing each other down."
   ],
   svg() {
     let s = G(legend(), { s: 0, fx: "rise" });
@@ -683,8 +790,8 @@ scene({
 scene({
   cont: true, id: "join", act: 0, title: "The step waits for both results",
   steps: [
-    "Give these branches some example times. The kernel takes 12 milliseconds and the transfer takes 18.",
-    "The step ends as soon as both finish. That's the join. It happens at 18 milliseconds, when the transfer finishes."
+    "Now give the two branches some made-up times. Say the kernel takes 12 milliseconds and the transfer takes 18.",
+    "The step can't end until both are done, and the moment they meet is called the join. Here it comes at 18 milliseconds, when the transfer finishes."
   ],
   svg() {
     return legend() + G(scale(), { s: 0, d: 0.3 }) +
@@ -697,8 +804,8 @@ scene({
 scene({
   cont: true, id: "slack", act: 0, title: "The later finish sets the step time",
   steps: [
-    "Trace back from that join. The transfer is the longest chain of work the step depends on. That's the critical path.",
-    "The kernel finishes 6 milliseconds early. That's its slack, the amount it could slip without delaying the step."
+    "Walk back from the join and ask what the step was waiting for. The longest chain of work behind it is the transfer, and that chain is called the critical path.",
+    "The kernel finishes 6 milliseconds early. That margin is its slack, how much later it could finish without delaying the step."
   ],
   svg() {
     return legend() + scale() + bar(0, 0, kernel) + bar(1, 0, transfer) + joinLine(initial.end) +
@@ -709,10 +816,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "faster", act: 1, title: "Halving the kernel adds slack",
+  cont: true, id: "faster", act: 1, title: "Halving the kernel only adds slack",
   steps: [
-    "Keep that transfer fixed and make the kernel twice as fast. It now finishes in 6 milliseconds.",
-    "The gap grows to 12 milliseconds. The join stays at 18, so the step saves 0 milliseconds."
+    "Now leave the transfer alone and make the kernel twice as fast, so it finishes in 6 milliseconds.",
+    "All the kernel gains is a longer wait, with 12 milliseconds of slack. The join is still at 18, so the step is exactly 0 milliseconds faster."
   ],
   svg() {
     return legend() + scale() + bar(1, 0, transfer) + joinLine(fast.end) + critical(1, fast) +
@@ -724,10 +831,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "switch", act: 1, title: "The critical path can change",
+  cont: true, id: "switch", act: 1, title: "The critical path can switch branches",
   steps: [
-    "Keep the faster kernel and shorten the transfer to 4 milliseconds. Which branch finishes last now?",
-    "The kernel does. The step takes 6 milliseconds, so cutting 14 milliseconds from the transfer saves only 12 on the step."
+    "Keep the faster kernel, and this time shorten the transfer to 4 milliseconds. Which branch finishes last now?",
+    "The kernel does, so the step now takes 6 milliseconds. The transfer got 14 milliseconds shorter, but the step saves only 12, because once the transfer is quicker the kernel sets the finish."
   ],
   svg() {
     return legend() + scale() + bar(0, 0, quick) +
@@ -742,11 +849,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "serial", act: 1, title: "A dependency puts both operations on the path",
+  cont: true, id: "serial", act: 1, title: "A dependency puts both on the critical path",
   steps: [
-    "Return to the original timings. What if the transfer needs the kernel's output?",
-    "Now the transfer starts only after the kernel finishes. The step takes 12 plus 18, or 30 milliseconds.",
-    "Halve the kernel again. The transfer starts earlier, so the step now takes 24 milliseconds. All 6 milliseconds saved reach the finish."
+    "Now go back to the original times. What if the transfer has to send the kernel's output?",
+    "Then the transfer can't start until the kernel finishes. The two run one after the other, and the step takes 12 plus 18, or 30 milliseconds.",
+    "Halve the kernel again. This time the transfer starts earlier too, so the step drops to 24 milliseconds, and every one of the 6 milliseconds saved reaches the finish."
   ],
   svg() {
     const unit = 26;
@@ -781,10 +888,10 @@ function simLine(t,i,test=false){
 
 
 scene({
-  id: "calibrate", act: 1, title: "A simulator needs new timings on a new device",
+  id: "calibrate", act: 1, title: "On a new machine the simulator needs new times",
   steps: [
-    "Return to our independent branches. A simulator using the original device timings predicts 18 milliseconds on the new machine. We measure 15. Which input was wrong?",
-    "Time both branches on the new machine while they overlap. Computation takes 15 milliseconds and transfer takes 9. The slower branch has switched."
+    "Back to the two independent branches, now on a new machine. A simulator that still uses the old machine's times predicts a step of 18 milliseconds, but say we measure 15. Which of its inputs is wrong?",
+    "To find out, time each branch on the new machine while the two overlap. The compute takes 15 milliseconds and the transfer only 9, so here the compute is the slower branch, and it sets the step."
   ],
   svg() {
     return simHeading()+simLine(initial,0)+
@@ -795,10 +902,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "holdout", act: 1, title: "A second workload tests the prediction",
+  cont: true, id: "holdout", act: 1, title: "A second input tests the prediction",
   steps: [
-    "Matching that step only fits the example we used. Keep the new timings per unit of work. Double the transfer size, and assume transfer time scales with bytes.",
-    "The model predicts 18 milliseconds. Suppose we measure 20. Investigate the missing 2 milliseconds in the trace, including startup and contention, before trusting that scaling rule."
+    "But matching one step only shows that the simulator fits the case it was tuned on. So keep the new times per unit of work, double the bytes to send, and assume the transfer time grows with the bytes.",
+    "The simulator now predicts 18 milliseconds, and suppose we measure 20. Before you trust that rule about bytes, find the missing 2 milliseconds in the trace. Startup costs and contention between the branches are the first places to look."
   ],
   svg() {
     return simHeading()+simLine(targetDevice,1)+
@@ -810,9 +917,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "An independent transfer can still set the finish time",
   steps: [
-    "A faster kernel leaves the step time unchanged when another path still sets the same finish time.",
-    "When the transfer depends on the kernel, the same speedup moves the finish earlier.",
-    "On a real trace, follow the dependencies back from the end of the step. Only work on that chain moves the finish when it gets faster."
+    "So a faster kernel leaves the step time unchanged whenever another chain of work, here the transfer, still finishes at the same moment.",
+    "But when the transfer has to wait for the kernel, the kernel is on the critical path, and the same speedup brings the finish forward.",
+    "In a real trace, start at the end of the step and follow the dependencies backward. Speeding up work on that chain moves the finish, and speeding up anything else only adds slack."
   ],
   svg() {
     let s = "";
@@ -894,7 +1001,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs at the same time.", "A backward kernel is made twice as fast, yet the step takes exactly as long as before."],
+  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs while it works.", "Then a backward kernel gets twice as fast, but the step takes exactly as long as before."],
   svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -902,8 +1009,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["A speedup shortens the step only if it lies on the longest chain of work the step's end waits for."],
-  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "take", ["A speedup shortens the step only if it lies on the", "longest chain of work the step's end waits for."], "TAKEAWAY"); }
+  steps: ["Follow the dependencies back from the end of the step before you optimize anything, because only work on that chain shortens it."],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "take", ["Follow the dependencies back from the end of the", "step before you optimize anything, because only work", "on that chain shortens it."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

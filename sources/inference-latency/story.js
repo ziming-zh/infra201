@@ -53,7 +53,7 @@ scene({
   ],
   svg() {
     return T(80,204,["Did a faster GPU kernel", "get the first token out sooner?"],{f:'disp',size:60,lh:1.22,w:760,...rise()})+
-      T(81,365,"Infra 201 · Simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
+      T(81,365,"Infra 201 · serving  /  simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
   }
@@ -62,9 +62,9 @@ scene({
 scene({
   id: "baseline", act: 0, title: "Time the first token at the client",
   steps: [
-    "To see what the faster kernel buys the user, time the first token at the client: start a clock when a request is sent and stop it at the first token, so queueing and prompt processing count too.",
-    "A fair comparison replays the same 100 simulated requests on both versions: the same hardware and model, the same prompts, output lengths and arrival times, both warmed up.",
-    "Track the average gap between later tokens for each reply separately. Faster first tokens can still leave the rest of the reply slow."
+    "The user feels the wait at the client, so that's where to time it. Start a clock when a request is sent and stop it when the first token arrives, so that queueing and prompt processing count too.",
+    "To compare fairly, replay the same 100 simulated requests on both versions. Everything else stays the same, from the hardware and model to the prompts, output lengths and arrival times, and both versions are warmed up first.",
+    "A faster first token can still leave the rest of the reply slow, so also track the average gap between the later tokens, reply by reply."
   ],
   svg() {
     return topLine("Matched requests"+'    × '+n,rise(1))+
@@ -79,8 +79,8 @@ scene({
 scene({
   cont: true, id: "rank", act: 0, title: "The request at rank 95 takes 100 ms",
   steps: [
-    "Sort the 100 first-token delays from shortest to longest. Each dot is one request.",
-    "For P95, take the request at position 95. It takes 100 milliseconds. Trace its ID and check the other slow requests for a similar pattern."
+    "Now sort the 100 first-token delays from shortest to longest, with one dot for each request.",
+    "P95 is the request at position 95, and it takes 100 milliseconds. Trace that request by its ID, and check whether the other slow ones show the same pattern."
   ],
   svg() {
     return topLine("Time to first token"+'   ·   TTFT',{s:0,x:1})+dots({s:0,fx:'pop'})+
@@ -92,9 +92,9 @@ scene({
 scene({
   cont: true, id: "timeline", act: 1, title: "Two branches must finish before the reply goes out",
   steps: [
-    "Follow that request in the service logs. It waits 30 milliseconds. Another 50 go to serial work, including prompt processing and transport.",
-    "PyTorch Profiler links a tensor operation to a GPU kernel that takes 20 milliseconds. Align the trace with the request using a marked range.",
-    "Nsight Systems shows the CPU preparing the response in parallel for 12 milliseconds. Both branches must finish. Adding their durations would double-count the overlap."
+    "Follow that request through the service logs. It waits 30 milliseconds in the queue, then spends another 50 on serial work such as prompt processing and transport.",
+    "To line the trace up with this request, mark a range around it. Then PyTorch Profiler ties one tensor operation to a GPU kernel that takes 20 milliseconds.",
+    "Meanwhile, Nsight Systems shows the CPU preparing the response in parallel, for 12 milliseconds. The reply can't go out until both branches finish, but they overlap, so adding their times would count that overlap twice."
   ],
   svg() {
     return base()+G(B(155,151,256,68,"Queue"+'  '+wait,{size:27})+B(416,151,430,68,"Other work"+'  '+rest,{k:'blue',size:27}),{s:0,x:2})+
@@ -109,8 +109,8 @@ scene({
 scene({
   cont: true, id: "profile", act: 1, title: "The GPU finishes last, so inspect that kernel",
   steps: [
-    "The GPU finishes last. Open this kernel in Nsight Compute. Measure its floating-point work and the bytes it reads and writes at device memory.",
-    "The simulated counters show 360 billion operations for 36 gigabytes. That gives 10 operations per byte, the arithmetic intensity."
+    "Since the GPU branch finishes last, that's the one to look into. Open its kernel in Nsight Compute, and measure how much floating-point work it does and how many bytes it moves to and from device memory.",
+    "The simulated counters show 360 billion operations on 36 gigabytes of traffic. That's 10 operations per byte, which is the kernel's arithmetic intensity."
   ],
   svg() {
     return G(trace(),{x:0,xd:.4})+topLine('Nsight Compute',rise(0,.4))+G(focus(),rise(0,.5))+
@@ -121,9 +121,9 @@ scene({
 scene({
   cont: true, id: "roof", act: 2, title: "This kernel is close to the memory bandwidth limit",
   steps: [
-    "For this precision, assume a compute ceiling of 100 trillion operations a second and a bandwidth ceiling of 2 terabytes a second. They meet at 50 operations per byte.",
-    "Our 10 operations per byte put us on the sloping side. The kernel reaches 18 trillion operations a second and 90 percent of peak bandwidth. Reducing traffic is worth testing.",
-    "Near the flat ceiling, test a faster compute path. Far below both ceilings, inspect stalls, dependencies and parallelism before drawing a conclusion."
+    "Say that at this precision the GPU tops out at 100 trillion operations a second, and its memory moves at most 2 terabytes a second. Those two ceilings meet at 50 operations per byte.",
+    "At 10 operations per byte, the kernel sits on the sloping side, where bandwidth is the limit. It reaches 18 trillion operations a second while using 90 percent of peak bandwidth, so cutting its traffic is the change worth testing.",
+    "Other kernels need other fixes. One near the flat ceiling would need a faster compute path instead, and one far below both ceilings is held back by something else, so look at its stalls, dependencies and parallelism before you conclude anything."
   ],
   svg() {
     const x=v=>163+v*10,y=v=>436-v*2.63;
@@ -142,8 +142,8 @@ scene({
 scene({
   cont: true, id: "reuse", act: 2, title: "Reusing data halves traffic in this example",
   steps: [
-    "Test one change. Keep a tile on chip for reuse. In our example the operation count stays fixed, and traffic drops from 36 to 18 gigabytes.",
-    "Check the output against the reference. Time the kernel using CUDA events on its stream and wait for the end event. It falls from 20 to 10 milliseconds here."
+    "So test one change. The kernel keeps a tile of data on chip and reuses it, which here leaves the operations as they were but cuts the traffic from 36 to 18 gigabytes.",
+    "After checking that the output still matches the reference, time the kernel with CUDA events on its stream, and wait for the end event before reading the time. Here the kernel drops from 20 to 10 milliseconds."
   ],
   svg() {
     return topLine("Device memory"+'    ·    '+rate+' TB/s')+
@@ -157,9 +157,9 @@ scene({
 scene({
   cont: true, id: "join", act: 3, title: "Only 8 of the 10 ms reach the client",
   steps: [
-    "Before the change, 80 milliseconds of serial work lead into the fork. The GPU finishes last at 100 milliseconds.",
-    "The new kernel finishes in 10 milliseconds. The CPU still needs 12, so it now sets the finish time at 92 milliseconds.",
-    "The last 2 milliseconds of GPU savings overlap the CPU. The client gains only 8 milliseconds. A longer CPU branch could hide the entire gain."
+    "Now put the kernel back into the request. Before the change, 80 milliseconds of serial work lead up to the fork, and the GPU finishes last, at 100 milliseconds.",
+    "The new kernel takes only 10 milliseconds. But the CPU still needs 12, so now the CPU finishes last, at 92 milliseconds.",
+    "The last 2 milliseconds the GPU saved are hidden behind the CPU, so the client gains only 8 milliseconds. And a longer CPU branch could hide the whole gain."
   ],
   svg() {
     const a=355+31*quick,b=355+31*host;
@@ -174,8 +174,8 @@ scene({
 scene({
   cont: true, id: "ceiling", act: 3, title: "A longer CPU branch hides the entire saving",
   steps: [
-    "Change only the parallel CPU work. Suppose it takes 20 milliseconds in both versions. The old kernel and the CPU now finish together.",
-    "The new kernel still takes 10 milliseconds. Both replies arrive after 100 milliseconds. Making the GPU even faster cannot move that finish while the CPU time stays fixed."
+    "To see that, change only the CPU work, and suppose it takes 20 milliseconds in both versions. Then the old kernel and the CPU finish together.",
+    "The new kernel still takes 10 milliseconds, yet both replies arrive after 100. As long as the CPU time stays the same, no faster GPU can move that finish."
   ],
   svg() {
     return topLine('CPU    ·    '+change(ms(host),ms(held)))+
@@ -188,8 +188,8 @@ scene({
 scene({
   cont: true, id: "replay", act: 3, title: "Recompute the percentile from all requests",
   steps: [
-    "Return to the original 12 millisecond CPU branch. Turn off profiling and replay all 100 requests. Sort each version separately because the order can change.",
-    "In this replay, the request at rank 95 moves from 100 to 92 milliseconds. Repeat the test with small changes in queue time shared by both versions."
+    "Back to the original 12 millisecond CPU branch. With profiling turned off, replay all 100 requests on each version, and sort each one on its own, because the change can reorder the requests.",
+    "In this replay, the request at rank 95 moves from 100 to 92 milliseconds. One replay could be luck, so repeat it a few times, shifting the queue times slightly, but the same way for both versions."
   ],
   svg() {
     return topLine(pLabel)+G(race(190,slow,{},held)+race(366,quick,{},held),{x:0,xd:.35})+G(dots(),rise(0,.42))+
@@ -201,9 +201,9 @@ scene({
 scene({
   cont: true, id: "answer", act: 3, title: "First-token P95 fell by 8 percent on this workload",
   steps: [
-    "The middle run goes from 100 to 92 milliseconds. Each simulated pair saves 8 milliseconds, even as queueing varies.",
-    "The next-token gap stays at 12 milliseconds at the same percentile. Outputs match the reference within tolerance. We have evidence for faster first tokens on this workload.",
-    "The kernel saved 10 milliseconds, the user 8: only time cut from the branch that finishes last reaches the user."
+    "The middle run goes from 100 to 92 milliseconds, and every simulated pair saves the same 8 milliseconds, even as the queueing varies.",
+    "Meanwhile, the gap between later tokens stays at 12 milliseconds at the same percentile, and the outputs match the reference within tolerance. So on this workload, there's evidence that the first token now arrives sooner.",
+    "The kernel saved 10 milliseconds, but the user got back only 8, because only time cut from the branch that finishes last reaches the user."
   ],
   svg() {
     return topLine(pLabel)+

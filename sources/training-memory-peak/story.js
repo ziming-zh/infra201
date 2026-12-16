@@ -48,11 +48,11 @@ const labels=()=>txt(98,250,"Before",{size:22})+txt(98,361,"After",{size:22});
 scene({
   id: "start", act: 0, title: "Why did saving less for backward barely lower peak memory?",
   steps: [
-    "Why did saving less for backward barely lower peak memory?"
+    "You cut the activations saved for backward, and yet the step's peak memory hardly moved. Why?"
   ],
   svg() {
     return T(80,204,["Why did saving less for backward", "barely lower peak memory?"],{f:'disp',size:57,lh:1.22,w:760,...rise()})+
-      T(81,365,"Infra 201 · Simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
+      T(81,365,"Infra 201 · model training  /  simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
   }
@@ -61,9 +61,9 @@ scene({
 scene({
   id: "state", act: 0, title: "This Adam setup keeps 16 bytes per parameter",
   steps: [
-    "The step's peak is the most memory live at any one moment, across forward, backward and the Adam update. Add it up on one simulated GPU with no sharding, so every byte sits on that one device.",
-    "Start with what stays all step. Each parameter has a 2 byte weight and a preallocated gradient of the same size.",
-    "Our Adam implementation also keeps a full precision master weight and two moment estimates. Each uses 4 bytes. The total is 16 bytes per parameter. Different layouts change that number."
+    "A training step runs forward, then backward, then the Adam update, and its peak is the most memory in use at any one moment along the way. To add it up, take one simulated GPU with no sharding, so every byte sits on that one device.",
+    "Start with what stays for the whole step. Each parameter has a 2 byte weight, plus a gradient of the same size that's allocated ahead of time.",
+    "This Adam setup also keeps a full precision master copy of the weight and two moment estimates, at 4 bytes each, which brings the total to 16 bytes per parameter. Other precision setups store different things, so that total belongs to this layout."
   ],
   svg() {
     return topLine("One training step",rise(0,0,1))+
@@ -80,8 +80,8 @@ scene({
 scene({
   cont: true, id: "floor", act: 0, title: "Persistent buffers already use 16 GiB",
   steps: [
-    "Choose 2 to the power of 30 parameters to make the conversion easy. Multiply by 16 bytes. The model state occupies 16 gibibytes throughout this step.",
-    "What else is live during training? Backward needs some tensors from the forward pass. We call those saved activations."
+    "To keep the conversion easy, give the model 2 to the power of 30 parameters. At 16 bytes each, the model state takes 16 gibibytes for the whole step.",
+    "What else is in memory during the step? Backward needs some of the tensors that forward computed, so forward keeps them around, and those are the saved activations."
   ],
   svg() {
     return state()+floorLine()+txt(600,345,'2³⁰ × '+byteCount+' B   =   '+baseMem+' GiB',{size:40,...rise()})+
@@ -93,8 +93,8 @@ scene({
 scene({
   cont: true, id: "tensor", act: 1, title: "One saved tensor takes 16 MiB",
   steps: [
-    "Our microbatch holds 2 sequences of 2048 tokens. Each token has 2048 hidden features.",
-    "At 2 bytes per feature, one tensor takes 16 mebibytes. That is one shape. A layer can save several tensors of different shapes."
+    "Each microbatch holds 2 sequences of 2048 tokens, and each token carries 2048 hidden features.",
+    "At 2 bytes per feature, one such tensor takes 16 mebibytes. A layer can save several tensors, though, and not all of them have this shape."
   ],
   svg() {
     return floorLine()+seq(b).map(i=>G(B(289+i*74,137+i*55,537,198,'',{k:'blue'})+
@@ -106,24 +106,24 @@ scene({
 });
 
 scene({
-  cont: true, id: "live", act: 1, title: "Only count tensors that coexist",
+  cont: true, id: "live", act: 1, title: "Only tensors alive at once add up",
   steps: [
-    "Suppose each of 32 layers keeps 4 distinct tensors of this size until backward starts. The saved activations total 2 gibibytes.",
-    "Check which tensors really share storage. Attention implementations may avoid saving the full score matrix, so a fixed multiplier will not fit every model."
+    "Suppose each of the 32 layers keeps 4 separate tensors of this size until backward starts. Then the saved activations come to 2 gibibytes.",
+    "In a real model, some saved tensors share storage, and some attention implementations never save the full score matrix. So count the storage that's live at the same time, instead of multiplying by a fixed number of tensors per layer."
   ],
   svg() {
     return floorLine()+ladder(copies,true)+
       foot(layers+' × '+copies+' × '+single+' MiB   =   '+acts+' GiB',0,.75,'blue-ink',1)+
-      foot("Count distinct live storage",1);
+      foot("Count storage that's live at the same time",1);
   }
 });
 
 scene({
   cont: true, id: "peak", act: 2, title: "Peak memory depends on when temporary buffers appear",
   steps: [
-    "At the end of forward, the model and saved activations use 2 gibibytes above the resident state. The bars show just that extra memory.",
-    "At the start of backward, allow another 1 gibibyte for temporary buffers. That brings the total to 19.",
-    "By the update, activations have been released. Adam uses 2.5 gibibytes of temporary space. Take the largest simultaneous total, never the sum of these separate peaks."
+    "At the end of forward, the saved activations sit 2 gibibytes above the resident state. Each bar shows only the memory above that floor.",
+    "Say backward's temporary buffers take another 1 gibibyte when it starts, which brings the total to 19.",
+    "By the update, the activations have been freed, but Adam needs 2.5 gibibytes of temporary space. The step's peak is the largest of these totals at any one moment, so don't add the three peaks together."
   ],
   svg() {
     return floorLine()+phasesPlot(old,367)+
@@ -135,8 +135,8 @@ scene({
 scene({
   cont: true, id: "recompute", act: 2, title: "Checkpointing cuts saved activations by 1.5 GiB",
   steps: [
-    "Try activation checkpointing. Keep each layer input and regenerate intermediate values during backward. Here the saved set falls from 2 to 0.5 gibibytes.",
-    "Suppose the recomputation fits in the same 1 gibibyte temporary budget. Backward now peaks at 17.5 gibibytes. Check the update before claiming that whole saving."
+    "Now turn on activation checkpointing. Each layer keeps only its input and recomputes the rest during backward, so the saved activations fall from 2 to 0.5 gibibytes.",
+    "If the recomputation fits in the same 1 gibibyte of temporary space, backward now peaks at 17.5 gibibytes. But before counting on the whole saving, look at the update."
   ],
   svg() {
     return floorLine()+G(ladder(copies),{x:0,xd:.46})+G(ladder(1),rise(0,.46))+
@@ -148,9 +148,9 @@ scene({
 scene({
   cont: true, id: "shift", act: 2, title: "The update sets the new peak",
   steps: [
-    "Before the change the highest total was 19 gibibytes at the start of backward. Now that stage takes 17.5.",
-    "The update still takes 18.5 gibibytes. It now sets the peak for the whole step.",
-    "So saving 1.5 gibibytes of activations saves only 0.5 gibibytes at peak. Recomputing also costs time."
+    "Before the change, the highest total was 19 gibibytes, at the start of backward. Now that stage takes 17.5.",
+    "But the update didn't change, and at 18.5 gibibytes it now sets the peak for the whole step.",
+    "So saving 1.5 gibibytes of activations lowers the peak by only 0.5, and the recomputation costs time on top."
   ],
   svg() {
     return floorLine()+labels()+compare(0,rise())+compare(1,rise(0,.2))+compare(2,rise(1))+
@@ -159,11 +159,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "answer", act: 3, title: "Measure the entire step, including the update",
+  cont: true, id: "answer", act: 3, title: "Only a whole-step measurement shows the new peak",
   steps: [
-    "Warm up until the optimizer state exists. Synchronize the device, reset the peak counter, run a full step, then synchronize again.",
-    "Read the peak allocated tensor memory and compare with the allocator’s reserved peak. Check a memory snapshot for the peak phase. Device totals can include allocations outside PyTorch.",
-    "Measured over the whole step, the peak falls only from 19 to 18.5 gibibytes: the Adam update, not backward, now sets it."
+    "To measure this on a real run, warm up first, because the optimizer state doesn't exist until the first update. Then synchronize the device, reset the peak counter, run one full step and synchronize again.",
+    "Read the peak memory held by tensors and compare it with the peak the allocator reserved. A memory snapshot then shows which phase hit the peak. The device's own total can be higher still, because it includes memory that PyTorch didn't allocate.",
+    "Measured over the whole step, the peak falls only from 19 to 18.5 gibibytes, because the Adam update now sets it instead of backward."
   ],
   svg() {
     return floorLine()+tile(600,179,880,72,'torch.cuda.reset_peak_memory_stats()','card',{f:'mono',size:26,...rise()})+

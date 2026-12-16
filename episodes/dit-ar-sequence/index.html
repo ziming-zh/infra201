@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>DiT and AR with long sequences. What do Ulysses and Ring move? · Infra 201</title>
+<title>For long DiT and AR sequences, what do Ulysses and Ring move? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Follow eight positions across two GPUs. Compare swapping heads with passing KV blocks, then change from denoising to single-token decode.">
-<meta property="og:title" content="DiT and AR with long sequences. What do Ulysses and Ring move?">
-<meta property="og:description" content="Follow eight positions across two GPUs. Compare swapping heads with passing KV blocks, then change from denoising to single-token decode.">
+<meta name="description" content="Eight positions on two GPUs show what Ulysses and Ring each move, swapping heads or passing blocks of keys and values, and why decoding one token at a time changes the choice.">
+<meta property="og:title" content="For long DiT and AR sequences, what do Ulysses and Ring move?">
+<meta property="og:description" content="Eight positions on two GPUs show what Ulysses and Ring each move, swapping heads or passing blocks of keys and values, and why decoding one token at a time changes the choice.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -396,7 +503,7 @@ function infra201Music(own) {
   <span class="meta"><span class="date">December 14, 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
 </header>
 <main>
-  <section class="player" id="player" aria-label="DiT and AR with long sequences. What do Ulysses and Ring move? An animated story">
+  <section class="player" id="player" aria-label="For long DiT and AR sequences, what do Ulysses and Ring move? An animated story">
     <nav class="rail" id="rail" aria-label="Scenes"></nav>
     <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
       <div class="tick" id="tick"></div>
@@ -594,18 +701,18 @@ const input=()=>row8(112,'Q K V',i=>i<half?'blue':'orange')+many(D,i=>mid(xs(i*h
 const weights=[3,1],av=[2,10],merged=weights.reduce((n,w,i)=>n+w*av[i],0)/weights.reduce((x,y)=>x+y);
 const rkv=(y)=>tile(474,y,296,74,'Q₁₋₄  +  KV₅₋₈','blue',25)+tile(936,y,296,74,'Q₅₋₈  +  KV₁₋₄','orange',25);
 scene({
-  id: "start", act: 0, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["DiT and AR with long sequences. What do Ulysses and Ring move?"],
+  id: "start", act: 0, title: "For long DiT and AR sequences, what do Ulysses and Ring move?",
+  steps: ["When a diffusion transformer or an autoregressive model works on a long sequence, what do Ulysses and Ring move between the GPUs?"],
   svg() {
-return T(78,209,["DiT and AR with long sequences.", "What do Ulysses and Ring move?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Parallelism  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+return T(78,209,["For long DiT and AR sequences,", "what do Ulysses and Ring move?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
+      T(81,387,"Infra 201 · parallelism and communication  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene({
-  id: "work", act: 0, title: "What changes at the next step?",
-  steps: ["A video's patches, across all of its frames, make one very long sequence. Eight image patches in a diffusion transformer are enough to show how it splits.", "At the next denoising step the whole latent can change. Ordinary full self-attention recomputes queries, keys and values across the sequence."],
+  id: "work", act: 0, title: "Each denoising step can change every patch",
+  steps: ["Take the diffusion model first. A video's patches, across all of its frames, make one very long sequence, but eight image patches are enough to show how it splits.", "At the next denoising step the whole latent can change, so ordinary full self-attention recomputes the queries, keys and values across the entire sequence."],
   svg() {
 return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07,'orange'))+
  reveal(1,row8(385,'t − 1','orange'),.6)+reveal(1,mid(632,515,"Denoise every patch again",31,'orange-ink'),1.13);
@@ -613,7 +720,7 @@ return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07
 });
 scene({
   cont: true, id: "causal", act: 0, title: "An autoregressive decoder extends a fixed prefix",
-  steps: ["An autoregressive model reads the eight prompt tokens in a causal prefill. Each query can use only its own position and earlier ones.", "Decode adds one position per active request here. It reuses the KV cache and reads the history for that new query.", "Start with the long pass. Two GPUs each hold four positions and all four attention heads. How does a query reach remote keys?"],
+  steps: ["An autoregressive language model works differently. It reads the eight prompt tokens in a causal prefill, where each query can use only its own position and the ones before it.", "Then decoding adds one position at a time for each active request, and the new query reads the history from the KV cache instead of recomputing it.", "Start with the long passes, the denoising step and the prefill. Split across two GPUs, each GPU holds four positions and all four attention heads, so a query needs keys that sit on the other GPU. How does it reach them?"],
   svg() {
 return row8(112,'Prefill','blue',0)+
  many(pos,i=>reveal(0,many(i+1,k=>tile(xs(k),182+i*35,85,29,'',i===pos-1?'green':'blue',20,{r:6})),.55+.1*i,1))+
@@ -623,8 +730,8 @@ return row8(112,'Prefill','blue',0)+
   }
 });
 scene({
-  cont: true, id: "exchange", act: 1, title: "Trade positions for heads, or circulate KV",
-  steps: ["Split eight positions across two GPUs for a DiT denoising step or a long AR prefill. Each GPU starts with four positions and four heads.", "Ulysses uses all-to-all to give each GPU all eight positions for two heads. An inverse exchange restores the original layout after attention.", "Ring keeps queries local and passes KV blocks between neighbors. Each GPU combines partial results as the blocks arrive."],
+  cont: true, id: "exchange", act: 1, title: "Ulysses swaps heads, Ring passes keys and values",
+  steps: ["Either way, each GPU starts with four of the eight positions and all four heads.", "Ulysses uses an all-to-all to give each GPU all eight positions for two of the heads, and after attention, a reverse all-to-all restores the original layout.", "Ring leaves the queries where they are and passes blocks of keys and values from GPU to GPU around a ring. Each GPU merges in a partial result as every block arrives."],
   svg() {
 return reveal(0,input())+reveal(0,mid(600,492,"Positions × heads per GPU",29,'ink2'),.2,1)+
  reveal(1,mid(167,290,'Ulysses',32,'blue-ink')+mid(167,326,'All-to-All',22,'ink2')+
@@ -639,7 +746,7 @@ return reveal(0,input())+reveal(0,mid(600,492,"Positions × heads per GPU",29,'i
 });
 scene({
   cont: true, id: "blocks", act: 1, title: "The two blocks share a softmax denominator",
-  steps: ["Follow the last query. Suppose its local and remote blocks have total attention weights of three and one on a common exponential scale.", "If the two block averages are two and ten, the right result is four. A plain average gives six. Ring updates the running maximum, sum and weighted values."],
+  steps: ["That merge has to be done carefully. Follow the last query, and suppose that on a common exponential scale, its local block carries a total attention weight of three and the remote block one.", "If the two blocks average two and ten, the right result weights them three to one, which gives four. A plain average would give six. So Ring keeps a running maximum, a running sum and the weighted values, and updates all three as each block comes in."],
   svg() {
 return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,296,74,'Q₈  +  KV₁₋₄','blue',25),{m:0,my:-330,mx:-100})+
  reveal(0,mid(596,199,"Last query   ·   common scale",27,'ink2'),.48)+
@@ -650,7 +757,7 @@ return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,29
 });
 scene({
   id: "choice", act: 2, title: "The useful split depends on the pass",
-  steps: ["For long passes, check whether heads divide evenly and measure all-to-all time. With Ring, check how much transfer fits under block computation.", "For a causal prefill, skip future positions and check load balance. At decode, a single new query may leave little computation to hide transfers.", "There the cache is far larger than the one new query reading it, so move the smaller side: keep the keys and values in place and send the query to them."],
+  steps: ["Which one to use depends on the pass. For the long passes, Ulysses needs a head count that divides evenly across the GPUs, and it costs an all-to-all. Ring's cost depends on how much of each transfer hides behind the computation of a block.", "A causal prefill can skip future positions, which leaves some GPUs with less work than others, so check the load on each one. At decode, a single new query leaves little computation to hide any transfer behind.", "There the cache is far larger than the one new query reading it, so it's cheaper to move the query. Keep the keys and values where they are and send the query to them."],
   svg() {
 return reveal(0,mid(600,70,"DiT   /   AR prefill",28,'ink2'))+
  reveal(0,tile(345,177,469,118,'Ulysses','blue',33,{sub:"Head count  ·  All-to-All",ss:24}))+
@@ -705,7 +812,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["The same attention runs when models generate: a diffusion model denoising video, or a language model reading a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
+  steps: ["The same attention runs when a diffusion model denoises a video or a language model reads a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
   svg() { return jobMap(WHERE_JOB, ["attn"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -713,8 +820,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Regroup by head when heads divide evenly; circulate keys and values when compute hides the transfer."],
-  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["Regroup by head when heads divide evenly; circulate", "keys and values when compute hides the transfer."], "TAKEAWAY"); }
+  steps: ["Use Ulysses when heads divide evenly across the GPUs, and Ring when block compute can hide the transfer."],
+  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["Use Ulysses when heads divide evenly across the", "GPUs, and Ring when block compute can hide the", "transfer."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

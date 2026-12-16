@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -587,7 +694,7 @@ function startFrame() {
   const btn=B(80,465,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
     '<path d="M104 482v24l20-12z" class="c-paper"/>';
   return T(78,192,["Do two local averages", "give the right gradient?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
-    T(82,411,"Infra 201 · Training systems",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
+    T(82,411,"Infra 201 · model training",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
     G(btn,{s:0,d:.52,act:"play",c:"cta"});
 }
 
@@ -710,7 +817,7 @@ function answerFrame() {
 scene({
   id: "start", act: 0, title: "Do two local averages give the right gradient?",
   steps: [
-    "If we average the mean gradients from two GPUs, do we get the gradient of the whole batch?"
+    "Each GPU averages the gradient over its own tokens. If you then average those two means, do you get the gradient of the whole batch?"
   ],
   svg() { return startFrame(); }
 });
@@ -718,17 +825,17 @@ scene({
 scene({
   id: "tokens", act: 0, title: "One gradient component, six tokens",
   steps: [
-    "The right result is the mean over every valid token in the batch, each counting equally. Six tokens are enough to test it.",
-    "Follow just one component of the gradient. The six contributions are 9, 5, 4, 3, 2 and 1."
+    "The gradient you want is a mean over every valid token in the batch, with each token counting the same. To check that by hand, six tokens are enough.",
+    "Follow a single component of the gradient, one number. The six tokens contribute 9, 5, 4, 3, 2 and 1 to it."
   ],
   svg() { return tokensFrame(); }
 });
 
 scene({
-  cont: true, id: "target", act: 0, title: "The full batch gives 4",
+  cont: true, id: "target", act: 0, title: "The whole batch averages to 4",
   steps: [
-    "Add the six contributions and the sum is 24.",
-    "Divide by 6 to get 4. Keep this value in view as we split the work."
+    "Added up, the six contributions come to 24.",
+    "Divided by 6, that gives a batch mean of 4, the number any split of the work has to get back."
   ],
   svg() { return targetFrame(); }
 });
@@ -736,19 +843,19 @@ scene({
 scene({
   cont: true, id: "even", act: 0, title: "Equal counts give the right answer",
   steps: [
-    "Can we recover that 4 on two GPUs? Give each one three tokens.",
-    "The first three average 6. The last three average 2.",
-    "Average those two results and we get 4, just as we hoped."
+    "Can two GPUs get that 4 back? Start by giving each of them three tokens.",
+    "GPU A's three tokens average 6, and GPU B's average 2.",
+    "Average those two means and you get 4, the batch mean, so this split works."
   ],
   svg() { return evenFrame(); }
 });
 
 scene({
-  cont: true, id: "shift", act: 1, title: "Move only the boundary",
+  cont: true, id: "shift", act: 1, title: "Moving the boundary changes the answer",
   steps: [
-    "Slide the split past two tokens. Keep every contribution fixed.",
-    "One GPU is left with just the 9. The five tokens on the other GPU average 3.",
-    "Averaging the two means now gives 6. What changed?"
+    "Now move the boundary two tokens to the left, and leave every contribution as it was.",
+    "GPU A is left holding only the 9, while GPU B's five tokens average 3.",
+    "Averaging the two means now gives 6, even though no token changed. So what did?"
   ],
   svg() { return shiftFrame(); }
 });
@@ -756,38 +863,38 @@ scene({
 scene({
   cont: true, id: "weights", act: 1, title: "Half the weight goes to one token",
   steps: [
-    "That 6 gives each GPU half the vote, so the lone token gets a half all to itself.",
-    "On the right, five tokens share the other half. Each gets just one tenth.",
-    "The target was one sixth for every token, regardless of where it landed."
+    "That 6 comes from giving each GPU half the weight, so the lone token on A gets a whole half to itself.",
+    "The five tokens on B share the other half, which leaves each of them only one tenth.",
+    "But the batch mean gives every token one sixth, no matter which GPU it landed on."
   ],
   svg() { return weightsFrame(); }
 });
 
 scene({
-  cont: true, id: "combine", act: 2, title: "Reduce the sums and counts separately",
+  cont: true, id: "combine", act: 2, title: "Add the sums and counts, then divide once",
   steps: [
-    "To give each token that same share, add up the contributions on each GPU. The sums are 9 and 15.",
-    "Keep their counts too. One plus five gives six valid tokens.",
-    "Now divide once. The total of 24 divided by 6 takes us back to 4."
+    "To give every token that same share, each GPU adds up its contributions instead of averaging them. That gives sums of 9 and 15.",
+    "Each GPU also counts its valid tokens, one and five, which makes six in all.",
+    "Then divide, once, at the end. The total of 24 over 6 brings us back to 4."
   ],
   svg() { return combineFrame(); }
 });
 
 scene({
-  cont: true, id: "empty", act: 2, title: "An empty GPU can still participate",
+  cont: true, id: "empty", act: 2, title: "An empty GPU can still take part",
   steps: [
-    "The same rule works if all six valid tokens move to the right.",
-    "The empty GPU contributes zero to the sum and zero to the count. It never has to divide by zero.",
-    "If neither GPU has valid tokens, there is no mean. Handle the empty batch separately."
+    "The same rule holds up when one GPU ends up with no valid tokens, say when all six move over to B.",
+    "GPU A sends zero for its sum and zero for its count, so it never has to work out zero divided by zero.",
+    "But if no GPU has a valid token, the batch has no mean at all, and your code has to handle that case on its own."
   ],
   svg() { return emptyFrame(); }
 });
 
 scene({
-  id: "answer", act: 2, title: "Weight each mean by its valid token count",
+  id: "answer", act: 2, title: "Dividing once gives the batch mean for any split",
   steps: [
-    "A plain average of local means can give the wrong gradient when the counts differ.",
-    "For equal weight per token, add the local sums and divide by the global count. Both splits now give 4."
+    "So a plain average of the local means can give the wrong gradient whenever the GPUs hold different numbers of tokens.",
+    "If every token should count the same, add up the local sums and divide by the total count, and both splits give 4."
   ],
   svg() { return answerFrame(); }
 });
@@ -845,7 +952,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["After backward, the GPUs all-reduce their gradients, so every GPU steps with the gradient of the whole batch.", "Each GPU averages the loss over its own tokens, and the all-reduce averages those means. Is that right when token counts differ?"],
+  steps: ["After backward, the GPUs all-reduce their gradients so that every GPU steps with the whole batch's gradient.", "Each GPU averages its loss over its own tokens, and the all-reduce averages those means. Is that right when counts differ?"],
   svg() { return jobMap(WHERE_JOB, ["sync"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -853,8 +960,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["To average across GPUs, add the sums and the counts separately, then divide once."],
-  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["To average across GPUs, add the sums and the counts", "separately, then divide once."], "TAKEAWAY"); }
+  steps: ["When token counts differ across GPUs, all-reduce the sums and the counts, then divide once, so each token weighs the same."],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["When token counts differ across GPUs, all-reduce the", "sums and the counts, then divide once, so each token", "weighs the same."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

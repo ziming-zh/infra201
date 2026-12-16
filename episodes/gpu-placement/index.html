@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -675,16 +782,16 @@ scene({
   ],
   svg() {
     return T(78,216,["Why can a job wait","with eight GPUs idle?"],{f:"disp",size:68,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · GPU fleet  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
 });
 scene({
-  id: "idle", act: 0, title: "The request is for a group in one rack",
+  id: "idle", act: 0, title: "The job needs four GPUs in one rack",
   steps: [
-    "Idle GPUs sit scattered across a cluster's racks, between slots that other jobs keep busy. A cluster small enough to draw shows it: the striped slots are busy, and the other 8 GPUs are idle.",
-    "Our training job needs 4 workers to start together. Each needs a GPU, and this job requires the whole group in the same rack."
+    "In a real cluster, the idle GPUs are scattered across the racks, between slots that other jobs keep busy. Here's one small enough to draw, where the striped slots are busy and the other 8 GPUs are idle.",
+    "The training job needs 4 workers, each with its own GPU, and they have to start together. This job also needs the whole group in the same rack."
   ],
   svg() {
     return clock(initial,{s:0})+rackNames.map((_,i)=>rack(i,initial,"free",{s:0,fx:"rise",d:i*0.23})).join("")+
@@ -692,11 +799,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "quota", act: 0, title: "The queue must allow the full request",
+  cont: true, id: "quota", act: 0, title: "Quota has to cover the whole request",
   steps: [
-    "Before choosing a rack, this scheduler checks the team's remaining quota. It can grant just 2 GPUs right now.",
-    "The job needs 4 together. The scheduler leaves it queued without reserving any devices.",
-    "After 2 minutes another job releases quota. Now the team can request all 4 GPUs."
+    "Before it looks at racks, this scheduler checks how much quota the team has left, and right now it can grant only 2 GPUs.",
+    "Since the job needs 4 at once, the scheduler leaves it in the queue and reserves nothing.",
+    "After 2 minutes, another job gives back some quota, and now the team can ask for all 4 GPUs."
   ],
   svg() {
     return rule()+clock(initial,{x:2})+fleet(initial)+
@@ -709,8 +816,8 @@ scene({
 scene({
   cont: true, id: "fit", act: 0, title: "The largest free group is too small",
   steps: [
-    "With enough quota, look at the racks. They have 3, 3 and 2 idle GPUs.",
-    "Putting workers in different racks would violate this job's placement rule. The best rack offers only 3 of the 4 slots."
+    "With the quota in hand, the scheduler looks at the racks, which have 3, 3 and 2 idle GPUs.",
+    "The job's rule doesn't allow splitting the workers across racks, and the best rack offers only 3 of the 4 slots."
   ],
   svg() {
     let v=heading(scattered)+fleet(scattered)+totals(scattered,{s:0,d:0.25,x:1});
@@ -720,11 +827,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "health", act: 0, title: "An idle device can still be unavailable",
+  cont: true, id: "health", act: 0, title: "An idle GPU can still be unusable",
   steps: [
-    "By minute 5, other jobs have changed which GPUs are busy. Rack A now has 4 idle GPUs.",
-    "But the newly free device failed a health check. It stays out of the pool until it passes a retest.",
-    "That leaves 3 usable GPUs in rack A. The team has quota, but it still cannot place the group."
+    "By minute 5, other jobs have come and gone, and rack A now has 4 idle GPUs.",
+    "But the newly freed GPU failed a health check, so it stays out of the pool until it passes a retest.",
+    "That leaves 3 usable GPUs in rack A, so even with the quota, the scheduler still can't place the group."
   ],
   svg() {
     return rule()+quotaTag(changed)+clock(scattered,{x:0,xd:0.32})+clock(changed,{s:0,d:0.4})+
@@ -736,11 +843,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "place", act: 0, title: "Allocate the whole group once a rack qualifies",
+  cont: true, id: "place", act: 0, title: "The group is placed once rack A qualifies",
   steps: [
-    "The failed GPU keeps the job waiting. Even with 8 idle GPUs in total, only 3 in rack A are healthy.",
-    "At minute 7 that GPU passes its retest. Rack A now has 4 usable GPUs.",
-    "The scheduler reserves the whole group at once. The workers can start up, but training has yet to produce an update."
+    "So the failed GPU keeps the job waiting. There are 8 idle GPUs in total, but only 3 in rack A are healthy.",
+    "At minute 7 that GPU passes its retest, which gives rack A 4 usable GPUs.",
+    "The scheduler reserves the whole group at once, and the workers can start. Training still hasn't produced a single update, though."
   ],
   svg() {
     return rule()+quotaTag(changed)+clock(changed,{x:1})+
@@ -752,11 +859,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "first-step", act: 1, title: "Placement ends the wait for devices",
+  cont: true, id: "first-step", act: 1, title: "Ten minutes pass before the first update",
   steps: [
-    "It took 7 minutes to reserve the group. In this example, quota blocked the first 2 minutes, the rack layout the next 3, and health the last 2.",
-    "Starting the workers and loading state takes 1 more minute. Training begins at minute 8.",
-    "The first step takes 2 minutes. So the first update lands 10 minutes after submission."
+    "Reserving the group took 7 minutes. Quota held it up for the first 2, the rack layout for the next 3, and the failed health check for the last 2.",
+    "Starting the workers and loading their state takes 1 more minute, so training begins at minute 8.",
+    "The first step takes 2 minutes, which means the first update lands 10 minutes after the job was submitted."
   ],
   svg() {
     return G(rack(0,cleared,"reserve"),{m:0,my:-212,mx:354,ms:0.48,md:0.15})+
@@ -767,11 +874,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "cost", act: 1, title: "Queue time and allocated GPU time have different costs",
+  cont: true, id: "cost", act: 1, title: "Only allocated GPUs are charged to the job",
   steps: [
-    "Of those 10 minutes, the job held no GPUs during the first 7. Assume we charge this job only for allocated devices.",
-    "Startup occupies 4 GPUs for 1 minute. That costs 4 GPU minutes before the first training step begins.",
-    "The step itself uses 8 GPU minutes. The job has consumed 12 GPU minutes in all. Idle cluster capacity still has a separate cost."
+    "Of those 10 minutes, the job held no GPUs for the first 7. Say the cluster charges a job only for the GPUs it has been given.",
+    "Starting up holds 4 GPUs for 1 minute, which costs 4 GPU minutes before training has even begun.",
+    "The step itself uses 8 GPU minutes, so the job has used 12 GPU minutes in all. The GPUs that sat idle while it waited still cost the cluster something, but that cost isn't charged to this job."
   ],
   svg() {
     const move={m:0,my:-110,md:0.25};
@@ -783,11 +890,11 @@ scene({
   }
 });
 scene({
-  id: "answer", act: 2, title: "Check quota, location and health before counting capacity",
+  id: "answer", act: 2, title: "Count healthy GPUs where the job may run",
   steps: [
-    "A cluster can have enough idle GPUs and still lack a group the job is allowed to use.",
-    "Record reservation time and the first completed update separately. That tells you whether to investigate the queue or the workers.",
-    "So check the quota, then count healthy GPUs inside each placement the job allows. That count, not the idle total, decides whether it can start."
+    "So a cluster can have plenty of idle GPUs and still have no group the job is allowed to use.",
+    "When a job is slow to start, record when its group was reserved and when its first update finished, as separate times. Then you'll know whether to look at the queue or at the workers.",
+    "And to tell whether a job can start, check its quota, then count the healthy GPUs inside each placement it allows. That count decides, whatever the idle total says."
   ],
   svg() {
     let v="";
@@ -867,8 +974,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Count the healthy GPUs inside each placement the job allows, not the idle GPUs in the cluster."],
-  svg() { return jobMap(WHERE_JOB, ["queue", "place"], "take", ["Count the healthy GPUs inside each placement the job", "allows, not the idle GPUs in the cluster."], "TAKEAWAY"); }
+  steps: ["A job can use only the healthy GPUs inside a placement it allows, so count those rather than the idle total."],
+  svg() { return jobMap(WHERE_JOB, ["queue", "place"], "take", ["A job can use only the healthy GPUs inside a", "placement it allows, so count those rather than the", "idle total."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

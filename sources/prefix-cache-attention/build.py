@@ -13,8 +13,8 @@ TITLE="What does attention still compute after a prefix cache hit?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Reusing the first 6 of 8 tokens leaves 15 visible query–key pairs per head. Of those, 12 still use cached keys."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Reusing the first 6 of 8 tokens leaves 15 visible query–key pairs per head. Of those, 12 still use cached keys."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="When the first 6 of 8 tokens come from the cache, prefill still scores 15 query and key pairs per head, and 12 of them use the cached keys."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="When the first 6 of 8 tokens come from the cache, prefill still scores 15 query and key pairs per head, and 12 of them use the cached keys."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 14, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

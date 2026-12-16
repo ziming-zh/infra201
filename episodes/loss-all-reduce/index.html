@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -608,7 +715,7 @@ function losses(o={}){
  return G(twins(109,loss,"blue")+mid(600,152,"Local loss",22,"blue-ink"),o);
 }
 function deriv(vs,y,o={}){
- return G(twins(y,vs,"green")+mid(600,y+41,"Derivative",22,"green-ink"),o);
+ return G(twins(y,vs,"green")+mid(600,y+41,"Local gradient",22,"green-ink"),o);
 }
 function down(y1,y2,k,o={}) {
  return slopes.map((_,i)=>AR(xpos(i),y1,xpos(i),y2,{col:k,sw:2.5,...o})).join("");
@@ -643,12 +750,12 @@ function twiceFrame(){
  return workersRow()+gradBadge()+G(op(266,loss,"SUM"),{m:0,my:-140})+
    down(204,254,"amber",{s:0,d:.58})+op(268,once,"SUM",{s:1,fx:"pop"})+
    B(320,381,560,73,"Reported mean"+"     "+twice[0]+" ÷ "+workers+" = "+twice[0]/workers,{s:1,d:.54,size:28,k:"red"})+
-   mid(600,522,"Display only  ·  no training feedback",23,"green-ink",{s:2,fx:"rise"});
+   mid(600,522,"Shown in the log, never fed back to training",23,"green-ink",{s:2,fx:"rise"});
 }
 function meanFrame(){
  return workersRow()+gradBadge()+G(op(126,loss,"SUM")+op(268,once,"SUM"),{x:0})+
    op(126,loss,"MEAN",{s:0,fx:"rise"})+down(204,254,"amber",{s:1})+op(268,correct,"MEAN",{s:1,d:.35})+
-   mid(600,445,"Same metric, another collective",29,"ink",{s:1,d:.67,fx:"rise"});
+   mid(600,445,"Same number, but one more collective",29,"ink",{s:1,d:.67,fx:"rise"});
 }
 function scaleFrame(){
  return workersRow()+G(gradBadge(),{x:0})+losses({s:0})+
@@ -686,7 +793,7 @@ function answerFrame(){
 scene({
   id: "start", act: 0, title: "Does reducing the loss twice change the gradient?",
   steps: [
-    "If we run another all-reduce on the loss, will the model update change?"
+    "What happens to the model's update when the training code all-reduces the loss one extra time?"
   ],
   svg() { return startFrame(); }
 });
@@ -694,9 +801,9 @@ scene({
 scene({
   id: "local", act: 0, title: "Shrink the model to one weight",
   steps: [
-    "To check every number by hand, shrink the model to a single weight, w, equal to two. Both workers hold it and see the same number of examples.",
-    "Say worker A's loss works out to w, and worker B's to three times w. Their losses are two and six.",
-    "Their derivatives with respect to w are one and three. Those are gradients, not losses: keep the two pairs apart."
+    "To check every number by hand, shrink the model to a single weight, w, set to two, and give it two workers, A and B. Both hold the same weight and see the same number of examples.",
+    "Say worker A's loss comes out as w, and worker B's as three times w. With w at two, their losses are two and six.",
+    "Their gradients with respect to w are one and three. Keep those apart from the losses, two and six, because from here on the losses and the gradients take different paths."
   ],
   svg() { return localFrame(); }
 });
@@ -704,47 +811,47 @@ scene({
 scene({
   cont: true, id: "baseline", act: 0, title: "The optimizer receives the mean gradient",
   steps: [
-    "Use ordinary data parallel training that averages the parameter gradients. Each worker backpropagates its own loss.",
-    "One plus three, divided by two, gives a gradient of two on both workers. This is our baseline."
+    "In ordinary data parallel training, each worker backpropagates its own loss, and then the workers average their gradients.",
+    "One plus three, divided by two, gives two, so both workers step with a gradient of two. That two is the number to watch from here on."
   ],
   svg() { return baselineFrame(); }
 });
 
 scene({
-  cont: true, id: "log", act: 1, title: "Make a separate copy for logging",
+  cont: true, id: "log", act: 1, title: "The log reads a detached copy",
   steps: [
-    "Keep that backward path intact. For logging, detach and copy each loss into a separate buffer.",
-    "A sum all-reduce adds two and six and returns eight to each worker. Dividing once by two gives the mean loss of four.",
-    "The logger has no path back to the parameter. The gradient is still two."
+    "Training also logs the loss. So, leaving the backward path alone, each worker detaches a copy of its loss into a separate buffer.",
+    "A sum all-reduce adds two and six and hands eight back to each worker. Divide that once by two, and the log shows the mean loss, four.",
+    "Because the logged copy has no path back to the weight, nothing on this branch touches the gradient. It's still two."
   ],
   svg() { return logFrame(); }
 });
 
 scene({
-  cont: true, id: "twice", act: 1, title: "A second sum counts replicas again",
+  cont: true, id: "twice", act: 1, title: "A second sum counts the replicas again",
   steps: [
-    "Go back to the two copies of eight, before division. Suppose a second logger sums them again on the same group.",
-    "Both workers now get sixteen. Dividing only once reports eight, double the correct mean.",
-    "The gradient is still two, as long as the logged value never feeds back into training decisions."
+    "Now go back to the two eights, before anything was divided. Suppose a second piece of logging code sums them again over the same group of workers.",
+    "Each worker now holds sixteen, and dividing once by two reports eight, double the true mean of four.",
+    "The gradient is still two, and it stays two as long as no training decision is made from that logged number."
   ],
   svg() { return twiceFrame(); }
 });
 
 scene({
-  cont: true, id: "mean", act: 1, title: "A repeated mean keeps the same value",
+  cont: true, id: "mean", act: 1, title: "Averaging twice leaves the number alone",
   steps: [
-    "What if both operations compute a mean? The first returns four on each worker.",
-    "Averaging four and four gives four again. This second collective costs communication even though the number stays put."
+    "What if both all-reduces take a mean instead of a sum? Then the first one already hands four to each worker.",
+    "Averaging four and four gives four again, so this time the log is right. But the second collective still sends data between the workers, and the number doesn't change."
   ],
   svg() { return meanFrame(); }
 });
 
 scene({
-  cont: true, id: "scale", act: 2, title: "Follow the scalar that drives backward",
+  cont: true, id: "scale", act: 2, title: "Scaling the loss before backward halves the gradient",
   steps: [
-    "Now change the training path itself. Suppose we divide each original local loss by two before backward, expecting a sum of gradients.",
-    "The local derivatives fall to one half and one and a half. Our data parallel reducer still averages them.",
-    "The optimizer now gets one instead of two. The extra division changed the gradient, though an adaptive optimizer may respond differently."
+    "Now change the training path itself. Suppose someone expects the gradients to be summed, so they divide each worker's loss by two before backward.",
+    "The local gradients fall to one half and one and a half. But data parallel training averages them anyway, as it did before.",
+    "So the optimizer gets one instead of two, and the extra division has halved the gradient. How far the weight moves still depends on the optimizer, because an adaptive one like Adam rescales its step."
   ],
   svg() { return scaleFrame(); }
 });
@@ -752,18 +859,18 @@ scene({
 scene({
   cont: true, id: "cost", act: 2, title: "A small scalar can still make a worker wait",
   steps: [
-    "Return to the logging branch. Suppose one worker reaches the collective early. It cannot use the final result until the other contributes.",
-    "Independent work can overlap that wait. Reading the result on the host immediately can put the wait on the critical path.",
-    "Compare timelines with logging on and off. Check the gradients on an identical batch as a separate test."
+    "Back on the logging branch, the extra collective can cost time too. If worker A reaches it first, A can't use the result until worker B has sent its share.",
+    "Work that doesn't need the result can run during that wait. But if the host reads the result right away, the step can't move on until the collective is done, and the wait lands on the critical path.",
+    "Time and gradients answer different questions, so test them apart. Compare the step's timeline with logging on and off, and check the gradients on one fixed batch as a separate test."
   ],
   svg() { return costFrame(); }
 });
 
 scene({
-  id: "answer", act: 2, title: "Check the path, the group and the divisor",
+  id: "answer", act: 2, title: "Only the loss behind backward moves the gradient",
   steps: [
-    "Reducing a detached logging copy again can distort a metric or delay the step. By itself it leaves the current gradient alone.",
-    "If the result drives backward or controls training, trace every sum and divisor. For a differentiable collective, check its backward rule too."
+    "So reducing a detached logging copy a second time can put a wrong number in the log or slow the step down. On its own, though, it leaves the gradient where it was.",
+    "Once a reduced value feeds backward or steers training, trace every sum and every divisor it goes through. And if the collective itself is differentiable, check what its backward pass does as well."
   ],
   svg() { return answerFrame(); }
 });
@@ -817,7 +924,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Each GPU computes a loss on its share of the batch, and backward turns that loss into the gradients for the update.", "The loss is also all-reduced for the logs. If the code reduces it a second time, does the update change?"],
+  steps: ["Each GPU computes a loss on its share of the batch, and backward turns it into gradients for the update.", "The loss is also all-reduced for the log. If the code does that twice, does the update change, or only the log?"],
   svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -825,8 +932,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["A reduction on a logged copy changes the metric; only the loss behind backward changes the update."],
-  svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "take", ["A reduction on a logged copy changes the metric;", "only the loss behind backward changes the update."], "TAKEAWAY"); }
+  steps: ["An extra reduction on a logged copy only spoils the log, so when an update looks wrong, trace the loss behind backward."],
+  svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "take", ["An extra reduction on a logged copy only spoils the", "log, so when an update looks wrong, trace the loss", "behind backward."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

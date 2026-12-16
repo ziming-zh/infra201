@@ -205,10 +205,10 @@ scene({
 });
 
 scene({
-  id: "ratio", act: 0, title: "A ratio compares the same token at the same prefix",
+  id: "ratio", act: 0, title: "The ratio compares one token under two policies",
   steps: [
-    "A ratio is needed because each batch is reused for several updates, so the policy being trained drifts from the one that sampled it. Clipping acts token by token, so follow one sampled token. The old policy gave it probability 0.2. At that same prefix, the current policy gives it 0.3.",
-    "Divide current by old. The ratio is 1.5. A ratio above 1 means this token has become more likely."
+    "Each batch gets reused for several updates, so the policy being trained drifts away from the one that sampled it, and the ratio keeps track of how far. Clipping works token by token, so follow a single sampled token. The old policy gave it probability 0.2, and at the same prefix the current policy gives it 0.3.",
+    "Current divided by old gives a ratio of 1.5. Anything above 1 means the token has become more likely since it was sampled."
   ],
   svg() { return ratioFrame(); }
 });
@@ -216,8 +216,8 @@ scene({
 scene({
   cont: true, id: "raw", act: 0, title: "A large ratio can amplify a noisy advantage",
   steps: [
-    "Start with that ratio times the advantage. We maximize this term. A positive advantage favors raising the probability, a negative one favors lowering it.",
-    "Set the advantage to 1. The derivative with respect to log probability is the ratio itself, here 1.5. A large ratio can give a noisy estimate too much influence."
+    "Before any clipping, the objective is the ratio times the advantage, and training tries to make it larger. With a positive advantage that means raising the token's probability, and with a negative one, lowering it.",
+    "Set the advantage to 1. Then the gradient with respect to the log probability is the ratio itself, 1.5. So the further a token has already moved, the harder it gets pushed, and a noisy advantage can end up with too much say."
   ],
   svg() { return rawFrame(); }
 });
@@ -225,35 +225,35 @@ scene({
 scene({
   cont: true, id: "minimum", act: 1, title: "PPO takes the smaller of two products",
   steps: [
-    "To limit that incentive, PPO compares two products. One uses the raw ratio. The other clips the ratio first, here to the interval from 0.8 to 1.2.",
-    "Multiply both by the same advantage, then take the smaller product. Here 1.2 wins over 1.5. The order matters when the sign flips."
+    "To rein that in, PPO computes the product twice, once with the raw ratio and once with the ratio clipped to a range, here from 0.8 to 1.2.",
+    "Both use the same advantage, and PPO keeps the smaller of the two. Here that's 1.2 rather than 1.5. Which one is smaller depends on the advantage's sign, so the two signs behave differently."
   ],
   svg() { return minimumFrame(); }
 });
 
 scene({
-  cont: true, id: "positive", act: 1, title: "Positive advantage flattens only the upper side",
+  cont: true, id: "positive", act: 1, title: "A positive advantage flattens only the top",
   steps: [
-    "Keep that positive advantage and trace the objective as the ratio rises. Beyond 1.2 the curve is flat. At 1.5 this token’s policy term gives zero gradient.",
-    "Now lower the probability to 0.1. The ratio falls to 0.5. The raw product is smaller here, so the gradient still pushes the probability up."
+    "Keep the positive advantage and trace the objective as the ratio grows. Past 1.2 the curve goes flat, so at 1.5 this token's term gives no gradient at all.",
+    "Now say the current probability had dropped to 0.1 instead, a ratio of 0.5. Here the raw product is the smaller one, so the gradient is still there, and it pushes the probability back up."
   ],
   svg() { return positiveFrame(); }
 });
 
 scene({
-  cont: true, id: "negative", act: 1, title: "Negative advantage flattens only the lower side",
+  cont: true, id: "negative", act: 1, title: "A negative advantage flattens only the bottom",
   steps: [
-    "At that same low ratio, switch the advantage to minus 1. Minus 0.8 is smaller than minus 0.5. The curve is flat below the lower bound.",
-    "Return to a ratio of 1.5. The raw product now wins. The log probability derivative is minus 1.5, pushing the probability down."
+    "Keep that low ratio and flip the advantage to minus 1. Now the clipped product, minus 0.8, is smaller than the raw minus 0.5, so PPO takes it, and the curve goes flat below the lower bound.",
+    "Go back to a ratio of 1.5. This time the raw product is the smaller one, so the gradient with respect to the log probability is minus 1.5, and it pushes the probability down."
   ],
   svg() { return negativeFrame(); }
 });
 
 scene({
-  cont: true, id: "limit", act: 1, title: "Clipping removes an incentive without enforcing a bound",
+  cont: true, id: "limit", act: 1, title: "Clipping removes the push but sets no limit",
   steps: [
-    "So either sign can still give a gradient outside the interval if the probability moved in the wrong direction.",
-    "Even on a flat branch, other tokens update shared parameters. This token’s ratio can keep moving past the threshold."
+    "So outside the range, either sign can still get a gradient, as long as the probability moved the wrong way for its advantage.",
+    "And a flat branch doesn't hold the token in place. Other tokens still update the parameters it shares with them, so its ratio can keep drifting past the bound."
   ],
   svg() { return limitFrame(); }
 });
@@ -261,8 +261,8 @@ scene({
 scene({
   cont: true, id: "weight", act: 2, title: "CISPO clips the importance weight",
   steps: [
-    "Can we keep a gradient on that flat branch? CISPO uses the ratio as an importance weight. Its general formula allows both a floor and a ceiling.",
-    "The MiniMax experiments disabled the floor and tuned only the ceiling. For this example, choose a ceiling of 1.2. A ratio of 0.5 stays unchanged."
+    "What if a token kept its gradient past the bound? CISPO does that by treating the ratio as an importance weight and clipping the weight instead. Its general formula allows both a floor and a ceiling.",
+    "In the MiniMax experiments the floor was switched off and only the ceiling was tuned. Here we set the ceiling to 1.2, so a ratio of 0.5 passes through unchanged."
   ],
   svg() { return weightFrame(); }
 });
@@ -270,8 +270,8 @@ scene({
 scene({
   cont: true, id: "gradient", act: 2, title: "The gradient passes through the log probability",
   steps: [
-    "At a ratio of 1.5, the weight stops at 1.2. Stop gradient holds that weight fixed during backpropagation.",
-    "Multiply that fixed weight by the advantage and the current log probability. With advantage 1, the log probability derivative is 1.2. PPO gave zero here."
+    "At a ratio of 1.5, the weight is capped at 1.2. A stop-gradient then treats that weight as a constant during backpropagation.",
+    "The gradient flows through the log probability instead, scaled by the weight and the advantage. With an advantage of 1 it comes out at 1.2, where PPO gave zero."
   ],
   svg() { return gradientFrame(); }
 });
@@ -279,8 +279,8 @@ scene({
 scene({
   id: "answer", act: 2, title: "PPO flattens the objective where CISPO caps a weight",
   steps: [
-    "PPO cuts off this token’s gradient when positive advantage meets a ratio above the ceiling, or negative advantage meets a ratio below the floor.",
-    "With a nonzero advantage, CISPO keeps a gradient in both cases, though capping the weight can bias the estimate. Both PPO cases are one rule: a token’s gradient stops only once its ratio is past the bound its advantage pushes toward."
+    "So PPO silences a token in two cases, a positive advantage with the ratio above the ceiling, or a negative advantage with the ratio below the floor. Both are one rule. The gradient stops only once the ratio has moved past the bound its advantage was pushing it toward.",
+    "CISPO keeps a gradient in both cases, as long as the advantage isn't zero. The price is that a capped weight can bias the gradient estimate."
   ],
   svg() { return answerFrame(); }
 });

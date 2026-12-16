@@ -8,12 +8,12 @@ story = open(os.path.join(HERE, "story.js"), encoding="utf-8").read()
 s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
-TITLE="PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?"
+TITLE="What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Follow one gradient all-reduce across two GPU nodes: what PCIe, NVLink and the RDMA network each connect, and why the bottleneck is the slowest link for the bytes it carries. A narrated, animated story."'),
- ('content="ONE SENTENCE: what the talk shows."','content="What PCIe, NVLink and the RDMA network each connect, and how to find which one limits an all-reduce."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Follow one gradient all-reduce across two GPU nodes to see what PCIe, NVLink and the RDMA network each connect, and why the bottleneck is the link that takes longest to move its bytes. A narrated, animated story."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="What PCIe, NVLink and the RDMA network each connect, and how to find which one is the bottleneck for an all-reduce."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

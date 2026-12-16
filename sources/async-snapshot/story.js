@@ -58,7 +58,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Can a complete checkpoint contain", "a state that never existed?"],{f:'disp',size:59,w:760,lh:1.18,s:0,fx:'rise'})+
-      T(81,384,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,384,"Infra 201 · state and recovery  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -67,9 +67,9 @@ scene({
 scene({
   id: "pair", act: 0, title: "Each update moves one unit from right to left",
   steps: [
-    "To follow that background copy one value at a time, shrink the model to two weights, one on each shard. At a step boundary the left weight is 1 and the right weight is 9.",
-    "Each update adds one to the left and subtracts one from the right. The next committed pair is 2 and 8.",
-    "In this example every committed pair adds up to 10. That gives us a quick check on a saved pair."
+    "To follow the background copy one value at a time, shrink the model to two weights, one on each shard. Between two steps, the left weight is 1 and the right one is 9.",
+    "Each update moves one unit from the right weight to the left, so the next pair to be committed is 2 and 8.",
+    "That means every committed pair adds up to 10, which gives a quick way to check any saved pair."
   ],
   svg() {
     return model(0,{s:0,fx:'rise'})+advance({s:1,fx:'grow-x'})+model(1,{s:1,d:.8,fx:'rise'})+
@@ -82,9 +82,9 @@ scene({
 scene({
   cont: true, id: "mixed", act: 0, title: "A background copy can straddle an update",
   steps: [
-    "Ask a background worker to save the earlier pair. It reads the left shard first and gets 1.",
-    "Training keeps going. The update finishes before the worker reaches the right shard.",
-    "The worker reads 8 on the right. Both files finish writing, but the saved pair adds up to 9."
+    "Now a background worker starts saving the first pair. It reads the left shard first and gets 1.",
+    "Training doesn't wait for it, so the update finishes before the worker gets to the right shard.",
+    "So on the right it reads 8. Both files are written in full, but the saved pair adds up to 9."
   ],
   svg() {
     return model(0)+take(0,{s:0,d:.24})+saved(0,{s:0,d:1.15,fx:'pop'})+
@@ -97,8 +97,8 @@ scene({
 scene({
   cont: true, id: "inspect", act: 0, title: "A file can be intact and come from the wrong step",
   steps: [
-    "Both saved values are intact. A checksum computed on each copy can confirm that the bytes on disk match that copy.",
-    "The two reads crossed an update. Real models rarely have a simple sum to check. We need to control when training can change the weights."
+    "Each saved value is intact, and a checksum taken on each copy confirms that the bytes on disk match what was copied.",
+    "But the two reads fell on either side of an update. A real model has no handy sum that would catch this, so you have to control when training is allowed to change the weights."
   ],
   svg() {
     return saved(0)+saved(1)+[0,1].map(i=>badge(cellX(600,i)+47,346,18,'ok',{s:0,d:i*.23,fx:'pop'})).join('')+
@@ -110,11 +110,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "wait", act: 1, title: "Holding the next update through the entire save works",
+  cont: true, id: "wait", act: 1, title: "Blocking the update for the whole save works",
   steps: [
-    "One way to protect the source is to block the next update. Suppose the copy takes 4 milliseconds, including both shards.",
-    "Writing and publishing the checkpoint takes another 6 milliseconds. The saved pair is now consistent.",
-    "Suppose training wants to update at 3 milliseconds. Waiting for the whole save blocks it for 7 milliseconds."
+    "One way to protect the weights is to hold back the next update until the save is over. Say copying both shards takes 4 milliseconds.",
+    "Writing and publishing the checkpoint takes another 6 milliseconds, and the saved pair comes out consistent.",
+    "But if training wants to update at 3 milliseconds, it's stuck waiting for 7 milliseconds until the whole save is done."
   ],
   svg() {
     return safeTitle()+timeAxis({s:0})+lane({s:0})+copyBar({s:0,fx:'grow-x',d:.4})+
@@ -124,11 +124,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "stage", act: 1, title: "Release the source once the copy is independent",
+  cont: true, id: "stage", act: 1, title: "Let training go once the copy is separate",
   steps: [
-    "During that wait, the writer needs the original weights only until the last read finishes. Give it a separate buffer for both values.",
-    "At 4 milliseconds the copy is complete. Every later write to storage will read this buffer. Keep the buffer unchanged until those reads finish.",
-    "Training can now update its own weights. It waited just 1 millisecond. The saved copy still holds the original pair."
+    "Most of that wait is unnecessary, because the writer only needs the original weights until its last read. So give it a separate buffer to copy both values into.",
+    "At 4 milliseconds the copy is done, and from then on every write to storage reads from the buffer, which has to stay unchanged until those writes finish.",
+    "So training can update its own weights right away, after waiting only 1 millisecond, and the saved copy still holds the original pair."
   ],
   svg() {
     return clock()+requestLine()+held(finish,{x:1})+copyLabel({s:0,d:.4})+
@@ -142,9 +142,9 @@ scene({
 scene({
   cont: true, id: "durable", act: 1, title: "A safe copy can still be lost before publication",
   steps: [
-    "The copy is safe from training updates. What if the machine fails at 7 milliseconds and takes that buffer with it?",
-    "Our recovery code can still use the previous published checkpoint. The new files are incomplete at that instant.",
-    "Without the failure, all shards reach durable storage and the manifest is published at 10 milliseconds. Now recovery can select this version."
+    "The copy is now safe from training. But what if the machine fails at 7 milliseconds and takes the buffer with it?",
+    "Then recovery falls back on the previous published checkpoint, because at that moment the new files are still incomplete.",
+    "Without the failure, every shard reaches durable storage and the manifest is published at 10 milliseconds. Only from then on can recovery choose this version."
   ],
   svg() {
     return clock()+G(L(cx(crash),125,cx(crash),166,{col:'red',sw:4})+badge(cx(crash),143,19,'bad')+
@@ -159,9 +159,9 @@ scene({
 scene({
   cont: true, id: "verify", act: 2, title: "Replay the very next update from the saved weights",
   steps: [
-    "Restore that published pair. Feed the same next input and apply the same update as the uninterrupted run.",
-    "The protected copy reaches 2 and 8, exactly matching the reference in this example.",
-    "Repeat from the mixed pair. The result is 2 and 7. The error survived the update."
+    "To check the save, restore that published pair and apply the same next update, with the same input, as the run that never stopped.",
+    "The protected copy reaches 2 and 8, exactly what the reference run got.",
+    "Starting from the mixed pair gives 2 and 7 instead, so the error carries on into training."
   ],
   svg() {
     return publication({m:0,my:46,mx:-314,ms:.8,x:1})+
@@ -171,11 +171,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "scope", act: 2, title: "Protect the rest of the training state at the same boundary",
+  cont: true, id: "scope", act: 2, title: "Save the rest of the state from the same step",
   steps: [
-    "Matching weights are only part of a real restart. The optimizer may need its saved momentum and learning rate schedule.",
-    "Bind the sample position and random state to that same step. Otherwise even a correct model can receive a different next batch.",
-    "After a test restart, compare the next inputs and the next update against a continuous run. Set numerical tolerances before testing."
+    "A real restart needs more than matching weights. The optimizer may need its saved momentum and where it is in the learning rate schedule.",
+    "The sample position and the random state have to come from that same step too, or a correct model can still get a different next batch.",
+    "So after a practice restart, compare the next inputs and the next update with a run that never stopped. If the numbers can differ slightly, decide how much is acceptable before you test."
   ],
   svg() {
     return goodRow()+columns({x:0})+refRow({x:0})+
@@ -189,9 +189,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "Both files finished, but the reads crossed an update",
   steps: [
-    "The save mixed two steps because training changed the weights between shard reads.",
-    "Keep a consistent copy at the chosen boundary. With spare memory for that copy, training can overlap the write to storage.",
-    "Let recovery see the new version only after it is durable and published, and verify the next update. Then a complete checkpoint is also one real step."
+    "So the save mixed two steps because training changed the weights between the two shard reads.",
+    "If you have the spare memory, first copy every shard from the same step into a separate buffer, and then training can go on while that copy is written to storage.",
+    "Recovery should only see the new version once it's durable and published, and the next update should be checked against a run that never stopped. Then a complete checkpoint is also a step the model went through."
   ],
   svg() {
     return ["Two reads across an update","One isolated snapshot","Publish, then verify recovery"].map((t,i)=>{

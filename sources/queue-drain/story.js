@@ -76,17 +76,17 @@ scene({
   ],
   svg() {
     return T(78,212,["Why is the queue still full", "after the extra workers leave?"],{f:'disp',size:62,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · GPU fleet  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 
 scene({
-  id: "pool", act: 0, title: "Start with the workers that will stay",
+  id: "pool", act: 0, title: "The workers that stay set the capacity",
   steps: [
-    "Tasks wait in one queue: the admission controller sits at its entrance, and GPU workers take tasks from the other end. With identical tasks, say inference requests of the same size, every task can be counted. 3 permanent workers each finish 4 tasks per second.",
-    "Together they finish at most 12 per second. Assume a steady flow and an empty queue at the start."
+    "Picture one queue, with the admission controller at its entrance and GPU workers taking tasks from the other end. If every task is the same size, like inference requests of equal length, the tasks can be counted one by one. Here 3 permanent workers each finish 4 tasks a second.",
+    "Together they finish at most 12 a second. Say tasks flow in steadily and the queue starts empty."
   ],
   svg() {
     return cap("Service capacity",{s:0})+fleet(0,permanent,{s:0,d:.26,fx:'rise'})+
@@ -96,11 +96,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "warm", act: 0, title: "A short burst of capacity changes the estimate",
+  cont: true, id: "warm", act: 0, title: "Borrowed workers make the pool look bigger",
   steps: [
-    "Keep the permanent workers and add 2 temporary ones during warmup. Total capacity reaches 20 tasks per second.",
-    "New work now arrives at 16 tasks per second. The admission controller looks at the bigger pool and lets everything in.",
-    "There is still room for 4 more per second, but only while the temporary workers stay."
+    "During warmup, 2 temporary workers join the permanent ones, and capacity rises to 20 tasks a second.",
+    "New work now arrives at 16 tasks a second, and since the pool can handle it, the admission controller lets all of it in.",
+    "That leaves room for 4 more a second, but only as long as the temporary workers stay."
   ],
   svg() {
     return fleet(0,permanent)+G(service(base),{x:0,xd:.22})+
@@ -111,10 +111,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "remove", act: 1, title: "Admission still reflects the larger pool",
+  cont: true, id: "remove", act: 1, title: "Admission lags behind the smaller pool",
   steps: [
-    "Now remove both temporary workers. The controller takes 4 seconds to react. For that whole interval it keeps admitting 16 tasks per second.",
-    "Only 12 finish each second. Each second leaves 4 more in the queue."
+    "Then both temporary workers leave. The controller takes 4 seconds to notice, and the whole time it keeps admitting 16 tasks a second.",
+    "But only 12 finish each second, so every second leaves 4 more waiting in the queue."
   ],
   svg() {
     return fleet(0,permanent)+G(fleet(permanent,temp),{m:0,my:-61,x:0,xd:.35})+
@@ -125,10 +125,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "build", act: 1, title: "A delay creates a backlog",
+  cont: true, id: "build", act: 1, title: "The delay builds a backlog",
   steps: [
-    "Follow those waiting tasks. After the first second, the queue holds 4. Start the next second with those tasks still waiting.",
-    "Add new work and subtract completions each second. After 4 seconds the queue holds 16 tasks."
+    "After the first second the queue holds 4, and those tasks are still waiting when the next second begins.",
+    "Every second adds new work and takes away what finished, so after 4 seconds the queue holds 16 tasks."
   ],
   svg() {
     return G(fleet(0,permanent)+balance(demand,base),{x:0,m:0,my:-27,xd:.38})+
@@ -138,11 +138,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "steady", act: 1, title: "Equal rates keep the queue at the same length",
+  cont: true, id: "steady", act: 1, title: "Equal rates keep the queue the same length",
   steps: [
-    "The controller notices the smaller pool and admits 12 per second. Each second the workers complete 12 as well.",
-    "The oldest tasks do leave. But new ones replace them, so the queue stays at 16.",
-    "To shorten the queue, completions have to outnumber admissions while work is waiting."
+    "Then the controller notices the smaller pool and admits 12 a second, and the workers complete 12 a second as well.",
+    "The oldest tasks do leave, but new ones take their place, so the queue stays at 16.",
+    "So matching the rates only stops the growth. The queue gets shorter only while the workers finish more tasks than the controller lets in."
   ],
   svg() {
     return axes()+G(scaleTag(demand,base)+chart(qs,'red'),{x:0,xd:.32,m:0,mx:-13})+
@@ -153,11 +153,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "drain", act: 2, title: "Make room for work that is already waiting",
+  cont: true, id: "drain", act: 2, title: "Admitting less lets the queue drain",
   steps: [
-    "Start again with 16 waiting. Temporarily limit admission to 8 per second.",
-    "Workers can finish 12 per second. That leaves room to reduce the backlog by 4 each second.",
-    "After 4 seconds the queue is empty. Now check what happened outside the gate."
+    "Start again from 16 waiting, but this time hold admission down to 8 a second for a while.",
+    "The workers still finish 12 a second, so the backlog shrinks by 4 every second.",
+    "After 4 seconds the queue is empty. But the work that was held back had to go somewhere, so look outside the gate."
   ],
   svg() {
     return axes()+G(scaleTag(base,base)+chart(qs.map(()=>waiting),'orange'),{x:0,xd:.24})+
@@ -168,11 +168,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "outside", act: 2, title: "Account for every task at the gate",
+  cont: true, id: "outside", act: 2, title: "Held-back tasks wait outside the gate",
   steps: [
-    "During those 4 seconds demand stayed at 16 per second. That makes 64 new tasks.",
-    "We admitted 32 and held back 32. They must wait upstream, go elsewhere, or receive an explicit refusal.",
-    "The workers completed 48 tasks, including the original 16. An empty local queue can hide a growing wait upstream."
+    "During those 4 seconds, demand stayed at 16 a second, which makes 64 new tasks.",
+    "The controller let in 32 and held back 32. Those have to wait upstream, go somewhere else, or be turned away with a clear refusal.",
+    "The workers completed 48 tasks, counting the original 16. So the queue here is empty, while the wait upstream has grown."
   ],
   svg() {
     return G(carried(gate,base,ds,'green'),{x:0,m:0,my:-23,xd:.22})+
@@ -184,11 +184,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "control", act: 2, title: "Budget sustained demand separately from recovery",
+  cont: true, id: "control", act: 2, title: "Clearing the backlog needs capacity to spare",
   steps: [
-    "If all the deferred work must run, keep it on the chart. Persistent demand of 16 per second needs more than our current pool.",
-    "Adding 1 permanent worker brings capacity to 16. That matches new demand, but cannot clear the upstream backlog.",
-    "A second extra worker lifts capacity to 20. Let stored tasks back in with the new ones. At that rate, the 32 waiting tasks clear in 8 seconds."
+    "If all the deferred work still has to run, it stays on the books. And demand that holds at 16 a second needs more than the current pool.",
+    "Adding 1 permanent worker brings capacity to 16, which keeps up with new demand but leaves nothing to clear the backlog upstream.",
+    "A second extra worker lifts capacity to 20, so the held tasks can come back in alongside the new ones. At that rate, the 32 waiting tasks clear in 8 seconds."
   ],
   svg() {
     return backlog()+G(newTasks()+bin(870,347,inside,"Admitted",'blue'),{x:0,xd:.23})+
@@ -201,11 +201,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "Use steady capacity and reserve a margin to drain",
+  id: "answer", act: 3, title: "Plan for the workers that stay",
   steps: [
-    "Temporary workers made the pool look bigger. A delayed admission change created the queue.",
-    "Admitting less than capacity drains it. Track the age of the tasks held outside the gate too, and count refusals separately before claiming recovery.",
-    "So the queue stayed full because admission only matched the workers that remained. Equal rates hold a backlog; it shrinks only while fewer tasks enter than the workers finish."
+    "The temporary workers made the pool look bigger, and because admission changed too late, a queue built up.",
+    "Admitting less than the workers can finish drains it. But before calling that a recovery, check how long the held-back tasks have waited, and count the refusals separately.",
+    "So the queue stayed full because admission only matched the workers that were left. At equal rates a backlog holds its size, and it shrinks only while fewer tasks come in than the workers finish."
   ],
   svg() {
     return cap("Plan for the capacity that stays",{s:0})+

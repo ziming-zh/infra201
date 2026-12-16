@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Evaluation and release · Overview · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Compare time to a shared quality target, look for hidden regressions and verify what a rollback restores.">
+<meta name="description" content="Before a new model reaches everyone, find out when it reached the quality you need, which users it made worse off, and whether a rollback brings back the release you tested.">
 <meta property="og:title" content="Evaluation and release · Overview · Infra 201">
-<meta property="og:description" content="Compare time to a shared quality target, look for hidden regressions and verify what a rollback restores.">
+<meta property="og:description" content="Before a new model reaches everyone, find out when it reached the quality you need, which users it made worse off, and whether a rollback brings back the release you tested.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -342,22 +342,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -402,7 +386,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -689,7 +796,7 @@ scene( {
   ],
   svg() {
     return T(78, 216, ["Why roll back a model", "with a higher average score?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · evaluation and release  /  simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         '<path d="M104 474v24l20-12z" class="c-paper"/>', { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -698,9 +805,9 @@ scene( {
 scene( {
   id: "canary", act : 0, title: "Only a small share gets the new model",
   steps: [
-    "The model under release is an assistant that answers questions about documents. Version A answers every live request; each block stands for an equal share of traffic.",
-    "Route 5% to version B. That's a canary release. We can test the change while limiting how many users it reaches.",
-    "Before looking at scores, set two rules. The overall pass rate must hold, and long documents can lose at most 2 percentage points."
+    "The model being released is an assistant that answers questions about documents. Right now version A handles every live request, and each block in the bar is an equal share of that traffic.",
+    "Now send 5% of it to version B. That's called a canary release, and it means that if B has a problem, only a few users run into it.",
+    "Before any scores come in, decide what B has to meet. The overall pass rate mustn't drop, and on long documents it may lose at most 2 percentage points."
   ],
   svg() {
     return trafficHeader() + traffic(0, { s: 0, x: 1 }) + traffic(share, { s: 1, d: 0.25 }) +
@@ -716,8 +823,8 @@ scene( {
 scene( {
   cont: true, id: "sample", act : 0, title: "Test both versions on the same documents",
   steps: [
-    "The live split limits exposure. For a fair comparison, give both models a separate test set of 1000 questions, one per document.",
-    "There are 900 short documents and 100 long ones. Grade every answer against the same reference for that question."
+    "The canary only limits how many users see B. To compare the two versions fairly, give both the same separate test of 1000 questions, one for each document.",
+    "Of those documents, 900 are short and 100 are long, and every answer is graded against the same reference, whichever version wrote it."
   ],
   svg() {
     return trafficHeader() + traffic(share) + callout(600, 299, totalN + " paired questions", { s: 0, m: 1, my: -120, size: 32 }) +
@@ -728,11 +835,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "rates", act : 1, title: "The groups move in opposite directions",
+  cont: true, id: "rates", act : 1, title: "Short documents improve while long ones fall",
   steps: [
-    "On those short documents, A passes 90% of the questions. B passes 94%.",
-    "On long documents the pattern flips. A passes 80%, but B manages only 60%.",
-    "Count correct answers. B gains 36 on short documents and loses 20 on long documents, for a net gain of 16."
+    "On the short documents, B does better. A passes 90% of the questions, and B passes 94%.",
+    "On the long ones it goes the other way. A passes 80%, but B gets only 60% right.",
+    "Counted in correct answers, B gains 36 on short documents and loses 20 on long ones, so it ends up 16 answers ahead."
   ],
   svg() {
     return trafficHeader() + traffic(share) + mix({ x: 0, xd: 0.35 }) +
@@ -743,9 +850,9 @@ scene( {
 scene( {
   cont: true, id: "aggregate", act : 1, title: "The larger group dominates the average",
   steps: [
-    "Those 16 extra correct answers take the total from 890 to 906.",
-    "Divide each by 1000. The overall score rises from 89% to 90.6%, even as performance on long documents falls.",
-    "Short documents carry 9 times as much weight in this average. A small improvement there can outweigh a steep decline on long ones."
+    "Those 16 extra answers raise the total correct from 890 for A to 906 for B.",
+    "Out of 1000 questions, the overall score goes from 89% to 90.6%, even though long documents got much worse.",
+    "That's because there are 9 short documents for every long one, so a small gain on the short ones can outweigh a steep fall on the long ones."
   ],
   svg() {
     return trafficHeader() + traffic(share) + changes() +
@@ -759,9 +866,9 @@ scene( {
 scene( {
   cont: true, id: "pairs", act : 1, title: "Look at the questions where the answers changed",
   steps: [
-    "Look inside the smaller group. Of 100 long questions, 55 pass on both versions and 15 fail on both.",
-    "B fixes 5 answers but breaks 25 that A got right. These are the cases to investigate first.",
-    "These counts describe this test set. To estimate uncertainty, resample whole document pairs together, keeping both answers attached to each document."
+    "Now look inside the long documents, one question at a time. Of the 100, 55 are right on both versions and 15 are wrong on both.",
+    "The rest are where the versions disagree. B fixes 5 that A got wrong, but breaks 25 that A got right, and those are the ones to investigate first.",
+    "These counts describe only this test set. To see how far they could move, resample the documents with replacement, and keep both answers with each document, so every draw still compares A and B on the same question."
   ],
   svg() {
     let s = trafficHeader() + traffic(share);
@@ -795,11 +902,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "gate", act : 2, title: "The long-document score misses its release threshold",
+  cont: true, id: "gate", act : 2, title: "Long documents fall below their floor",
   steps: [
-    "Now apply the rules we set. At 90.6% overall, B clears the original 89% threshold.",
-    "Long documents started at 80%. Allowing a loss of 2 points puts the floor at 78%. B scores 60%.",
-    "Both conditions must hold. Stop the release and route requests back to A."
+    "Now go back to the two rules. Overall, B scores 90.6%, which clears A's 89%, so the first rule holds.",
+    "Long documents started at 80%, and allowing a loss of 2 points puts their floor at 78%. B scores 60%, far below it.",
+    "B had to pass both rules and it fails one, so the release stops and requests go back to A."
   ],
   svg() {
     return trafficHeader() + traffic(share) + checkRow(224, "All documents", allA, allB, allA, { s: 0, fx: "rise" }) +
@@ -809,11 +916,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "rollback", act : 2, title: "Verify the version each request actually reached",
+  cont: true, id: "rollback", act : 2, title: "Check which version each request reached",
   steps: [
-    "Set B's traffic share to zero and restore A's complete bundle, including its tokenizer and configuration.",
-    "Check the version recorded on new requests after the switch. If a replica still serves B, follow that route before declaring recovery.",
-    "After old requests drain, repeat the long questions on A and check the live error rate against its baseline."
+    "Set B's share of traffic to zero, and bring back all of version A, with its tokenizer and configuration as well as the model, because those were tested together.",
+    "A switch can miss a replica, so look at the version recorded on each new request. If any still reached B, follow that route before you call the rollback done.",
+    "Once the requests from before the switch have finished, run the long questions on A again, and check that the live error rate is back at A's usual level."
   ],
   svg() {
     let s = trafficHeader() + traffic(share, { x: 0, xd: 0.45 }) + decision({ x: 0 }) + traffic(0, { s: 0, d: 0.75 });
@@ -829,10 +936,10 @@ scene( {
 });
 
 scene( {
-  id: "answer", act : 2, title: "A better average can conceal a serious regression",
+  id: "answer", act : 2, title: "A higher average can hide a falling group",
   steps: [
-    "The average rose because there were many more short documents. The regression on long ones was large enough to trigger a rollback.",
-    "Before the next release, name the groups you need to protect. Give each a threshold, and verify that you can switch back."
+    "So the average went up because the short documents, which outnumber long ones nine to one, got a little better, while the long documents fell far enough to force a rollback.",
+    "An average can't show you which users lost out. So before the next release, decide which groups you need to protect, give each one a threshold of its own, and practice switching back before you need to."
   ],
   svg() {
     return checkRow(155, "All documents", allA, allB, allA, { s: 0, fx: "rise" }) +
@@ -907,7 +1014,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE MODEL RELEASE", "back": [["gate", "bundle", "roll back"]], "nodes": [{"id": "train", "label": ["Train a", "candidate"]}, {"id": "eval", "label": ["Held-out", "evaluation"]}, {"id": "bundle", "label": ["Release", "bundle"]}, {"id": "canary", "label": ["Canary", "traffic"]}, {"id": "gate", "label": ["Release", "gate"]}, {"id": "full", "label": ["Full", "traffic"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["A new model first serves a small share of live traffic. A release gate decides whether it reaches everyone or rolls back.", "The new version scores higher on average, yet the gate stops it. What did the average hide?"],
+  steps: ["A new model first serves a slice of live traffic, and a release gate decides whether it goes further or rolls back.", "This one scores higher on average, yet the gate stops it. What did the average hide?"],
   svg() { return jobMap(WHERE_JOB, ["canary", "gate"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -915,8 +1022,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Give every group you must protect its own floor: an average can rise while one group falls."],
-  svg() { return jobMap(WHERE_JOB, ["canary", "gate"], "take", ["Give every group you must protect its own floor: an", "average can rise while one group falls."], "TAKEAWAY"); }
+  steps: ["Give every group you must protect its own floor, since an average can rise while one falls."],
+  svg() { return jobMap(WHERE_JOB, ["canary", "gate"], "take", ["Give every group you must protect its own floor,", "since an average can rise while one falls."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1030,7 +1137,7 @@ scene( {
   ],
   svg() {
     return T(78,216,["Why can rolling back only","the weights change the answer?"],{f:"disp",size:62,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · evaluation and release  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
@@ -1038,9 +1145,9 @@ scene( {
 scene( {
   id: "lookup", act : 0, title: "The tokenizer picks a row in the weights",
   steps: [
-    "In a served model, the tokenizer turns each word into an ID, and that ID picks a row of the weights. The two ship as separate files of the release. To check every row by hand, shrink the model to a tiny classifier: give it cat or dog, and it returns the animal's sound.",
+    "In a served model, the tokenizer turns each word into an ID, and the ID picks a row of the weights. The tokenizer and the weights ship as separate files, so they can come apart. To follow every row by hand, shrink the model to a tiny classifier that takes cat or dog and answers with the animal's sound.",
     "In release A, the tokenizer gives cat the ID 0, so the model reads that row of A's weights.",
-    "The row holds a score of 2. A positive score means meow. Anything else means woof."
+    "That row holds a score of 2, and since a positive score means meow and anything else means woof, the model says meow."
   ],
   svg() {
     return G(headings()+wordAt(ya),{s:0,fx:"rise"})+rowTable('A',350,{s:0,d:0.45,fx:'rise'})+
@@ -1052,11 +1159,11 @@ scene( {
   }
 });
 scene( {
-  cont: true, id: "swap", act : 0, title: "A new vocabulary can change row assignments",
+  cont: true, id: "swap", act : 0, title: "Release B gives the words new IDs",
   steps: [
-    "Release B swaps the token IDs. Cat now has ID 1, while dog moves to ID 0.",
-    "The new weights follow that change. Row 1 holds a positive score of 3, so cat still gets meow.",
-    "Both weight tables have the same shape. That tells us how many rows we can read, but it says nothing about which animal each row represents."
+    "Release B swaps the IDs around, so cat now has ID 1 and dog has ID 0.",
+    "B's weights were built for that numbering, so row 1 holds cat's score, a positive 3, and cat still gets meow.",
+    "The two weight tables have the same shape. That tells you how many rows there are to read, but not which animal each row belongs to."
   ],
   svg() {
     return headings()+inference(old,ya)+rowTable('B',427,{s:0,fx:'rise'})+
@@ -1069,9 +1176,9 @@ scene( {
 scene( {
   cont: true, id: "mismatch", act : 0, title: "A valid row number can select the wrong animal",
   steps: [
-    "Both releases work on their own. Suppose we need to undo a deployment and replace just the weights.",
-    "The tokenizer from B still sends cat to row 1. In the weights from A, that row holds the score for dog, negative 2.",
-    "The lookup succeeds and the classifier says woof. A test that only checks whether the service responds would miss this failure."
+    "Each release works on its own. Now suppose B has to be undone, and only the weights get rolled back to A's.",
+    "B's tokenizer is still in place, so it sends cat to row 1. But in A's weights that row belongs to dog, and its score is negative 2.",
+    "Nothing fails to load and the lookup succeeds, yet the classifier says woof. A health check that only asks whether the service responds would never notice."
   ],
   svg() {
     return correct()+G(inference(mixed,ym,1),{s:0,d:0.45,fx:"rise"})+
@@ -1082,11 +1189,11 @@ scene( {
   }
 });
 scene( {
-  cont: true, id: "manifest", act : 1, title: "A release manifest binds the tested files together",
+  cont: true, id: "manifest", act : 1, title: "A manifest keeps the tested files together",
   steps: [
-    "To keep that pair together, give each tested release an immutable manifest. It names the tokenizer and weights that passed together.",
-    "Pin the runtime and its configuration too. A different decision threshold could change the answer even with the same score.",
-    "Record a digest of each file. Comparing digests with the trusted manifest detects changed bytes. We still need a test of the assembled model."
+    "To stop that pair from coming apart, give every tested release a manifest that can't be edited, naming the tokenizer and the weights that passed their tests together.",
+    "The runtime and its configuration belong in it too, because a different decision threshold could change the answer even when the score is the same.",
+    "The manifest also records a digest of each file, so if any bytes change, the digests stop matching. That catches a wrong file, but it doesn't prove the assembled model works, so the model still needs its own test."
   ],
   svg() {
     return G(inference(mixed,ym),{x:1,m:0,my:69,md:0.3})+stamp('A',{s:0,d:0.4,fx:"pop"})+
@@ -1099,9 +1206,9 @@ scene( {
 scene( {
   cont: true, id: "stage", act : 1, title: "Check the old bundle before routing traffic to it",
   steps: [
-    "Keep B serving requests while we prepare A separately. Our first attempt accidentally picks up the tokenizer from B.",
-    "Its digest differs from the one in the manifest for A. Stop here and fetch the matching file.",
-    "After all the digests match, load A and test both animal names. Only then mark this bundle ready to receive traffic."
+    "B keeps serving while A is prepared on the side, and the first attempt picks up B's tokenizer by mistake.",
+    "Its digest doesn't match the one in A's manifest, so the setup stops there until the right tokenizer is fetched and every digest matches.",
+    "Then A is loaded and tried on both animals. Cat gets meow and dog gets woof, so only now is A marked ready for traffic."
   ],
   svg() {
     return stamp('A',{x:2})+files('A',true)+badgeB({s:0,fx:"rise"})+
@@ -1120,9 +1227,9 @@ scene( {
 scene( {
   cont: true, id: "switch", act : 1, title: "New requests follow a single release pointer",
   steps: [
-    "A is ready, but the release pointer still selects B. A request already running has saved that choice for its entire lifetime.",
-    "At this router, switch the pointer to A in a single atomic operation. Each new request takes one complete release from that pointer.",
-    "A new request uses A. The earlier request stays on B until it finishes, so keep B available while it drains."
+    "A is ready, but the release pointer still points at B. A request that's already running took B when it started, and it keeps B until it's done.",
+    "The router then moves the pointer to A in one atomic step, so each new request gets one whole release from it, never a mix of two.",
+    "A new request now goes to A. The earlier one stays on B until it finishes, which is why B has to stay loaded until those requests drain."
   ],
   svg() {
     return header()+routing('B',{s:0,d:0.65,x:1,fx:'pop'})+
@@ -1131,11 +1238,11 @@ scene( {
   }
 });
 scene( {
-  cont: true, id: "probe", act : 1, title: "The right answer alone cannot confirm the rollback",
+  cont: true, id: "probe", act : 1, title: "A right answer can't confirm the rollback",
   steps: [
-    "Send cat through the live route. Both releases answer meow, so a correct response alone cannot tell us which version handled it.",
-    "Read the loaded release identity from the serving worker and match it to A's manifest. Check each serving pool as the rollback propagates.",
-    "Here the trace also shows row 0 and score 2. We can now confirm that the request followed the old path all the way through."
+    "Now send cat through the live route. Both releases answer meow, so a correct answer can't tell you which one handled the request.",
+    "So ask the serving worker which release it has loaded, and match that against A's manifest. The rollback spreads pool by pool, so check each serving pool as it gets there.",
+    "Here the trace also shows row 0 and a score of 2, so the request took A's path all the way through."
   ],
   svg() {
     return G(ticket('B')+ticket('A'),{x:0})+header()+routing('A',{x:0})+
@@ -1150,9 +1257,9 @@ scene( {
 scene( {
   id: "answer", act : 2, title: "Roll back the complete serving bundle",
   steps: [
-    "Rolling back just the weights can give a token a different meaning even when the files load cleanly.",
-    "A correct answer cannot show which release served it. After any switch, check the served version on the live path as well as the result.",
-    "So roll back the complete release: stage it, verify its files, test it, and keep each request on the release it started with."
+    "Rolling back only the weights can give a token a different meaning, and every file still loads cleanly.",
+    "And since a correct answer can't show which release served it, check the version on the live path after every switch, as well as the answer.",
+    "So roll back the whole release that was tested together. Check its files and test it before it takes traffic, and let each request finish on the release it started with."
   ],
   svg() {
     let v='';
@@ -1220,7 +1327,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE MODEL RELEASE", "back": [["gate", "bundle", "roll back"]], "nodes": [{"id": "train", "label": ["Train a", "candidate"]}, {"id": "eval", "label": ["Held-out", "evaluation"]}, {"id": "bundle", "label": ["Release", "bundle"]}, {"id": "canary", "label": ["Canary", "traffic"]}, {"id": "gate", "label": ["Release", "gate"]}, {"id": "full", "label": ["Full", "traffic"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["A rollback returns serving to the previous release: its tokenizer, weights, runtime and configuration, which were tested together.", "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."],
+  steps: ["A rollback returns serving to the previous release, whose tokenizer, weights and setup were tested together.", "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."],
   svg() { return jobMap(WHERE_JOB, ["bundle"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1228,8 +1335,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Roll back the whole release that was tested together, never one file of it."],
-  svg() { return jobMap(WHERE_JOB, ["bundle"], "take", ["Roll back the whole release that was tested", "together, never one file of it."], "TAKEAWAY"); }
+  steps: ["To undo a release, bring back everything that was tested with it, tokenizer and configuration included."],
+  svg() { return jobMap(WHERE_JOB, ["bundle"], "take", ["To undo a release, bring back everything that was", "tested with it, tokenizer and configuration", "included."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1346,7 +1453,7 @@ scene( {
   ],
   svg() {
     return T(77,210,["Why can 20% less time per step", "mean a longer wait for quality?"],{f:'disp',size:59,w:760,lh:1.15,s:0,fx:'rise'})+
-      T(80,392,"Infra 201 · simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
+      T(80,392,"Infra 201 · evaluation and release  /  simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
       G(B(80,452,242,62,"Play the story",{k:'solid-blue',r:31,size:21,a:'start',pad:60})+
       '<path d="M105 470v25l20-12.5z" class="c-paper"/>',{s:0,d:.6,act:'play',c:'cta'});
   }
@@ -1355,9 +1462,9 @@ scene( {
 scene( {
   id: "speed", act : 0, title: "The new run saves time on every step",
   steps: [
-    "A fair comparison trains the same candidate twice, on the same hardware and with the same useful tokens per step. Keep both runs short, so every step and every check can be followed. The baseline takes 1 second per step.",
-    "The new number format brings that down to 0.8 seconds. Each step takes 20 percent less time.",
-    "Changing arithmetic can also change the updates. We need a way to compare what both runs learn."
+    "To compare the two formats fairly, train the same candidate twice, on the same hardware and with the same useful tokens in every step. Both runs are kept short here, so you can follow every step and every check. The baseline takes 1 second per step.",
+    "The new number format brings that down to 0.8 seconds, which is 20 percent less time for every step.",
+    "But different arithmetic can also change the updates, so the new run might need more of them. Before timing anything, decide how to compare what the two runs have learned."
   ],
   svg() {
     return mid(600,98,"Time for one training step",{size:32,s:0,fx:'rise'})+
@@ -1370,8 +1477,8 @@ scene( {
 scene( {
   cont: true, id: "rule", act : 0, title: "Decide what counts as reaching the target",
   steps: [
-    "For both runs, score the same held-out examples with the same evaluator. Set a target of 80 points.",
-    "Check every 10 steps. For now, stop at the first passing check. Assume the checks add no time."
+    "Both runs are scored on the same held-out examples by the same evaluator, and the target is 80 points.",
+    "The score is checked every 10 steps, and for now a run counts as finished at its first passing check. To keep the arithmetic simple, the checks themselves take no time."
   ],
   svg() {
     return bench(0,{x:1})+bench(1,{x:1})+target({s:0,fx:'rise'})+
@@ -1382,11 +1489,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "early", act : 0, title: "A short trial cannot measure time to target",
+  cont: true, id: "early", act : 0, title: "A short trial can't measure time to target",
   steps: [
-    "Follow those checks for the first 50 steps. Both scores climb together.",
-    "The new run finishes that trial in 40 seconds. The baseline takes 50 seconds.",
-    "Neither score has reached the target. We can compare step times, but we still lack a finish time for either run."
+    "Over the first 50 steps, the two scores climb together.",
+    "The new run gets through those steps in 40 seconds, while the baseline takes 50.",
+    "But neither score has reached the target yet. So this trial shows which steps are faster, and says nothing about which run finishes first."
   ],
   svg() {
     return board()+trace(0,0,early,checkEvery,{s:0})+trace(1,0,early,checkEvery,{s:0,d:.45})+
@@ -1398,11 +1505,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "later", act : 1, title: "The scores diverge later in training",
+  cont: true, id: "later", act : 1, title: "The scores pull apart later in training",
   steps: [
-    "Keep the same test and extend the runs. The baseline first reaches 80 points at step 100.",
-    "At that step the new run scores 74. It needs more updates.",
-    "It first passes at step 130. That is 30 extra steps."
+    "So keep the same test and let both runs go on. The baseline first reaches 80 points at step 100.",
+    "At that step the new run scores only 74, so it needs more updates.",
+    "It first passes at step 130, which is 30 steps more than the baseline needed."
   ],
   svg() {
     return board()+shortTrace()+
@@ -1415,11 +1522,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "clock", act : 1, title: "Count the steps each run actually needs",
+  cont: true, id: "clock", act : 1, title: "Turn each run's steps into seconds",
   steps: [
-    "Turn the baseline steps into time. At 1 second each, 100 steps take 100 seconds.",
-    "The new run takes 0.8 seconds per step. Multiply by 130 steps to get 104 seconds.",
-    "The shorter steps still leave the new model 4 seconds behind at the same target."
+    "Now turn steps into time. At 1 second each, the baseline's 100 steps take 100 seconds.",
+    "The new run's steps take 0.8 seconds each, and 130 of them add up to 104 seconds.",
+    "So even with shorter steps, the new run reaches the same target 4 seconds later."
   ],
   svg() {
     return target()+clockRow(0,{s:0,d:.2})+clockRow(1,{s:1,d:.2})+
@@ -1428,11 +1535,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "budget", act : 1, title: "The time budget leaves room for only so many extra steps",
+  cont: true, id: "budget", act : 1, title: "The saved time covers 25 extra steps",
   steps: [
-    "Take the original budget of 100 seconds. Divide by the new step time of 0.8 seconds.",
-    "That buys 125 steps. The new run would break even if we could verify a pass right there.",
-    "Our checks fall on steps 120 and 130. The first fails and the second passes. We cannot see the exact crossing in between."
+    "How many steps could the new run afford? Divide the baseline's 100 seconds by the new step time of 0.8 seconds.",
+    "That gives 125 steps, so the new run would break even if a check confirmed a pass right there.",
+    "But the checks fall on steps 120 and 130. The first fails and the second passes, so the exact step where the score crossed the target is never seen."
   ],
   svg() {
     return clockRow(0,{x:1})+clockRow(1,{x:1})+finishLine({x:1})+
@@ -1443,11 +1550,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "cadence", act : 2, title: "The checking schedule can change the recorded finish",
+  cont: true, id: "cadence", act : 2, title: "Checking less often moves the recorded finish",
   steps: [
-    "Keep the same score history. Suppose we had checked only every 20 steps.",
-    "The baseline still passes at step 100. We miss the new run's first passing check and see it pass at step 140.",
-    "That moves its recorded finish to 112 seconds. A different schedule changed what we observed."
+    "Now keep the same scores, but suppose the runs had been checked only every 20 steps.",
+    "The baseline still passes at step 100. But the new run's first passing check is gone, and its pass only shows up at step 140.",
+    "That moves its recorded finish to 112 seconds, even though the run itself didn't change, only how often it was checked."
   ],
   svg() {
     return ruler({x:1})+checkPair(checkEvery,{x:1})+budgetPin({x:1,m:0,my:-25,md:.18})+
@@ -1461,11 +1568,11 @@ scene( {
 });
 
 scene( {
-  id: "answer", act : 2, title: "Extra updates can outweigh the time saved on each step",
+  id: "answer", act : 2, title: "Extra steps can eat the time saved per step",
   steps: [
     "Each step was 20 percent shorter, but the new run needed 30 more steps, so it reached the target at 104 seconds, after the baseline's 100.",
-    "Measure both runs the same way: one checking schedule and stopping rule, paired random seeds, and evaluation time inside the clock.",
-    "So a faster step is a speedup only if the run reaches the fixed target sooner. Compare time to that target, not time per step."
+    "And since the checking schedule alone can move a finish, measure both runs the same way. Use one schedule and one stopping rule, pair the random seeds, and count evaluation time on the clock.",
+    "So a faster step only counts as a speedup if the run reaches the same target sooner, and that's the time to compare."
   ],
   svg() {
     return G(target()+pair(),{s:0})+
@@ -1530,7 +1637,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE MODEL RELEASE", "back": [["gate", "bundle", "roll back"]], "nodes": [{"id": "train", "label": ["Train a", "candidate"]}, {"id": "eval", "label": ["Held-out", "evaluation"]}, {"id": "bundle", "label": ["Release", "bundle"]}, {"id": "canary", "label": ["Canary", "traffic"]}, {"id": "gate", "label": ["Release", "gate"]}, {"id": "full", "label": ["Full", "traffic"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Before any release, a candidate is trained, and held-out evaluation says when it reaches the quality we need.", "A new number format cuts each training step from 1 second to 0.8. Does the model reach that quality sooner?"],
+  steps: ["Before release, a candidate is trained until a held-out evaluation says it has reached the quality you need.", "A new number format cuts each step from 1 second to 0.8. Does the model get there sooner?"],
   svg() { return jobMap(WHERE_JOB, ["train", "eval"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1538,8 +1645,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Judge a speedup by the time to reach a fixed quality target, not by the time per step."],
-  svg() { return jobMap(WHERE_JOB, ["train", "eval"], "take", ["Judge a speedup by the time to reach a fixed quality", "target, not by the time per step."], "TAKEAWAY"); }
+  steps: ["Time a speedup all the way to the quality target, because a faster step may need enough extra steps to finish later."],
+  svg() { return jobMap(WHERE_JOB, ["train", "eval"], "take", ["Time a speedup all the way to the quality target,", "because a faster step may need enough extra steps to", "finish later."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1672,63 +1779,63 @@ scene({
 const JOB = {"caption": "ONE MODEL RELEASE", "back": [["gate", "bundle", "roll back"]], "nodes": [{"id": "train", "label": ["Train a", "candidate"]}, {"id": "eval", "label": ["Held-out", "evaluation"]}, {"id": "bundle", "label": ["Release", "bundle"]}, {"id": "canary", "label": ["Canary", "traffic"]}, {"id": "gate", "label": ["Release", "gate"]}, {"id": "full", "label": ["Full", "traffic"]}]};
 scene({
   id: "q1", act: 0, title: "Why roll back a model with a higher average score?",
-  steps: ["A new model first serves a small share of live traffic. A release gate decides whether it reaches everyone or rolls back.", "The new version scores higher on average, yet the gate stops it. What did the average hide?"],
+  steps: ["A new model first serves a slice of live traffic, and a release gate decides whether it goes further or rolls back.", "This one scores higher on average, yet the gate stops it. What did the average hide?"],
   svg() { return jobMap(JOB, ["canary", "gate"], "where"); }
 });
 scene({
   id: "q1-setup", act: 0, title: "Why roll back a model with a higher average score?",
-  steps: ["Here model A serves live traffic, and candidate B gets 5 percent of it.", "The rules: the overall pass rate may not fall, and long documents may lose at most 2 points."],
+  steps: ["Here model A serves live traffic, and candidate B gets 5 percent of it.", "By the rules, the overall pass rate mustn't fall and long documents may lose at most 2 points."],
   svg() { return atFrame(SRC[0].find(s => s.id === "canary").svg(), [1, 2]); }
 });
 scene({
   id: "q1-answer", act: 0, title: "Why roll back a model with a higher average score?",
-  steps: ["On the same thousand test questions, B passes 90.6 percent overall, A 89. The first rule holds.", "Long documents are a tenth of the test. There B falls from 80 to 60 percent, below the floor of 78.", "Both must hold, so stop the rollout and route requests back to A."],
+  steps: ["On the same thousand questions, B passes 90.6 percent overall and A 89, so the first rule holds.", "But on long documents, a tenth of the test, B drops from 80 to 60 percent, under the 78 floor.", "B had to pass both, so the rollout stops and requests go back to A."],
   svg() { return atFrame(SRC[0].find(s => s.id === "gate").svg(), null); }
 });
 scene({
   id: "q1-take", act: 0, title: "Why roll back a model with a higher average score?",
-  steps: ["Give every group you must protect its own floor: an average can rise while one group falls."],
-  svg() { return jobMap(JOB, ["canary", "gate"], "take", ["Give every group you must protect its own floor: an", "average can rise while one group falls."], "TAKEAWAY"); }
+  steps: ["Give every group you must protect its own floor, since an average can rise while one falls."],
+  svg() { return jobMap(JOB, ["canary", "gate"], "take", ["Give every group you must protect its own floor,", "since an average can rise while one falls."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "Why can rolling back only the weights change the answer?",
-  steps: ["A rollback returns serving to the previous release: its tokenizer, weights, runtime and configuration, which were tested together.", "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."],
+  steps: ["A rollback returns serving to the previous release, whose tokenizer, weights and setup were tested together.", "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."],
   svg() { return jobMap(JOB, ["bundle"], "where"); }
 });
 scene({
   id: "q2-setup", act: 1, title: "Why can rolling back only the weights change the answer?",
-  steps: ["Here a tiny model names an animal's sound. Release A's tokenizer gives cat ID 0 and dog ID 1.", "Each ID picks a row of weights: 2 for cat, minus 2 for dog. A positive score means meow."],
+  steps: ["Here a tiny model names an animal's sound. Release A's tokenizer gives cat ID 0 and dog ID 1.", "Each ID picks a row of weights, 2 for cat and minus 2 for dog. Positive means meow."],
   svg() { return atFrame(SRC[1].find(s => s.id === "lookup").svg(), [0, 2]); }
 });
 scene({
   id: "q2-answer", act: 1, title: "Why can rolling back only the weights change the answer?",
-  steps: ["Release B swaps the IDs, so cat becomes 1, and its weights follow. Each release alone says meow.", "Now roll back only the weights. B's tokenizer still sends cat to row 1, which in A's weights is dog's, minus 2.", "The lookup works, but the model says woof. Roll back all four parts together."],
+  steps: ["Release B swaps the IDs, so cat becomes 1, and its weights follow. Each release alone says meow.", "Now roll back only the weights. B's tokenizer still sends cat to row 1, which in A's weights is dog's, minus 2.", "The lookup works, yet the model says woof, because tokenizer and weights came from different releases."],
   svg() { return atFrame(SRC[1].find(s => s.id === "mismatch").svg(), null); }
 });
 scene({
   id: "q2-take", act: 1, title: "Why can rolling back only the weights change the answer?",
-  steps: ["Roll back the whole release that was tested together, never one file of it."],
-  svg() { return jobMap(JOB, ["bundle"], "take", ["Roll back the whole release that was tested", "together, never one file of it."], "TAKEAWAY"); }
+  steps: ["To undo a release, bring back everything that was tested with it, tokenizer and configuration included."],
+  svg() { return jobMap(JOB, ["bundle"], "take", ["To undo a release, bring back everything that was", "tested with it, tokenizer and configuration", "included."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "Why can 20% less time per step mean a longer wait for quality?",
-  steps: ["Before any release, a candidate is trained, and held-out evaluation says when it reaches the quality we need.", "A new number format cuts each training step from 1 second to 0.8. Does the model reach that quality sooner?"],
+  steps: ["Before release, a candidate is trained until a held-out evaluation says it has reached the quality you need.", "A new number format cuts each step from 1 second to 0.8. Does the model get there sooner?"],
   svg() { return jobMap(JOB, ["train", "eval"], "where"); }
 });
 scene({
   id: "q3-setup", act: 2, title: "Why can 20% less time per step mean a longer wait for quality?",
-  steps: ["Both runs take the same test every 10 steps, aiming for 80 points. The baseline first gets there at step 100.", "At that step the new run scores only 74.", "It passes only at step 130."],
+  steps: ["Both runs take the same test every 10 steps, aiming for 80 points. The baseline first gets there at step 100.", "At that step the new run scores only 74.", "It doesn't pass until step 130."],
   svg() { return atFrame(SRC[2].find(s => s.id === "later").svg(), null); }
 });
 scene({
   id: "q3-answer", act: 2, title: "Why can 20% less time per step mean a longer wait for quality?",
-  steps: ["Turn steps into time. The baseline's 100 steps at 1 second each take 100 seconds.", "The new run's 130 steps at 0.8 seconds each take 104 seconds.", "Every step is faster, yet the target arrives 4 seconds later. The extra steps used up the saving."],
+  steps: ["Turn steps into time. The baseline's 100 steps at 1 second each take 100 seconds.", "The new run's 130 steps at 0.8 seconds each take 104 seconds.", "Every step is faster, yet the target arrives 4 seconds later, because the extra steps used up the saving."],
   svg() { return atFrame(SRC[2].find(s => s.id === "clock").svg(), null); }
 });
 scene({
   id: "q3-take", act: 2, title: "Why can 20% less time per step mean a longer wait for quality?",
-  steps: ["Judge a speedup by the time to reach a fixed quality target, not by the time per step."],
-  svg() { return jobMap(JOB, ["train", "eval"], "take", ["Judge a speedup by the time to reach a fixed quality", "target, not by the time per step."], "TAKEAWAY"); }
+  steps: ["Time a speedup all the way to the quality target, because a faster step may need enough extra steps to finish later."],
+  svg() { return jobMap(JOB, ["train", "eval"], "take", ["Time a speedup all the way to the quality target,", "because a faster step may need enough extra steps to", "finish later."], "TAKEAWAY"); }
 });
 const ZOOM = {"q1": "../../episodes/canary-quality/#where", "q1-setup": "../../episodes/canary-quality/#canary", "q1-answer": "../../episodes/canary-quality/#gate", "q1-take": "../../episodes/canary-quality/#take", "q2": "../../episodes/artifact-bundle/#where", "q2-setup": "../../episodes/artifact-bundle/#lookup", "q2-answer": "../../episodes/artifact-bundle/#mismatch", "q2-take": "../../episodes/artifact-bundle/#take", "q3": "../../episodes/time-to-quality/#where", "q3-setup": "../../episodes/time-to-quality/#later", "q3-answer": "../../episodes/time-to-quality/#clock", "q3-take": "../../episodes/time-to-quality/#take"};
 const LVL = {"q1": ["easy", "Easy"], "q1-setup": ["easy", "Easy"], "q1-answer": ["easy", "Easy"], "q1-take": ["easy", "Easy"], "q2": ["medium", "Medium"], "q2-setup": ["medium", "Medium"], "q2-answer": ["medium", "Medium"], "q2-take": ["medium", "Medium"], "q3": ["easy", "Easy"], "q3-setup": ["easy", "Easy"], "q3-answer": ["easy", "Easy"], "q3-take": ["easy", "Easy"]};

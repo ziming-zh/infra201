@@ -111,14 +111,14 @@ function cancel(live){
 }
 
 scene({
-  id: "start", act: 0, title: "Why train an actor when we have a critic?",
+  id: "start", act: 0, title: "Why train an actor if you already have a critic?",
   steps: [
-    "Why train an actor when we have a critic?"
+    "Why train an actor if you already have a critic?"
   ],
   svg() {
     const button = B(84, 464, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M108 481v24l20-12z" class="c-paper"/>`;
-    return T(80, 210, ["Why train an actor", "when we have a critic?"], { f: "disp", size: 62, w: 750, lh: 1.18, s: 0, fx: "rise" }) +
+    return T(80, 210, ["Why train an actor", "if you already have a critic?"], { f: "disp", size: 62, w: 750, lh: 1.18, s: 0, fx: "rise" }) +
       G(button, { s: 0, d: 0.4, act: "play", c: "cta" });
   }
 });
@@ -126,8 +126,8 @@ scene({
 scene({
   id: "policy", act: 0, title: "The actor assigns probabilities to tokens",
   steps: [
-    "In PPO, the actor is the policy model being trained, and the critic is a second model that predicts how much reward a state will earn. Shrink a reply to its first token, Yes or No: the prompt is the state, and the token is the action.",
-    "Replies are sampled from the actor. Here it gives Yes 75% and No 25%."
+    "The actor is the policy model being trained, and the critic is a second model that predicts how much reward a state will earn. To keep the numbers easy to follow, shrink a reply down to its first token, Yes or No. The prompt is the state, and the token is the action.",
+    "Replies are sampled from the actor, and here it gives Yes 75% and No 25%."
   ],
   svg() {
     return tree(true)+mid(602,154,"Next token",36,'ink',{s:0,fx:'rise'})+
@@ -138,8 +138,8 @@ scene({
 scene({
   cont: true, id: "value", act: 0, title: "A state value averages over both choices",
   steps: [
-    "Follow each choice to the end. For this example the rest of the reply always earns 8 points after Yes and 4 after No. Call that total the return.",
-    "Weight those returns by how often the actor takes each branch. The average is 7. A state-value critic learns to predict that average from the prompt."
+    "Now follow each choice to the end of the reply. In this example the rest of the reply always earns 8 points after Yes and 4 after No, and that total from here on is called the return.",
+    "Weight those returns by how often the actor takes each branch, and the average comes out at 7. A state-value critic sees only the prompt, so that average is what it learns to predict."
   ],
   svg() {
     return lift(tree)+values(true);
@@ -147,10 +147,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "rank", act: 0, title: "An average cannot rank actions",
+  cont: true, id: "rank", act: 0, title: "An average can't rank actions",
   steps: [
-    "Knowing the average is 7 leaves a question open. Which token did better? Even two equal returns could give the same average.",
-    "An action value, called Q, keeps the scores separate. If we know both values, a greedy rule picks Yes. That rule can act without a separate actor."
+    "But knowing the average is 7 doesn't tell you which token did better. If both tokens had earned the same, the average would look no different.",
+    "An action value, called Q, keeps the two scores apart. Once you know both, a greedy rule picks Yes, and that rule can act without any separate actor."
   ],
   svg() {
     return lift(values)+G(pair(i=>block(362+i*476,375+i*60,330,choice[i]+'   →   '+V,'tile'))+
@@ -161,8 +161,8 @@ scene({
 scene({
   cont: true, id: "sample", act: 0, title: "A score and a sampling probability do different jobs",
   steps: [
-    "Greedy selection would always take Yes. A language model can instead learn a distribution over its vocabulary and sample different continuations.",
-    "Suppose we sample No. It earns 4 points. Should training make No more likely just because the score was positive?"
+    "A greedy rule would take Yes every time. A language model instead learns a probability distribution over its whole vocabulary, so it can sample different continuations.",
+    "Say it samples No this time, which earns 4 points. Should training make No more likely only because the score was positive?"
   ],
   svg() {
     return lift(separate)+sample(true);
@@ -170,10 +170,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "advantage", act: 1, title: "Compare the return with the prompt’s baseline",
+  cont: true, id: "advantage", act: 1, title: "The advantage compares a return with the baseline",
   steps: [
-    "Those 4 points fall 3 short of the expected 7. Subtract the critic’s prediction from the return to estimate the advantage.",
-    "With the same baseline, Yes beats the prediction by 1. In a policy gradient, this difference weights the gradient of the sampled token’s log probability."
+    "Those 4 points fall 3 short of the 7 the critic expected. Subtracting the critic’s prediction from the return gives an estimate of the advantage.",
+    "Against the same baseline, Yes beats the prediction by 1. In a policy gradient, this difference is what multiplies the gradient of the sampled token’s log probability."
   ],
   svg() {
     return lift(sample)+advantage(true);
@@ -183,9 +183,9 @@ scene({
 scene({
   cont: true, id: "gradient", act: 1, title: "The sample gradients move closer together",
   steps: [
-    "Look at the gradient for the Yes logit, the score before softmax. The log probability derivative is 0.25 for Yes and negative 0.75 for No.",
-    "Multiply by raw returns and the gradients are 2 and negative 3. Use the advantages and they become 0.25 and 2.25.",
-    "Both weighted means are 0.75. Here the spread shrinks, so a single sample gives a less noisy update."
+    "Look at the gradient with respect to the Yes logit, the score before the softmax. The derivative of the log probability is 0.25 when Yes is sampled and negative 0.75 when No is.",
+    "Multiply by the raw returns and the two gradients are 2 and negative 3. Multiply by the advantages instead, and they become 0.25 and 2.25.",
+    "Weighted by how often each token is sampled, both means are 0.75. But the two values now sit much closer together, so a single sample gives a less noisy update."
   ],
   svg() {
     return lift(advantage,-260,.8)+derivatives(true)+spread(true);
@@ -195,8 +195,8 @@ scene({
 scene({
   cont: true, id: "cancel", act: 1, title: "A fixed baseline cancels in expectation",
   steps: [
-    "Why did the mean stay put? Average the log probability derivatives alone, and they cancel to zero because the probabilities always sum to one.",
-    "So any baseline fixed before sampling and held constant in this gradient cancels out on average. A poor choice can still increase variance."
+    "Why didn't the mean move? Average the log probability derivatives on their own, and they cancel to zero, because the probabilities always sum to one.",
+    "So any baseline that's fixed before sampling, and held constant in this gradient, cancels out on average. That doesn't make every baseline useful, because a poor one can still raise the variance."
   ],
   svg() {
     return lift(derivatives,-161,.94)+cancel(true);
@@ -206,8 +206,8 @@ scene({
 scene({
   cont: true, id: "bootstrap", act: 1, title: "Predicting future rewards can introduce bias",
   steps: [
-    "Subtracting a baseline is different from predicting the rest of a reply. Take Yes again, with no immediate reward and no discounting.",
-    "Suppose the critic predicts 6 for the next state. A one-step temporal difference gives negative 1 instead of positive 1. Errors that vary by branch can bias the gradient."
+    "Subtracting a baseline is one thing, and predicting the rest of the reply is another. Take Yes again, with no reward at this step and no discounting.",
+    "Say the critic predicts 6 for the next state. A one-step temporal-difference estimate then gives negative 1, where the return said positive 1. If errors like this differ from branch to branch, they can bias the gradient."
   ],
   svg() {
     return lift(cancel)+block(176,339,186,choice[0],'blue',beat(true,0))+
@@ -223,8 +223,8 @@ scene({
 scene({
   id: "answer", act: 2, title: "The actor chooses and the critic estimates",
   steps: [
-    "We train the actor to decide how likely each token should be. A state-value critic gives one prediction for the whole prefix and cannot rank those tokens on its own.",
-    "So the critic does not replace the actor; it serves it. Subtract the critic's prediction from each return, and the actor's update gets less noisy without changing on average."
+    "So the actor is trained to decide how likely each token should be. A state-value critic gives one prediction for the whole prefix, and on its own it can't rank the tokens.",
+    "The critic doesn't replace the actor. It serves it, because subtracting the critic's prediction from each return makes the actor's update less noisy without changing it on average."
   ],
   svg() {
     return G(tree(false),{s:0,d:.15,fx:'rise',m:0,my:-163})+

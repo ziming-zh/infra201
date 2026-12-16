@@ -1,25 +1,25 @@
 model|Model code|模型实现
-A separate training entry point for every model|每个模型单独维护训练入口
-A shared training loop with explicit model-specific hooks|共用训练循环，保留模型差异
-If two implementations diverge, compare initialization, one loss and the first parameter update using a fixed batch. A working forward pass is only the first test.|两套实现产生分歧时，固定一批输入，从初始化、loss 一直对照到第一次参数更新。能跑通前向只是第一项检查。
-Run both paths on representative shapes. Keep the old path available until quality and cost pass the same checks.|用代表性输入并行对照新旧路径，质量与成本都通过同一套验收后，再退出旧路径。
+One training script per model|每个模型单独维护训练入口
+One shared training loop, with hooks for what differs|共用训练循环，保留模型差异
+When two versions disagree, run one fixed batch through both and compare everything from initialization to the first update. A forward pass that runs is only the first check.|两套实现产生分歧时，固定一批输入，从初始化、loss 一直对照到第一次参数更新。能跑通前向只是第一项检查。
+Run old and new side by side on real shapes. Keep the old one until the new one passes the same quality and cost checks.|用代表性输入并行对照新旧路径，质量与成本都通过同一套验收后，再退出旧路径。
 feeding|Data delivery|数据供给
-A reader cursor per worker|每个进程只记读取位置
-A replayable sequence of committed draws|能重放已消费的抽样序列
-Prefetch runs ahead of training. A worker can read a sample that the model has never used, and the worker may disappear during a restart.|预取会跑在训练前面。进程读过的样本，模型未必用过。重启后这个进程还可能不在了。
-Change the worker count mid-epoch in a test. Compare draw IDs, order and masks with a continuous run, including intentional repeats.|在测试中途改变进程数，把抽样编号、顺序和掩码与连续运行对照，刻意重复的样本也要保留。
+Each worker remembers where it stopped reading|每个进程只记读取位置
+A replayable log of the samples actually used|能重放已消费的抽样序列
+Prefetching reads ahead of training. A worker may have read samples the model never saw, and after a restart that worker may be gone.|预取会跑在训练前面。进程读过的样本，模型未必用过。重启后这个进程还可能不在了。
+In a test, change the number of workers mid-epoch. Compare sample IDs, order and masks with a run that never changed, deliberate repeats included.|在测试中途改变进程数，把抽样编号、顺序和掩码与连续运行对照，刻意重复的样本也要保留。
 delivery|Model state|模型状态
-A directory of saved shards|一批写出的权重文件
-Versioned artifacts for distinct consumers|按用途交付可核验的版本
-Serving needs an exact model bundle. Training also needs optimizer and data state. A sampler may need frequent fresh weights without reading a full recovery checkpoint.|推理要完整模型包，续训还要优化器和数据进度。采样端可能频繁换权重，却用不着每次都读整份恢复状态。
-Interrupt a transfer. A consumer must keep the old complete version or switch to the new complete one. Verify a training restart separately.|传到一半强制中断。读端应继续用完整旧版，或切到完整新版。能否恢复训练另做演练。
+A folder of saved shards|一批写出的权重文件
+A separate, versioned package for each consumer|按用途交付可核验的版本
+Serving needs an exact model package. Training also needs the optimizer and data state. A sampler wants fresh weights often, without loading a full recovery checkpoint.|推理要完整模型包，续训还要优化器和数据进度。采样端可能频繁换权重，却用不着每次都读整份恢复状态。
+Kill a transfer halfway. Each reader should keep the complete old version or switch to the complete new one. Test training recovery separately.|传到一半强制中断。读端应继续用完整旧版，或切到完整新版。能否恢复训练另做演练。
 sharding|Performance|性能优化
-A kernel microbenchmark|单个算子跑分
-The critical path and retained progress|整步关键路径与有效进度
-Overlapping a copy can make another operation wait on the same memory bus. A shorter kernel can also leave the slowest rank unchanged.|把一次拷贝重叠进去，可能会让另一个操作争用内存带宽。单个算子快了，最慢的卡也可能还没变。
-Compare matched workloads with the same quality target. Check peak memory, the slowest rank and retained tokens per GPU-hour.|同一质量目标下重放同一负载，对照峰值显存、最慢卡和每 GPU 小时保留下来的有效 token。
+Benchmark one kernel|单个算子跑分
+Measure the critical path and the progress kept|整步关键路径与有效进度
+Overlapping a copy can slow down another operation that shares the memory bus. A faster kernel may not change the slowest GPU at all.|把一次拷贝重叠进去，可能会让另一个操作争用内存带宽。单个算子快了，最慢的卡也可能还没变。
+Run the same workload to the same quality target. Compare peak memory, the slowest GPU and kept tokens per GPU-hour.|同一质量目标下重放同一负载，对照峰值显存、最慢卡和每 GPU 小时保留下来的有效 token。
 elastic|Recovery|可靠性
-Restart every worker after an interruption|故障后整组重启
-Recover at a tested membership boundary|验证成员变化时的恢复边界
-Restarting the group can be the simplest safe choice. If its cost dominates, evaluate changing membership in a runtime that supports it.|整组重启有时最简单可靠。只有当重启损失值得投入，才在支持成员变更的运行时评估弹性方案。
-Remove and rejoin a worker in a test. Compare committed step IDs, global batch semantics and the next update. Fall back to a full restore on mismatch.|测试时让成员退出再加入，对照已提交步号、全局 batch 语义和下一次更新。对不上就退回完整恢复流程。
+Restart every worker after a failure|故障后整组重启
+Recover at a tested point where workers can leave and join|验证成员变化时的恢复边界
+Restarting everyone is often the simplest safe choice. Only when restarts cost a lot is it worth a runtime that lets workers leave and join.|整组重启有时最简单可靠。只有当重启损失值得投入，才在支持成员变更的运行时评估弹性方案。
+In a test, remove a worker and add it back. Compare step IDs, batch semantics and the next update. If anything differs, fall back to a full restore.|测试时让成员退出再加入，对照已提交步号、全局 batch 语义和下一次更新。对不上就退回完整恢复流程。

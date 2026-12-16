@@ -144,14 +144,14 @@ function gauge(o = {}) {
 
 /* 0 · the question */
 scene({
-  id: "start", act: 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+  id: "start", act: 0, title: "What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?",
   steps: [
-    "A GPU cluster moves data over PCIe, over NVLink and over an RDMA network. What does each of them connect, and which one limits how fast the data moves?"
+    "A GPU cluster moves data over PCIe, NVLink and an RDMA network. What does each of them connect, and which one is the bottleneck?"
   ],
   svg() {
     let s = "";
-    s += T(80, 176, ["PCIe, NVLink, RDMA:", "what does each connect,", "and which one is the bottleneck?"], { f: "disp", size: 56, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 410, "Infra 201 · communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(80, 176, ["What do PCIe, NVLink", "and RDMA each connect,", "and which is the bottleneck?"], { f: "disp", size: 56, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 410, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 470, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 487v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -163,9 +163,9 @@ scene({
 scene({
   id: "cluster", act: 0, title: "Eight GPUs in two nodes must sum their gradients",
   steps: [
-    "A real job spans many nodes; two of them, A and B, with four GPUs each, already send data over all three links. The eight GPUs train one model together, each on its own share of the batch.",
-    "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16: that is 2 GB of gradients on every GPU.",
-    "Before the optimizer step, the GPUs all-reduce those gradients, so that every GPU ends up with the sum of all eight. Building that sum moves data between GPUs, and between the two nodes."
+    "A real job spans many nodes, but two are enough to show every link. Nodes A and B hold four GPUs each, and the eight GPUs train one model together, each on its own share of the batch.",
+    "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16, which comes to 2 GB of gradients on every GPU.",
+    "Before the optimizer can take its step, every GPU needs the sum of all eight sets of gradients. The all-reduce builds that sum, and to do it, data has to move between the GPUs inside each node and between the two nodes."
   ],
   svg() {
     let s = cluster({ nodes: { s: 0, fx: "pop" }, gpus: { s: 0, d: 0.4, stag: 0.07, fx: "pop" } });
@@ -184,9 +184,9 @@ scene({
 scene({
   cont: true, id: "pcie", act: 0, title: "PCIe connects the CPU to the GPUs and network cards",
   steps: [
-    "Start with what connects the parts of one node: PCIe. The CPU sits at the top, next to its memory, and through PCIe switches it reaches the four GPUs and two network cards.",
-    "A PCIe Gen5 link sixteen lanes wide carries about 64 GB/s in each direction. It is the general-purpose bus: the CPU loads data and launches work over it.",
-    "With no other link, data between two GPUs goes over PCIe too: through the switch they share, or up through the CPU when they sit under different switches."
+    "Start inside one node, where PCIe ties the parts together. The CPU sits at the top next to its memory, and it reaches the four GPUs and the two network cards through PCIe switches.",
+    "A PCIe Gen5 link sixteen lanes wide carries about 64 GB/s in each direction. It's the general-purpose bus, so it's how the CPU loads data onto the GPUs and launches their work.",
+    "If there's no other link, data between two GPUs takes PCIe as well. It goes through the switch the two share, or, when they sit under different switches, all the way up through the CPU."
   ],
   svg() {
     let s = cluster({ nodes: {}, gpus: {}, pcie: { s: 0, d: 0.2, fx: "pop" } },
@@ -200,11 +200,11 @@ scene({
 
 /* 3 · NVLink */
 scene({
-  cont: true, id: "nvlink", act: 0, title: "NVLink joins the GPUs directly, at about 7× the bandwidth of PCIe",
+  cont: true, id: "nvlink", act: 0, title: "NVLink joins GPUs directly, at about 7× PCIe",
   steps: [
-    "GPUs exchange far more data than that, so they get links of their own. NVLink connects each GPU to an NVSwitch, which joins every GPU in the node to every other. GPU 1 now reaches GPU 2 without going near the CPU.",
-    "On the H100 generation, each GPU has eighteen NVLink links of 25 GB/s each way: 450 GB/s in each direction, about 7 times a PCIe Gen5 link.",
-    "But here NVLink ends at the edge of the node. Some systems stretch one NVLink domain across a whole rack, yet past the domain's edge, data needs the network."
+    "GPUs exchange far more data than PCIe comfortably carries, so they get links of their own. NVLink connects each GPU to an NVSwitch, which joins every GPU in the node to every other, so GPU 1 now reaches GPU 2 without going near the CPU.",
+    "On the H100 generation, each GPU has eighteen NVLink links of 25 GB/s each way. Together that's 450 GB/s in each direction, about 7 times a PCIe Gen5 link.",
+    "But here NVLink stops at the edge of the node. Some systems stretch one NVLink domain across a whole rack, and even there, data that leaves the domain needs the network."
   ],
   svg() {
     let s = cluster({ nodes: {}, gpus: {}, pcie: {}, nvl: { s: 0, d: 0.2, fx: "pop" } }, track(hop(1, 2), "orange", { s: 0, d: 1.3 }));
@@ -219,11 +219,11 @@ scene({
 
 /* 4 · RDMA */
 scene({
-  cont: true, id: "rdma", act: 0, title: "RDMA lets a network card write straight into another node's memory",
+  cont: true, id: "rdma", act: 0, title: "RDMA writes straight into another node's memory",
   steps: [
     "To leave the node, data goes through a network card. Each card here runs at 400 Gb/s, which is 50 GB/s in each direction, and the cards of both nodes plug into one network switch.",
-    "These cards use RDMA. In ordinary networking, the receiving CPU copies each message out of kernel buffers. With RDMA, the card writes the data straight into memory the application registered, and the remote CPU does no work for it.",
-    "RDMA runs over InfiniBand, or over Ethernet as RoCE. Either way, at 50 GB/s per card, the network is the slowest of the three links so far."
+    "These cards use RDMA. In ordinary networking, the CPU on the receiving side copies each message out of kernel buffers. With RDMA, the card writes the data straight into memory the application has registered, so the remote CPU does no work for it.",
+    "RDMA runs over InfiniBand, or over Ethernet as RoCE. Either way, at 50 GB/s per card, the network is the slowest of the three links."
   ],
   svg() {
     let s = cluster({ ...ALL, net: { s: 0, d: 0.2 } }, track(R_RDMA, "orange", { s: 1, d: 0.3 }));
@@ -239,9 +239,9 @@ scene({
 scene({
   cont: true, id: "gdr", act: 0, title: "GPUDirect RDMA skips the copies through host memory",
   steps: [
-    "But the gradients live in GPU memory, not host memory. Without help, each transfer is first copied from the GPU into host memory, sent from there, and copied again into the GPU on the other side.",
-    "GPUDirect RDMA removes both copies. The network card reads GPU memory directly over PCIe, through the switch they share, and the card on the far side writes straight into the GPU.",
-    "So data between nodes crosses PCIe, the network, and PCIe again. Data inside a node crosses NVLink."
+    "But the gradients live in GPU memory. Without help, each transfer is first copied from the GPU into host memory, sent from there, and then copied again into the GPU on the other side.",
+    "GPUDirect RDMA removes both copies. The network card reads GPU memory directly over PCIe, through the switch the two share, and the card on the far side writes straight into the GPU.",
+    "So data going between nodes crosses PCIe, then the network, then PCIe again, while data inside a node stays on NVLink."
   ],
   svg() {
     let s = cluster(ALL,
@@ -258,12 +258,12 @@ scene({
 const RX = i => 56 + i * 136, RY = 250;
 const sumAt = (i, j) => ((i - (j - 2)) % NG + NG) % NG;    // hops from where chunk j is finished to GPU i
 scene({
-  cont: true, id: "ring", act: 1, title: "A ring all-reduce sends 2(n−1)/n of the data over every link",
+  cont: true, id: "ring", act: 1, title: "A ring all-reduce sends 2(n−1)/n of the data",
   steps: [
-    "Now the all-reduce itself. The common algorithm is a ring: the eight GPUs pass data around a loop, and each one cuts its 2 GB into eight chunks of 250 MB.",
-    "At each step, every GPU sends one chunk to the next, which adds in its own copy. After seven steps, each GPU holds one chunk that is fully summed.",
-    "Seven more steps pass the finished chunks around the ring, until every GPU has all eight.",
-    "So each GPU sends fourteen chunks: 3.5 GB, which is two times seven eighths of 2 GB. Every link in the ring carries that at the same time, so the all-reduce takes 3.5 GB divided by the bandwidth of the slowest link."
+    "Now for the all-reduce itself. The usual algorithm is a ring, where the eight GPUs pass data around a loop, and each one cuts its 2 GB into eight chunks of 250 MB.",
+    "At each step, every GPU sends one chunk to its neighbor, which adds in its own copy of that chunk. After seven steps, each GPU holds one chunk that has been fully summed.",
+    "Then seven more steps pass the finished chunks around the ring, until every GPU has all eight.",
+    "So each GPU sends fourteen chunks, or 3.5 GB, which is two times seven eighths of its 2 GB. Every link in the ring carries that much at the same time, so the all-reduce takes 3.5 GB divided by the bandwidth of the slowest link."
   ],
   svg() {
     let s = G(cluster(ALL) + FRAME, { m: 0, md: 0.1, ...SMALL_AT });
@@ -292,10 +292,10 @@ scene({
 
 /* 7 · the time over each link */
 scene({
-  cont: true, id: "times", act: 1, title: "Over NVLink it takes 7.8 ms; through one network card, 70",
+  cont: true, id: "times", act: 1, title: "7.8 ms over NVLink, 70 through one network card",
   steps: [
-    "Put each link's bandwidth into that. If every hop of the ring ran over NVLink, the all-reduce would take 7.8 ms.",
-    "Over PCIe Gen5, it would take about 55 ms, and through a single 400 Gb/s card, 70. These are peak rates; real transfers reach only part of them."
+    "Now put each link's bandwidth into that. If every hop of the ring ran over NVLink, the all-reduce would take 7.8 ms.",
+    "Over PCIe Gen5 it would take about 55 ms, and through a single 400 Gb/s card, 70. These are peak rates, and real transfers only reach part of them."
   ],
   svg() {
     let s = place(cluster(ALL) + FRAME, SMALL_AT) + formula();
@@ -314,11 +314,11 @@ scene({
 
 /* 8 · the ring on the cluster */
 scene({
-  cont: true, id: "path", act: 1, title: "The ring runs at the pace of its slowest hop: the network",
+  cont: true, id: "path", act: 1, title: "The network is the ring's slowest hop",
   steps: [
-    "Our ring isn't made of one kind of link. Laid on the cluster, six of its hops run over NVLink, and two cross the network, going over PCIe to a network card and back.",
-    "A ring moves at the pace of its slowest hop. With one card carrying each crossing, that is 70 ms, while the NVLink hops alone would finish in 7.8.",
-    "Libraries like NCCL run several rings at once, so traffic flows both ways through every card. Still, with these rings 3.5 GB leaves each node, and two cards give it 100 GB/s: 35 ms at best. PCIe moves the same bytes at up to 64 GB/s per card, so it keeps up."
+    "But a real ring isn't made of one kind of link. Laid on this cluster, six of its hops run over NVLink, and two cross the network, going over PCIe to a card and back again.",
+    "A ring moves at the pace of its slowest hop. If one card carries each crossing, that's 70 ms, while the NVLink hops on their own would finish in 7.8.",
+    "Libraries like NCCL run several rings at once, so traffic flows both ways through every card. Even so, 3.5 GB has to leave each node, and two cards give it 100 GB/s, which means 35 ms at best. PCIe feeds each card at up to 64 GB/s, more than the card's 50, so it keeps up."
   ],
   svg() {
     const ring = [hop(0, 1), hop(1, 2), hop(2, 3), hop(4, 5), hop(5, 6), hop(6, 7)].map((h, i) => track(h, "orange", { s: 0, d: 1.2 + 0.08 * i })).join("") +
@@ -337,9 +337,9 @@ scene({
 scene({
   cont: true, id: "measure", act: 2, title: "Map the path, then measure against that link's peak",
   steps: [
-    "That was arithmetic with peak rates. On a real cluster, first map the path. nvidia-smi topo -m shows how each GPU and card connect: NV for NVLink, PIX or PXB through PCIe switches, PHB or NODE through a CPU, and SYS across CPU sockets.",
-    "Then measure. NCCL's tests report a bus bandwidth: the size over the time, scaled by the ring's factor, 1.75 here. That makes it directly comparable with the peak of the bottleneck link.",
-    "Say the 2 GB all-reduce takes 43 ms. That is a bus bandwidth of 81 GB/s: 81% of the 100 GB/s that two cards give each node. That link is close to full."
+    "That was arithmetic with peak rates. On a real cluster, you first need to know which links the bytes cross, and nvidia-smi topo -m shows how each GPU and card connect. NV means NVLink, PIX and PXB mean PCIe switches, and the rest mean the path climbs through a CPU, or with SYS, across CPU sockets.",
+    "Then measure. NCCL's tests report a bus bandwidth, which is the size divided by the time, scaled by the ring's factor of 1.75. That scaling is what lets you compare it directly with the peak of the bottleneck link.",
+    "Say the 2 GB all-reduce takes 43 ms. That's a bus bandwidth of 81 GB/s, or 81% of the 100 GB/s the two cards give each node, so the network is close to full."
   ],
   svg() {
     let s = G(cluster(ALL) + FRAME, { m: 0, md: 0.1, ...SMALL_AT });
@@ -354,11 +354,11 @@ scene({
 
 /* 10 · when it is far below peak */
 scene({
-  cont: true, id: "gap", act: 2, title: "Far below peak? Check the message size, the path, and the overlap",
+  cont: true, id: "gap", act: 2, title: "When it's far below peak, check three things",
   steps: [
-    "When the number is far below peak, check the message size first. Every ring step also pays a fixed latency of a few microseconds; say 5 µs. For a 1 MB all-reduce, fourteen steps cost 70 µs against 17.5 µs for the bytes, so the link reaches only 20% of its peak.",
-    "Then check the path. With NCCL_DEBUG set to INFO, NCCL's log shows GDRDMA on connections that use GPUDirect RDMA. And topo -m shows SYS when a GPU and its card sit on different CPU sockets, so the traffic crosses the link between them.",
-    "Finally, look at a timeline of the training step. While the backward pass is still computing, an all-reduce running alongside it costs nothing. Only the part that outlasts the compute adds to the step time."
+    "If the number comes out far below peak, look at the message size first, because every ring step also pays a fixed latency of a few microseconds, say 5 µs. For a 1 MB all-reduce, fourteen steps spend 70 µs on latency and only 17.5 µs moving bytes, so the link reaches only 20% of its peak.",
+    "Next, look at the path. With NCCL_DEBUG set to INFO, NCCL's log shows GDRDMA on every connection that uses GPUDirect RDMA. And if topo -m shows SYS between a GPU and its card, the two sit on different CPU sockets, so the traffic has to cross the link between them.",
+    "Finally, look at a timeline of the training step. An all-reduce that runs while the backward pass is still computing costs the step nothing, and only the part that outlasts the compute adds to the step time."
   ],
   svg() {
     let s = G(gauge(), { m: 0, md: 0.1, my: -320 });
@@ -396,18 +396,18 @@ scene({
 
 /* 11 · the answer */
 scene({
-  id: "takeaways", act: 3, title: "Each connects a different pair; the bottleneck is the slowest link for its bytes",
+  id: "takeaways", act: 3, title: "The slowest link the bytes cross sets the time",
   steps: [
-    "So, back to the questions. PCIe connects the CPU to the GPUs and network cards. NVLink connects GPUs to each other. And the RDMA network connects nodes, with GPUDirect letting a card reach GPU memory directly.",
-    "On a real system, map the path the bytes take, then measure achieved bandwidth against the peak of the slowest link on it, and check the timeline to see whether the transfer costs any time at all.",
-    "In this cluster, the network sets the time: 35 ms, against 7.8 on NVLink. The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it."
+    "So each link joins a different pair. PCIe connects the CPU to the GPUs and the network cards, NVLink connects the GPUs to each other, and the RDMA network connects the nodes, with GPUDirect letting a card reach GPU memory directly.",
+    "To find the bottleneck on a real system, first learn which links the bytes cross. Then compare the bandwidth you measure with the peak of the slowest of them, and check the timeline, because a transfer hidden behind compute costs no time at all.",
+    "In this cluster that's the network, which needs 35 ms for its bytes against 7.8 on NVLink. The bottleneck is whichever link takes longest to move the bytes that cross it."
   ],
   svg() {
     let s = "";
     [
       ["Each link connects a different pair.", "PCIe: CPU to GPUs and cards · NVLink: GPU to GPU · RDMA: node to node", "blue"],
       ["Map the path, then measure against its slowest link's peak.", "topo -m for the path · NCCL bus bandwidth · a timeline for overlap", "green"],
-      ["The bottleneck: the slowest link, for its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"]
+      ["The bottleneck is the link slowest to move its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });

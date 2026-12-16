@@ -115,12 +115,12 @@ const slotHead = o => header(k => String(k), o);
 scene({
   id: "start", act: 0, title: "What does each sparse matrix format trade off?",
   steps: [
-    "A sparse matrix can be stored as COO, CSR, ELL, in blocks, and in many other formats. What does each one give up for what it gains?"
+    "A sparse matrix can be stored as COO, CSR, ELL, in blocks, or in many other formats. What does each one give up for what it gains?"
   ],
   svg() {
     let s = "";
     s += T(80, 200, ["What does each", "sparse matrix format", "trade off?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -132,9 +132,9 @@ scene({
 scene({
   id: "zeros", act: 0, title: "Most of a sparse matrix is zeros",
   steps: [
-    "Real sparse matrices come from graphs and simulations, often with millions of rows, some far longer than the rest. Six rows and eight columns keep that pattern with few enough bytes to count: fourteen non-zero values, one or two in most rows, but seven in row 2.",
-    "Stored densely, as a plain six-by-eight array, it takes forty-eight numbers, and thirty-four of them are zeros. In FP32 that's 192 bytes.",
-    "Real sparse matrices are usually far more than ninety-nine percent zeros. So a sparse format stores only the non-zeros, plus indices that say where each one sits."
+    "Real sparse matrices come from graphs and simulations, often with millions of rows, and some rows are far longer than the rest. A six by eight matrix keeps that pattern while staying small enough to count every byte. It has fourteen non-zero values, one or two in most rows, but seven in row 2.",
+    "Stored densely, as a plain six by eight array, it takes forty-eight numbers, and thirty-four of them are zeros. In FP32, that's 192 bytes.",
+    "Real sparse matrices are usually well over ninety-nine percent zeros, so storing them densely wastes almost every byte. A sparse format stores only the non-zeros, plus indices that say where each one sits."
   ],
   svg() {
     let s = matrix(...BIG, { s: 0, d: 0.1, fx: "rise" }, { s: 1, x: 2, d: 0.3 });
@@ -154,9 +154,9 @@ scene({
 scene({
   cont: true, id: "spmv", act: 0, title: "SpMV reads eight bytes for every two flops",
   steps: [
-    "The format has to serve an operation, and the most common one is SpMV: y equals the matrix times a vector x. Each non-zero, in row i and column j, multiplies x of j and adds the product into y of i.",
-    "That's two flops per non-zero: one multiply and one add. To do them, the GPU reads at least eight bytes: a four-byte value and its four-byte column index. A quarter of a flop per byte.",
-    "Current GPUs can do on the order of ten or more FP32 flops for each byte they read from memory. So SpMV waits on memory, and its speed is set by how many bytes each non-zero costs. That's the first thing a format trades."
+    "A format exists to serve an operation, and the most common one is SpMV, where y equals the matrix times a vector x. Each non-zero, in row i and column j, multiplies x of j and adds the product into y of i.",
+    "That's two flops per non-zero, one multiply and one add. To do them, the GPU reads at least eight bytes, a four-byte value and its four-byte column index, which comes to a quarter of a flop per byte.",
+    "Current GPUs can do on the order of ten or more FP32 flops for each byte they read from memory. So SpMV spends its time waiting on memory, and its speed is set by how many bytes each non-zero costs. That's the first thing a format trades."
   ],
   svg() {
     let s = matrix(...BIG, { m: 0, md: 0.2, ...toward(BIG, HOME) });
@@ -183,9 +183,9 @@ scene({
 scene({
   cont: true, id: "coo", act: 1, title: "COO stores one triple per non-zero",
   steps: [
-    "Start with the simplest format for these fourteen non-zeros: COO, short for coordinate. For each non-zero it stores the value, its column and its row, in three arrays.",
-    "That's three four-byte numbers per non-zero: twelve bytes each, 168 in all. In exchange it is easy to build: a new entry just goes on the end.",
-    "For SpMV, give each thread one non-zero. Every thread does the same work, but seven of them add into y of 2 at the same time. So the adds need atomics, or the triples must be sorted by row and summed one run at a time."
+    "The simplest format is COO, short for coordinate. For each of the fourteen non-zeros, it stores the value, its column and its row, in three separate arrays.",
+    "That's three four-byte numbers per non-zero, twelve bytes each and 168 in all. In return, it's easy to build, because a new entry goes on the end.",
+    "For SpMV, a kernel can give each thread one non-zero, so every thread does the same work. But seven of them add into y of 2 at the same time, so the adds need atomics, or the triples have to be sorted by row and summed one run at a time."
   ],
   svg() {
     let s = home();
@@ -215,10 +215,10 @@ scene({
 scene({
   cont: true, id: "csr", act: 1, title: "CSR replaces the row array with row offsets",
   steps: [
-    "Look at COO's row array: once the entries are sorted by row, it just repeats each row number. Zero, zero, one, then row 2 seven times.",
-    "CSR, compressed sparse row, keeps only where each row starts: seven offsets for six rows. There is one more offset than rows, so the last one marks the end.",
-    "Row i is the entries from offset i up to offset i plus one. Row 2 runs from 3 to 10: seven entries, side by side. Two numbers per non-zero, plus one per row: 140 bytes, ten per non-zero, the fewest so far.",
-    "The price is in updates. Adding one entry to row 0 shifts the twelve entries after it, and adds one to six offsets."
+    "Once the entries are sorted by row, COO's row array does little but repeat each row number. It reads zero, zero, one, then 2, seven times over.",
+    "CSR, compressed sparse row, keeps only where each row starts. That's seven offsets for six rows, one more than the rows, so the last offset marks where the data ends.",
+    "Row i holds the entries from offset i up to offset i plus one, so row 2 runs from 3 up to 10, seven entries side by side. With two numbers per non-zero and one per row, CSR takes 140 bytes, ten per non-zero, the fewest so far.",
+    "The price comes when the matrix changes. Adding one entry to row 0 shifts the twelve entries after it, and adds one to six offsets."
   ],
   svg() {
     let s = home() + valArray() + colArray() + rowArray({ x: 1 });
@@ -243,10 +243,10 @@ scene({
 scene({
   cont: true, id: "warp", act: 1, title: "One thread per row waits for the longest row",
   steps: [
-    "The natural CSR kernel gives each row a thread. Say a warp of six threads, one per row; a real warp has thirty-two.",
-    "Each thread loops over its own row. The warp moves in lockstep, so it takes seven steps, as long as row 2. Of the forty-two lane-steps, only fourteen do work: one third, because the longest row is three times the mean.",
-    "The reads are scattered too. On the first step, the six threads read entries 0, 2, 3, 10, 12 and 13. They are not next to each other, so the loads are not coalesced.",
-    "Kernels work around this, with a whole warp for a long row, or by splitting the non-zeros evenly instead of the rows. CSR makes each row easy to find; balancing the work is left to the kernel."
+    "The natural CSR kernel gives each row its own thread. Picture a warp of six threads, one per row. A real warp has thirty-two, but six fit this matrix.",
+    "Each thread loops over its own row, but the warp moves in lockstep, so it takes seven steps, as long as row 2. Of the forty-two lane-steps, only fourteen do work. That's one third, because the longest row is three times the mean.",
+    "The reads are scattered too. On the first step, the six threads read entries 0, 2, 3, 10, 12 and 13, which aren't next to each other, so the loads can't be coalesced.",
+    "Kernels work around this by giving a long row a whole warp, or by splitting the non-zeros evenly instead of the rows. CSR makes each row easy to find, but it leaves balancing the work to the kernel."
   ],
   svg() {
     let s = home() + csrArrays();
@@ -269,9 +269,9 @@ scene({
 scene({
   cont: true, id: "ell", act: 1, title: "ELL pads every row to the longest one",
   steps: [
-    "ELL turns that idle picture into storage. It pads every row to the length of the longest, seven, so every thread runs the same seven steps.",
-    "It stores the slots column by column: the first slot of every row, then the second, and so on. At each step the six threads read six neighbouring slots, so every load is coalesced.",
-    "The price is the padding. Forty-two slots hold fourteen non-zeros, so twenty-eight are padding: the same two thirds that sat idle in CSR. With a value and a column index in every slot, that's 336 bytes, more than the dense matrix."
+    "ELL takes that idle picture and stores it. It pads every row to the length of the longest, seven, so every thread runs the same seven steps.",
+    "It lays the slots out column by column, the first slot of every row, then the second, and so on. So at each step the six threads read six neighbouring slots, and every load is coalesced.",
+    "The price is the padding. Forty-two slots hold fourteen non-zeros, so twenty-eight are padding, the same two thirds that sat idle in CSR. With a value and a column index in every slot, that's 336 bytes, more than the dense matrix takes."
   ],
   svg() {
     let s = home() + threads() + lanes(idle);
@@ -299,9 +299,9 @@ scene({
 scene({
   cont: true, id: "hyb", act: 1, title: "HYB keeps ELL narrow and sends the overflow to COO",
   steps: [
-    "All that padding comes from one long row. HYB, the hybrid format, picks a width that most rows fit in, here two, and keeps ELL only that wide.",
+    "All that padding comes from one long row. So HYB, the hybrid format, picks a width that most rows fit in, here two, and keeps the ELL part only that wide.",
     "Row 2's five extra entries move to a small COO list, one thread per entry, and the padding past the cut is gone.",
-    "Twelve ELL slots now hold nine values and three padding, plus five COO triples: 156 bytes, about eleven per non-zero, and the reads stay coalesced. Sliced ELL fixes the same problem another way: it pads each small group of rows only to that group's longest row."
+    "Now twelve ELL slots hold nine values and three padding, and five COO triples hold the rest. That's 156 bytes, about eleven per non-zero, and the reads stay coalesced. Sliced ELL fixes the same problem another way, by padding each small group of rows only to that group's longest row."
   ],
   svg() {
     let s = home() + threads() + slotHead();
@@ -334,10 +334,10 @@ scene({
 scene({
   cont: true, id: "bsr", act: 2, title: "Blocks trade stored zeros for dense tiles",
   steps: [
-    "Back to the whole matrix. Block formats such as BSR cut it into small dense tiles, here two by two, and keep every tile that holds a non-zero.",
-    "Eight tiles qualify. Each is stored whole, four values, with one column index per tile and one offset per row of tiles. That's thirty-two values for fourteen non-zeros, eighteen of them stored zeros: 176 bytes.",
-    "One index now covers four values, so tiles pay off when they are full. With FP32 values, a two-by-two tile needs to be more than five eighths full to beat CSR's eight bytes per non-zero, and these are 44 percent full. When the non-zeros cluster, tiles fill up, and dense tiles can run on tensor cores.",
-    "2:4 sparsity goes further. The hardware fixes the pattern, at most two non-zeros in every group of four along a row, and in return sparse tensor cores can run the math up to twice as fast. Row 2 has four and three in its two groups, so this matrix would have to be pruned to fit. That's why 2:4 is used for weights a model is trained to fit."
+    "Block formats such as BSR take another approach. They cut the whole matrix into small dense tiles, here two by two, and keep every tile that holds a non-zero.",
+    "Eight tiles qualify, and each is stored whole, four values, with one column index per tile and one offset per row of tiles. That's thirty-two values for fourteen non-zeros, so eighteen stored zeros, and 176 bytes in all.",
+    "Since one index now covers four values, tiles pay off when they're full. With FP32 values, a two by two tile has to be more than five eighths full to beat CSR's eight bytes per non-zero, and these are only 44 percent full. But when the non-zeros cluster, the tiles fill up, and dense tiles can run on tensor cores.",
+    "2:4 sparsity goes further. The hardware fixes the pattern, at most two non-zeros in every group of four along a row, and in return sparse tensor cores can run the math up to twice as fast. Row 2 has four and three in its two groups, so this matrix would have to be pruned to fit. That's why 2:4 is used for weights, which a model can be trained to fit."
   ],
   svg() {
     let s = matrix(...HOME, { m: 0, md: 0.2, ...toward(HOME, TILE) });
@@ -390,9 +390,9 @@ scene({
 scene({
   cont: true, id: "ops", act: 2, title: "The operation decides which costs matter",
   steps: [
-    "Which format wins also depends on the operation. In SpMV, each stored byte is used once, so the fewest bytes per non-zero wins: CSR or HYB, or ELL when the rows are even.",
-    "In SpMM, the matrix times a dense matrix with k columns, each non-zero is used k times. Its index is paid for once over k times the work, and dense tiles can feed tensor cores, so block formats pay off.",
-    "For the transpose times a vector, CSR's rows become columns: threads would scatter into y with atomics, unless the matrix is converted first. COO just swaps its row and column arrays. And while a matrix is being built entry by entry, COO's cheap appends win; it is converted to CSR once it is done."
+    "Which format wins also depends on the operation. In SpMV, each stored byte is used once, so the format with the fewest bytes per non-zero wins, CSR or HYB, or ELL when the rows are even.",
+    "In SpMM, the matrix times a dense matrix with k columns, each non-zero is used k times. So its index is paid for once and spread over k times the work, and dense tiles can feed tensor cores, which is where block formats pay off.",
+    "To multiply by the transpose, CSR's rows become columns, so threads would scatter into y with atomics unless the matrix is converted first, while COO only swaps its row and column arrays. And while a matrix is being built entry by entry, COO's cheap appends win, and the finished matrix is converted to CSR."
   ],
   svg() {
     let s = matrix(...TILE, { m: 0, md: 0.2, ...toward(TILE, HOME) });
@@ -424,9 +424,9 @@ const BEST = Math.min(...ROWS.map(r => +r[1])), WORST = Math.max(...ROWS.map(r =
 scene({
   cont: true, id: "compare", act: 2, title: "Every format pays for the long row somewhere",
   steps: [
-    "Put the formats side by side for this matrix. CSR stores the fewest bytes, ten per non-zero. ELL stores the most, because of its padding, and BSR's tiles carry eighteen zeros.",
-    "But bytes are only one column. COO and ELL read memory in order, and CSR's one-thread-per-row kernel doesn't. COO appends in place, while CSR shifts everything after a new entry.",
-    "And row 2, three times the mean row, costs something in every format: atomics in COO, idle threads in CSR, padding in ELL, a second structure in HYB."
+    "Here are the formats side by side for this matrix. CSR stores the fewest bytes, ten per non-zero, and ELL stores the most because of its padding, while BSR's tiles carry eighteen zeros.",
+    "But bytes are only one column. COO and ELL read memory in order, and CSR's one-thread-per-row kernel doesn't. When an entry is added, COO appends it, while CSR shifts everything after it.",
+    "And row 2, three times as long as the mean row, costs something in every format. COO pays in atomics and CSR in idle threads, while ELL pays in padding and HYB in a second structure."
   ],
   svg() {
     let s = home();
@@ -456,16 +456,16 @@ scene({
 
 /* 11 · the answer */
 scene({
-  id: "takeaways", act: 3, title: "No format wins everywhere: measure your matrix and your operation",
+  id: "takeaways", act: 3, title: "Choose by your matrix and your operation",
   steps: [
-    "So, back to the question. A sparse format trades bytes per non-zero against padding, load balance, how regularly memory is read, and how cheap it is to change. No format wins on all of them.",
-    "So pick by the sparsity pattern and the operation: CSR or HYB for SpMV on uneven rows, ELL when rows are even, blocks when non-zeros cluster or the operation is SpMM, and COO while the matrix is still being built.",
-    "And measure your own matrix before choosing: the bytes per non-zero of each candidate, and the longest row divided by the mean row. Those two numbers show where each format will pay."
+    "So what does each format trade? Each one wins on some of the table's columns, like fewer bytes, reads in order or cheap updates, and loses others. None of them wins on everything.",
+    "Which one to choose depends on the matrix and the operation. For SpMV on uneven rows, CSR or HYB keep the bytes down, and ELL works when the rows are even. Blocks pay off when the non-zeros cluster or the operation is SpMM, and COO is the one to build a matrix in.",
+    "Two numbers from your own matrix show where each format will pay, so measure them before you choose. One is the bytes per non-zero of each candidate, and the other is the longest row divided by the mean."
   ],
   svg() {
     let s = "";
     [
-      ["No format wins everywhere.", "Each trades bytes, padding, balance, regular reads and update cost.", "orange"],
+      ["No format wins everywhere.", "Each gains on bytes, balance or read order, and pays elsewhere.", "orange"],
       ["Pick by the sparsity pattern and the operation.", "SpMV: fewest bytes. SpMM: dense tiles. Building: COO, then convert.", "green"],
       ["Measure your own matrix first.", "Bytes per non-zero, and the longest row ÷ the mean row.", "blue"]
     ].forEach(([t, sub, col], i) => {

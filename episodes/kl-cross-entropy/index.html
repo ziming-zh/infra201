@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -690,8 +797,8 @@ scene({
 scene({
   id: "flips", act: 0, title: "The sample fixes the empirical distribution",
   steps: [
-    "Fine-tuning scores each token of the data by the probability the model gave it. With a vocabulary of just two, heads and tails, the data can be 4 independent coin flips: heads, heads, tails, heads, in this order throughout.",
-    "Heads appeared 3 times and tails once. Those frequencies give our empirical distribution, 75% and 25%. The coin’s true bias is still unknown."
+    "Fine-tuning scores every token in the data by the probability the model gave it. Shrink the vocabulary to two tokens, heads and tails, and the data can be 4 independent coin flips, heads, heads, tails, heads, kept in this order throughout.",
+    "Heads came up 3 times and tails once. Those counts give the empirical distribution, 75% heads and 25% tails, while the coin’s true bias stays unknown."
   ],
   svg() {
     return mid(600,134,"Observed order",35,'ink2',{s:0,d:2.2,fx:'rise'})+flips(true);
@@ -701,8 +808,8 @@ scene({
 scene({
   cont: true, id: "likelihood", act: 0, title: "Likelihood multiplies the probabilities of the observed flips",
   steps: [
-    "Give the model a dial for its probability of heads. At 50%, the probability of our exact sequence is 1 in 16.",
-    "Turn the dial to 75%. The sequence probability rises to about 10.55%. The setting that makes our observations most probable is the maximum likelihood estimate."
+    "Give the model a dial for its probability of heads. At 50%, the chance of producing our exact sequence is 1 in 16.",
+    "Turn the dial to 75%, and the chance of the sequence rises to about 10.55%. The setting that makes what we observed most probable is called the maximum likelihood estimate."
   ],
   svg() {
     return lift(flips,-241)+product(true);
@@ -712,8 +819,8 @@ scene({
 scene({
   cont: true, id: "loss", act: 0, title: "Taking logs turns a product into a sum",
   steps: [
-    "To maximize this product, we can minimize its negative logarithm. Use base 2 so the units are bits. At an even split, every flip costs 1 bit.",
-    "The total negative log likelihood is 4 bits. Divide by 4 flips and the average loss is 1 bit per flip."
+    "Maximizing this product is the same as minimizing its negative logarithm, which turns the product into a sum. In base 2 the unit is the bit, and at an even split every flip costs 1 bit.",
+    "Added up, the negative log likelihood is 4 bits. Divide by the 4 flips, and the average loss is 1 bit per flip."
   ],
   svg() {
     return lift(product,-264,.75)+losses(true)+[380,600,820].map((x,i)=>mid(x,462,'+',30,'ink3',{s:1,d:.1*i})).join('');
@@ -721,10 +828,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "group", act: 0, title: "Mean negative log likelihood is empirical cross-entropy",
+  cont: true, id: "group", act: 0, title: "The average loss is the empirical cross-entropy",
   steps: [
-    "Now group the same losses by outcome. Heads gets 75% of the weight, and tails gets 25%. Those weights come from the sample.",
-    "Use the model’s probabilities inside the logs. The data-weighted average of those negative logs is cross-entropy."
+    "Now group the same losses by outcome instead of by flip. Heads gets 75% of the weight and tails 25%, and those weights come from the sample.",
+    "Inside the logs sit the model’s probabilities. Averaging those negative logs with the data’s weights gives the cross-entropy."
   ],
   svg() {
     return lift(losses,-266,.77)+weighted(true);
@@ -734,8 +841,8 @@ scene({
 scene({
   cont: true, id: "entropy", act: 1, title: "Matching the sample still costs bits",
   steps: [
-    "Set the model to the sample frequencies. A head now costs about 0.415 bits. A tail costs 2 bits.",
-    "Average them with the same weights. We get about 0.811 bits per flip. That is the entropy of this empirical distribution."
+    "Now set the model to the sample frequencies. A head then costs about 0.415 bits, and a tail costs 2.",
+    "Averaged with the same weights, that’s about 0.811 bits per flip. It’s the entropy of this empirical distribution, and even a model that matches the sample exactly still pays it."
   ],
   svg() {
     return lift(weighted,-260,.79)+entropy(true);
@@ -745,9 +852,9 @@ scene({
 scene({
   cont: true, id: "gap", act: 1, title: "Forward KL measures the extra loss",
   steps: [
-    "Keep that entropy fixed and switch the model back to an even split. The average loss returns to 1 bit. The extra cost is about 0.189 bits.",
-    "Subtract the logs inside the average. That gives the log of data probability divided by model probability. Its average under the data is forward KL divergence.",
-    "KL cannot be negative. It reaches zero when the distributions match. That proves why 75% maximizes likelihood for this model."
+    "Keep that entropy fixed and switch the model back to an even split. The average loss goes back to 1 bit, which is about 0.189 bits more than the entropy.",
+    "Subtract the two logs inside the average, and you get the log of the data’s probability divided by the model’s. Averaged under the data, that’s the forward KL divergence.",
+    "KL can never be negative, and it’s zero only when the two distributions match. That’s why, for this model, 75% heads gives the highest likelihood."
   ],
   svg() {
     return lift(entropy)+splitLoss(true)+mid(600,543,'q = p     →     KL = '+fmt(kl(p,p))+'     ·     q('+face[0]+') = '+pct(p[0]),25,'green-ink',{s:2,fx:'rise'});
@@ -757,8 +864,8 @@ scene({
 scene({
   cont: true, id: "direction", act: 1, title: "Reversing KL changes the weights",
   steps: [
-    "Reverse the distributions for the evenly split model. Now the model supplies the weights too. Reverse KL is about 0.208 bits, a different number.",
-    "Now let the model rule out tails. The data contains a tail, so forward KL is infinite. Reverse KL stays finite because the model puts no weight on tails."
+    "Now swap the two distributions for the even-split model, so the model supplies the weights too. Reverse KL comes out at about 0.208 bits, a different number.",
+    "Next, let the model rule out tails completely. The data contains a tail, so forward KL is infinite. Reverse KL stays finite, because the model puts no weight on tails."
   ],
   svg() {
     return directions(true);
@@ -768,8 +875,8 @@ scene({
 scene({
   id: "answer", act: 2, title: "Fixed data makes entropy constant",
   steps: [
-    "For fixed data, cross-entropy equals the data entropy plus forward KL. Only the second term changes as we fit the model. Both losses therefore pick the same best fit.",
-    "A KL penalty in reinforcement learning is different: the changing policy supplies the weights, so its entropy moves too. With the data fixed, entropy stays put, and every bit cut from cross-entropy is a bit cut from KL."
+    "So with the data fixed, cross-entropy is the data’s entropy plus the forward KL. Fitting the model changes only the second term, which is why both losses pick the same best fit.",
+    "A KL penalty in reinforcement learning is different, because there the changing policy supplies the weights, so its entropy moves too. With fixed data the entropy stays put, and every bit you cut from cross-entropy is a bit cut from KL."
   ],
   svg() {
     return mid(600,104,'H(p, q) = H(p) + Dₖₗ(p ‖ q)',48,'ink',{s:0,fx:'rise'})+
@@ -841,7 +948,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["The loss compares the model's probabilities with a target: the data in fine-tuning, or a reference policy in a KL penalty.", "Fine-tuning lowers cross-entropy, the penalty measures KL divergence. Why does lowering one lower the other?"],
+  steps: ["The loss compares the model's probabilities with a target, the data in fine-tuning, a reference policy in a KL penalty.", "Fine-tuning lowers cross-entropy, while the penalty measures KL divergence. So why does lowering one lower the other?"],
   svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -849,8 +956,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["With the data fixed, cross-entropy is a constant plus KL, so the same model minimizes both."],
-  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["With the data fixed, cross-entropy is a constant", "plus KL, so the same model minimizes both."], "TAKEAWAY"); }
+  steps: ["With the data fixed, minimize cross-entropy and you've minimized KL, since the two differ by a constant."],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["With the data fixed, minimize cross-entropy and", "you've minimized KL, since the two differ by a", "constant."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

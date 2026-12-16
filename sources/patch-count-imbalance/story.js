@@ -8,13 +8,13 @@ function chapter(n) { return ""; }
 scene({
   id: "start", act: 0, title: "Can equal patch counts still leave one GPU waiting?",
   steps: [
-    "Can equal patch counts still leave one GPU waiting?"
+    "If two GPUs get the same number of image patches, can one of them still end up waiting for the other?"
   ],
   svg() {
     const button = B(80, 440, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       '<path d="M104 457v24l20-12z" class="c-paper"/>';
     return T(80, 211, ["Can equal patch counts", "still leave one GPU waiting?"], { f: "disp", size: 60, w: 750, lh: 1.19, s: 0, d: 0.1, fx: "rise" }) +
-      T(83, 363, "Infra 201 · training systems", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 }) +
+      T(83, 363, "Infra 201 · model training", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 }) +
       G(button, { s: 0, d: 0.6, act: "play", c: "cta" });
   }
 });
@@ -22,9 +22,9 @@ scene({
 scene({
   id: "split", act: 0, title: "Both GPUs get the same number of patches",
   steps: [
-    "Each patch is a small square of an image that the model reads as one token. Shrink the batch until every patch fits on screen: GPUs A and B, 8 patches each.",
-    "On GPU A, 7 patches belong to the same image. The remaining image has just 1 patch.",
-    "GPU B has 2 images with 4 patches each. Does that split change the work?"
+    "A vision model cuts each image into patches, small squares that it reads as one token each. So that every patch fits on screen, shrink the batch to two GPUs, A and B, with 8 patches each.",
+    "On GPU A, 7 of those patches come from one image, and the other image has only 1.",
+    "GPU B holds 2 images of 4 patches each. The patch counts match, but does the way they're split change how much work each GPU has?"
   ],
   svg() {
     return drawSplit();
@@ -34,9 +34,9 @@ scene({
 scene({
   cont: true, id: "row", act: 0, title: "A query sees every key in its own image",
   steps: [
-    "Take the larger image on GPU A. In a single attention head, each patch supplies a query and a key.",
-    "Follow the first query. It scores every key in this image, including its own. That gives 7 pairs.",
-    "Each image runs dense, bidirectional attention independently. The key across the image boundary is out of reach."
+    "Start with the larger image on GPU A. In any one attention head, each patch brings both a query and a key.",
+    "Follow the first query. It scores every key in its image, its own included, so that's 7 pairs.",
+    "Each image runs its own dense attention, where every patch looks both ways but only within its image. So the key on the far side of the boundary never gets scored."
   ],
   svg() {
     return drawRow();
@@ -46,9 +46,9 @@ scene({
 scene({
   cont: true, id: "square", act: 0, title: "Each image contributes a square of pairs",
   steps: [
-    "That row represents a single query. Every other query in this image gets a row just as long.",
-    "The square has 7 rows and 7 columns. That makes 49 query and key pairs.",
-    "The tiny image contributes 1 pair of its own. GPU A has 50 pairs in all."
+    "That row belongs to a single query, and every other query in the image gets a row of the same length.",
+    "So the image makes a square, 7 rows by 7 columns, which is 49 query and key pairs.",
+    "The tiny image adds 1 pair, its one patch scored against itself, so GPU A has 50 pairs in all."
   ],
   svg() {
     return drawSquare();
@@ -58,8 +58,8 @@ scene({
 scene({
   cont: true, id: "compare", act: 1, title: "Equal totals can hide different square sizes",
   steps: [
-    "Keep those squares on the left. On GPU B, each image has 4 queries and 4 keys.",
-    "Each square holds 16 pairs. Together they give GPU B 32 pairs."
+    "Now put GPU B beside it. Each of B's images has 4 queries and 4 keys.",
+    "So each of its squares holds 16 pairs, and the two together give GPU B 32."
   ],
   svg() {
     return drawCompare();
@@ -69,9 +69,9 @@ scene({
 scene({
   cont: true, id: "gap", act: 1, title: "The larger image adds work in both directions",
   steps: [
-    "Compare the larger square on A with a square on B. Each extra patch adds a query row.",
-    "It also adds a key column for the earlier queries. That extra work outweighs the savings on the tiny image.",
-    "Across the whole batch, GPU A has 18 more pairs to score per head."
+    "Where does the gap come from? Compare the big square on A with one of B's. Each extra patch on A brings another query, and with it a whole new row.",
+    "It brings another key as well, which every earlier query has to score, so a new column too. Together they outweigh what A saves on its tiny image.",
+    "Across the whole batch, that leaves GPU A with 18 more pairs to score in every head."
   ],
   svg() {
     return drawGap();
@@ -81,8 +81,8 @@ scene({
 scene({
   cont: true, id: "sync", act: 1, title: "A GPU that finishes early can wait at a barrier",
   steps: [
-    "These pair counts tell us how much attention work the inputs call for. Actual time also depends on padding and how the kernel runs.",
-    "Suppose A takes longer and both GPUs have to synchronize. Once B finishes, it waits for A."
+    "The pair counts tell you how much attention work each GPU's inputs ask for. How long that work takes also depends on padding and on how well the kernel runs.",
+    "So suppose A does take longer, and the GPUs have to synchronize at the end of the step. B finishes first and sits idle until A gets there."
   ],
   svg() {
     return drawSync();
@@ -90,10 +90,10 @@ scene({
 });
 
 scene({
-  id: "takeaways", act: 2, title: "Yes. Equal patch counts can hide unequal attention work",
+  id: "takeaways", act: 2, title: "Equal patch counts can hide unequal attention work",
   steps: [
-    "Yes. Even with 8 patches each, the GPUs can reach the same barrier at different times.",
-    "For independent dense attention, square each image’s patch count, then add the squares on each GPU. Use that estimate to balance batches and check it against measured times."
+    "So yes. Even with 8 patches each, one GPU can reach the barrier well before the other.",
+    "When each image runs its own dense attention, its work grows with the square of its patch count. So add up those squares on each GPU to balance the batch, then check the estimate against measured times."
   ],
   svg() {
     return drawTakeaways();

@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -681,8 +788,8 @@ scene({
 scene({
   id: "draw", act: 0, title: "The sampler draws too few stars",
   steps: [
-    "Rollouts can come out in countless ways; here there are only two, a star or a dot, so each distribution fits on one bar. The target, the policy being trained, gives them equal chances, and the goal is to estimate how often it yields a star.",
-    "But the sampler, the older policy that produced the rollouts, draws a star only 25% of the time. The distribution it actually draws from is called the proposal."
+    "A rollout can turn out in countless ways, but here there are only two, a star or a dot, so each distribution fits on one bar. The target is the policy being trained, which gives both outcomes equal chances, and the goal is to estimate how often it produces a star.",
+    "But the rollouts came from a sampler, the older policy, and it draws a star only 25% of the time. The distribution the samples come from is called the proposal."
   ],
   svg() {
     return G(pool(198,target,"Target p"),reveal(0,.1))+G(sampler(),reveal(1,.15));
@@ -692,8 +799,8 @@ scene({
 scene({
   cont: true, id: "mean", act: 0, title: "A plain average follows the proposal",
   steps: [
-    "Take 4 independent draws from that sampler. Give each star a score of 1 and each dot a score of 0.",
-    "Averaging these scores gives a Monte Carlo estimate. As we take more draws, it converges to 25%. We wanted 50%."
+    "Take 4 independent draws from that sampler, and score each star 1 and each dot 0.",
+    "Averaging the scores gives a Monte Carlo estimate. With more and more draws it settles at 25%, but the number we wanted was 50%."
   ],
   svg() {
     let s=G(sampler(),lift(-271))+batch(247,raw,true);
@@ -703,10 +810,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "weight", act: 1, title: "Count each outcome in proportion to its shortfall",
+  cont: true, id: "weight", act: 1, title: "Weights make up for the missing stars",
   steps: [
-    "Stars turn up half as often as we want. So double the contribution of every star.",
-    "For each outcome, divide its target probability by its proposal probability. That gives a dot a weight of two thirds."
+    "Stars turn up only half as often as the target wants, so each star should count double.",
+    "In general, divide each outcome's target probability by its proposal probability. For a dot, that gives a weight of two thirds."
   ],
   svg() {
     return G(batch(247,raw),lift(-151))+label(600,271,"w = p / q",35,"ink",reveal(0))+
@@ -717,8 +824,8 @@ scene({
 scene({
   cont: true, id: "estimate", act: 1, title: "The weights correct the average",
   steps: [
-    "Multiply each score by its weight. Divide the sum by all 4 draws. This batch gives exactly 50%.",
-    "Another batch might miss every star. Importance sampling is unbiased here because the proposal probability cancels in the expectation."
+    "Multiply each score by its weight and divide the sum by all 4 draws. This batch comes out at exactly 50%.",
+    "Another batch might miss every star, so one batch can still be off. On average, though, importance sampling is unbiased here, because the proposal probability cancels in the expectation."
   ],
   svg() {
     let s=G(weight(0)+weight(1),lift(-296));
@@ -731,8 +838,8 @@ scene({
 scene({
   cont: true, id: "variance", act: 1, title: "Rare stars make the estimate jump",
   steps: [
-    "Now let the sampler draw a star just 1% of the time. A single star carries a weight of 50.",
-    "Most scores are zero. An occasional large contribution drives up the variance. If stars disappear entirely, no weight can recover them."
+    "Now let the sampler draw a star only 1% of the time. Then a single star carries a weight of 50.",
+    "Most scores are zero, and the occasional huge one drives the variance up. If the sampler never draws a star at all, no weight can bring stars back."
   ],
   svg() {
     let s=G(equal(),lift(-363));
@@ -743,10 +850,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "envelope", act: 2, title: "To draw from the target, bound every weight",
+  cont: true, id: "envelope", act: 2, title: "Drawing from the target needs a weight bound",
   steps: [
-    "Go back to our original sampler. This time we want to hand someone an actual draw from the target. A weight alone leaves the shape unchanged.",
-    "For rejection sampling, choose a constant that covers every probability ratio. Our largest ratio is 2. Scaling the proposal by that much covers the target everywhere."
+    "Go back to the original sampler. This time you want to hand someone a sample that follows the target, and a weight can't do that, because a weighted dot is still a dot.",
+    "Rejection sampling starts by choosing a constant that covers every probability ratio. The largest ratio here is 2, so scaling the proposal by that much covers the target everywhere."
   ],
   svg() {
     let s=G(rarePlot(),{...lift(-145),x:1});
@@ -761,8 +868,8 @@ scene({
 scene({
   cont: true, id: "accept", act: 2, title: "A random test turns the bound into a sample",
   steps: [
-    "Divide each weight by that bound to get an acceptance probability. Keep every star. Keep each dot with probability one third, using a fresh random draw.",
-    "A quarter of all proposals are accepted stars. Another quarter are accepted dots. Among accepted samples, the chances are equal."
+    "Dividing each weight by that bound gives an acceptance probability. So every star is kept, and each dot is kept with probability one third, decided by a fresh random draw.",
+    "That makes a quarter of all proposals accepted stars and another quarter accepted dots. So among the samples you keep, stars and dots are equally likely."
   ],
   svg() {
     let s=G(envelope(),lift(-186));
@@ -779,8 +886,8 @@ scene({
 scene({
   cont: true, id: "cost", act: 2, title: "A loose bound wastes draws",
   steps: [
-    "Together that gives a 50% acceptance rate. For normalized distributions, the rate is the reciprocal of the bound.",
-    "If we use 4 as the bound, the output mix stays right, but we accept only 25% of proposals."
+    "Together, that's an acceptance rate of 50%. When both distributions are normalized, the rate is one over the bound.",
+    "If you use 4 as the bound instead, the mix you keep is still right, but you accept only 25% of the proposals."
   ],
   svg() {
     let s=G(kept(),lift(-357));
@@ -790,11 +897,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "Choose by what you need to return",
+  id: "answer", act: 3, title: "Pick the method by what you need back",
   steps: [
-    "To estimate an average, importance sampling weights the scores. Check that the proposal covers what contributes, and watch the variance.",
-    "To return a target sample, rejection sampling needs a valid envelope. A tighter one wastes fewer draws.",
-    "In reinforcement learning, filtering by reward or picking the best candidate uses a different rule. Neither automatically samples from your chosen target."
+    "So to estimate an average, use importance sampling and weight the scores. Make sure the proposal can draw everything that contributes, and keep an eye on the variance.",
+    "To hand back samples from the target, use rejection sampling. It needs an envelope that covers the target everywhere, and the tighter that envelope, the fewer draws you waste.",
+    "In reinforcement learning, filtering rollouts by reward or keeping the best of several follows neither rule, so what comes out isn't automatically a sample from the target you chose."
   ],
   svg() {
     let s="";
@@ -872,7 +979,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE RL POST-TRAINING LOOP", "back": [["update", "rollout", "weight sync"]], "nodes": [{"id": "prompts", "label": ["Prompts"]}, {"id": "rollout", "label": ["Rollout"]}, {"id": "tools", "label": ["Tools"]}, {"id": "reward", "label": ["Reward"]}, {"id": "adv", "label": ["Advantage"]}, {"id": "loss", "label": ["Loss"]}, {"id": "update", "label": ["Policy", "update"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Rollouts come from the sampler's policy, but the loss often needs an average under another one, such as the newer policy being trained.", "One fix weights each sample, another discards some. How do importance and rejection sampling differ?"],
+  steps: ["Rollouts come from the sampler's policy, but the loss often needs an average under another, such as the newer policy being trained.", "One fix reweights samples, another discards some. How do importance and rejection sampling differ?"],
   svg() { return jobMap(WHERE_JOB, ["rollout", "loss"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -880,8 +987,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 3, title: "Back to the whole job",
-  steps: ["Weight samples to fix an average, reject samples to fix the samples, and know which one your filter does."],
-  svg() { return jobMap(WHERE_JOB, ["rollout", "loss"], "take", ["Weight samples to fix an average, reject samples to", "fix the samples, and know which one your filter", "does."], "TAKEAWAY"); }
+  steps: ["Know whether your filter fixes an average or the samples themselves, because a reward filter does neither."],
+  svg() { return jobMap(WHERE_JOB, ["rollout", "loss"], "take", ["Know whether your filter fixes an average or the", "samples themselves, because a reward filter does", "neither."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

@@ -9,12 +9,12 @@ s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
 s=s.replace('<footer class="foot">', '<footer class="foot">\n      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">Try the experiment →</a>', 1)
-TITLE="DiT and AR with long sequences. What do Ulysses and Ring move?"
+TITLE="For long DiT and AR sequences, what do Ulysses and Ring move?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Follow eight positions across two GPUs. Compare swapping heads with passing KV blocks, then change from denoising to single-token decode."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Follow eight positions across two GPUs. Compare swapping heads with passing KV blocks, then change from denoising to single-token decode."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Eight positions on two GPUs show what Ulysses and Ring each move, swapping heads or passing blocks of keys and values, and why decoding one token at a time changes the choice."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="Eight positions on two GPUs show what Ulysses and Ring each move, swapping heads or passing blocks of keys and values, and why decoding one token at a time changes the choice."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 14, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

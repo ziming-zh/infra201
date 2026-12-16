@@ -97,16 +97,16 @@ scene({
   ],
   svg() {
     return T(78,216,["Why can a job wait","with eight GPUs idle?"],{f:"disp",size:68,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · GPU fleet  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
 });
 scene({
-  id: "idle", act: 0, title: "The request is for a group in one rack",
+  id: "idle", act: 0, title: "The job needs four GPUs in one rack",
   steps: [
-    "Idle GPUs sit scattered across a cluster's racks, between slots that other jobs keep busy. A cluster small enough to draw shows it: the striped slots are busy, and the other 8 GPUs are idle.",
-    "Our training job needs 4 workers to start together. Each needs a GPU, and this job requires the whole group in the same rack."
+    "In a real cluster, the idle GPUs are scattered across the racks, between slots that other jobs keep busy. Here's one small enough to draw, where the striped slots are busy and the other 8 GPUs are idle.",
+    "The training job needs 4 workers, each with its own GPU, and they have to start together. This job also needs the whole group in the same rack."
   ],
   svg() {
     return clock(initial,{s:0})+rackNames.map((_,i)=>rack(i,initial,"free",{s:0,fx:"rise",d:i*0.23})).join("")+
@@ -114,11 +114,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "quota", act: 0, title: "The queue must allow the full request",
+  cont: true, id: "quota", act: 0, title: "Quota has to cover the whole request",
   steps: [
-    "Before choosing a rack, this scheduler checks the team's remaining quota. It can grant just 2 GPUs right now.",
-    "The job needs 4 together. The scheduler leaves it queued without reserving any devices.",
-    "After 2 minutes another job releases quota. Now the team can request all 4 GPUs."
+    "Before it looks at racks, this scheduler checks how much quota the team has left, and right now it can grant only 2 GPUs.",
+    "Since the job needs 4 at once, the scheduler leaves it in the queue and reserves nothing.",
+    "After 2 minutes, another job gives back some quota, and now the team can ask for all 4 GPUs."
   ],
   svg() {
     return rule()+clock(initial,{x:2})+fleet(initial)+
@@ -131,8 +131,8 @@ scene({
 scene({
   cont: true, id: "fit", act: 0, title: "The largest free group is too small",
   steps: [
-    "With enough quota, look at the racks. They have 3, 3 and 2 idle GPUs.",
-    "Putting workers in different racks would violate this job's placement rule. The best rack offers only 3 of the 4 slots."
+    "With the quota in hand, the scheduler looks at the racks, which have 3, 3 and 2 idle GPUs.",
+    "The job's rule doesn't allow splitting the workers across racks, and the best rack offers only 3 of the 4 slots."
   ],
   svg() {
     let v=heading(scattered)+fleet(scattered)+totals(scattered,{s:0,d:0.25,x:1});
@@ -142,11 +142,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "health", act: 0, title: "An idle device can still be unavailable",
+  cont: true, id: "health", act: 0, title: "An idle GPU can still be unusable",
   steps: [
-    "By minute 5, other jobs have changed which GPUs are busy. Rack A now has 4 idle GPUs.",
-    "But the newly free device failed a health check. It stays out of the pool until it passes a retest.",
-    "That leaves 3 usable GPUs in rack A. The team has quota, but it still cannot place the group."
+    "By minute 5, other jobs have come and gone, and rack A now has 4 idle GPUs.",
+    "But the newly freed GPU failed a health check, so it stays out of the pool until it passes a retest.",
+    "That leaves 3 usable GPUs in rack A, so even with the quota, the scheduler still can't place the group."
   ],
   svg() {
     return rule()+quotaTag(changed)+clock(scattered,{x:0,xd:0.32})+clock(changed,{s:0,d:0.4})+
@@ -158,11 +158,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "place", act: 0, title: "Allocate the whole group once a rack qualifies",
+  cont: true, id: "place", act: 0, title: "The group is placed once rack A qualifies",
   steps: [
-    "The failed GPU keeps the job waiting. Even with 8 idle GPUs in total, only 3 in rack A are healthy.",
-    "At minute 7 that GPU passes its retest. Rack A now has 4 usable GPUs.",
-    "The scheduler reserves the whole group at once. The workers can start up, but training has yet to produce an update."
+    "So the failed GPU keeps the job waiting. There are 8 idle GPUs in total, but only 3 in rack A are healthy.",
+    "At minute 7 that GPU passes its retest, which gives rack A 4 usable GPUs.",
+    "The scheduler reserves the whole group at once, and the workers can start. Training still hasn't produced a single update, though."
   ],
   svg() {
     return rule()+quotaTag(changed)+clock(changed,{x:1})+
@@ -174,11 +174,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "first-step", act: 1, title: "Placement ends the wait for devices",
+  cont: true, id: "first-step", act: 1, title: "Ten minutes pass before the first update",
   steps: [
-    "It took 7 minutes to reserve the group. In this example, quota blocked the first 2 minutes, the rack layout the next 3, and health the last 2.",
-    "Starting the workers and loading state takes 1 more minute. Training begins at minute 8.",
-    "The first step takes 2 minutes. So the first update lands 10 minutes after submission."
+    "Reserving the group took 7 minutes. Quota held it up for the first 2, the rack layout for the next 3, and the failed health check for the last 2.",
+    "Starting the workers and loading their state takes 1 more minute, so training begins at minute 8.",
+    "The first step takes 2 minutes, which means the first update lands 10 minutes after the job was submitted."
   ],
   svg() {
     return G(rack(0,cleared,"reserve"),{m:0,my:-212,mx:354,ms:0.48,md:0.15})+
@@ -189,11 +189,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "cost", act: 1, title: "Queue time and allocated GPU time have different costs",
+  cont: true, id: "cost", act: 1, title: "Only allocated GPUs are charged to the job",
   steps: [
-    "Of those 10 minutes, the job held no GPUs during the first 7. Assume we charge this job only for allocated devices.",
-    "Startup occupies 4 GPUs for 1 minute. That costs 4 GPU minutes before the first training step begins.",
-    "The step itself uses 8 GPU minutes. The job has consumed 12 GPU minutes in all. Idle cluster capacity still has a separate cost."
+    "Of those 10 minutes, the job held no GPUs for the first 7. Say the cluster charges a job only for the GPUs it has been given.",
+    "Starting up holds 4 GPUs for 1 minute, which costs 4 GPU minutes before training has even begun.",
+    "The step itself uses 8 GPU minutes, so the job has used 12 GPU minutes in all. The GPUs that sat idle while it waited still cost the cluster something, but that cost isn't charged to this job."
   ],
   svg() {
     const move={m:0,my:-110,md:0.25};
@@ -205,11 +205,11 @@ scene({
   }
 });
 scene({
-  id: "answer", act: 2, title: "Check quota, location and health before counting capacity",
+  id: "answer", act: 2, title: "Count healthy GPUs where the job may run",
   steps: [
-    "A cluster can have enough idle GPUs and still lack a group the job is allowed to use.",
-    "Record reservation time and the first completed update separately. That tells you whether to investigate the queue or the workers.",
-    "So check the quota, then count healthy GPUs inside each placement the job allows. That count, not the idle total, decides whether it can start."
+    "So a cluster can have plenty of idle GPUs and still have no group the job is allowed to use.",
+    "When a job is slow to start, record when its group was reserved and when its first update finished, as separate times. Then you'll know whether to look at the queue or at the workers.",
+    "And to tell whether a job can start, check its quota, then count the healthy GPUs inside each placement it allows. That count decides, whatever the idle total says."
   ],
   svg() {
     let v="";

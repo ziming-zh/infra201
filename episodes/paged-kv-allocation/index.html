@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Can scattered KV blocks fit one request? · Infra 201</title>
+<title>Can a new request start when the free KV blocks are scattered? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Map seven tokens to two scattered blocks, then watch a ninth token wait for a shared block to become safe to reuse.">
-<meta property="og:title" content="Can scattered KV blocks fit one request?">
-<meta property="og:description" content="Map seven tokens to two scattered blocks, then watch a ninth token wait for a shared block to become safe to reuse.">
+<meta name="description" content="Seven tokens fit in two scattered blocks once a table records where each block is, and a ninth token waits until a shared block is safe to reuse.">
+<meta property="og:title" content="Can a new request start when the free KV blocks are scattered?">
+<meta property="og:description" content="Seven tokens fit in two scattered blocks once a table records where each block is, and a ninth token waits until a shared block is safe to reuse.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -396,7 +503,7 @@ function infra201Music(own) {
   <span class="meta"><span class="date">December 14, 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
 </header>
 <main>
-  <section class="player" id="player" aria-label="Can scattered KV blocks fit one request? An animated story">
+  <section class="player" id="player" aria-label="Can a new request start when the free KV blocks are scattered? An animated story">
     <nav class="rail" id="rail" aria-label="Scenes"></nav>
     <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
       <div class="tick" id="tick"></div>
@@ -619,13 +726,13 @@ const waiting=()=>B(437,337,326,70,'A   ·   token '+next+'   ·   '+"Wait",{k:'
 const returned=()=>mid(600,511,"Free list"+'     [ '+shared+' ]',{col:'green-ink'});
 
 scene({
-  id: "start", act: 0, title: "Can scattered KV blocks fit one request?",
+  id: "start", act: 0, title: "Can a new request start when the free KV blocks are scattered?",
   steps: [
-    "Can scattered KV blocks fit one request?"
+    "Can a new request start when the free KV blocks are scattered?"
   ],
   svg() {
-    return T(78,205,["Can scattered KV blocks", "fit one request?"],{f:'disp',size:66,w:760,lh:1.16,s:0,fx:'rise'})+
-      T(81,370,"Infra 201 · Serving",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+    return T(78,205,["Can a new request start when", "the free KV blocks are scattered?"],{f:'disp',size:54,w:760,lh:1.16,s:0,fx:'rise'})+
+      T(81,370,"Infra 201 · serving",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -634,9 +741,9 @@ scene({
 scene({
   id: "holes", act: 0, title: "The longest gap fits only four tokens",
   steps: [
-    "Such a pool is cut into blocks of equal size, each holding the keys and values of a few tokens. Shrunk to 6 blocks of 4 tokens, with other requests holding most of them, every slot fits on screen.",
-    "Request A needs room for 7 tokens. The pool has 8 free slots.",
-    "Try reserving a single continuous range. The largest gap has just 4 slots. Other requests separate the gaps."
+    "The pool is cut into blocks of equal size, and each block holds the keys and values of a few tokens. Shrink it to 6 blocks of 4 tokens, with other requests holding most of them, and every slot fits on the screen.",
+    "Request A needs room for 7 tokens, and the pool has 8 free slots, so in total there's enough.",
+    "But if A needs one unbroken range, it's stuck, because other requests sit between the free blocks and the largest gap has only 4 slots."
   ],
   svg() {
     return G(pool(0),rise(0))+mid(600,313,"Request A"+'   ·   '+n+' tokens',rise(1))+
@@ -650,9 +757,9 @@ scene({
 scene({
   cont: true, id: "map", act: 1, title: "A block table connects the gaps",
   steps: [
-    "Split those 7 tokens into two logical blocks. The first holds 4 tokens, the second holds 3.",
-    "The allocator takes blocks 2 and 5 from its free list. It records their physical addresses as block numbers in a table for A.",
-    "The scheduler can run A. PagedAttention uses the table to find each block in memory, even with other requests in between."
+    "So split A's 7 tokens into two logical blocks instead, the first holding 4 tokens and the second 3.",
+    "The allocator takes blocks 2 and 5 off its free list, and writes their numbers, in order, into a block table for A.",
+    "Now the scheduler can run A. PagedAttention looks each block up in the table, so it doesn't matter that other requests sit in between."
   ],
   svg() {
     let s=pool(0)+G(logical(),rise(0));
@@ -672,8 +779,8 @@ scene({
 scene({
   cont: true, id: "lookup", act: 1, title: "A token keeps its position inside the block",
   steps: [
-    "Follow token 6 through the table. Skip the first 4 tokens. That puts it in slot 2 of the second logical block.",
-    "The table points to physical block 5. Read slot 2 there. The attention mask still follows the original sequence."
+    "Follow token 6 through the table. The first logical block takes the first 4 tokens, so this one sits in slot 2 of the second.",
+    "The table points to physical block 5, so the kernel reads slot 2 there. Which tokens it may attend to still follows their order in the sequence, not where they sit in memory."
   ],
   svg() {
     return pool(n)+logical()+table()+
@@ -688,8 +795,8 @@ scene({
 scene({
   cont: true, id: "tail", act: 1, title: "The last block still has one slot",
   steps: [
-    "Now A grows. Its last block has 1 slot left. Only A can use that space here, so token 8 goes straight in.",
-    "Token 9 needs a new block. The free list is empty, so our scheduler pauses A."
+    "Now A grows. Its last block still has 1 slot free, and since only A can use that slot, token 8 goes straight in.",
+    "Token 9 needs a new block, but the free list is empty, so this scheduler pauses A."
   ],
   svg() {
     const to=sx(px(ids[ids.length-1]),width-1);
@@ -704,11 +811,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "shared", act: 2, title: "One request can finish while another still holds the block",
+  cont: true, id: "shared", act: 2, title: "One request ends, another still reads the block",
   steps: [
-    "A is waiting. Look at block 4. Requests B and C share a read-only prefix there. That makes 2 references.",
-    "B finishes. The count falls to 1. Overwriting the block now would change what C reads.",
-    "C is canceled. Its reference drops away too. The count reaches 0."
+    "While A waits, look at block 4. Requests B and C share a read-only prefix there, so the block has 2 references.",
+    "When B finishes, the count falls to 1. The block isn't free yet, because overwriting it now would change what C reads.",
+    "Then C is canceled, its reference goes too, and the count reaches 0."
   ],
   svg() {
     let s=pool(capacity)+G(waiting(),{x:1,m:0,mx:-365,my:-76,md:.08,ms:.8});
@@ -727,10 +834,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "retire", act: 2, title: "The last GPU read must finish before a new write",
+  cont: true, id: "retire", act: 2, title: "The last GPU read must finish before reuse",
   steps: [
-    "Even with 0 references, a GPU kernel may still be reading that block on another stream. Our allocator holds the block aside.",
-    "A completion event confirms the last read has finished. The allocator returns block 4 to the free list."
+    "Even with 0 references, a GPU kernel on another stream may still be reading that block, so the allocator sets it aside for now.",
+    "Once a completion event confirms that the last read has finished, the allocator returns block 4 to the free list."
   ],
   svg() {
     return pool(capacity)+B(px(shared)-84,124,168,74,"Pending",{k:'orange',size:21})+
@@ -746,8 +853,8 @@ scene({
 scene({
   cont: true, id: "resume", act: 3, title: "A grows without moving its earlier tokens",
   steps: [
-    "Take block 4 off the free list and append it to the table for A. Token 9 occupies its first slot.",
-    "A now uses blocks 2, 5 and 4 in that order. Paging put the gaps to work without moving any of the earlier tokens."
+    "So block 4 comes off the free list and goes at the end of A's table, and token 9 takes its first slot.",
+    "A now runs on blocks 2, 5 and 4, in that order. Paging let it use the gaps wherever they were, without moving any of its earlier tokens."
   ],
   svg() {
     let s=pool(capacity)+empty(shared)+mid(600,511,"Free list"+'     [  ]',{s:0,x:1,col:'ink2',d:.8})+G(filled(shared,[next]),rise(0,.8));
@@ -814,7 +921,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Running requests share one pool of GPU memory for their KV caches. As they come and go, free space scatters.", "A new request needs more room than any free stretch, though enough is free in total. Can it start?"],
+  steps: ["Running requests keep their KV caches in one shared pool of GPU memory, and as they come and go, free space scatters.", "A new request needs more room than any free stretch, though enough is free in total. Can it start?"],
   svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());

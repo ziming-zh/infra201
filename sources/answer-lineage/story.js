@@ -105,7 +105,7 @@ scene({
   ],
   svg() {
     return T(78, 216, ["Which change made the assistant", "give a wrong answer?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · serving  /  simulated case", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         '<path d="M104 474v24l20-12z" class="c-paper"/>', { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -114,8 +114,8 @@ scene({
 scene({
   id: "question", act: 0, title: "A wrong count could come from several places",
   steps: [
-    "In a simulated stock assistant, the index holds scanned inventory sheets, and each answer is built from the passages a search finds there. Asked how many boxes of paper are left, it answers 13: one number, easy to check at every step on the way.",
-    "The sheet itself says 18. Either the model changed the number, or the passage put into its prompt was already wrong."
+    "Take a simulated stock assistant. Its index holds scanned inventory sheets, and it builds each answer from the passages a search finds there. Asked how many boxes of paper are left, it says 13, and a single number like that is easy to check at every step along the way.",
+    "But the sheet itself says 18. So either the model changed the number, or the passage it was given was already wrong."
   ],
   svg() {
     return callout(600, 102, "How many boxes of paper?", { s: 0, fx: "rise" }) +
@@ -128,11 +128,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "request", act: 0, title: "Find the exact run that produced the answer",
+  cont: true, id: "request", act: 0, title: "The trace shows exactly what the model saw",
   steps: [
-    "To explain that answer, look up its request ID. Call it R. The trace for R links the operations behind this reply.",
-    "Check which model and access rules were active. The assistant may only retrieve pages this user could read.",
-    "Find the exact passage that went into the model. It already says 13 boxes."
+    "To explain one answer, you need the run that produced it. So look up the request's ID, call it R. Its trace links every operation behind this reply.",
+    "The trace also records which model answered and which access rules applied, because the assistant may only retrieve pages this user is allowed to read.",
+    "And it shows the exact passage that went into the model's prompt. That passage already says 13 boxes."
   ],
   svg() {
     return tile(4, focusY, after) +
@@ -146,11 +146,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "snapshot", act: 0, title: "Which snapshot supplied the passage?",
+  cont: true, id: "snapshot", act: 0, title: "The passage came from a new snapshot",
   steps: [
-    "The assistant searches an index of prepared text. The trace says this passage came from snapshot J. Its stored row also says 13.",
-    "The previous snapshot used parser A. Snapshot J used parser B. A parser turns the scanned page into searchable text.",
-    "Switching snapshots would change several things together. Check the parser output before blaming the index."
+    "The assistant doesn't search the scans themselves, but an index of text prepared from them. The trace says this passage came from snapshot J of that index, and the row stored there says 13 as well.",
+    "A parser turns each scanned page into searchable text. The previous snapshot was built with parser A, and snapshot J with a new one, parser B.",
+    "Rolling back to the old snapshot would change several things at once, so it couldn't tell you which one mattered. Look at what the parser produced first, before you blame the index."
   ],
   svg() {
     return banner() + series(focusY, after, 3, 4) + tile(2, focusY, after, { s:0,fx:"rise" }) +
@@ -164,8 +164,8 @@ scene({
 scene({
   cont: true, id: "source", act: 0, title: "The number changed before indexing",
   steps: [
-    "Look up the build record for J. The text from parser B already contains 13.",
-    "Match the page revision and the exact table row. The scan says 18, so the first mismatch is at extraction."
+    "The build record for J keeps the text parser B extracted, and that text already says 13.",
+    "Line it up with the same revision of the page and the same table row. The scan says 18, so the number first goes wrong when the text is extracted."
   ],
   svg() {
     return banner() + series(focusY, after, 2, 4) +
@@ -177,10 +177,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "isolate", act: 1, title: "Change only the parser in a controlled replay",
+  cont: true, id: "isolate", act: 1, title: "The replay changes nothing but the parser",
   steps: [
-    "Can that extraction error explain the answer? Copy the same page into an approved test environment and keep the question and access scope fixed.",
-    "Keep the indexing recipe, model and decoding settings fixed too. Give each parser its own clean index build so stale results cannot leak across runs."
+    "But does that one extraction error explain the whole wrong answer? To find out, copy the same page into an approved test environment, and ask the same question under the same access rules.",
+    "Hold the indexing recipe, the model and the decoding settings fixed as well. Then build a fresh index for each parser, so results left over from one run can't leak into the other."
   ],
   svg() {
     return banner() + tile(0, focusY, after) +
@@ -197,9 +197,9 @@ scene({
 scene({
   cont: true, id: "replay", act: 1, title: "Swapping the parser fixes the count downstream",
   steps: [
-    "Start with parser B. It reads 18 as 13. The index stores that number, the search returns it, and the model copies it.",
-    "Switch only to parser A and rebuild. This time the extracted text says 18, and so does the final answer.",
-    "That isolates the parser change for this page. Check other scans before deciding how far the problem extends."
+    "With parser B, the replay reads 18 as 13, and every step after that repeats the mistake. The index stores the number, the search returns it, and the model copies it.",
+    "Now switch to parser A, change nothing else, and rebuild. This time the extracted text says 18, and so does the final answer.",
+    "So for this page, the parser is the change that broke the answer. Other scans may have the same problem, so check them before you decide how far it reaches."
   ],
   svg() {
     return tile(0,focusY,after,{m:0,my:-101,x:1}) +
@@ -215,8 +215,8 @@ scene({
 scene({
   cont: true, id: "repair", act: 2, title: "Changing the parser leaves old index entries behind",
   steps: [
-    "Parser A reads the page correctly. But switching the parser alone leaves the wrong row in the live index.",
-    "Rebuild the affected entries. Check the new snapshot under the original access rules, then switch traffic and confirm which snapshot served the query."
+    "Parser A reads the page correctly, but switching the parser doesn't touch the live index, which still holds the wrong row.",
+    "So rebuild the entries the bad parse affected, and test the new snapshot under the original access rules. Then move traffic over to it, and check in the trace that the query was served from the new snapshot."
   ],
   svg() {
     return series(170,after) + G(series(421,before),{x:0,xd:0.2}) +
@@ -228,10 +228,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Keep a regression case at the first mismatch",
+  id: "answer", act: 2, title: "A regression test checks each step separately",
   steps: [
-    "Here the parser first changed the count. Trace the request back to the original page, then isolate that change in a replay.",
-    "Save a synthetic scan with the same layout as a regression test that checks the extracted count, the authorized passage and the answer separately. If a count goes wrong again, the first check that fails points to the step that changed."
+    "So the parser was the first step to change the count. You found it by tracing the request back to the original page, then replaying with only that change.",
+    "To catch it next time, save a synthetic scan with the same layout as a regression test, and check the extracted count, the allowed passage and the final answer each on their own. If a count goes wrong again, the first check that fails points to the step that changed."
   ],
   svg() {
     return proof({s:0,fx:"rise"}) + tile(1,focusY,after,{s:0,d:0.4,m:0,mx:195,md:0.05,x:1}) +

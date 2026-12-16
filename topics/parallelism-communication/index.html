@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Parallelism and communication · Overview · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="What each link connects and which one is the bottleneck, how work is split across GPUs, and which dependency sets the step time.">
+<meta name="description" content="How the GPUs in a job are linked and which link holds it back, how the work is split among them, and what decides how long a step takes.">
 <meta property="og:title" content="Parallelism and communication · Overview · Infra 201">
-<meta property="og:description" content="What each link connects and which one is the bottleneck, how work is split across GPUs, and which dependency sets the step time.">
+<meta property="og:description" content="How the GPUs in a job are linked and which link holds it back, how the work is split among them, and what decides how long a step takes.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -342,22 +342,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -402,7 +386,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -677,7 +784,7 @@ scene( {
   ],
   svg() {
     return T(78, 216, ["When does a faster kernel", "leave the step time unchanged?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · training systems", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · parallelism and communication", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         `<path d="M104 474v24l20-12z" class="c-paper"/>`, { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -686,8 +793,8 @@ scene( {
 scene( {
   id: "fork", act : 0, title: "Independent work can start together",
   steps: [
-    "Reduce that overlap to its two parts: one kernel for the backward compute, and one transfer for the gradient all-reduce. The gradients it sends are already computed, so the transfer has its input.",
-    "Start both together. Assume they can run concurrently without slowing each other down."
+    "Strip that overlap down to two pieces of work. One kernel stands for the backward compute, and one transfer stands for the all-reduce of the gradients. The transfer sends gradients that are already finished, so it doesn't have to wait for the kernel.",
+    "That means both can start at the same moment. For now, assume they run side by side without slowing each other down."
   ],
   svg() {
     let s = G(legend(), { s: 0, fx: "rise" });
@@ -705,8 +812,8 @@ scene( {
 scene( {
   cont: true, id: "join", act : 0, title: "The step waits for both results",
   steps: [
-    "Give these branches some example times. The kernel takes 12 milliseconds and the transfer takes 18.",
-    "The step ends as soon as both finish. That's the join. It happens at 18 milliseconds, when the transfer finishes."
+    "Now give the two branches some made-up times. Say the kernel takes 12 milliseconds and the transfer takes 18.",
+    "The step can't end until both are done, and the moment they meet is called the join. Here it comes at 18 milliseconds, when the transfer finishes."
   ],
   svg() {
     return legend() + G(scale(), { s: 0, d: 0.3 }) +
@@ -719,8 +826,8 @@ scene( {
 scene( {
   cont: true, id: "slack", act : 0, title: "The later finish sets the step time",
   steps: [
-    "Trace back from that join. The transfer is the longest chain of work the step depends on. That's the critical path.",
-    "The kernel finishes 6 milliseconds early. That's its slack, the amount it could slip without delaying the step."
+    "Walk back from the join and ask what the step was waiting for. The longest chain of work behind it is the transfer, and that chain is called the critical path.",
+    "The kernel finishes 6 milliseconds early. That margin is its slack, how much later it could finish without delaying the step."
   ],
   svg() {
     return legend() + scale() + bar(0, 0, kernel) + bar(1, 0, transfer) + joinLine(initial.end) +
@@ -731,10 +838,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "faster", act : 1, title: "Halving the kernel adds slack",
+  cont: true, id: "faster", act : 1, title: "Halving the kernel only adds slack",
   steps: [
-    "Keep that transfer fixed and make the kernel twice as fast. It now finishes in 6 milliseconds.",
-    "The gap grows to 12 milliseconds. The join stays at 18, so the step saves 0 milliseconds."
+    "Now leave the transfer alone and make the kernel twice as fast, so it finishes in 6 milliseconds.",
+    "All the kernel gains is a longer wait, with 12 milliseconds of slack. The join is still at 18, so the step is exactly 0 milliseconds faster."
   ],
   svg() {
     return legend() + scale() + bar(1, 0, transfer) + joinLine(fast.end) + critical(1, fast) +
@@ -746,10 +853,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "switch", act : 1, title: "The critical path can change",
+  cont: true, id: "switch", act : 1, title: "The critical path can switch branches",
   steps: [
-    "Keep the faster kernel and shorten the transfer to 4 milliseconds. Which branch finishes last now?",
-    "The kernel does. The step takes 6 milliseconds, so cutting 14 milliseconds from the transfer saves only 12 on the step."
+    "Keep the faster kernel, and this time shorten the transfer to 4 milliseconds. Which branch finishes last now?",
+    "The kernel does, so the step now takes 6 milliseconds. The transfer got 14 milliseconds shorter, but the step saves only 12, because once the transfer is quicker the kernel sets the finish."
   ],
   svg() {
     return legend() + scale() + bar(0, 0, quick) +
@@ -764,11 +871,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "serial", act : 1, title: "A dependency puts both operations on the path",
+  cont: true, id: "serial", act : 1, title: "A dependency puts both on the critical path",
   steps: [
-    "Return to the original timings. What if the transfer needs the kernel's output?",
-    "Now the transfer starts only after the kernel finishes. The step takes 12 plus 18, or 30 milliseconds.",
-    "Halve the kernel again. The transfer starts earlier, so the step now takes 24 milliseconds. All 6 milliseconds saved reach the finish."
+    "Now go back to the original times. What if the transfer has to send the kernel's output?",
+    "Then the transfer can't start until the kernel finishes. The two run one after the other, and the step takes 12 plus 18, or 30 milliseconds.",
+    "Halve the kernel again. This time the transfer starts earlier too, so the step drops to 24 milliseconds, and every one of the 6 milliseconds saved reaches the finish."
   ],
   svg() {
     const unit = 26;
@@ -803,10 +910,10 @@ function simLine(t,i,test=false){
 
 
 scene( {
-  id: "calibrate", act : 1, title: "A simulator needs new timings on a new device",
+  id: "calibrate", act : 1, title: "On a new machine the simulator needs new times",
   steps: [
-    "Return to our independent branches. A simulator using the original device timings predicts 18 milliseconds on the new machine. We measure 15. Which input was wrong?",
-    "Time both branches on the new machine while they overlap. Computation takes 15 milliseconds and transfer takes 9. The slower branch has switched."
+    "Back to the two independent branches, now on a new machine. A simulator that still uses the old machine's times predicts a step of 18 milliseconds, but say we measure 15. Which of its inputs is wrong?",
+    "To find out, time each branch on the new machine while the two overlap. The compute takes 15 milliseconds and the transfer only 9, so here the compute is the slower branch, and it sets the step."
   ],
   svg() {
     return simHeading()+simLine(initial,0)+
@@ -817,10 +924,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "holdout", act : 1, title: "A second workload tests the prediction",
+  cont: true, id: "holdout", act : 1, title: "A second input tests the prediction",
   steps: [
-    "Matching that step only fits the example we used. Keep the new timings per unit of work. Double the transfer size, and assume transfer time scales with bytes.",
-    "The model predicts 18 milliseconds. Suppose we measure 20. Investigate the missing 2 milliseconds in the trace, including startup and contention, before trusting that scaling rule."
+    "But matching one step only shows that the simulator fits the case it was tuned on. So keep the new times per unit of work, double the bytes to send, and assume the transfer time grows with the bytes.",
+    "The simulator now predicts 18 milliseconds, and suppose we measure 20. Before you trust that rule about bytes, find the missing 2 milliseconds in the trace. Startup costs and contention between the branches are the first places to look."
   ],
   svg() {
     return simHeading()+simLine(targetDevice,1)+
@@ -832,9 +939,9 @@ scene( {
 scene( {
   id: "answer", act : 2, title: "An independent transfer can still set the finish time",
   steps: [
-    "A faster kernel leaves the step time unchanged when another path still sets the same finish time.",
-    "When the transfer depends on the kernel, the same speedup moves the finish earlier.",
-    "On a real trace, follow the dependencies back from the end of the step. Only work on that chain moves the finish when it gets faster."
+    "So a faster kernel leaves the step time unchanged whenever another chain of work, here the transfer, still finishes at the same moment.",
+    "But when the transfer has to wait for the kernel, the kernel is on the critical path, and the same speedup brings the finish forward.",
+    "In a real trace, start at the end of the step and follow the dependencies backward. Speeding up work on that chain moves the finish, and speeding up anything else only adds slack."
   ],
   svg() {
     let s = "";
@@ -916,7 +1023,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs at the same time.", "A backward kernel is made twice as fast, yet the step takes exactly as long as before."],
+  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs while it works.", "Then a backward kernel gets twice as fast, but the step takes exactly as long as before."],
   svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -924,8 +1031,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["A speedup shortens the step only if it lies on the longest chain of work the step's end waits for."],
-  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "take", ["A speedup shortens the step only if it lies on the", "longest chain of work the step's end waits for."], "TAKEAWAY"); }
+  steps: ["Follow the dependencies back from the end of the step before you optimize anything, because only work on that chain shortens it."],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "sync"], "take", ["Follow the dependencies back from the end of the", "step before you optimize anything, because only work", "on that chain shortens it."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1079,14 +1186,14 @@ function gauge(o = {}) {
 
 /* 0 · the question */
 scene( {
-  id: "start", act : 0, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
+  id: "start", act : 0, title: "What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?",
   steps: [
-    "A GPU cluster moves data over PCIe, over NVLink and over an RDMA network. What does each of them connect, and which one limits how fast the data moves?"
+    "A GPU cluster moves data over PCIe, NVLink and an RDMA network. What does each of them connect, and which one is the bottleneck?"
   ],
   svg() {
     let s = "";
-    s += T(80, 176, ["PCIe, NVLink, RDMA:", "what does each connect,", "and which one is the bottleneck?"], { f: "disp", size: 56, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 410, "Infra 201 · communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(80, 176, ["What do PCIe, NVLink", "and RDMA each connect,", "and which is the bottleneck?"], { f: "disp", size: 56, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 410, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 470, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 487v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -1098,9 +1205,9 @@ scene( {
 scene( {
   id: "cluster", act : 0, title: "Eight GPUs in two nodes must sum their gradients",
   steps: [
-    "A real job spans many nodes; two of them, A and B, with four GPUs each, already send data over all three links. The eight GPUs train one model together, each on its own share of the batch.",
-    "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16: that is 2 GB of gradients on every GPU.",
-    "Before the optimizer step, the GPUs all-reduce those gradients, so that every GPU ends up with the sum of all eight. Building that sum moves data between GPUs, and between the two nodes."
+    "A real job spans many nodes, but two are enough to show every link. Nodes A and B hold four GPUs each, and the eight GPUs train one model together, each on its own share of the batch.",
+    "After every backward pass, each GPU holds its own gradients. Say the model has one billion parameters in BF16, which comes to 2 GB of gradients on every GPU.",
+    "Before the optimizer can take its step, every GPU needs the sum of all eight sets of gradients. The all-reduce builds that sum, and to do it, data has to move between the GPUs inside each node and between the two nodes."
   ],
   svg() {
     let s = cluster({ nodes: { s: 0, fx: "pop" }, gpus: { s: 0, d: 0.4, stag: 0.07, fx: "pop" } });
@@ -1119,9 +1226,9 @@ scene( {
 scene( {
   cont: true, id: "pcie", act : 0, title: "PCIe connects the CPU to the GPUs and network cards",
   steps: [
-    "Start with what connects the parts of one node: PCIe. The CPU sits at the top, next to its memory, and through PCIe switches it reaches the four GPUs and two network cards.",
-    "A PCIe Gen5 link sixteen lanes wide carries about 64 GB/s in each direction. It is the general-purpose bus: the CPU loads data and launches work over it.",
-    "With no other link, data between two GPUs goes over PCIe too: through the switch they share, or up through the CPU when they sit under different switches."
+    "Start inside one node, where PCIe ties the parts together. The CPU sits at the top next to its memory, and it reaches the four GPUs and the two network cards through PCIe switches.",
+    "A PCIe Gen5 link sixteen lanes wide carries about 64 GB/s in each direction. It's the general-purpose bus, so it's how the CPU loads data onto the GPUs and launches their work.",
+    "If there's no other link, data between two GPUs takes PCIe as well. It goes through the switch the two share, or, when they sit under different switches, all the way up through the CPU."
   ],
   svg() {
     let s = cluster({ nodes: {}, gpus: {}, pcie: { s: 0, d: 0.2, fx: "pop" } },
@@ -1135,11 +1242,11 @@ scene( {
 
 /* 3 · NVLink */
 scene( {
-  cont: true, id: "nvlink", act : 0, title: "NVLink joins the GPUs directly, at about 7× the bandwidth of PCIe",
+  cont: true, id: "nvlink", act : 0, title: "NVLink joins GPUs directly, at about 7× PCIe",
   steps: [
-    "GPUs exchange far more data than that, so they get links of their own. NVLink connects each GPU to an NVSwitch, which joins every GPU in the node to every other. GPU 1 now reaches GPU 2 without going near the CPU.",
-    "On the H100 generation, each GPU has eighteen NVLink links of 25 GB/s each way: 450 GB/s in each direction, about 7 times a PCIe Gen5 link.",
-    "But here NVLink ends at the edge of the node. Some systems stretch one NVLink domain across a whole rack, yet past the domain's edge, data needs the network."
+    "GPUs exchange far more data than PCIe comfortably carries, so they get links of their own. NVLink connects each GPU to an NVSwitch, which joins every GPU in the node to every other, so GPU 1 now reaches GPU 2 without going near the CPU.",
+    "On the H100 generation, each GPU has eighteen NVLink links of 25 GB/s each way. Together that's 450 GB/s in each direction, about 7 times a PCIe Gen5 link.",
+    "But here NVLink stops at the edge of the node. Some systems stretch one NVLink domain across a whole rack, and even there, data that leaves the domain needs the network."
   ],
   svg() {
     let s = cluster({ nodes: {}, gpus: {}, pcie: {}, nvl: { s: 0, d: 0.2, fx: "pop" } }, track(hop(1, 2), "orange", { s: 0, d: 1.3 }));
@@ -1154,11 +1261,11 @@ scene( {
 
 /* 4 · RDMA */
 scene( {
-  cont: true, id: "rdma", act : 0, title: "RDMA lets a network card write straight into another node's memory",
+  cont: true, id: "rdma", act : 0, title: "RDMA writes straight into another node's memory",
   steps: [
     "To leave the node, data goes through a network card. Each card here runs at 400 Gb/s, which is 50 GB/s in each direction, and the cards of both nodes plug into one network switch.",
-    "These cards use RDMA. In ordinary networking, the receiving CPU copies each message out of kernel buffers. With RDMA, the card writes the data straight into memory the application registered, and the remote CPU does no work for it.",
-    "RDMA runs over InfiniBand, or over Ethernet as RoCE. Either way, at 50 GB/s per card, the network is the slowest of the three links so far."
+    "These cards use RDMA. In ordinary networking, the CPU on the receiving side copies each message out of kernel buffers. With RDMA, the card writes the data straight into memory the application has registered, so the remote CPU does no work for it.",
+    "RDMA runs over InfiniBand, or over Ethernet as RoCE. Either way, at 50 GB/s per card, the network is the slowest of the three links."
   ],
   svg() {
     let s = cluster({ ...ALL, net: { s: 0, d: 0.2 } }, track(R_RDMA, "orange", { s: 1, d: 0.3 }));
@@ -1174,9 +1281,9 @@ scene( {
 scene( {
   cont: true, id: "gdr", act : 0, title: "GPUDirect RDMA skips the copies through host memory",
   steps: [
-    "But the gradients live in GPU memory, not host memory. Without help, each transfer is first copied from the GPU into host memory, sent from there, and copied again into the GPU on the other side.",
-    "GPUDirect RDMA removes both copies. The network card reads GPU memory directly over PCIe, through the switch they share, and the card on the far side writes straight into the GPU.",
-    "So data between nodes crosses PCIe, the network, and PCIe again. Data inside a node crosses NVLink."
+    "But the gradients live in GPU memory. Without help, each transfer is first copied from the GPU into host memory, sent from there, and then copied again into the GPU on the other side.",
+    "GPUDirect RDMA removes both copies. The network card reads GPU memory directly over PCIe, through the switch the two share, and the card on the far side writes straight into the GPU.",
+    "So data going between nodes crosses PCIe, then the network, then PCIe again, while data inside a node stays on NVLink."
   ],
   svg() {
     let s = cluster(ALL,
@@ -1193,12 +1300,12 @@ scene( {
 const RX = i => 56 + i * 136, RY = 250;
 const sumAt = (i, j) => ((i - (j - 2)) % NG + NG) % NG;    // hops from where chunk j is finished to GPU i
 scene( {
-  cont: true, id: "ring", act : 1, title: "A ring all-reduce sends 2(n−1)/n of the data over every link",
+  cont: true, id: "ring", act : 1, title: "A ring all-reduce sends 2(n−1)/n of the data",
   steps: [
-    "Now the all-reduce itself. The common algorithm is a ring: the eight GPUs pass data around a loop, and each one cuts its 2 GB into eight chunks of 250 MB.",
-    "At each step, every GPU sends one chunk to the next, which adds in its own copy. After seven steps, each GPU holds one chunk that is fully summed.",
-    "Seven more steps pass the finished chunks around the ring, until every GPU has all eight.",
-    "So each GPU sends fourteen chunks: 3.5 GB, which is two times seven eighths of 2 GB. Every link in the ring carries that at the same time, so the all-reduce takes 3.5 GB divided by the bandwidth of the slowest link."
+    "Now for the all-reduce itself. The usual algorithm is a ring, where the eight GPUs pass data around a loop, and each one cuts its 2 GB into eight chunks of 250 MB.",
+    "At each step, every GPU sends one chunk to its neighbor, which adds in its own copy of that chunk. After seven steps, each GPU holds one chunk that has been fully summed.",
+    "Then seven more steps pass the finished chunks around the ring, until every GPU has all eight.",
+    "So each GPU sends fourteen chunks, or 3.5 GB, which is two times seven eighths of its 2 GB. Every link in the ring carries that much at the same time, so the all-reduce takes 3.5 GB divided by the bandwidth of the slowest link."
   ],
   svg() {
     let s = G(cluster(ALL) + FRAME, { m: 0, md: 0.1, ...SMALL_AT });
@@ -1227,10 +1334,10 @@ scene( {
 
 /* 7 · the time over each link */
 scene( {
-  cont: true, id: "times", act : 1, title: "Over NVLink it takes 7.8 ms; through one network card, 70",
+  cont: true, id: "times", act : 1, title: "7.8 ms over NVLink, 70 through one network card",
   steps: [
-    "Put each link's bandwidth into that. If every hop of the ring ran over NVLink, the all-reduce would take 7.8 ms.",
-    "Over PCIe Gen5, it would take about 55 ms, and through a single 400 Gb/s card, 70. These are peak rates; real transfers reach only part of them."
+    "Now put each link's bandwidth into that. If every hop of the ring ran over NVLink, the all-reduce would take 7.8 ms.",
+    "Over PCIe Gen5 it would take about 55 ms, and through a single 400 Gb/s card, 70. These are peak rates, and real transfers only reach part of them."
   ],
   svg() {
     let s = place(cluster(ALL) + FRAME, SMALL_AT) + formula();
@@ -1249,11 +1356,11 @@ scene( {
 
 /* 8 · the ring on the cluster */
 scene( {
-  cont: true, id: "path", act : 1, title: "The ring runs at the pace of its slowest hop: the network",
+  cont: true, id: "path", act : 1, title: "The network is the ring's slowest hop",
   steps: [
-    "Our ring isn't made of one kind of link. Laid on the cluster, six of its hops run over NVLink, and two cross the network, going over PCIe to a network card and back.",
-    "A ring moves at the pace of its slowest hop. With one card carrying each crossing, that is 70 ms, while the NVLink hops alone would finish in 7.8.",
-    "Libraries like NCCL run several rings at once, so traffic flows both ways through every card. Still, with these rings 3.5 GB leaves each node, and two cards give it 100 GB/s: 35 ms at best. PCIe moves the same bytes at up to 64 GB/s per card, so it keeps up."
+    "But a real ring isn't made of one kind of link. Laid on this cluster, six of its hops run over NVLink, and two cross the network, going over PCIe to a card and back again.",
+    "A ring moves at the pace of its slowest hop. If one card carries each crossing, that's 70 ms, while the NVLink hops on their own would finish in 7.8.",
+    "Libraries like NCCL run several rings at once, so traffic flows both ways through every card. Even so, 3.5 GB has to leave each node, and two cards give it 100 GB/s, which means 35 ms at best. PCIe feeds each card at up to 64 GB/s, more than the card's 50, so it keeps up."
   ],
   svg() {
     const ring = [hop(0, 1), hop(1, 2), hop(2, 3), hop(4, 5), hop(5, 6), hop(6, 7)].map((h, i) => track(h, "orange", { s: 0, d: 1.2 + 0.08 * i })).join("") +
@@ -1272,9 +1379,9 @@ scene( {
 scene( {
   cont: true, id: "measure", act : 2, title: "Map the path, then measure against that link's peak",
   steps: [
-    "That was arithmetic with peak rates. On a real cluster, first map the path. nvidia-smi topo -m shows how each GPU and card connect: NV for NVLink, PIX or PXB through PCIe switches, PHB or NODE through a CPU, and SYS across CPU sockets.",
-    "Then measure. NCCL's tests report a bus bandwidth: the size over the time, scaled by the ring's factor, 1.75 here. That makes it directly comparable with the peak of the bottleneck link.",
-    "Say the 2 GB all-reduce takes 43 ms. That is a bus bandwidth of 81 GB/s: 81% of the 100 GB/s that two cards give each node. That link is close to full."
+    "That was arithmetic with peak rates. On a real cluster, you first need to know which links the bytes cross, and nvidia-smi topo -m shows how each GPU and card connect. NV means NVLink, PIX and PXB mean PCIe switches, and the rest mean the path climbs through a CPU, or with SYS, across CPU sockets.",
+    "Then measure. NCCL's tests report a bus bandwidth, which is the size divided by the time, scaled by the ring's factor of 1.75. That scaling is what lets you compare it directly with the peak of the bottleneck link.",
+    "Say the 2 GB all-reduce takes 43 ms. That's a bus bandwidth of 81 GB/s, or 81% of the 100 GB/s the two cards give each node, so the network is close to full."
   ],
   svg() {
     let s = G(cluster(ALL) + FRAME, { m: 0, md: 0.1, ...SMALL_AT });
@@ -1289,11 +1396,11 @@ scene( {
 
 /* 10 · when it is far below peak */
 scene( {
-  cont: true, id: "gap", act : 2, title: "Far below peak? Check the message size, the path, and the overlap",
+  cont: true, id: "gap", act : 2, title: "When it's far below peak, check three things",
   steps: [
-    "When the number is far below peak, check the message size first. Every ring step also pays a fixed latency of a few microseconds; say 5 µs. For a 1 MB all-reduce, fourteen steps cost 70 µs against 17.5 µs for the bytes, so the link reaches only 20% of its peak.",
-    "Then check the path. With NCCL_DEBUG set to INFO, NCCL's log shows GDRDMA on connections that use GPUDirect RDMA. And topo -m shows SYS when a GPU and its card sit on different CPU sockets, so the traffic crosses the link between them.",
-    "Finally, look at a timeline of the training step. While the backward pass is still computing, an all-reduce running alongside it costs nothing. Only the part that outlasts the compute adds to the step time."
+    "If the number comes out far below peak, look at the message size first, because every ring step also pays a fixed latency of a few microseconds, say 5 µs. For a 1 MB all-reduce, fourteen steps spend 70 µs on latency and only 17.5 µs moving bytes, so the link reaches only 20% of its peak.",
+    "Next, look at the path. With NCCL_DEBUG set to INFO, NCCL's log shows GDRDMA on every connection that uses GPUDirect RDMA. And if topo -m shows SYS between a GPU and its card, the two sit on different CPU sockets, so the traffic has to cross the link between them.",
+    "Finally, look at a timeline of the training step. An all-reduce that runs while the backward pass is still computing costs the step nothing, and only the part that outlasts the compute adds to the step time."
   ],
   svg() {
     let s = G(gauge(), { m: 0, md: 0.1, my: -320 });
@@ -1331,18 +1438,18 @@ scene( {
 
 /* 11 · the answer */
 scene( {
-  id: "takeaways", act : 3, title: "Each connects a different pair; the bottleneck is the slowest link for its bytes",
+  id: "takeaways", act : 3, title: "The slowest link the bytes cross sets the time",
   steps: [
-    "So, back to the questions. PCIe connects the CPU to the GPUs and network cards. NVLink connects GPUs to each other. And the RDMA network connects nodes, with GPUDirect letting a card reach GPU memory directly.",
-    "On a real system, map the path the bytes take, then measure achieved bandwidth against the peak of the slowest link on it, and check the timeline to see whether the transfer costs any time at all.",
-    "In this cluster, the network sets the time: 35 ms, against 7.8 on NVLink. The bottleneck is the slowest link the traffic actually crosses, for the bytes that cross it."
+    "So each link joins a different pair. PCIe connects the CPU to the GPUs and the network cards, NVLink connects the GPUs to each other, and the RDMA network connects the nodes, with GPUDirect letting a card reach GPU memory directly.",
+    "To find the bottleneck on a real system, first learn which links the bytes cross. Then compare the bandwidth you measure with the peak of the slowest of them, and check the timeline, because a transfer hidden behind compute costs no time at all.",
+    "In this cluster that's the network, which needs 35 ms for its bytes against 7.8 on NVLink. The bottleneck is whichever link takes longest to move the bytes that cross it."
   ],
   svg() {
     let s = "";
     [
       ["Each link connects a different pair.", "PCIe: CPU to GPUs and cards · NVLink: GPU to GPU · RDMA: node to node", "blue"],
       ["Map the path, then measure against its slowest link's peak.", "topo -m for the path · NCCL bus bandwidth · a timeline for overlap", "green"],
-      ["The bottleneck: the slowest link, for its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"]
+      ["The bottleneck is the link slowest to move its bytes.", "Here the network: " + f0(T_NET) + " ms, against " + f1(T_NVL) + " ms on NVLink.", "orange"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
@@ -1396,7 +1503,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["After the backward pass, the GPUs sum their gradients, within each node and across nodes.", "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which sets the time?"],
+  steps: ["After the backward pass, the GPUs sum their gradients, inside each node and across nodes.", "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which one sets the time?"],
   svg() { return jobMap(WHERE_JOB, ["sync"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1404,8 +1511,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 3, title: "Back to the whole job",
-  steps: ["The bottleneck is the slowest link the bytes actually cross, so map the path before you measure."],
-  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["The bottleneck is the slowest link the bytes", "actually cross, so map the path before you measure."], "TAKEAWAY"); }
+  steps: ["Learn which links your bytes cross before you measure, because the slowest one sets the time."],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["Learn which links your bytes cross before you", "measure, because the slowest one sets the time."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1638,13 +1745,13 @@ const colTot = (g, n, o = {}) => T(COLX[g] + CW / 2, segY(0, n) - 12, String(n),
 
 /* 0 · the question */
 scene( {
-  id: "start", act : 0, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
+  id: "start", act : 0, title: "One GPU is behind. Is it tensor or expert parallelism?",
   steps: [
-    "A step of a training or inference job is slow, and the trace shows one GPU finishing late while the others wait. The model uses both tensor parallelism and expert parallelism. Which one is unbalanced, and how can you tell from measurements?"
+    "One GPU is behind, and every step waits for it. Is it tensor or expert parallelism, and what measurement tells you?"
   ],
   svg() {
     let s = "";
-    s += T(80, 200, ["A step is slow and", "one GPU is behind:", "tensor or expert parallelism?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(80, 200, ["One GPU is behind.", "Is it tensor or", "expert parallelism?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
     s += T(84, 420, "Infra 201 · parallelism and communication", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
@@ -1657,9 +1764,9 @@ scene( {
 scene( {
   id: "wait", act : 0, title: "A collective waits for the slowest GPU",
   steps: [
-    "Start with what every parallel step has in common. Each GPU computes its share, then all of them meet in a collective, such as an all-reduce or an all-to-all. Here four GPUs finish computing after 9.5, 11, 12.5 and 10 milliseconds.",
+    "Every parallel step has the same shape. Each GPU computes its share, and then all of them meet in a collective, such as an all-reduce or an all-to-all. Here four GPUs finish computing after 9.5, 11, 12.5 and 10 milliseconds.",
     "A collective can't finish until every GPU has joined it. So the GPUs that finish early sit inside it, waiting for GPU 2.",
-    "A profiler counts that waiting as time spent in the collective. So the late GPU shows the least of it, 1.5 milliseconds, while GPU 0 shows 4.5. The step lasts as long as the slowest GPU's compute, plus the collective itself."
+    "A profiler counts that waiting as time spent in the collective, which is why the late GPU shows the least of it, 1.5 milliseconds, while GPU 0 shows 4.5. The whole step lasts as long as the slowest GPU's compute plus the collective itself."
   ],
   svg() {
     let s = chips({ s: 0, fx: "pop" });
@@ -1678,9 +1785,9 @@ scene( {
 scene( {
   cont: true, id: "tp", act : 1, title: "Tensor parallelism gives every GPU the same work",
   steps: [
-    "Which GPU is late, and why, depends on how the work was split. Tensor parallelism splits each weight matrix of a layer into slices, one per GPU: here, four quarters.",
-    "Every GPU gets the same tokens and multiplies them by its own slice. The shapes are the same on every GPU, so the work is equal by construction.",
-    "Each GPU now holds only part of the result, so an all-reduce adds the parts together, and that all-reduce is where the GPUs meet. In Megatron-LM's layout, a transformer layer needs two of them in the forward pass and two in the backward pass."
+    "Which GPU ends up late, and why, depends on how the work was split. Tensor parallelism cuts each weight matrix of a layer into slices, one per GPU, so here each GPU holds a quarter.",
+    "Every GPU gets the same tokens and multiplies them by its own slice. Since the shapes match on every GPU, the work is equal by construction.",
+    "Each GPU now holds only part of the result, so an all-reduce adds the parts together, and that's where the GPUs meet. In Megatron-LM's layout, a transformer layer needs two of these in the forward pass and two in the backward pass."
   ],
   svg() {
     let s = chips();
@@ -1694,9 +1801,9 @@ scene( {
 scene( {
   cont: true, id: "tp-straggler", act : 1, title: "With equal work, a late GPU is a slow GPU",
   steps: [
-    "Put four tensor-parallel GPUs on that timeline. This step has 4000 tokens, and a healthy GPU needs 10 milliseconds for its share. Say GPU 2 runs at 80 percent of the others' speed: it needs 12.5.",
-    "The other three wait 2.5 milliseconds in the all-reduce. The work is the same on every GPU, so the data can't be the cause. The cause is GPU 2 itself.",
-    "Equal work can take longer on one GPU for a few reasons: heat or a power limit has lowered its clock, a part is failing, or its host CPU is busy and launches kernels late. Each of these stays with that GPU or its node, so the same GPU is late step after step."
+    "Put the four tensor-parallel GPUs on that timeline. This step has 4000 tokens, and a healthy GPU needs 10 milliseconds for its share. Say GPU 2 runs at 80 percent of the others' speed, so it needs 12.5.",
+    "The other three wait 2.5 milliseconds in the all-reduce. Every GPU had the same work, so the data can't be the cause, and that leaves GPU 2 itself.",
+    "Equal work can take longer on one GPU if heat or a power limit has lowered its clock, if a part is failing, or if its host CPU is busy and launches kernels late. Each of these stays with that GPU or its node, so the same GPU is late step after step."
   ],
   svg() {
     let s = chips();
@@ -1716,9 +1823,9 @@ scene( {
 scene( {
   cont: true, id: "ep", act : 2, title: "Expert parallelism sends each token to its expert's GPU",
   steps: [
-    "Now the same four GPUs run a mixture-of-experts layer with expert parallelism. Each GPU holds two of the eight experts, and starts with its own 1000 tokens.",
-    "A router picks an expert for each token, shown here by the color of the GPU that holds it. In this example each token goes to one expert; many models send each token to several, and then each copy counts.",
-    "An all-to-all sends every token to the GPU that holds its expert. Now the GPUs hold 900, 1400, 1000 and 700 tokens. A GPU's work is the number of tokens it received, and the router decides that."
+    "Now the same four GPUs run a mixture-of-experts layer with expert parallelism. Each GPU holds two of the eight experts and starts with its own 1000 tokens.",
+    "A router picks an expert for each token, and the color shows which GPU holds that expert. Here each token goes to one expert. Many models send each token to several, and then every copy counts as work.",
+    "An all-to-all then sends every token to the GPU that holds its expert, and now the GPUs hold 900, 1400, 1000 and 700 tokens. So each GPU's work is however many tokens it received, and the router decides that."
   ],
   svg() {
     let s = chips();
@@ -1740,8 +1847,8 @@ scene( {
   cont: true, id: "ep-imbalance", act : 2, title: "In expert parallelism, compute time follows the token count",
   steps: [
     "Put these four on the same timeline. All four run at the same speed, 10 milliseconds per 1000 tokens, so their compute times are 9, 14, 10 and 7 milliseconds.",
-    "After the experts run, a second all-to-all sends the results back, and it can't finish until GPU 1 is done. So the other three wait in it, GPU 3 for 7 milliseconds.",
-    "Nothing is wrong with GPU 1. The router sent it 1400 tokens, against an even share of 1000, and its time grew with them."
+    "After the experts run, a second all-to-all sends the results back, and it can't finish until GPU 1 is done. So the other three wait in it, GPU 3 for as long as 7 milliseconds.",
+    "Nothing is wrong with GPU 1. The router sent it 1400 tokens against an even share of 1000, and its time grew with them."
   ],
   svg() {
     let s = chips() + counts();
@@ -1758,11 +1865,11 @@ scene( {
 
 /* 6 · four steps of each group */
 scene( {
-  cont: true, id: "compare", act : 3, title: "Over several steps, one lag stays on a GPU and the other moves with the tokens",
+  cont: true, id: "compare", act : 3, title: "One lag stays on its GPU, one moves",
   steps: [
-    "One step can't tell these two cases apart, so record several. For each GPU and each step, record three numbers: compute time, time waiting in the collective, and tokens received. Here are four steps of each group.",
-    "Mark the late GPU in each step. In the tensor-parallel group it is GPU 2 every time, though every step has a different batch.",
-    "In the expert-parallel group it moves with the batch: GPU 1, then GPU 3, then GPU 0, then GPU 2. Each time, it is the GPU that received the most tokens."
+    "A single step can't tell these two cases apart, so record several. For each GPU at each step, write down how long it computed, how long it waited in the collective, and how many tokens it received. Here are four steps of each group.",
+    "Now mark the late GPU in each step. In the tensor-parallel group it's GPU 2 every time, even though every step has a different batch.",
+    "In the expert-parallel group the late GPU moves with the batch, from GPU 1 to GPU 3, then GPU 0, then GPU 2, and each time it's the one that received the most tokens."
   ],
   svg() {
     let s = legend();
@@ -1784,10 +1891,10 @@ scene( {
 scene( {
   cont: true, id: "per-token", act : 3, title: "Time per token separates routing from a slow GPU",
   steps: [
-    "But which GPU is late is not proof. Some experts stay popular over many steps, which is why expert load balancers can plan from past counts. Say expert 5, on GPU 2, is popular in every batch: now GPU 2 is late in every step of both groups.",
-    "So compare each GPU's compute time with the tokens it processed, one point per GPU per step.",
-    "In the expert-parallel group, every point lies on one line: 10 milliseconds per 1000 tokens on every GPU, GPU 2 included. GPU 2 is late only because it has more tokens.",
-    "In the tensor-parallel group, all four GPUs process the same tokens, yet GPU 2's points sit above the line: 25 percent more time for the same work. That is a slow GPU."
+    "But which GPU is late doesn't settle it, because some experts stay popular over many steps. That's why expert load balancers can plan from past counts. Say expert 5, on GPU 2, is popular in every batch. Then GPU 2 is late in every step of both groups.",
+    "So plot each GPU's compute time against the tokens it processed, with one point per GPU per step.",
+    "In the expert-parallel group, every point lies on one line, 10 milliseconds per 1000 tokens on every GPU, GPU 2 included. So GPU 2 is late only because it has more tokens.",
+    "In the tensor-parallel group, all four GPUs process the same tokens, yet GPU 2's points sit above the line, taking 25 percent more time for the same work. That's a slow GPU."
   ],
   svg() {
     let tr = legend() + record() + tpTrack() + epFrame();
@@ -1807,10 +1914,10 @@ scene( {
 scene( {
   cont: true, id: "fix-gpu", act : 4, title: "A slow GPU is fixed on the GPU, not in the router",
   steps: [
-    "That is the hardware case, and moving tokens won't fix it: GPU 2 already has the same work as the others. The fix is to find out why that one GPU is slow.",
-    "Check its clocks, and the reasons the driver reports for lowering them, such as a thermal slowdown or a power cap. Check its temperature and power draw.",
-    "Check its error counters, such as ECC memory errors and the driver's Xid errors. Check its links too: an NVLink or PCIe link running below its normal width or speed slows every collective that crosses it.",
-    "Some frameworks report this per rank. Megatron-Core's straggler detector, for example, measures each rank's timing, power, temperature and clock, and logs which ranks are fastest and slowest. Once found, the GPU is drained or replaced."
+    "That's the hardware case, and moving tokens won't help, because GPU 2 already has the same work as the others. What helps is finding out why that one GPU is slow.",
+    "Start with its clocks, because the driver reports why it lowered them, such as a thermal slowdown or a power cap. Then look at its temperature and power draw.",
+    "Next come its error counters, such as ECC memory errors and the driver's Xid errors. Then its links, because an NVLink or PCIe link running below its normal width or speed slows every collective that crosses it.",
+    "Some frameworks track this for you. Megatron-Core's straggler detector, for example, times each rank, reads its power, temperature and clock, and logs which ranks are fastest and slowest. Once you've found the slow GPU, drain it or replace it."
   ],
   svg() {
     let s = G(epPanel(), { m: 0, mx: 700, md: 0.1 });
@@ -1827,10 +1934,10 @@ scene( {
 scene( {
   cont: true, id: "fix-routing", act : 4, title: "Routing imbalance is fixed in the router or the placement",
   steps: [
-    "In the routing case the GPUs are fine, so the fix is to change where the tokens go. Here is one step's count for each of the eight experts, stacked by GPU. Expert 5 got 800 tokens, so GPU 2 has 1400, against an even share of 1000.",
-    "During training, the usual fix is an auxiliary load-balancing loss that teaches the router to spread tokens out. The Switch Transformer's version is smallest when every expert gets an equal share of the tokens and of the router's probability. DeepSeek-V3 relies mainly on a routing bias for each expert instead, nudged up or down, and keeps only a very small auxiliary loss.",
-    "A capacity factor caps what each expert takes in one step. With a factor of 1.25, each expert takes at most 625 tokens. Expert 5's other 175 tokens skip the expert and continue through the residual connection, so GPU 2 drops to 1225 tokens, but those tokens miss this layer's expert.",
-    "In serving, a third fix is an expert-placement load balancer, such as DeepSeek's EPLB: it copies popular experts and re-places them, using token counts from the past. Copy expert 5 to GPU 3 and split its tokens: GPU 2 has 1000 and GPU 3 has 1050."
+    "In the routing case the GPUs are fine, so the fix is to change where the tokens go. Here are one step's counts for each of the eight experts, stacked by GPU. Expert 5 got 800 tokens, which gives GPU 2 a total of 1400 against an even share of 1000.",
+    "During training, the usual fix is an auxiliary loss that teaches the router to spread tokens out. The Switch Transformer's version is smallest when every expert gets an equal share of the tokens and of the router's probability. DeepSeek-V3 instead leans mainly on a bias for each expert, nudged up or down as the load shifts, and keeps only a very small auxiliary loss.",
+    "A capacity factor caps how many tokens each expert takes in one step. With a factor of 1.25, that's at most 625 tokens per expert. Expert 5's other 175 tokens skip it and carry on through the residual connection, so GPU 2 drops to 1225 tokens, at the price of those tokens missing this layer's expert.",
+    "In serving, there's a third fix, an expert-placement load balancer such as DeepSeek's EPLB. It copies popular experts and places the copies using token counts from the past. Copy expert 5 to GPU 3 and split its tokens, and GPU 2 has 1000 while GPU 3 has 1050."
   ],
   svg() {
     let s = G(tpThumb() + gpuCard() + [0, 1, 2, 3, 4, 5].map(i => checkRow(i)).join(""), OUT_L);
@@ -1876,18 +1983,18 @@ scene( {
 
 /* 10 · the answer */
 scene( {
-  id: "answer", act : 5, title: "Time that follows the tokens is routing; a GPU slow at equal work is hardware",
+  id: "answer", act : 5, title: "Time per token tells routing from hardware",
   steps: [
-    "So, back to the question. If the late GPU is the one with the most tokens, and every GPU spends the same time per token, expert parallelism is unbalanced: fix the routing or the placement.",
-    "If the late GPU is slower at the same work, it is a slow GPU. Tensor parallelism shows this most plainly, because its work is equal by construction; a slow GPU in an expert-parallel group also sits above the line.",
-    "To tell them apart, record compute time, collective wait and tokens for every GPU at every step, and compare time per token. Which GPU is late is not enough, because a popular expert can keep the same GPU late too."
+    "So if the late GPU is the one with the most tokens, and every GPU spends the same time per token, the imbalance is in expert parallelism, and the fix belongs in the routing or the placement.",
+    "If the late GPU is slower at the same work, the GPU itself is slow. Tensor parallelism shows this most plainly, because its work is equal by construction, but a slow GPU in an expert-parallel group sits above the line too.",
+    "Knowing which GPU is late isn't enough, because a popular expert can keep the same GPU late as well. So record compute time, time in the collective and tokens for every GPU at every step, and compare the time each one spends per token."
   ],
   svg() {
     let s = "";
     [
-      ["More tokens, same time per token: expert routing.", "Fix the router or the expert placement.", "blue"],
-      ["Same work, more time: a slow GPU.", "Check its clocks, heat, error counters and links.", "orange"],
-      ["Record compute, wait and tokens per GPU, per step.", "Which GPU is late is not enough: divide time by tokens.", "green"]
+      ["More tokens at the same rate means routing.", "Fix the router or the expert placement.", "blue"],
+      ["Same work taking longer means a slow GPU.", "Check its clocks, heat, error counters and links.", "orange"],
+      ["Record compute, wait and tokens per GPU, per step.", "Who's late isn't enough, so divide time by tokens.", "green"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;
       s += G(B(80, y, 1040, 135, "", { k: "card", r: 16 }) + circ(130, y + 67, 24, { col }), { s: i, fx: "rise" });
@@ -1981,7 +2088,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Inside each layer, GPUs share attention by tensor parallelism and the experts by expert parallelism, then wait for each other.", "One GPU finishes late and the rest wait. Is its share of the work larger, or is the GPU itself slow?"],
+  steps: ["Inside each layer, GPUs share attention by tensor parallelism and the experts by expert parallelism, then wait for each other.", "One GPU keeps finishing late while the rest wait. Did it get more work, or is it slow?"],
   svg() { return jobMap(WHERE_JOB, ["attn", "moe"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1989,8 +2096,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 5, title: "Back to the whole job",
-  steps: ["Compare time per token, not who is late: more tokens means routing, more time per token means a slow GPU."],
-  svg() { return jobMap(WHERE_JOB, ["attn", "moe"], "take", ["Compare time per token, not who is late: more tokens", "means routing, more time per token means a slow GPU."], "TAKEAWAY"); }
+  steps: ["When a GPU lags, divide its time by its tokens, since more tokens point to routing and more time per token to the GPU."],
+  svg() { return jobMap(WHERE_JOB, ["attn", "moe"], "take", ["When a GPU lags, divide its time by its tokens,", "since more tokens point to routing and more time per", "token to the GPU."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -2174,7 +2281,7 @@ const raggedEnd = () => blockHdr() + cutLines(RCUT) + rankTags(RCUT) + raggedNot
 scene( {
   id: "start", act : 0, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
   steps: [
-    "FSDP already splits every weight evenly across the GPUs, and DTensor has a placement that says exactly that: Shard, dimension zero. An uneven placement, RaggedShard, would take two copies out of FSDP and keep a quantization block from being cut in half. Why would an uneven split be the thing that does either?"
+    "FSDP already splits every weight evenly across the GPUs, and DTensor has a placement that says exactly that, Shard along dimension zero. Yet an uneven placement called RaggedShard is meant to take two copies out of FSDP and keep quantization blocks whole. Why would an uneven split do either?"
   ],
   svg() {
     let s = "";
@@ -2191,8 +2298,8 @@ scene( {
 scene( {
   id: "shard", act : 1, title: "Shard(0) cuts one dimension into equal pieces",
   steps: [
-    "Between those all-gathers, FSDP keeps only a slice of each weight on every GPU. Take one weight of a transformer layer, W1, 12 rows here so it fits on screen. In DTensor that slice is the placement Shard, dimension 0: equal pieces, one per rank, so with 4 GPUs, 3 rows each.",
-    "That is all of it. One tensor, one dimension, equal pieces. Before the layer runs, an all-gather brings the 12 rows back to every GPU; after it, each GPU drops the rest again."
+    "Between those all-gathers, FSDP keeps only a slice of each weight on every GPU. Take one weight of a transformer layer, W1, with 12 rows here so it fits on screen. DTensor calls this slicing Shard along dimension 0, which means equal pieces, one per rank, so with 4 GPUs each holds 3 rows.",
+    "That's the whole idea, one tensor cut into equal pieces along one dimension. Before the layer runs, an all-gather brings all 12 rows back to every GPU, and after the layer, each GPU drops the rows it doesn't own."
   ],
   svg() {
     let s = "";
@@ -2214,9 +2321,9 @@ scene( {
 scene( {
   cont: true, id: "batched", act : 1, title: "FSDP gathers a whole group of weights in one call",
   steps: [
-    "W1 does not travel alone. A layer has several weights; take 3, W1 with 12 rows and W2 and W3 with 8 each. Each is sharded the same way, so every GPU holds 3 rows of W1 and 2 rows each of W2 and W3.",
-    "FSDP does not all-gather them one at a time. A collective on a few hundred kilobytes spends most of its time on launch and latency, so FSDP gathers a whole group of weights in one call.",
-    "One call takes one contiguous input, and the three shards sit in three separate tensors. So FSDP copies them into one buffer first, 7 rows per GPU. That is the copy-in, and it runs before every all-gather."
+    "But W1 doesn't travel alone. A layer has several weights, so take 3 of them, W1 with 12 rows and W2 and W3 with 8 each. Each is sharded the same way, which leaves every GPU with 3 rows of W1 and 2 rows each of W2 and W3.",
+    "FSDP doesn't all-gather them one at a time, because a collective on a few hundred kilobytes spends most of its time on launch and latency. So it gathers a whole group of weights in one call.",
+    "One call takes one contiguous input, but the three shards sit in three separate tensors. So FSDP first copies them into one buffer, 7 rows per GPU. That's the copy-in, and it runs before every all-gather."
   ],
   svg() {
     let s = chips();
@@ -2235,9 +2342,9 @@ scene( {
 scene( {
   cont: true, id: "permute", act : 2, title: "The gathered buffer is ordered by rank, not by weight",
   steps: [
-    "Follow those four buffers into the collective. An all-gather concatenates them in rank order: rank 0's 7 rows, then rank 1's, then rank 2's, then rank 3's.",
-    "Look at where W1's rows landed. Each GPU contributed 3 of them, and the 4 groups sit 7 rows apart, with W2's and W3's rows in between. The buffer is ordered by rank; the layer needs each weight's rows together.",
-    "So FSDP copies a second time, after the collective: one pass that reads all 28 rows and writes them into 3 contiguous weights. That is the copy-out, and it is the price of doing one collective instead of 3."
+    "Follow those four buffers into the collective. An all-gather puts them end to end in rank order, rank 0's 7 rows first, then rank 1's, rank 2's and rank 3's.",
+    "Now look at where W1's rows landed. Each GPU contributed 3 of them, so they sit in 4 groups, 7 rows apart, with W2's and W3's rows in between. The buffer is ordered by rank, but the layer needs each weight's rows together.",
+    "So FSDP copies a second time, after the collective, in one pass that reads all 28 rows and writes them out as 3 contiguous weights. That's the copy-out, and it's the price of doing one collective instead of 3."
   ],
   svg() {
     let s = "";
@@ -2256,10 +2363,10 @@ scene( {
 
 /* 4 · what the copies cost */
 scene( {
-  cont: true, id: "cost", act : 2, title: "Two copies around every collective, forward and backward",
+  cont: true, id: "cost", act : 2, title: "Every collective needs two copies, in both passes",
   steps: [
-    "Count what the two copies move. Call the group's weights P bytes. On each GPU the copy-in reads and writes a quarter of P, and the copy-out reads all of P and writes all of P.",
-    "The backward pass mirrors it. The gradients come out as whole weights and have to be laid back out in rank order before the reduce-scatter. So each group moves about 4.5 times its own weights through memory every step, on top of the collectives, on the critical path, in the same bandwidth the compute kernels want. None of it is arithmetic the model needs."
+    "Now count the bytes those two copies move. If the group's weights take P bytes, the copy-in on each GPU reads and writes a quarter of P, and the copy-out reads all of P and writes all of it again.",
+    "The backward pass does the same in reverse, because the gradients come out as whole weights and have to be laid back out in rank order before the reduce-scatter. So each group moves about 4.5 times its own size through memory every step. That traffic sits on the critical path, on top of the collectives, and it takes memory bandwidth the compute kernels want without doing any arithmetic the model needs."
   ],
   svg() {
     let s = permuteBar();
@@ -2271,11 +2378,11 @@ scene( {
 
 /* 5 · the other layout */
 scene( {
-  cont: true, id: "flat", act : 3, title: "Shard one flat buffer instead, and nothing needs copying",
+  cont: true, id: "flat", act : 3, title: "Sharding one flat buffer needs no copies",
   steps: [
-    "There is another layout, and FSDP's first version used it. Put the group's weights end to end in one buffer first: W1's 12 rows, then W2's 8, then W3's 8.",
-    "Now cut that buffer into 4 equal pieces, 7 rows each. The all-gather has nothing left to undo. Each GPU's piece is already a contiguous span, the 4 pieces concatenated are the buffer itself, and every weight is a view into it. No copy before, no copy after.",
-    "So why did FSDP's second version give this up? Because of where the cut falls. Rank 0's piece ends in the middle of W1 and rank 1's begins there. For AdamW that is fine; it treats every element the same. The trouble starts when you want the collective to carry fewer bytes."
+    "FSDP's first version used a different layout. Put the group's weights end to end in one buffer first, W1's 12 rows, then W2's 8, then W3's 8.",
+    "Then cut that buffer into 4 equal pieces of 7 rows each, and the all-gather has nothing left to undo. Each GPU's piece is already a contiguous span, the 4 pieces end to end are the buffer itself, and every weight is a view into it. So there's no copy before the collective and none after.",
+    "So why did FSDP's second version give this up? Because of where the cut falls. Rank 0's piece ends in the middle of W1, and rank 1's begins there. AdamW doesn't mind, since it treats every element the same, but trouble starts once you want the collective to carry fewer bytes."
   ],
   svg() {
     let s = "";
@@ -2299,9 +2406,9 @@ scene( {
 scene( {
   cont: true, id: "block", act : 3, title: "An equal cut lands inside a quantization block",
   steps: [
-    "Here is how it carries fewer bytes: quantize the weights before the all-gather, and it moves half of them, or a quarter. To do that without an extra pass over the whole weight, each GPU quantizes its own piece and the collective moves the codes.",
-    "Block-wise quantization gives each block of values one scale, taken from the largest magnitude in that block. Say a block is 4 rows: this buffer holds 7 of them.",
-    "Now look at the cuts again. They are at rows 7, 14 and 21, and the block boundaries are at multiples of 4. 3 of the 7 blocks are split across two GPUs, and neither side can work out the block's scale from what it holds."
+    "The way to carry fewer bytes is to quantize the weights before the all-gather, so it moves half as many, or a quarter. To avoid an extra pass over the whole weight, each GPU quantizes its own piece, and the collective moves the codes.",
+    "Block-wise quantization gives each block of values one scale, taken from the largest magnitude in that block. Say a block is 4 rows, so this buffer holds 7 of them.",
+    "Now look at the cuts again. They fall at rows 7, 14 and 21, but the block boundaries sit at multiples of 4. So 3 of the 7 blocks are split across two GPUs, and neither side can work out the block's scale from what it holds."
   ],
   svg() {
     let s = barCells(WM) + wTags() + cutLines(ECUT) + rankTags(ECUT);
@@ -2324,10 +2431,10 @@ scene( {
 scene( {
   cont: true, id: "bits", act : 3, title: "A local scale makes the codes depend on the GPU count",
   steps: [
-    "Take the first of those three, the block at rows 4 to 7. Rank 0 holds 3 of its rows, rank 1 holds the fourth. There are two ways out of this, and both cost something.",
-    "One: agree on the scale with a small collective every step. A maximum is exact whichever order you take it in, so the numbers do not change. But it is one more collective, for every split block, in the tightest part of the step.",
-    "Two: let each side scale what it holds. Nothing extra to communicate. But say the largest magnitude in the whole block is 2.4 and in rank 0's 3 rows it is 0.9: the same weight is now divided by 0.9 instead of 2.4, a factor of 2.67.",
-    "Both of those numbers come from where the cut fell, and the cut fell there because there are 4 GPUs. Run the same model on 8 GPUs and on 64 and its weights quantize to different codes, and the two runs drift apart. The block has become a property of your cluster instead of a property of your model."
+    "Take the first of those three, the block at rows 4 to 7. Rank 0 holds 3 of its rows and rank 1 holds the fourth. There are two ways out, and both cost something.",
+    "The first is to agree on the scale with a small collective every step. A maximum comes out the same in any order, so the numbers don't change. But that's one more collective for every split block, in the tightest part of the step.",
+    "The second is to let each side scale what it holds, which sends nothing extra. But say the largest magnitude in the whole block is 2.4, and in rank 0's 3 rows it's 0.9. Then the same weight gets divided by 0.9 instead of 2.4, so its scale is off by a factor of 2.67.",
+    "Those numbers come from where the cut fell, and the cut fell there because there are 4 GPUs. Run the same model on 8 GPUs and on 64, and its weights quantize to different codes, so the two runs drift apart. The block now depends on your cluster, when it should depend only on your model."
   ],
   svg() {
     let s = blockHdr() + blockCuts();
@@ -2346,10 +2453,10 @@ scene( {
 scene( {
   cont: true, id: "ragged", act : 4, title: "Unequal pieces put every cut where you need it",
   steps: [
-    "Both problems want the same thing. Zero copy wants each GPU's piece to be one contiguous span of the buffer. A local scale wants every cut to land on a block boundary. Equal pieces give you the first and, except by luck, not the second.",
-    "So drop the equal. Move the cuts to rows 8, 16 and 24, all multiples of 4, and the ranks get 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split.",
-    "That is RaggedShard. dims names the view whose row is the unit you must not cut: read the buffer as 7 blocks of 4 rows and shard dimension zero of that. local units gives each rank its share counted in those units, here 2, 2, 2 and 1.",
-    "Shard's equal split and FSDP1's element-wise split are both special cases of it. How much faster training gets without the copies depends on how much of the copying already hides behind compute."
+    "Both problems ask for the same kind of layout. Avoiding the copies needs each GPU's piece to be one contiguous span of the buffer, and a local scale needs every cut to land on a block boundary. Equal pieces give you the first, but the second only by luck.",
+    "So give up on equal pieces. Move the cuts to rows 8, 16 and 24, all multiples of 4, and the ranks get 2, 2, 2 and 1 blocks. Every piece is still one contiguous span, and no block is split.",
+    "That's RaggedShard. Its dims argument says which view to cut, one where each row is a unit that mustn't be split, so here you read the buffer as 7 blocks of 4 rows and shard dimension zero of that. Its local units argument gives each rank its share counted in those units, here 2, 2, 2 and 1.",
+    "Shard's equal split and FSDP1's split by element are both special cases of it, each with its own unit. How much faster training gets without the copies depends on how much of the copying was already hidden behind compute."
   ],
   svg() {
     let s = blockHdr();
@@ -2370,11 +2477,11 @@ scene( {
 
 /* 9 · what it costs DTensor */
 scene( {
-  cont: true, id: "price", act : 4, title: "A placement that names memory needs a rule in every operator",
+  cont: true, id: "price", act : 4, title: "A placement over memory needs new operator rules",
   steps: [
-    "This is not free, and the cost is not in the kernels. Shard, dimension zero, names a tensor dimension. One rule per operator covers it without knowing any sizes: an element-wise op keeps it, a sum over dimension zero turns it into Partial, a matmul knows which operand to gather first.",
-    "RaggedShard names a span of memory: this many units, on this rank. Dimension zero of a reshaped view is not dimension zero of the tensor the user wrote, so those rules do not carry over. One way through is to change the dispatch for every operator that sees one. The cleaner way is for PyTorch to let a new placement register its own rules without doing that.",
-    "The pieces are unequal too, so the optimizer's work and its state are unequal. Here one rank holds half of what the others do, because 7 blocks do not divide by 4. A real buffer has thousands of units, so the imbalance is small, but it is now a number someone has to choose."
+    "None of this is free, though the cost isn't in the kernels. Shard along dimension zero names a tensor dimension, so one rule per operator covers it without knowing any sizes. An element-wise op keeps it, a sum over dimension zero turns it into Partial, and a matmul knows which operand to gather first.",
+    "RaggedShard names a span of memory instead, a number of units on one rank. Dimension zero of a reshaped view isn't dimension zero of the tensor the user wrote, so those rules don't carry over. One way through is to change the dispatch of every operator that sees one, and a cleaner way would be for PyTorch to let a new placement register its own rules.",
+    "And since the pieces are unequal, so are the optimizer's work and its state. Here one rank holds half of what the others do, because 7 blocks don't divide by 4. A real buffer has thousands of units, so the imbalance is small, but someone now has to choose it."
   ],
   svg() {
     let s = "";
@@ -2404,9 +2511,9 @@ scene( {
 scene( {
   id: "answer", act : 5, title: "The cuts have to fall where the layout needs them",
   steps: [
-    "So: FSDP already shards every weight evenly, and the uneven one is not about balance. The copies around its all-gather are the price of batching a group into one collective: the result comes back ordered by rank, and each weight's rows then have to be collected.",
-    "Shard one flat buffer instead and there is nothing to collect, but the cut lands wherever the arithmetic puts it. Choosing the cut takes a placement that names memory rather than a tensor dimension, and what that does to every operator's sharding rule is still open.",
-    "Zero copy and a block-local scale want the same thing, and RaggedShard gives it: contiguous pieces whose cut points you choose."
+    "So the uneven split was never about balance. FSDP already shards every weight evenly, and the copies around its all-gather are the price of gathering a whole group in one collective, because the result comes back ordered by rank and each weight's rows then have to be pulled back together.",
+    "Shard one flat buffer instead and there's nothing to pull together, but an equal cut lands wherever the arithmetic puts it. Choosing where to cut takes a placement that names memory rather than a tensor dimension, and what that means for every operator's sharding rule is still an open question.",
+    "Skipping the copies and keeping each block's scale local both need the same thing, contiguous pieces whose cut points you choose, and that's what RaggedShard gives you."
   ],
   svg() {
     const Y = [160, 300, 430];
@@ -2540,7 +2647,7 @@ function startFrame() {
   const btn=B(80,465,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
     '<path d="M104 482v24l20-12z" class="c-paper"/>';
   return T(78,192,["Why can smaller shards", "save zero bytes", "in an all-gather?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
-    T(82,411,"Infra 201 · Parallelism and communication",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
+    T(82,411,"Infra 201 · parallelism and communication",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
     G(btn,{s:0,d:.52,act:"play",c:"cta"});
 }
 
@@ -2670,11 +2777,11 @@ scene( {
 });
 
 scene( {
-  id: "raw", act : 0, title: "Count one receiver’s result",
+  id: "raw", act : 0, title: "Each GPU's result holds all three shards",
   steps: [
-    "The shards are slices of one layer's weights, one on each of three GPUs. Each holds only 256 bytes, few enough to count by hand.",
-    "An all-gather gives each GPU all three shards, including its own. That makes 768 bytes per result.",
-    "We’ll count the bytes in that result. Traffic on the links depends on how the collective runs."
+    "Here each of three GPUs holds a slice of one layer's weights, and each slice is only 256 bytes, small enough to count by hand.",
+    "The all-gather gives every GPU all three shards, its own included, so each GPU ends up with a result of 768 bytes.",
+    "So count the bytes in that result. The traffic on the links depends on how the collective runs, but every way of running it has to produce the same result."
   ],
   svg() { return rawFrame(); }
 });
@@ -2682,8 +2789,8 @@ scene( {
 scene( {
   cont: true, id: "encode", act : 0, title: "The encoded data adds up to 416 bytes",
   steps: [
-    "To send fewer bytes, encode the same three shards. Including headers, they take 80, 112 and 224 bytes.",
-    "The encoded data totals 416 bytes. Can we pack it that tightly into our result?"
+    "To send fewer bytes, each GPU encodes its shard first. With their headers, the three come to 80, 112 and 224 bytes.",
+    "Together that's 416 bytes. But can the result hold them packed that tightly?"
   ],
   svg() { return encodeFrame(); }
 });
@@ -2691,8 +2798,8 @@ scene( {
 scene( {
   cont: true, id: "slots", act : 1, title: "One slot width has to fit all three",
   steps: [
-    "In this example, our all-gather uses equal send sizes. Even the shortest shard needs a slot as wide as the longest.",
-    "We also choose to align each slot to a multiple of 32 bytes. The longest shard, at 224, fits exactly."
+    "Not with this all-gather, because it expects every GPU to send the same size. So even the shortest shard gets a slot as wide as the longest.",
+    "Each slot is also rounded up to a multiple of 32 bytes, a choice made for this example, and the longest shard, at 224, fits exactly."
   ],
   svg() { return slotsFrame(); }
 });
@@ -2700,8 +2807,8 @@ scene( {
 scene( {
   cont: true, id: "padding", act : 1, title: "The gaps travel with the data",
   steps: [
-    "Fill the gaps up to that boundary. Those gaps alone take 256 bytes.",
-    "Three slots of 224 bytes give us 672 bytes in all. We save 96 against the original."
+    "The shorter shards are padded up to that boundary, and the padding alone takes 256 bytes.",
+    "Three slots of 224 bytes make 672 bytes in all, which still saves 96 against the original."
   ],
   svg() { return paddingFrame(); }
 });
@@ -2709,8 +2816,8 @@ scene( {
 scene( {
   cont: true, id: "one", act : 1, title: "A single byte crosses the boundary",
   steps: [
-    "Keep the first two sizes fixed and let the longest shard grow by just one byte, to 225.",
-    "It is still smaller than the original, but the old slot is too short. The next multiple of 32 is 256."
+    "Now keep the first two sizes and let the longest shard grow by a single byte, to 225.",
+    "It's still smaller than the original shard, but it no longer fits the old slot, and the next multiple of 32 is 256."
   ],
   svg() { return oneFrame(); }
 });
@@ -2718,17 +2825,17 @@ scene( {
 scene( {
   cont: true, id: "gather", act : 2, title: "All three slots grow together",
   steps: [
-    "That wider slot applies to every GPU. Each slot grows by 32 bytes.",
-    "Three such increases eat up all 96 bytes of savings. Each result is back to 768 bytes."
+    "Since every GPU sends the same size, all three slots widen, each by 32 bytes.",
+    "Those three increases eat up all 96 bytes of savings, so each result is back to 768 bytes."
   ],
   svg() { return gatherFrame(); }
 });
 
 scene( {
-  id: "answer", act : 2, title: "Compare the padded results",
+  id: "answer", act : 2, title: "The widest shard sets every slot",
   steps: [
-    "The widest shard sets the aligned slot size. Multiply that size by the number of shards to see what the receiver gets.",
-    "Here the two paths tie, so sending the raw data would avoid decoding. Compression saves bytes only if the widest shard fits a smaller slot; shrinking the others changes nothing."
+    "So the widest shard sets the slot for every GPU, and what each receiver gets is that slot times the number of shards.",
+    "Here the compressed result ties with the raw one, so sending the raw data would at least skip the decoding. Compression saves bytes only when the widest shard fits a smaller slot, and shrinking the others changes nothing."
   ],
   svg() { return answerFrame(); }
 });
@@ -2783,7 +2890,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Before a layer runs, an all-gather collects every GPU's shard. To make it cheaper, each GPU can compress its shard first.", "Yet with every shard smaller, the gathered result can come out as large as before."],
+  steps: ["The same all-gather runs before every layer, and to make it cheaper, each GPU can compress its shard first.", "But even when every shard gets smaller, the gathered result can come out as large as before."],
   svg() { return jobMap(WHERE_JOB, ["gather"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -2791,8 +2898,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["When a collective pads shards to equal slots, the widest shard sets the size of all of them."],
-  svg() { return jobMap(WHERE_JOB, ["gather"], "take", ["When a collective pads shards to equal slots, the", "widest shard sets the size of all of them."], "TAKEAWAY"); }
+  steps: ["If your collective pads every shard to one slot size, shrink the widest shard first, because it sets the size of every slot."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "take", ["If your collective pads every shard to one slot", "size, shrink the widest shard first, because it sets", "the size of every slot."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -2824,8 +2931,8 @@ scene( {
 scene( {
   id: "rows", act : 0, title: "Each GPU starts with half the positions",
   steps: [
-    "A sequence gets split when a long context's activations outgrow one GPU's memory. 6 tokens and 4 attention heads are enough to draw every cell: each row is a position, and each column a head.",
-    "Split the rows across 2 GPUs. Each GPU gets 3 positions for every head."
+    "A sequence gets split like this when a long context's activations outgrow one GPU's memory. To draw every cell, take only 6 tokens and 4 attention heads, with one row per position and one column per head.",
+    "Now split the rows across 2 GPUs, so each GPU gets 3 positions for every head."
   ],
   svg() {
     return drawRows();
@@ -2835,9 +2942,9 @@ scene( {
 scene( {
   cont: true, id: "need", act : 0, title: "A query may need data on the other GPU",
   steps: [
-    "Look inside a cell on GPU B. It holds the query, key and value for that position and head.",
-    "Take the query at position 5. It scores keys in the same head and uses those scores to weight their values.",
-    "Even with a causal mask that blocks future tokens, this query can use earlier positions on GPU A. Those keys and values are missing on B."
+    "Inside each cell on GPU B sit the query, key and value for that position and head.",
+    "Take the query at position 5. It scores the keys in its own head, and those scores decide how much of each value it takes.",
+    "A causal mask blocks later tokens, but this query still reads the earlier positions, and those sit on GPU A. B doesn't have their keys and values."
   ],
   svg() {
     return drawNeed();
@@ -2847,8 +2954,8 @@ scene( {
 scene( {
   cont: true, id: "groups", act : 1, title: "Attention can run separately for each head",
   steps: [
-    "The missing data all belong to the same head as the query. During attention, each head works independently.",
-    "So assign heads 1 and 2 to A, and heads 3 and 4 to B. Each GPU already holds part of its columns."
+    "Everything it's missing belongs to the query's own head, and during attention each head works on its own.",
+    "So give heads 1 and 2 to A, and heads 3 and 4 to B. Each GPU already holds part of its new columns."
   ],
   svg() {
     return drawGroups();
@@ -2858,9 +2965,9 @@ scene( {
 scene( {
   cont: true, id: "exchange", act : 1, title: "An all-to-all assembles full columns",
   steps: [
-    "Keep those local pieces. Split the queries, keys and values on each GPU by destination head group.",
-    "In an all-to-all, each GPU sends the other GPU its missing rows. The pieces join in sequence order.",
-    "Now each GPU holds all 6 positions for 2 heads. Each cell still has just one owner."
+    "Each GPU keeps the pieces that are already in the right place, and sorts the others by which GPU now owns their head.",
+    "Then an all-to-all sends each GPU the rows it's missing, and the pieces fall into place in sequence order.",
+    "Now each GPU holds all 6 positions for 2 heads, and every cell still has exactly one owner."
   ],
   svg() {
     return drawExchange();
@@ -2870,9 +2977,9 @@ scene( {
 scene( {
   cont: true, id: "mask", act : 1, title: "The full sequence is local, and the mask still applies",
   steps: [
-    "Now the query at position 5 has the entire column on B. With a causal mask it can use positions 1 through 5, including itself.",
-    "Position 6 is local too, but the mask still excludes it.",
-    "Both GPUs compute their heads in parallel. Each cell now represents the output of a head at that position."
+    "So the query at position 5 finds its whole column on B, and with the causal mask it uses positions 1 through 5, itself included.",
+    "Position 6 is on B as well, but the mask still keeps it out.",
+    "Both GPUs compute their heads at the same time, and each cell now holds one head's output at that position."
   ],
   svg() {
     return drawMask();
@@ -2882,8 +2989,8 @@ scene( {
 scene( {
   cont: true, id: "restore", act : 1, title: "The inverse exchange puts outputs back by position",
   steps: [
-    "These outputs are still split by head. The next operation needs all the heads together for each local position.",
-    "Run the all-to-all in reverse on the outputs. Early rows go back to A and later rows go back to B.",
+    "But these outputs are split by head, and the next operation needs all the heads together for each position.",
+    "So run the all-to-all in reverse on the outputs, which sends the early rows back to A and the later ones back to B.",
     "Each GPU is back to 3 positions and all 4 heads."
   ],
   svg() {
@@ -2894,8 +3001,8 @@ scene( {
 scene( {
   id: "takeaways", act : 2, title: "Split by head while attention runs",
   steps: [
-    "One way to give each GPU the full sequence is to change what it owns. Trade a subset of positions for a subset of heads, and keep the same attention mask.",
-    "This needs heads that divide evenly across the GPUs; other strategies move keys and values instead. Afterward, the inverse exchange returns each GPU its own positions, now attended over the whole sequence."
+    "So a GPU that owns half the sequence can still attend to all of it, if it trades its positions for a share of the heads while attention runs. The attention mask doesn't change.",
+    "Afterward, the reverse exchange gives each GPU back its own positions, now attended over the whole sequence. The trade needs a head count that divides evenly across the GPUs, and other methods move the keys and values instead."
   ],
   svg() {
     return drawTakeaways();
@@ -3110,7 +3217,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Inside each layer, attention lets each position read earlier positions' keys and values, separately in every head.", "A long sequence is split by position, so each GPU holds half. How can it attend to all of it?"],
+  steps: ["Inside each layer, each position's attention reads earlier positions' keys and values, separately in every head.", "Split a long sequence by position, and each GPU holds half. How can it attend to all of it?"],
   svg() { return jobMap(WHERE_JOB, ["attn"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -3118,8 +3225,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["When attention needs the whole sequence, split by head instead of position, then swap back."],
-  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["When attention needs the whole sequence, split by", "head instead of position, then swap back."], "TAKEAWAY"); }
+  steps: ["When attention needs the whole sequence, split by head instead of by position, then swap back."],
+  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["When attention needs the whole sequence, split by", "head instead of by position, then swap back."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -3177,7 +3284,7 @@ scene( {
   ],
   svg() {
     return T(78,212,["Same seed, different shards.", "Why did the weights change?"],{f:'disp',size:60,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · hardware portability",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · parallelism and communication",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -3186,8 +3293,8 @@ scene( {
 scene( {
   id: "draws", act : 0, title: "The reference run fills one layer in order",
   steps: [
-    "A model too big for one GPU can't be created whole and then cut, so each GPU creates only its own shard. The shards should match what one worker would draw for the whole layer; with a layer of just 8 weights, every draw can be followed.",
-    "A seed sets the starting point of the generator. Label the draws with letters to track their order, even if two values happen to match."
+    "A model too big for one GPU can't be created whole and then cut up, so each GPU creates only its own shard. Together, the shards should match what a single worker would draw for the whole layer, and a layer of 8 weights is small enough to follow every draw.",
+    "The seed sets where the generator starts. Each draw gets a letter here, so you can tell the draws apart by their order even if two values happen to match."
   ],
   svg() {
     let s=lineTitle("One layer",appear());
@@ -3200,8 +3307,8 @@ scene( {
 scene( {
   cont: true, id: "split", act : 0, title: "Each worker owns a slice of the same layer",
   steps: [
-    "Now split those weights across two workers. Give the first worker 3 positions and the second worker 5. Each piece is a shard.",
-    "Suppose both workers create a local generator with the original seed. Each starts at the beginning of the same sequence."
+    "Now split the layer between two workers, giving the first 3 positions and the second 5. Each piece is a shard.",
+    "Suppose each worker creates its own generator with the original seed. Then both start at the beginning of the same sequence."
   ],
   svg() {
     return guide()+G(cuts(two,210),appear(0,.2))+
@@ -3213,8 +3320,8 @@ scene( {
 scene( {
   cont: true, id: "repeat", act : 1, title: "The second shard repeats the first draws",
   steps: [
-    "The first shard gets the first 3 draws. The second shard starts over and takes the first 5 draws.",
-    "Join the pieces. The very first weight on the second shard should have used draw 4. It got draw 1. The model already differs before the first batch."
+    "The first shard gets the first 3 draws, and the second starts over and takes the first 5.",
+    "Put the pieces back together, and the first weight of the second shard, which should have used draw 4, got draw 1. So the model is already different before it sees its first batch."
   ],
   svg() {
     return aligned(two)+flow(dup)+G(marker(two[0],267,'orange'),{s:1})+
@@ -3225,8 +3332,8 @@ scene( {
 scene( {
   cont: true, id: "offset", act : 1, title: "A weight keeps its place in the full tensor",
   steps: [
-    "Keep the cut. For each weight, ask which draw a single worker would have used at its position in the full tensor.",
-    "Here one weight takes one draw. The first shard uses draws 1 through 3, so the second starts with draw 4. It can write just its own slice."
+    "The fix keeps the same cut but changes the question each worker asks. For each weight, it asks which draw a single worker would have used at that weight's position in the full tensor.",
+    "Here each weight takes one draw. The first shard uses draws 1 through 3, so the second starts at draw 4, and each worker still writes only its own slice."
   ],
   svg() {
     return aligned(two)+tape(352,dup,'green',{x:1})+
@@ -3238,8 +3345,8 @@ scene( {
 scene( {
   cont: true, id: "repack", act : 1, title: "Moving the cuts preserves the draw order",
   steps: [
-    "Cut the same layer into shards of length 2, 3 and 3. If every worker restarts, the first draw appears 3 times.",
-    "Use the global positions instead. The shards begin at draws 1, 3 and 6. Join them and every weight matches the reference."
+    "Now cut the same layer into shards of 2, 3 and 3 weights. If every worker restarts its generator, the first draw shows up 3 times.",
+    "With global positions, the shards begin at draws 1, 3 and 6, and when you join them, every weight matches the reference."
   ],
   svg() {
     return guide()+G(cuts(three,210,true),appear(1,.04))+G(cuts(three,210),{s:0,x:1})+
@@ -3252,8 +3359,8 @@ scene( {
 scene( {
   cont: true, id: "nextlayer", act : 2, title: "The next layer shares the same stream",
   steps: [
-    "The next layer draws from the same stream. If the first worker only counts its own weights, it reuses draw 3.",
-    "The full layer used 8 draws. Advance the shared logical position to draw 9, no matter where the cuts were."
+    "There's one more place this goes wrong, because the next layer draws from the same stream. If the first worker counts only its own weights, it reuses draw 3.",
+    "The full layer used 8 draws, so every worker has to move on to draw 9, no matter where the cuts were."
   ],
   svg() {
     let s=guide()+cuts(three,210,true);
@@ -3268,8 +3375,8 @@ scene( {
 scene( {
   cont: true, id: "normal", act : 2, title: "One draw per weight was a simplifying assumption",
   steps: [
-    "A real initializer can generate values in pairs. If a cut splits a pair, the next worker needs the correct member of that pair.",
-    "Follow the reference generator's grouping and arithmetic. Even identical random bits can produce slightly different weights if devices round a transformation differently."
+    "A real initializer may produce its values in pairs. If a cut splits a pair, the next worker has to know which member of the pair is its own.",
+    "So match how the reference generator groups and computes its values, because even identical random bits can give slightly different weights when two devices round a transformation differently."
   ],
   svg() {
     let s=guide();
@@ -3284,8 +3391,8 @@ scene( {
 scene( {
   id: "answer", act : 3, title: "Check the values and the next draw",
   steps: [
-    "A seed fixes a starting point. Sharding changes which worker asks for each value. Tie the draw to the weight's global position.",
-    "Move the cuts, rebuild the layer and check where the next one starts: with each draw tied to the weight's global position, every cut gives the same weights."
+    "So the seed fixes only where the sequence starts. Sharding changes which worker asks for each value, so tie each draw to the weight's position in the full tensor.",
+    "To check it, move the cuts, rebuild the layer and see where the next layer starts. When each draw follows the weight's global position, every cut gives the same weights."
   ],
   svg() {
     return rowCaption(81,"Single worker")+tape(145,full,'blue',{s:0,fx:'rise'},true)+
@@ -3345,7 +3452,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Before the first step, each GPU fills its shard of the weights with random draws from a seeded generator.", "The seed stayed the same, yet splitting the weights a new way gave a different model."],
+  steps: ["Before the first step, each GPU fills its shard of the weights with random draws from a seeded generator.", "The seed stays the same, but split the weights differently and you get a different model."],
   svg() { return jobMap(WHERE_JOB, ["init"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -3353,8 +3460,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 3, title: "Back to the whole job",
-  steps: ["Tie each random draw to the weight's position in the full tensor, not its place in the shard."],
-  svg() { return jobMap(WHERE_JOB, ["init"], "take", ["Tie each random draw to the weight's position in the", "full tensor, not its place in the shard."], "TAKEAWAY"); }
+  steps: ["Tie each random draw to the weight's position in the full tensor, so a new split can't change the model."],
+  svg() { return jobMap(WHERE_JOB, ["init"], "take", ["Tie each random draw to the weight's position in the", "full tensor, so a new split can't change the model."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -3395,14 +3502,14 @@ scene( {
   steps: ["One token picks two experts. How many copies cross the link?"],
   svg() {
 return T(78,209,["One token picks two experts.", "How many copies cross the link?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Parallelism  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,387,"Infra 201 · parallelism and communication  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene( {
   id: "route", act : 0, title: "The router picks experts, the network sees destinations",
-  steps: ["Expert parallelism spreads the experts across GPUs, a few on each. Follow a single token, so every copy can be counted: on its source GPU, the router picks experts A and B.", "The router gives A a quarter of the weight and B three quarters. Both experts need the same input vector."],
+  steps: ["Expert parallelism spreads the experts across GPUs, a few on each. To count every copy, follow a single token, x. On its source GPU, the router picks experts A and B for it.", "It gives A a quarter of the weight and B three quarters, and the token's output will be that weighted sum. But both experts read the same input vector, x."],
   svg() {
 return reveal(0,tok()+mid(160,336,"Source GPU",24,'ink2'))+
  reveal(0,tile(501,248,238,108,"Router", 'card',32),.24)+arr(254,248,370,248,0,.1)+
@@ -3411,8 +3518,8 @@ return reveal(0,tok()+mid(160,336,"Source GPU",24,'ink2'))+
   }
 });
 scene( {
-  cont: true, id: "copies", act : 0, title: "One payload per token and destination",
-  steps: ["With MoE expert parallelism, two selected experts on the same remote GPU can share one transmitted activation.", "Dispatch keeps both routes and weights. The receiving GPU gives each expert a copy for its own computation.", "Move B to a different destination GPU. Direct dispatch now sends two copies. Count distinct destinations for each token."],
+  cont: true, id: "copies", act : 0, title: "One copy per token per destination GPU",
+  steps: ["If A and B sit on the same remote GPU, they can share one copy of x, so it crosses the link once.", "The dispatch still records both routes and both weights, so the receiving GPU can hand each expert its own copy to compute on.", "Now move B to a different GPU. A direct dispatch has to send x to both GPUs, which makes two copies, so what counts is how many different GPUs each token goes to."],
   svg() {
 return G(tok()+rank(236,342,'GPU 1')+vec(454,248)+wire(255,248,422,248)+wire(590,248,690,248)+
  mid(505,185,"1 copy",30,'blue-ink'),{s:0,x:2})+
@@ -3424,7 +3531,7 @@ return G(tok()+rank(236,342,'GPU 1')+vec(454,248)+wire(255,248,422,248)+wire(590
 });
 scene( {
   cont: true, id: "combine", act : 1, title: "Two contributions must return to the right token",
-  steps: ["Keep those same routes. Suppose one output coordinate is 8 from A and 4 from B.", "Combine restores the token order and uses each weight once. Two plus three gives five. Dropping B would leave only two."],
+  steps: ["On the way back, each expert's result has to reach the right token. Keep the same routes, and say that for one coordinate of the output, A gives 8 and B gives 4.", "The combine step puts the tokens back in order and applies each weight once, so a quarter of eight plus three quarters of four gives two plus three, which is five. If B's result were dropped, only two would be left."],
   svg() {
 return G(rank(144,146,'GPU 1')+rank(302,146,'GPU 2')+expert(0,169)+expert(1,327),{m:0,my:-47})+
  reveal(0,tile(161,201,168,86,'y','green',38),.9)+
@@ -3436,7 +3543,7 @@ return G(rank(144,146,'GPU 1')+rank(302,146,'GPU 2')+expert(0,169)+expert(1,327)
 });
 scene( {
   id: "serial", act : 2, title: "The first chunk must arrive before it can run",
-  steps: ["Now send two independent chunks of tokens. In this example each dispatch takes two milliseconds and each expert computation takes three.", "Run the four operations in sequence. They take ten milliseconds before the return path, which we hold fixed."],
+  steps: ["Sending x also takes time, and the experts can't start until it arrives. Say the tokens go out in two independent chunks, where each dispatch takes two milliseconds and each expert computation takes three.", "Run the four operations one after another and they take ten milliseconds, not counting the return path, which stays the same throughout."],
   svg() {
 return axis()+op(0,0,0)+op(1,net,0,.45)+op(2,net+math,1)+op(3,2*net+math,1,.5)+
  reveal(0,mid(600,75,"Two chunks  ·  return path excluded",26,'ink2'))+
@@ -3444,8 +3551,8 @@ return axis()+op(0,0,0)+op(1,net,0,.45)+op(2,net+math,1)+op(3,2*net+math,1,.5)+
   }
 });
 scene( {
-  cont: true, id: "overlap", act : 2, title: "Send the second chunk during the first computation",
-  steps: ["Once the first chunk arrives, compute on it while dispatching the second into a separate buffer.", "In the ideal schedule the second transfer finishes early. The last computation ends at eight milliseconds, saving two.", "Deduplicate by destination and overlap independent chunks. Check the slowest GPU for contention and a late combine before claiming a speedup."],
+  cont: true, id: "overlap", act : 2, title: "The second chunk travels while the first computes",
+  steps: ["But the second chunk doesn't need to wait. Once the first chunk arrives, the experts can compute on it while the second is dispatched into a separate buffer.", "In this ideal schedule the second transfer finishes before the first computation does, so the last computation ends at eight milliseconds, two sooner than before.", "So send each token once per destination GPU, and overlap independent chunks. But before you count on the speedup, check the slowest GPU, because contention there or a late combine can eat it."],
   svg() {
 return axis()+seq()+reveal(0,mid(600,75,"Separate buffers  ·  no resource contention",26,'ink2'))+
  reveal(1,L(230+84*end,105,230+84*end,388,{col:'green',sw:3,dash:true})+mid(995,225,end+' ms',35,'green-ink'))+
@@ -3471,7 +3578,7 @@ function placement(ox,p,o){
 }
 scene( {
   id: "answer", act : 2, title: "One copy per destination GPU, not per expert",
-  steps: ["So two experts do not mean two copies. With A and B on one GPU, x crosses the link once, and that GPU feeds both.", "With A and B on two GPUs, x crosses twice. A token sends one copy to each distinct GPU that holds its experts, however many experts it picks."],
+  steps: ["So two experts don't have to mean two copies. With A and B on one GPU, x crosses the link once, and that GPU feeds both.", "With A and B on two GPUs, x crosses twice. A token sends one copy to each different GPU that holds one of its experts, however many experts it picks."],
   svg() {
 return placement(60,placeSame,atStep(0))+G(L(590,120,590,420,{col:'line',sw:2}),atStep(1))+placement(630,placeApart,atStep(1,.2))+
  reveal(1,mid(600,505,"Copies = destination GPUs, not experts",32,'blue-ink'),.7);
@@ -3521,7 +3628,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["In a mixture-of-experts layer, a router picks experts for each token, and the token is sent to the GPUs that hold them.", "Each token picks two experts. Must it cross the link twice?"],
+  steps: ["In a mixture-of-experts layer, a router picks experts for each token, and the token is sent to the GPUs that hold them.", "If each token picks two experts, does it have to cross the link twice?"],
   svg() { return jobMap(WHERE_JOB, ["moe"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -3529,8 +3636,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Count dispatch traffic by each token's distinct destination GPUs, not by the experts it picks."],
-  svg() { return jobMap(WHERE_JOB, ["moe"], "take", ["Count dispatch traffic by each token's distinct", "destination GPUs, not by the experts it picks."], "TAKEAWAY"); }
+  steps: ["To estimate dispatch traffic, count the different GPUs each token goes to, since experts on one GPU share a copy."],
+  svg() { return jobMap(WHERE_JOB, ["moe"], "take", ["To estimate dispatch traffic, count the different", "GPUs each token goes to, since experts on one GPU", "share a copy."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -3556,18 +3663,18 @@ const input=()=>row8(112,'Q K V',i=>i<half?'blue':'orange')+many(D,i=>mid(xs(i*h
 const weights=[3,1],av=[2,10],merged=weights.reduce((n,w,i)=>n+w*av[i],0)/weights.reduce((x,y)=>x+y);
 const rkv=(y)=>tile(474,y,296,74,'Q₁₋₄  +  KV₅₋₈','blue',25)+tile(936,y,296,74,'Q₅₋₈  +  KV₁₋₄','orange',25);
 scene( {
-  id: "start", act : 0, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["DiT and AR with long sequences. What do Ulysses and Ring move?"],
+  id: "start", act : 0, title: "For long DiT and AR sequences, what do Ulysses and Ring move?",
+  steps: ["When a diffusion transformer or an autoregressive model works on a long sequence, what do Ulysses and Ring move between the GPUs?"],
   svg() {
-return T(78,209,["DiT and AR with long sequences.", "What do Ulysses and Ring move?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,387,"Infra 201 · Parallelism  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+return T(78,209,["For long DiT and AR sequences,", "what do Ulysses and Ring move?"],{f:'disp',size:54,w:760,lh:1.2,s:0,fx:'rise'})+
+      T(81,387,"Infra 201 · parallelism and communication  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 scene( {
-  id: "work", act : 0, title: "What changes at the next step?",
-  steps: ["A video's patches, across all of its frames, make one very long sequence. Eight image patches in a diffusion transformer are enough to show how it splits.", "At the next denoising step the whole latent can change. Ordinary full self-attention recomputes queries, keys and values across the sequence."],
+  id: "work", act : 0, title: "Each denoising step can change every patch",
+  steps: ["Take the diffusion model first. A video's patches, across all of its frames, make one very long sequence, but eight image patches are enough to show how it splits.", "At the next denoising step the whole latent can change, so ordinary full self-attention recomputes the queries, keys and values across the entire sequence."],
   svg() {
 return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07,'orange'))+
  reveal(1,row8(385,'t − 1','orange'),.6)+reveal(1,mid(632,515,"Denoise every patch again",31,'orange-ink'),1.13);
@@ -3575,7 +3682,7 @@ return row8(168,'DiT · t','blue',0)+many(pos,i=>arr(xs(i),219,xs(i),328,1,i*.07
 });
 scene( {
   cont: true, id: "causal", act : 0, title: "An autoregressive decoder extends a fixed prefix",
-  steps: ["An autoregressive model reads the eight prompt tokens in a causal prefill. Each query can use only its own position and earlier ones.", "Decode adds one position per active request here. It reuses the KV cache and reads the history for that new query.", "Start with the long pass. Two GPUs each hold four positions and all four attention heads. How does a query reach remote keys?"],
+  steps: ["An autoregressive language model works differently. It reads the eight prompt tokens in a causal prefill, where each query can use only its own position and the ones before it.", "Then decoding adds one position at a time for each active request, and the new query reads the history from the KV cache instead of recomputing it.", "Start with the long passes, the denoising step and the prefill. Split across two GPUs, each GPU holds four positions and all four attention heads, so a query needs keys that sit on the other GPU. How does it reach them?"],
   svg() {
 return row8(112,'Prefill','blue',0)+
  many(pos,i=>reveal(0,many(i+1,k=>tile(xs(k),182+i*35,85,29,'',i===pos-1?'green':'blue',20,{r:6})),.55+.1*i,1))+
@@ -3585,8 +3692,8 @@ return row8(112,'Prefill','blue',0)+
   }
 });
 scene( {
-  cont: true, id: "exchange", act : 1, title: "Trade positions for heads, or circulate KV",
-  steps: ["Split eight positions across two GPUs for a DiT denoising step or a long AR prefill. Each GPU starts with four positions and four heads.", "Ulysses uses all-to-all to give each GPU all eight positions for two heads. An inverse exchange restores the original layout after attention.", "Ring keeps queries local and passes KV blocks between neighbors. Each GPU combines partial results as the blocks arrive."],
+  cont: true, id: "exchange", act : 1, title: "Ulysses swaps heads, Ring passes keys and values",
+  steps: ["Either way, each GPU starts with four of the eight positions and all four heads.", "Ulysses uses an all-to-all to give each GPU all eight positions for two of the heads, and after attention, a reverse all-to-all restores the original layout.", "Ring leaves the queries where they are and passes blocks of keys and values from GPU to GPU around a ring. Each GPU merges in a partial result as every block arrives."],
   svg() {
 return reveal(0,input())+reveal(0,mid(600,492,"Positions × heads per GPU",29,'ink2'),.2,1)+
  reveal(1,mid(167,290,'Ulysses',32,'blue-ink')+mid(167,326,'All-to-All',22,'ink2')+
@@ -3601,7 +3708,7 @@ return reveal(0,input())+reveal(0,mid(600,492,"Positions × heads per GPU",29,'i
 });
 scene( {
   cont: true, id: "blocks", act : 1, title: "The two blocks share a softmax denominator",
-  steps: ["Follow the last query. Suppose its local and remote blocks have total attention weights of three and one on a common exponential scale.", "If the two block averages are two and ten, the right result is four. A plain average gives six. Ring updates the running maximum, sum and weighted values."],
+  steps: ["That merge has to be done carefully. Follow the last query, and suppose that on a common exponential scale, its local block carries a total attention weight of three and the remote block one.", "If the two blocks average two and ten, the right result weights them three to one, which gives four. A plain average would give six. So Ring keeps a running maximum, a running sum and the weighted values, and updates all three as each block comes in."],
   svg() {
 return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,296,74,'Q₈  +  KV₁₋₄','blue',25),{m:0,my:-330,mx:-100})+
  reveal(0,mid(596,199,"Last query   ·   common scale",27,'ink2'),.48)+
@@ -3612,7 +3719,7 @@ return G(tile(474,437,296,74,'Q₈  +  KV₅₋₈','orange',25)+tile(936,437,29
 });
 scene( {
   id: "choice", act : 2, title: "The useful split depends on the pass",
-  steps: ["For long passes, check whether heads divide evenly and measure all-to-all time. With Ring, check how much transfer fits under block computation.", "For a causal prefill, skip future positions and check load balance. At decode, a single new query may leave little computation to hide transfers.", "There the cache is far larger than the one new query reading it, so move the smaller side: keep the keys and values in place and send the query to them."],
+  steps: ["Which one to use depends on the pass. For the long passes, Ulysses needs a head count that divides evenly across the GPUs, and it costs an all-to-all. Ring's cost depends on how much of each transfer hides behind the computation of a block.", "A causal prefill can skip future positions, which leaves some GPUs with less work than others, so check the load on each one. At decode, a single new query leaves little computation to hide any transfer behind.", "There the cache is far larger than the one new query reading it, so it's cheaper to move the query. Keep the keys and values where they are and send the query to them."],
   svg() {
 return reveal(0,mid(600,70,"DiT   /   AR prefill",28,'ink2'))+
  reveal(0,tile(345,177,469,118,'Ulysses','blue',33,{sub:"Head count  ·  All-to-All",ss:24}))+
@@ -3667,7 +3774,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["The same attention runs when models generate: a diffusion model denoising video, or a language model reading a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
+  steps: ["The same attention runs when a diffusion model denoises a video or a language model reads a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
   svg() { return jobMap(WHERE_JOB, ["attn"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -3675,8 +3782,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Regroup by head when heads divide evenly; circulate keys and values when compute hides the transfer."],
-  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["Regroup by head when heads divide evenly; circulate", "keys and values when compute hides the transfer."], "TAKEAWAY"); }
+  steps: ["Use Ulysses when heads divide evenly across the GPUs, and Ring when block compute can hide the transfer."],
+  svg() { return jobMap(WHERE_JOB, ["attn"], "take", ["Use Ulysses when heads divide evenly across the", "GPUs, and Ring when block compute can hide the", "transfer."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -3803,69 +3910,69 @@ function jobMap(M, hi, mode, take, kicker) {
 
 scene({
   id: "start", act: 0, title: "Parallelism and communication",
-  steps: ["When does a faster kernel leave the step time unchanged?", "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?", "A step is slow and one GPU is behind: is it tensor or expert parallelism?", "FSDP already shards every weight evenly. Why ask for an uneven one?", "Why can smaller shards save zero bytes in an all-gather?", "How can a GPU that owns half a sequence attend to all of it?", "Same seed, different shards. Why did the weights change?", "One token picks two experts. How many copies cross the link?", "DiT and AR with long sequences. What do Ulysses and Ring move?"],
-  svg() { return openCard("INFRA 201 · OVERVIEW", ["Parallelism and", "communication"], [["When does a faster kernel leave", "the step time unchanged?"], ["PCIe, NVLink, RDMA: what does each", "connect, and which one is the", "bottleneck?"], ["A step is slow and one GPU is", "behind: is it tensor or expert", "parallelism?"], ["FSDP already shards every weight", "evenly. Why ask for an uneven one?"], ["Why can smaller shards save zero", "bytes in an all-gather?"], ["How can a GPU that owns half a", "sequence attend to all of it?"], ["Same seed, different shards. Why", "did the weights change?"], ["One token picks two experts. How", "many copies cross the link?"], ["DiT and AR with long sequences.", "What do Ulysses and Ring move?"]], "Play the overview", [["easy", "Easy"], ["easy", "Easy"], ["hard", "Hard"], ["hard", "Hard"], ["easy", "Easy"], ["hard", "Hard"], ["medium", "Medium"], ["medium", "Medium"], ["hard", "Hard"]], false); }
+  steps: ["When does a faster kernel leave the step time unchanged?", "What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?", "One GPU is behind. Is it tensor or expert parallelism?", "FSDP already shards every weight evenly. Why ask for an uneven one?", "Why can smaller shards save zero bytes in an all-gather?", "How can a GPU that owns half a sequence attend to all of it?", "Same seed, different shards. Why did the weights change?", "One token picks two experts. How many copies cross the link?", "For long DiT and AR sequences, what do Ulysses and Ring move?"],
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["Parallelism and", "communication"], [["When does a faster kernel leave", "the step time unchanged?"], ["What do PCIe, NVLink and RDMA each", "connect, and which is the", "bottleneck?"], ["One GPU is behind. Is it tensor or", "expert parallelism?"], ["FSDP already shards every weight", "evenly. Why ask for an uneven one?"], ["Why can smaller shards save zero", "bytes in an all-gather?"], ["How can a GPU that owns half a", "sequence attend to all of it?"], ["Same seed, different shards. Why", "did the weights change?"], ["One token picks two experts. How", "many copies cross the link?"], ["For long DiT and AR sequences,", "what do Ulysses and Ring move?"]], "Play the overview", [["easy", "Easy"], ["easy", "Easy"], ["hard", "Hard"], ["hard", "Hard"], ["easy", "Easy"], ["hard", "Hard"], ["medium", "Medium"], ["medium", "Medium"], ["hard", "Hard"]], false); }
 });
 const JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene({
   id: "q1", act: 0, title: "When does a faster kernel leave the step time unchanged?",
-  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs at the same time.", "A backward kernel is made twice as fast, yet the step takes exactly as long as before."],
+  steps: ["In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs while it works.", "Then a backward kernel gets twice as fast, but the step takes exactly as long as before."],
   svg() { return jobMap(JOB, ["bwd", "sync"], "where"); }
 });
 scene({
   id: "q1-setup", act: 0, title: "When does a faster kernel leave the step time unchanged?",
-  steps: ["Shrink the step to one kernel of 12 milliseconds and one transfer of 18. They start together and don't depend on each other.", "The step ends at the join, once both are done: 18 milliseconds, when the transfer finishes."],
+  steps: ["Strip the step down to one kernel of 12 milliseconds and one transfer of 18, which start together and don't depend on each other.", "The step ends once both are done, at 18 milliseconds, when the transfer finishes."],
   svg() { return atFrame(SRC[0].find(s => s.id === "join").svg(), null); }
 });
 scene({
   id: "q1-answer", act: 0, title: "When does a faster kernel leave the step time unchanged?",
-  steps: ["The transfer is the longest chain the step waits for: its critical path. Now halve the kernel to 6 milliseconds.", "It just waits 12 milliseconds instead of 6. The join stays at 18, and the step saves nothing."],
+  steps: ["The transfer is the longest chain the step waits for, which makes it the critical path. Now halve the kernel to 6 milliseconds.", "The kernel then waits 12 milliseconds instead of 6, and the step still ends at 18."],
   svg() { return atFrame(SRC[0].find(s => s.id === "faster").svg(), null); }
 });
 scene({
   id: "q1-take", act: 0, title: "When does a faster kernel leave the step time unchanged?",
-  steps: ["A speedup shortens the step only if it lies on the longest chain of work the step's end waits for."],
-  svg() { return jobMap(JOB, ["bwd", "sync"], "take", ["A speedup shortens the step only if it lies on the", "longest chain of work the step's end waits for."], "TAKEAWAY"); }
+  steps: ["Follow the dependencies back from the end of the step before you optimize anything, because only work on that chain shortens it."],
+  svg() { return jobMap(JOB, ["bwd", "sync"], "take", ["Follow the dependencies back from the end of the", "step before you optimize anything, because only work", "on that chain shortens it."], "TAKEAWAY"); }
 });
 scene({
-  id: "q2", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
-  steps: ["After the backward pass, the GPUs sum their gradients, within each node and across nodes.", "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which sets the time?"],
+  id: "q2", act: 1, title: "What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?",
+  steps: ["After the backward pass, the GPUs sum their gradients, inside each node and across nodes.", "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which one sets the time?"],
   svg() { return jobMap(JOB, ["sync"], "where"); }
 });
 scene({
-  id: "q2-setup", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
-  steps: ["Here 8 GPUs in two nodes sum 2 gigabytes each on a ring: 7.8 milliseconds if every hop were NVLink.", "Over PCIe, 55; through one network card, 70."],
+  id: "q2-setup", act: 1, title: "What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?",
+  steps: ["Here 8 GPUs in two nodes sum 2 gigabytes each around a ring, in 7.8 milliseconds if every hop were NVLink.", "Over PCIe it takes 55, and through one network card, 70."],
   svg() { return atFrame(SRC[1].find(s => s.id === "times").svg(), null); }
 });
 scene({
-  id: "q2-answer", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
-  steps: ["NVLink joins the GPUs in a node, PCIe joins them to network cards, and RDMA links the nodes. The ring makes 6 NVLink hops and 2 network crossings.", "It moves at its slowest hop: 70 milliseconds through one card, against 7.8 on NVLink.", "Even sharing both cards, 35. The network is the bottleneck."],
+  id: "q2-answer", act: 1, title: "What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?",
+  steps: ["NVLink joins GPUs within a node, PCIe joins them to network cards, and RDMA joins the nodes. The ring makes 6 NVLink hops and 2 network crossings.", "A ring moves at its slowest hop, so one card holds it to 70 milliseconds.", "Even with both cards sharing the load, it takes 35. The network is the bottleneck."],
   svg() { return atFrame(SRC[1].find(s => s.id === "path").svg(), null); }
 });
 scene({
-  id: "q2-take", act: 1, title: "PCIe, NVLink, RDMA: what does each connect, and which one is the bottleneck?",
-  steps: ["The bottleneck is the slowest link the bytes actually cross, so map the path before you measure."],
-  svg() { return jobMap(JOB, ["sync"], "take", ["The bottleneck is the slowest link the bytes", "actually cross, so map the path before you measure."], "TAKEAWAY"); }
+  id: "q2-take", act: 1, title: "What do PCIe, NVLink and RDMA each connect, and which is the bottleneck?",
+  steps: ["Learn which links your bytes cross before you measure, because the slowest one sets the time."],
+  svg() { return jobMap(JOB, ["sync"], "take", ["Learn which links your bytes cross before you", "measure, because the slowest one sets the time."], "TAKEAWAY"); }
 });
 scene({
-  id: "q3", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
-  steps: ["Inside each layer, GPUs share attention by tensor parallelism and the experts by expert parallelism, then wait for each other.", "One GPU finishes late and the rest wait. Is its share of the work larger, or is the GPU itself slow?"],
+  id: "q3", act: 2, title: "One GPU is behind. Is it tensor or expert parallelism?",
+  steps: ["Inside each layer, GPUs share attention by tensor parallelism and the experts by expert parallelism, then wait for each other.", "One GPU keeps finishing late while the rest wait. Did it get more work, or is it slow?"],
   svg() { return jobMap(JOB, ["attn", "moe"], "where"); }
 });
 scene({
-  id: "q3-setup", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
-  steps: ["Record each GPU's compute time, waiting time and tokens for four steps, under tensor and under expert parallelism."],
+  id: "q3-setup", act: 2, title: "One GPU is behind. Is it tensor or expert parallelism?",
+  steps: ["For four steps, record each GPU's compute time, wait and tokens, under tensor and under expert parallelism."],
   svg() { return atFrame(SRC[2].find(s => s.id === "compare").svg(), [0]); }
 });
 scene({
-  id: "q3-answer", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
-  steps: ["Which GPU is late does not settle it, so plot each GPU's compute time against its tokens.", "Under expert parallelism every point lies on one line, 10 milliseconds per 1000 tokens: the router just sent the late GPU more tokens.", "Under tensor parallelism every GPU gets the same tokens, yet GPU 2 takes 25 percent longer: a slow GPU."],
+  id: "q3-answer", act: 2, title: "One GPU is behind. Is it tensor or expert parallelism?",
+  steps: ["Which GPU is late doesn't settle it, so plot each GPU's compute time against its tokens.", "Under expert parallelism every point lies on one line, 10 milliseconds per 1000 tokens, so the late GPU only got more tokens.", "Under tensor parallelism every GPU gets the same tokens, yet GPU 2 takes 25 percent longer, so the GPU itself is slow."],
   svg() { return atFrame(SRC[2].find(s => s.id === "per-token").svg(), [1, 2, 3]); }
 });
 scene({
-  id: "q3-take", act: 2, title: "A step is slow and one GPU is behind: is it tensor or expert parallelism?",
-  steps: ["Compare time per token, not who is late: more tokens means routing, more time per token means a slow GPU."],
-  svg() { return jobMap(JOB, ["attn", "moe"], "take", ["Compare time per token, not who is late: more tokens", "means routing, more time per token means a slow GPU."], "TAKEAWAY"); }
+  id: "q3-take", act: 2, title: "One GPU is behind. Is it tensor or expert parallelism?",
+  steps: ["When a GPU lags, divide its time by its tokens, since more tokens point to routing and more time per token to the GPU."],
+  svg() { return jobMap(JOB, ["attn", "moe"], "take", ["When a GPU lags, divide its time by its tokens,", "since more tokens point to routing and more time per", "token to the GPU."], "TAKEAWAY"); }
 });
 scene({
   id: "q4", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
@@ -3874,12 +3981,12 @@ scene({
 });
 scene({
   id: "q4-setup", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
-  steps: ["Here a layer's weights fill one buffer of 28 rows, cut equally among 4 GPUs, and each GPU quantizes its piece.", "Every block of 4 rows shares one scale, from its largest value."],
+  steps: ["Here a layer's weights fill a buffer of 28 rows, cut equally among 4 GPUs, and each GPU quantizes its piece.", "Every block of 4 rows shares one scale, from its largest value."],
   svg() { return atFrame(SRC[3].find(s => s.id === "block").svg(), [0, 1]); }
 });
 scene({
   id: "q4-answer", act: 3, title: "FSDP already shards every weight evenly. Why ask for an uneven one?",
-  steps: ["But the equal cuts, at rows 7, 14 and 21, split 3 of the 7 blocks. Neither side can compute those scales.", "Cut at rows 8, 16 and 24 instead: 2, 2, 2 and 1 blocks, each piece still contiguous.", "That is RaggedShard: shard in whole blocks.", "Even sharding is its special case."],
+  steps: ["But the equal cuts, at rows 7, 14 and 21, split 3 of the 7 blocks, and neither side can compute those scales.", "Cut at rows 8, 16 and 24 instead, giving the GPUs 2, 2, 2 and 1 blocks, each still contiguous.", "That's RaggedShard, which shards in whole blocks.", "Even sharding is its special case."],
   svg() { return atFrame(SRC[3].find(s => s.id === "ragged").svg(), null); }
 });
 scene({
@@ -3889,103 +3996,103 @@ scene({
 });
 scene({
   id: "q5", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
-  steps: ["Before a layer runs, an all-gather collects every GPU's shard. To make it cheaper, each GPU can compress its shard first.", "Yet with every shard smaller, the gathered result can come out as large as before."],
+  steps: ["The same all-gather runs before every layer, and to make it cheaper, each GPU can compress its shard first.", "But even when every shard gets smaller, the gathered result can come out as large as before."],
   svg() { return jobMap(JOB, ["gather"], "where"); }
 });
 scene({
   id: "q5-setup", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
-  steps: ["Here three shards of 256 bytes compress to 80, 112 and 224. This all-gather pads each into an equal slot, a multiple of 32 bytes: 224.", "Three slots make 672 bytes, 96 fewer than the raw 768."],
+  steps: ["Here three shards of 256 bytes compress to 80, 112 and 224. This all-gather pads each to one slot, a multiple of 32 bytes, which is 224.", "So three slots make 672 bytes, 96 fewer than the raw 768."],
   svg() { return atFrame(SRC[4].find(s => s.id === "padding").svg(), null); }
 });
 scene({
   id: "q5-answer", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
-  steps: ["Now let the widest shard grow by one byte, to 225. It no longer fits, so every slot grows by 32, to 256.", "Three slots of 256 make 768 bytes, the raw size. Nothing is saved."],
+  steps: ["Now let the widest shard grow by one byte, to 225. It no longer fits, so every slot grows by 32 bytes, to 256.", "Three slots of 256 make 768 bytes, the raw size again, so the compression saves nothing."],
   svg() { return atFrame(SRC[4].find(s => s.id === "gather").svg(), null); }
 });
 scene({
   id: "q5-take", act: 4, title: "Why can smaller shards save zero bytes in an all-gather?",
-  steps: ["When a collective pads shards to equal slots, the widest shard sets the size of all of them."],
-  svg() { return jobMap(JOB, ["gather"], "take", ["When a collective pads shards to equal slots, the", "widest shard sets the size of all of them."], "TAKEAWAY"); }
+  steps: ["If your collective pads every shard to one slot size, shrink the widest shard first, because it sets the size of every slot."],
+  svg() { return jobMap(JOB, ["gather"], "take", ["If your collective pads every shard to one slot", "size, shrink the widest shard first, because it sets", "the size of every slot."], "TAKEAWAY"); }
 });
 scene({
   id: "q6", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
-  steps: ["Inside each layer, attention lets each position read earlier positions' keys and values, separately in every head.", "A long sequence is split by position, so each GPU holds half. How can it attend to all of it?"],
+  steps: ["Inside each layer, each position's attention reads earlier positions' keys and values, separately in every head.", "Split a long sequence by position, and each GPU holds half. How can it attend to all of it?"],
   svg() { return jobMap(JOB, ["attn"], "where"); }
 });
 scene({
   id: "q6-setup", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
-  steps: ["Here rows are 6 positions, columns 4 heads. GPU A holds positions 1 to 3, B holds 4 to 6.", "On B, the query at position 5, head 3, needs earlier keys and values, which sit on A."],
+  steps: ["Here 6 rows are positions and 4 columns are heads. GPU A holds positions 1 to 3, and B holds 4 to 6.", "On B, the query at position 5, head 3, needs earlier keys and values that sit on A."],
   svg() { return atFrame(SRC[5].find(s => s.id === "need").svg(), [0, 2]); }
 });
 scene({
   id: "q6-answer", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
-  steps: ["It all lies in head 3, and heads are independent: give heads 1 and 2 to A, 3 and 4 to B.", "An all-to-all sends each GPU the rows it is missing.", "Each GPU now holds all 6 positions for 2 heads; a reverse exchange returns the outputs."],
+  steps: ["They're all in head 3, and heads are independent, so give heads 1 and 2 to A, 3 and 4 to B.", "An all-to-all sends each GPU the rows it's missing.", "Each GPU now holds all 6 positions for 2 heads, and a reverse exchange returns the outputs."],
   svg() { return atFrame(SRC[5].find(s => s.id === "exchange").svg(), null); }
 });
 scene({
   id: "q6-take", act: 5, title: "How can a GPU that owns half a sequence attend to all of it?",
-  steps: ["When attention needs the whole sequence, split by head instead of position, then swap back."],
-  svg() { return jobMap(JOB, ["attn"], "take", ["When attention needs the whole sequence, split by", "head instead of position, then swap back."], "TAKEAWAY"); }
+  steps: ["When attention needs the whole sequence, split by head instead of by position, then swap back."],
+  svg() { return jobMap(JOB, ["attn"], "take", ["When attention needs the whole sequence, split by", "head instead of by position, then swap back."], "TAKEAWAY"); }
 });
 scene({
   id: "q7", act: 6, title: "Same seed, different shards. Why did the weights change?",
-  steps: ["Before the first step, each GPU fills its shard of the weights with random draws from a seeded generator.", "The seed stayed the same, yet splitting the weights a new way gave a different model."],
+  steps: ["Before the first step, each GPU fills its shard of the weights with random draws from a seeded generator.", "The seed stays the same, but split the weights differently and you get a different model."],
   svg() { return jobMap(JOB, ["init"], "where"); }
 });
 scene({
   id: "q7-setup", act: 6, title: "Same seed, different shards. Why did the weights change?",
-  steps: ["One GPU fills a layer of 8 weights with draws A to H, in order. Now split the layer between two GPUs: 3 weights and 5.", "Both start their own generator from the same seed, at draw A."],
+  steps: ["One GPU fills a layer of 8 weights with draws A to H, in order. Now split it between two GPUs, 3 weights and 5.", "Both start their own generator from the same seed, at draw A."],
   svg() { return atFrame(SRC[6].find(s => s.id === "split").svg(), null); }
 });
 scene({
   id: "q7-answer", act: 6, title: "Same seed, different shards. Why did the weights change?",
-  steps: ["So the second GPU fills its 5 weights with A to E. Its first weight, position 4, gets A instead of D.", "Instead, give each weight the draw at its position in the layer: the second GPU starts at D, and every weight matches."],
+  steps: ["So the second GPU fills its 5 weights with A to E, and its first weight, position 4, gets A instead of D.", "Instead, give each weight the draw for its position in the layer, and the second GPU starts at D, so every weight matches."],
   svg() { return atFrame(SRC[6].find(s => s.id === "offset").svg(), null); }
 });
 scene({
   id: "q7-take", act: 6, title: "Same seed, different shards. Why did the weights change?",
-  steps: ["Tie each random draw to the weight's position in the full tensor, not its place in the shard."],
-  svg() { return jobMap(JOB, ["init"], "take", ["Tie each random draw to the weight's position in the", "full tensor, not its place in the shard."], "TAKEAWAY"); }
+  steps: ["Tie each random draw to the weight's position in the full tensor, so a new split can't change the model."],
+  svg() { return jobMap(JOB, ["init"], "take", ["Tie each random draw to the weight's position in the", "full tensor, so a new split can't change the model."], "TAKEAWAY"); }
 });
 scene({
   id: "q8", act: 7, title: "One token picks two experts. How many copies cross the link?",
-  steps: ["In a mixture-of-experts layer, a router picks experts for each token, and the token is sent to the GPUs that hold them.", "Each token picks two experts. Must it cross the link twice?"],
+  steps: ["In a mixture-of-experts layer, a router picks experts for each token, and the token is sent to the GPUs that hold them.", "If each token picks two experts, does it have to cross the link twice?"],
   svg() { return jobMap(JOB, ["moe"], "where"); }
 });
 scene({
   id: "q8-setup", act: 7, title: "One token picks two experts. How many copies cross the link?",
-  steps: ["Here one token's activation, x, sits on its source GPU, and the router picks experts A and B.", "A gets a quarter of the weight and B three quarters. Both read the same x."],
+  steps: ["Here one token's activation, x, sits on its source GPU, and the router picks experts A and B.", "A gets a quarter of the weight and B three quarters, but both read the same x."],
   svg() { return atFrame(SRC[7].find(s => s.id === "route").svg(), null); }
 });
 scene({
   id: "q8-answer", act: 7, title: "One token picks two experts. How many copies cross the link?",
-  steps: ["If A and B sit on the same remote GPU, x crosses the link once.", "The dispatch keeps both routes and weights, and that GPU gives each expert its own copy.", "Move B to another GPU, and x crosses twice: one copy per distinct destination GPU."],
+  steps: ["If A and B sit on the same remote GPU, x crosses the link once.", "The dispatch keeps both routes and weights, and that GPU hands each expert its own copy.", "Move B to another GPU and x crosses twice, because it takes one copy per destination GPU."],
   svg() { return atFrame(SRC[7].find(s => s.id === "copies").svg(), null); }
 });
 scene({
   id: "q8-take", act: 7, title: "One token picks two experts. How many copies cross the link?",
-  steps: ["Count dispatch traffic by each token's distinct destination GPUs, not by the experts it picks."],
-  svg() { return jobMap(JOB, ["moe"], "take", ["Count dispatch traffic by each token's distinct", "destination GPUs, not by the experts it picks."], "TAKEAWAY"); }
+  steps: ["To estimate dispatch traffic, count the different GPUs each token goes to, since experts on one GPU share a copy."],
+  svg() { return jobMap(JOB, ["moe"], "take", ["To estimate dispatch traffic, count the different", "GPUs each token goes to, since experts on one GPU", "share a copy."], "TAKEAWAY"); }
 });
 scene({
-  id: "q9", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["The same attention runs when models generate: a diffusion model denoising video, or a language model reading a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
+  id: "q9", act: 8, title: "For long DiT and AR sequences, what do Ulysses and Ring move?",
+  steps: ["The same attention runs when a diffusion model denoises a video or a language model reads a long prompt.", "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"],
   svg() { return jobMap(JOB, ["attn"], "where"); }
 });
 scene({
-  id: "q9-setup", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["Here a diffusion transformer works on 8 image patches; a video makes the sequence far longer.", "Each denoising step can change every patch, so attention reruns over all of them."],
+  id: "q9-setup", act: 8, title: "For long DiT and AR sequences, what do Ulysses and Ring move?",
+  steps: ["Here a diffusion transformer works on 8 image patches. A video makes the sequence far longer.", "Each denoising step can change every patch, so attention reruns over all of them."],
   svg() { return atFrame(SRC[8].find(s => s.id === "work").svg(), null); }
 });
 scene({
-  id: "q9-answer", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["Split across two GPUs, each starts with 4 positions and all 4 heads.", "Ulysses swaps queries, keys and values in an all-to-all: each GPU gets all 8 positions for 2 heads, and swaps back after.", "Ring keeps queries in place and passes blocks of keys and values around, merging results as each block arrives."],
+  id: "q9-answer", act: 8, title: "For long DiT and AR sequences, what do Ulysses and Ring move?",
+  steps: ["Split across two GPUs, each starts with 4 positions and all 4 heads.", "Ulysses swaps queries, keys and values in an all-to-all, so each GPU gets all 8 positions for 2 heads, then swaps back.", "Ring keeps queries in place and passes blocks of keys and values around, merging results as blocks arrive."],
   svg() { return atFrame(SRC[8].find(s => s.id === "exchange").svg(), null); }
 });
 scene({
-  id: "q9-take", act: 8, title: "DiT and AR with long sequences. What do Ulysses and Ring move?",
-  steps: ["Regroup by head when heads divide evenly; circulate keys and values when compute hides the transfer."],
-  svg() { return jobMap(JOB, ["attn"], "take", ["Regroup by head when heads divide evenly; circulate", "keys and values when compute hides the transfer."], "TAKEAWAY"); }
+  id: "q9-take", act: 8, title: "For long DiT and AR sequences, what do Ulysses and Ring move?",
+  steps: ["Use Ulysses when heads divide evenly across the GPUs, and Ring when block compute can hide the transfer."],
+  svg() { return jobMap(JOB, ["attn"], "take", ["Use Ulysses when heads divide evenly across the", "GPUs, and Ring when block compute can hide the", "transfer."], "TAKEAWAY"); }
 });
 const ZOOM = {"q1": "../../episodes/critical-path/#where", "q1-setup": "../../episodes/critical-path/#join", "q1-answer": "../../episodes/critical-path/#faster", "q1-take": "../../episodes/critical-path/#take", "q2": "../../episodes/interconnects-pcie-nvlink-rdma/#where", "q2-setup": "../../episodes/interconnects-pcie-nvlink-rdma/#times", "q2-answer": "../../episodes/interconnects-pcie-nvlink-rdma/#path", "q2-take": "../../episodes/interconnects-pcie-nvlink-rdma/#take", "q3": "../../episodes/tp-vs-ep-imbalance/#where", "q3-setup": "../../episodes/tp-vs-ep-imbalance/#compare", "q3-answer": "../../episodes/tp-vs-ep-imbalance/#per-token", "q3-take": "../../episodes/tp-vs-ep-imbalance/#take", "q4": "../../episodes/ragged-sharding/#where", "q4-setup": "../../episodes/ragged-sharding/#block", "q4-answer": "../../episodes/ragged-sharding/#ragged", "q4-take": "../../episodes/ragged-sharding/#take", "q5": "../../episodes/padded-all-gather/#where", "q5-setup": "../../episodes/padded-all-gather/#padding", "q5-answer": "../../episodes/padded-all-gather/#gather", "q5-take": "../../episodes/padded-all-gather/#take", "q6": "../../episodes/sequence-to-heads/#where", "q6-setup": "../../episodes/sequence-to-heads/#need", "q6-answer": "../../episodes/sequence-to-heads/#exchange", "q6-take": "../../episodes/sequence-to-heads/#take", "q7": "../../episodes/sharded-initialization/#where", "q7-setup": "../../episodes/sharded-initialization/#split", "q7-answer": "../../episodes/sharded-initialization/#offset", "q7-take": "../../episodes/sharded-initialization/#take", "q8": "../../episodes/moe-dispatch/#where", "q8-setup": "../../episodes/moe-dispatch/#route", "q8-answer": "../../episodes/moe-dispatch/#copies", "q8-take": "../../episodes/moe-dispatch/#take", "q9": "../../episodes/dit-ar-sequence/#where", "q9-setup": "../../episodes/dit-ar-sequence/#work", "q9-answer": "../../episodes/dit-ar-sequence/#exchange", "q9-take": "../../episodes/dit-ar-sequence/#take"};
 const LVL = {"q1": ["easy", "Easy"], "q1-setup": ["easy", "Easy"], "q1-answer": ["easy", "Easy"], "q1-take": ["easy", "Easy"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3": ["hard", "Hard"], "q3-setup": ["hard", "Hard"], "q3-answer": ["hard", "Hard"], "q3-take": ["hard", "Hard"], "q4": ["hard", "Hard"], "q4-setup": ["hard", "Hard"], "q4-answer": ["hard", "Hard"], "q4-take": ["hard", "Hard"], "q5": ["easy", "Easy"], "q5-setup": ["easy", "Easy"], "q5-answer": ["easy", "Easy"], "q5-take": ["easy", "Easy"], "q6": ["hard", "Hard"], "q6-setup": ["hard", "Hard"], "q6-answer": ["hard", "Hard"], "q6-take": ["hard", "Hard"], "q7": ["medium", "Medium"], "q7-setup": ["medium", "Medium"], "q7-answer": ["medium", "Medium"], "q7-take": ["medium", "Medium"], "q8": ["medium", "Medium"], "q8-setup": ["medium", "Medium"], "q8-answer": ["medium", "Medium"], "q8-take": ["medium", "Medium"], "q9": ["hard", "Hard"], "q9-setup": ["hard", "Hard"], "q9-answer": ["hard", "Hard"], "q9-take": ["hard", "Hard"]};

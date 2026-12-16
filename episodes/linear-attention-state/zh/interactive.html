@@ -2,41 +2,126 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>线性注意力从预填充到解码，要留下什么？ · Infra 201</title>
+<title>线性注意力从预填充到解码，要留下什么？ · 拆开看 · Infra 201</title>
+<meta name="description" content="把四个 token 分成两块，追踪跨块传递的状态，再看混合模型中哪些层还要保留 KV cache。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 20px}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+button{font:600 13px/1.4 Inter,system-ui,"PingFang SC",sans-serif;color:var(--ink);background:var(--paper);cursor:pointer;border:1px solid var(--line-2);border-radius:18px;padding:7px 12px}
+button:hover,button[aria-expanded=true]{border-color:var(--blue)}
+button[aria-pressed=true]{background:var(--blue-soft);color:var(--blue-ink);border-color:var(--blue)}
+button:focus-visible,summary:focus-visible,#feedback:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+[hidden]{display:none!important}
+#scenario{border-left:3px solid var(--blue);padding:2px 0 2px 14px;margin:0 0 18px;color:var(--ink-2)}
+#ask{color:var(--ink);font-weight:650;margin-bottom:8px}
+.line,.chips,.key,.topline,.scale,.readout{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.topline,.readout,.scale{justify-content:space-between}
+.topline{gap:10px}
+.key,.scale,.muted,.guide,#note,.fine{color:var(--ink-2)}
+#skip{background:none;border-color:transparent;text-decoration:underline;text-underline-offset:3px}
+.bench{border:1px solid var(--line-2);border-radius:20px;background:var(--paper);font-variant-numeric:tabular-nums}
+.toolbar,.diagram,.budget{padding:16px 20px}
+.toolbar{background:var(--panel);border-top:1px solid var(--line)}
+.cap,.scale{font:600 12px/1.5 ui-monospace,Menlo,monospace}
+.cap{color:var(--ink-2);letter-spacing:.035em}
+.chips>.cap{margin-right:5px}
+.diagram{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
+.guide{font-size:14px;margin:4px 0 12px}
+.key{font-size:12.5px;gap:5px 13px}
+.key span,.item{display:flex;align-items:center;gap:5px}
+.swatch{display:inline-block;width:12px;height:12px;flex:none;border-radius:2px;background:var(--tone,var(--ink-2))}
+.hatch{background:repeating-linear-gradient(135deg,var(--tone,var(--ink-2)) 0 2px,var(--paper) 2px 4px)}
+.dots{background:radial-gradient(var(--tone,var(--ink-2)) 1.35px,transparent 1.5px) 0 0/4px 4px}
+#map{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:5px;margin:12px 0}
+.fold{grid-column:var(--start)/var(--end);grid-row:1;text-align:center;color:var(--ink-2);font-size:12.5px;border:1px solid var(--line-2);border-bottom:0;border-radius:9px 9px 0 0;padding:3px;background:var(--panel);box-shadow:0 -3px var(--paper),0 -4px var(--line-2)}
+.part{border:1px solid var(--line);border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-width:0;padding:8px 1px;font-size:12.5px;overflow-wrap:anywhere}
+.part svg{width:86%;height:76px;display:block;background:linear-gradient(transparent calc(100% - 1px),var(--line-2) 0)}
+.part .dim,.tag,.store small{font:500 11.5px/1.35 ui-monospace,Menlo,monospace;color:var(--ink-2)}
+.tag{display:inline-flex;align-items:center;gap:3px;font-weight:650;color:var(--tone-ink,var(--ink-2));white-space:nowrap}
+.tag .swatch{width:9px;height:9px}.part .tag{font-size:10.5px;white-space:normal;max-width:100%}.op{justify-content:center;color:var(--ink-2);background:var(--panel)}
+@media(min-width:1191px){#map:has(.fold) .part{grid-row:2}}
+.part[aria-expanded=true],.store[aria-expanded=true]{outline:2px solid var(--tone,var(--ink));outline-offset:0}
+.picking .part[aria-expanded=false] svg,.picking .store[aria-expanded=false] .rail{opacity:.42}
+#summary{font-weight:650}
+.inventory{border-block:1px solid var(--line);padding:10px 0;margin-bottom:10px}
+.inventory .topline{font-size:13px;margin-bottom:6px}
+.store{display:grid;gap:5px 12px;width:100%;text-align:left;grid-template-columns:minmax(205px,1fr) repeat(2,minmax(0,2fr));padding:6px 9px;margin-top:5px;border-radius:8px;font-size:12.5px;align-items:center}
+.store small{display:block;overflow-wrap:anywhere}
+.store .rail{height:10px;margin-top:3px}
+.common{border:1px solid transparent;font-size:12px;color:var(--ink-2);font-weight:600}
+.common .rail i{cursor:pointer;box-shadow:inset -1px 0 var(--paper)}
+.common .rail i:hover{outline:2px solid var(--ink);outline-offset:-2px}
+.op:focus-visible{outline:3px solid var(--blue)}
+#scenario:has(#prediction[hidden] + #feedback:empty){display:none}
+.rail{display:flex;position:relative;background:var(--fill);height:18px;border-radius:3px;overflow:hidden}
+.rail>i{display:block;flex:none;background-color:var(--tone,var(--ink-2))}
+.rail>i:is(.dots,.hatch){background-color:var(--paper)}
+#note{min-height:3.2em;font-size:13.5px;padding:8px 0 0}
+#editor,#lane{background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:12px;margin-top:8px}
+#editor .line{margin-top:8px}
+#close{margin-left:auto}
+#lane p{margin:5px 0;font-size:14px}
+#lane .rail{margin:4px 0 9px;height:14px}
+.tick{position:absolute;height:100%;border-left:2px dashed var(--ink)}
+.budget{border-top:1px solid var(--line-2)}
+.budget h2{margin:0}
+#device{gap:0}
+#device button{border-radius:0}
+#device button:first-of-type{border-radius:9px 0 0 9px}
+#device button:last-of-type{border-radius:0 9px 9px 0}
+#device [aria-pressed=true]{color:var(--on-blue);background:var(--blue)}
+#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.point{min-width:0;overflow-wrap:anywhere}
+.point h3{margin:0;font-size:18px}
+.point .muted,.point .key,.fit,.readout{font-size:13.5px}
+.readout{margin:12px 0 4px;font-weight:620}
+.readout b{font:700 20px/1.3 ui-monospace,Menlo,monospace}
+.scale{font-weight:500;font-size:11px;margin:2px 0 6px}
+.item{color:var(--tone-ink)}
+.fit{margin:10px 0 6px;font-weight:700}
+.loss{color:var(--red-ink)}
+.result{margin:0;border-top:1px solid var(--line);padding-top:8px}
+details{margin-top:20px;padding:12px 16px;border:1px solid var(--line-2);background:var(--paper);border-radius:12px}
+summary{cursor:pointer;font-weight:650;color:var(--blue-ink)}
+details p{margin:8px 0 0}
+.bench.blind :is(.part,.store,.key,.rail,.tag){filter:grayscale(1)}
+@media(max-width:1190px){
+ #map{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+ .fold{grid-column:1/-1}
+}
+@media(max-width:900px){
+ .qs{grid-template-columns:1fr;gap:6px}.q{padding:9px 12px}.q small{display:inline;margin-right:8px}
+ .store{grid-template-columns:repeat(2,minmax(0,1fr))}.store>span:first-child{grid-column:1/-1}.store small{display:inline;margin-left:5px}
+}
+@media(max-width:650px){
+ .toolbar,.diagram,.budget{padding:12px 10px}
+ #map{grid-template-columns:repeat(auto-fill,minmax(82px,1fr))}
+ .part svg{height:42px}.part{font-size:12px}.part .dim,.tag{font-size:11px}
+ #results{gap:12px}.point h3{font-size:15px}.point .muted,.fit,.point .key,.readout{font-size:12px}
+ .readout{display:grid;gap:2px}.readout b{font-size:17px}.result{font-size:13px}
+ .point .key{display:grid}.point .item{flex-wrap:wrap;gap:2px 4px;justify-content:space-between}
+ button{padding:7px 9px}.chips{gap:5px}.chips>.cap{width:100%}
+ .store{gap:5px;padding:7px;font-size:12px}.common{font-size:11.5px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,63 +166,960 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>线性注意力从预填充到解码，要留下什么？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">拆开看　/　在线推理</div>
+<h1>线性注意力从预填充到解码，要留下什么？</h1>
+<p class="lede" id="lede"></p>
+<div class="qs" id="qs"></div>
+<div id="scenario">
+ <div id="prediction"><div id="ask"></div><div class="line" id="answers" role="group" aria-labelledby="ask"></div></div>
+ <div id="feedback" tabindex="-1" role="status"></div>
+</div>
+<section class="bench blind" id="bench" aria-labelledby="mapTitle">
+ <div class="diagram" id="diagram">
+  <div class="topline"><b id="mapTitle"></b><div class="key" id="key"></div></div>
+  <p class="guide" id="guide"></p>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs id="patterns"></defs></svg>
+  <div id="map"></div>
+  <div class="inventory">
+   <div class="topline"><b id="storeTitle"></b><span id="summary"></span></div>
+   <div id="stores"></div>
+  </div>
+  <div class="chips" id="groups"><span class="cap">成组修改</span></div>
+  <div id="note"></div>
+  <div id="editor" hidden>
+   <b id="selection"></b>
+   <div class="line" id="formats" role="group" aria-labelledby="selection"></div>
+   <div id="lane" hidden></div>
+  </div>
+ </div>
+ <div class="toolbar chips" id="recipes"><span class="cap">组合方案</span></div>
+ <div class="budget">
+  <div class="topline"><h2 id="budgetTitle"></h2><div class="line" id="device" role="group"></div></div>
+  <p class="guide" id="budgetHint"></p>
+  <div id="results" aria-live="polite" aria-atomic="true"></div>
+  <div id="extra"></div>
+ </div>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<details><summary id="problem"></summary><p id="solution"></p></details>
+<h2>从头到尾，它是怎么运转的</h2>
+<ol class="how" id="how"></ol>
+<div class="fine" id="fine"></div>
 </main>
-<footer><a href="index.html#stream">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/inference-quantization/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#stream">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "ctx", "label": "上下文组装"}, {"id": "sched", "label": "排队与组批"}, {"id": "prefill", "label": "Prefill"}, {"id": "kv", "label": "KV cache"}, {"id": "decode", "label": "Decode"}, {"id": "out", "label": "模型输出"}], HERE = ["kv"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
+  }
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='用一维、无归一化的线性注意力头，键和查询均为 1。令 Sₜ = g × Sₜ₋₁ + vₜ，oₜ = Sₜ。移动分块边界，再试试丢掉块间状态。';
-slider('split','第一块的 token 数',1,3,2);
-slider('gate','衰减系数 g',0,1,1,'',.25);
-check('carry','向第二块传递状态',true);
-slider('value','下一个解码输入值',0,10,5);
-slider('full','四层中有几层是全注意力',0,3,1);
-function run(){
- const n=read('split'),g=read('gate'),keep=read('carry'),f=read('full'),v=[1,2,3,4,read('value')];
- const scan=(a,s=0)=>a.map(x=>s=g*s+x),ref=scan(v),a=scan(v.slice(0,n)),b=scan(v.slice(n,4)),c=keep?a[n-1]:0;
- const ys=a.concat(b.map((x,i)=>x+c*g**(i+1)));ys.push(g*ys[3]+v[4]);
- const ok=ys.every((y,i)=>Math.abs(y-ref[i])<1e-9),fmt=x=>String(+x.toFixed(3));
- const row=(name,vals,verify=false)=>cap(name)+grid(vals.length,vals.map((x,i)=>[fmt(x),verify&&x!==ref[i]?'red':i>=4?'green':i<n?'blue':'orange']));
- status('S₅ = '+fmt(ys[4]),ok?'与逐项递推一致':'丢失历史',ok);
- show(row('输入 · 两个分块和一个解码 token',v)+row('各块初态为零时的局部贡献',a.concat(b))+
- row('分块预填充 → 解码',ys,true)+row('参照 · 逐个 token 递推',ref)+
- steps([['线性层状态数 · 每层一个头',4-f,'green'],['全注意力层 KV 对数 · 每层一个头',5*f,'blue']]),
- '第二块第 j 项在局部值上加 gʲ × '+fmt(c)+
- '，j 从 1 开始。g 为 0 时历史不起作用。这里用简化门控展示衰减，真实模型的状态形状、归一化和门控各不相同。按目标 batch 测 HBM 读写、归约、特殊函数单元及启动开销。');
-}
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+/* ---------- sources/linear-attention-state/bench.js ---------- */
+/* Per request. Tensor shapes and the H200 memory budget follow this episode's lab.js.
+   The scalar trace follows story.js and is separate from the Gated DeltaNet byte counts. */
+const BENCH = (() => {
+  const config = {
+    layers: 48, full: 12, valueHeads: 32, keyHeads: 16, width: 128, kernel: 4,
+    kvHeads: 2, kvWidth: 256, memory: 141 * GB, usable: .9, weights: 80 * GB,
+    reserve: 3 * GB, maxBatch: 256, bandwidth: 4.8e12, efficiency: .8
+  };
+  const { layers, valueHeads: H, keyHeads: K, width: D, kvHeads: A, kvWidth: W } = config;
+  const history = config.kernel - 1, channels = (2 * K + H) * D;
+  const pool = config.memory * config.usable - config.weights - config.reserve;
+  const bandwidth = config.bandwidth * config.efficiency;
+  const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const bytes = n => n >= MiB ? +(n / MiB).toFixed(2) + L(" MiB", " MiB") : fmtB(n);
+  const time = s => (s * 1e6).toFixed(1) + L(" µs", " µs");
+  const tokens = n => n === 1 ? L(`${n} token`, `${n} 个 token`) : L(`${num(n)} tokens`, `${num(n)} 个 token`);
+  const short = 1024, long = 4096, maxContext = long * 2;
+  const points = [
+    { label: L("Short prompt", "短 prompt"), ctx: short, detail: tokens(short) },
+    { label: L("Long prompt", "长 prompt"), ctx: long, detail: tokens(long) }
+  ];
+  const devices = [config.full, layers / 2].map(full => ({
+    full, linear: layers - full, label: L(`${full} full · ${layers - full} linear`, `全注意力 ${full} 层 · 线性 ${layers - full} 层`)
+  }));
+  const kinds = {
+    s: { label: L("Linear state", "线性层状态"), color: "green" },
+    kv: { label: L("KV cache", "KV cache"), color: "orange" }
+  };
+  const formats = {
+    p: { label: L("FP32", "FP32"), bytes: 4, pattern: "solid" },
+    b: { label: L("BF16", "BF16"), bytes: 2, pattern: "hatch" },
+    f: { label: L("FP8", "FP8"), bytes: 1, pattern: "dots" }
+  };
+  const parts = [
+    { id: "s", kind: "s", label: L("State matrix S", "状态矩阵 S"), choices: ["p", "b"],
+      shape: L(`${H} × ${D} × ${D}`, `${H} × ${D} × ${D}`),
+      why: L("Each value head updates its own matrix in place, so the next chunk needs only the last matrix.",
+        "每个 value 头都在原位更新自己的矩阵，下一块只需接手这份最新的矩阵。") },
+    { id: "conv", kind: "s", label: L("Convolution history", "卷积历史"), choices: ["b"],
+      shape: L(`${history} × ${channels}`, `${history} × ${channels}`),
+      why: L(`A convolution of width ${config.kernel} needs the last ${history} inputs alongside the new one, so we keep those rows in the input format.`,
+        `宽度为 ${config.kernel} 的卷积要把前 ${history} 行和新输入一起算，所以这几行沿用输入的 BF16 格式。`) },
+    { id: "k", kind: "kv", label: L("Keys", "Key"), choices: ["b", "f"],
+      shape: L(`T × ${A} × ${W}`, `T × ${A} × ${W}`),
+      why: L("A new query scores every past key, so each KV head keeps a row per token.",
+        "新 query 要和过去所有 key 算分，每个 KV 头都得为每个 token 留一行。") },
+    { id: "v", kind: "kv", label: L("Values", "Value"), choices: ["b", "f"],
+      shape: L(`T × ${A} × ${W}`, `T × ${A} × ${W}`),
+      why: L("Each attention score weights the value at the same position, so every key has a matching value.",
+        "注意力分数要乘上同一位置的 value，所以每个 key 都要配一个 value。") }
+  ];
+  const groups = [
+    [L("Keys and values together", "同时改 Key 和 Value"), ["k", "v"]]
+  ];
+  const base = { s: "p", conv: "b", k: "b", v: "b" };
+  const recipes = [
+    { label: L("FP32 matrix · BF16 KV", "FP32 矩阵 · BF16 KV"), set: base },
+    { label: L("BF16 throughout", "全部 BF16"), set: { ...base, s: "b" } },
+    { label: L("FP32 matrix · FP8 KV", "FP32 矩阵 · FP8 KV"), set: { ...base, k: "f", v: "f" } },
+    { label: L("BF16 matrix · FP8 KV", "BF16 矩阵 · FP8 KV"), set: { ...base, s: "b", k: "f", v: "f" } }
+  ];
+
+  // One scalar head with unit keys and queries. Prefix sums inside each chunk start at zero.
+  function trace(values, split, next) {
+    function scan(xs, s = 0) { return xs.map(x => s += x); }
+    const first = scan(values.slice(0, split)), carry = first[first.length - 1];
+    const local = scan(values.slice(split)), second = local.map(x => carry + x);
+    const last = second[second.length - 1], output = last + next;
+    return { values, first, carry, local, second, last, next, output, pairs: values.length + 1 };
+  }
+  const example = trace([1, 2, 3, 4], 2, 5);
+  const list = xs => L(xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1], xs.join("、"));
+  function lane(t) {
+    const alone = t.local[t.local.length - 1];
+    return {
+      title: L("What crosses the chunk boundary?", "两块之间传什么？"),
+      note: L(`In the episode’s scalar head, every key and query equals one. The first chunk gives ${list(t.first)}. On its own, the second gives ${list(t.local)}. The mark shows where prefill ends with the carry.`,
+        `本集的一维例子里，key 和 query 都是 1。第一块算出 ${list(t.first)}，第二块单独算得 ${list(t.local)}。竖线标出带上前一块状态后 prefill 的结果。`),
+      rows: [
+        [L("Second chunk alone", "第二块单独算"), alone],
+        [L(`With carry · ${t.carry} + ${alone}`, `加上前一块 · ${t.carry} + ${alone}`), t.last],
+        [L(`Decode · ${t.last} + ${t.next}`, `Decode · ${t.last} + ${t.next}`), t.output]
+      ],
+      reference: t.last,
+      result: L(`Adding ${t.carry} to both local sums gives ${list(t.second)}. Decode updates the same slot to ${t.output}, while a full head now holds ${t.pairs} KV pairs.`,
+        `两个局部和都加上 ${t.carry}，得到 ${list(t.second)}。decode 在原位把状态更新到 ${t.output}，旁边的全注意力头已经存了 ${t.pairs} 对 KV。`)
+    };
+  }
+
+  function layout(state, device) {
+    const { linear, full } = devices[device], width = id => formats[state[id]].bytes;
+    const s = linear * H * D * D * width("s"), conv = linear * history * channels * width("conv");
+    const k = full * A * W * width("k"), v = full * A * W * width("v");
+    return { linear, full, s, conv, k, v, fixed: s + conv, perToken: k + v, cross: Math.ceil((s + conv) / (k + v)) };
+  }
+  function measure(x, ctx) {
+    const cache = ctx * x.perToken, total = x.fixed + cache;
+    const stateIO = 2 * x.fixed, cacheIO = cache + x.perToken;
+    const capacity = Math.min(config.maxBatch, Math.floor(pool / total));
+    return { ctx, cache, total, stateIO, cacheIO, capacity, duration: (stateIO + cacheIO) / bandwidth };
+  }
+  function budget(x, point) {
+    const m = measure(x, point.ctx);
+    const { cache, total, stateIO, cacheIO, capacity, duration } = m;
+    const reads = { s: x.fixed, kv: cache };
+    const result = stateIO > cacheIO
+      ? L(`Decode reads and rewrites the state, so it moves ${bytes(stateIO)} of state against ${bytes(cacheIO)} of KV.`,
+          `decode 读完状态还要写回，状态读写共 ${bytes(stateIO)}，超过 KV 的 ${bytes(cacheIO)}。`)
+      : L(`Reading the cache and appending one pair per head moves ${bytes(cacheIO)}, more than the ${bytes(stateIO)} state update.`,
+          `读完整个缓存，再给每个头追加一对 KV，共读写 ${bytes(cacheIO)}，超过更新状态的 ${bytes(stateIO)}。`);
+    return { ...m, point, reads, fits: capacity > 0, view: {
+      headline: bytes(total), breakdown: Object.keys(kinds).map(id => [id, bytes(reads[id])]),
+      estimate: time(duration),
+      formula: L(`${bytes(stateIO + cacheIO)} ÷ ${bandwidth / 1e12} TB/s`, `${bytes(stateIO + cacheIO)} ÷ ${bandwidth / 1e12} TB/s`),
+      fit: capacity === config.maxBatch
+        ? L(`All ${capacity} request slots fit`, `能放下全部 ${capacity} 条请求`)
+        : L(`Room for ${capacity} requests`, `能放下 ${capacity} 条请求`),
+      result
+    } };
+  }
+  function model(state, device) {
+    const x = layout(state, device), rows = points.map(p => budget(x, p));
+    const sizes = { s: x.s, conv: x.conv, k: x.k * short, v: x.v * short };
+    const stores = ["k", "v"].map(id => ({ id, values: points.map(p => x[id] * p.ctx) }));
+    const details = {};
+    for (const id of ["s", "conv"]) details[id] = L(`${bytes(sizes[id])} across ${x.linear} layers`, `${x.linear} 层共 ${bytes(sizes[id])}`);
+    for (const id of ["k", "v"]) details[id] = L(`${bytes(x[id])} per token across ${x.full} layers`, `${x.full} 层每个 token 共 ${bytes(x[id])}`);
+    return { x, rows, sizes, stores, details, trace: example, lanes: { s: lane(example) },
+      summary: L(`${x.linear} linear layers keep ${bytes(x.fixed)} · ${x.full} full layers add ${bytes(x.perToken)} per token`,
+        `${x.linear} 个线性层共占 ${bytes(x.fixed)} · ${x.full} 个全注意力层每个 token 增加 ${bytes(x.perToken)}`) };
+  }
+
+  const reference = model(base, 0), compactKV = model(recipes[2].set, 0);
+  const { x: ref } = reference;
+  const savedState = m => reference.rows[1].stateIO - m.rows[1].stateIO;
+  const savedKV = reference.rows[1].cacheIO - compactKV.rows[1].cacheIO;
+  const presets = [
+    { k: L("Chunked prefill", "分块 prefill"), q: L("Which value reaches decode?", "decode 接手的状态是多少？"),
+      ask: L(`A scalar head sums ${list(example.values)} in two equal chunks. Each key and query equals one. What’s in S just before it adds ${example.next}?`,
+        `一维注意力头的 key 和 query 都是 1，把 ${list(example.values)} 平分成两块累加。decode 加上 ${example.next} 之前，S 是多少？`),
+      choices: [example.local[1], example.last, example.output].map(String),
+      answer: 1, recipe: 0, device: 0, open: "s",
+      says: L("The second chunk starts with the first chunk’s final state.", "第二块接着第一块的最终状态往下算。"),
+      explain: m => {
+        const t = m.trace;
+        return L(`Its own sum is ${t.local[1]}, so prefill hands over ${t.carry} + ${t.local[1]} = ${t.last}. Decode adds ${t.next} and reads back ${t.output}. The full head beside it now has ${t.pairs} KV pairs.`,
+          `第二块自己算出 ${t.local[1]}，加上第一块传来的 ${t.carry}，prefill 交给 decode 的就是 ${t.last}。再加 ${t.next}，query 读到 ${t.output}。旁边的全注意力头已经存了 ${t.pairs} 对 KV。`);
+      },
+      check: m => {
+        const t = m.trace;
+        return t.values.join() === "1,2,3,4" && t.first.join() === "1,3" && t.carry === 3 &&
+          t.local.join() === "3,7" && t.second.join() === "6,10" && t.last === 10 &&
+          t.next === 5 && t.output === 15 && t.pairs === 5 &&
+          m.lanes.s.rows.map(r => r[1]).join() === "7,10,15" && m.lanes.s.reference === 10;
+      } },
+    { k: L("Hybrid model", "混合模型"), q: L("Which bytes grow with the prompt?", "prompt 变长，哪部分占用会增加？"),
+      ask: L(`The same request goes from ${tokens(short)} to ${tokens(long)}. Which part takes ${long / short} times as much space?`,
+        `同一条请求从 ${tokens(short)} 增至 ${tokens(long)}，哪部分的显存占用变成原来的 ${long / short} 倍？`),
+      choices: [L("Only the state", "只有状态"), L("Both", "两者都会"), L("Only the KV cache", "只有 KV cache")],
+      answer: 2, recipe: 0, device: 0,
+      says: L("Only the full attention layers keep a row for every token.", "只有全注意力层要给每个 token 单独留位置。"),
+      explain: m => L(`The ${m.x.linear} linear layers reuse ${bytes(m.x.fixed)}. The ${m.x.full} full layers add ${bytes(m.x.perToken)} per token, so their cache grows from ${bytes(m.rows[0].cache)} to ${bytes(m.rows[1].cache)}.`,
+        `${m.x.linear} 个线性层一直复用 ${bytes(m.x.fixed)}。${m.x.full} 个全注意力层每个 token 多存 ${bytes(m.x.perToken)}，所以 KV cache 从 ${bytes(m.rows[0].cache)} 增至 ${bytes(m.rows[1].cache)}。`),
+      check: m => {
+        const [a, b] = m.rows;
+        return a.ctx === 1024 && b.ctx === 4096 && m.x.linear === 36 && m.x.full === 12 &&
+          m.x.s === 72 * MiB && m.x.conv === 1728 * KiB && m.x.perToken === 24 * KiB &&
+          a.reads.s === 73.6875 * MiB && b.reads.s === a.reads.s && a.cache === 24 * MiB &&
+          b.cache === 96 * MiB && b.cache === 4 * a.cache && a.capacity === 256 && b.capacity === 246 &&
+          probe(m.x, short).cross === 3144 && probe(m.x, 3144).cache === m.x.fixed &&
+          probe(m.x, 3145).total - probe(m.x, 3144).total === 24 * KiB;
+      } },
+    { k: L("Decode · HBM", "Decode · 显存读写"), q: L("Which change saves more traffic?", "哪种改法更省显存带宽？"),
+      ask: L(`At ${tokens(long)} with FP32 matrices and BF16 KV, which change moves fewer bytes per decode step?`,
+        `上下文有 ${tokens(long)}，状态矩阵用 FP32，KV 用 BF16。哪种改法能让每步 decode 的读写量更小？`),
+      choices: [L("Store S in BF16", "S 改存 BF16"), L("Store KV in FP8", "KV 改存 FP8"), L("They tie", "一样多")],
+      answer: 0, recipe: 1, device: 0,
+      says: L("Storing S in BF16 saves more because decode reads it and writes it back.", "矩阵既要读又要写回，所以压缩矩阵省得更多。"),
+      explain: m => L(`Halving the ${bytes(ref.s)} matrix saves ${bytes(savedState(m))} per step. Although the cache takes ${bytes(reference.rows[1].cache)}, decode only writes the new entry, so FP8 KV saves ${bytes(savedKV)}.`,
+        `KV 占 ${bytes(reference.rows[1].cache)}，但旧的 KV 只读一次。KV 减半，每步少读写 ${bytes(savedKV)}。把 ${bytes(ref.s)} 的矩阵减半，读写合计能省 ${bytes(savedState(m))}。`),
+      check: m => long === 4096 && ref.s === 72 * MiB && m.x.s === 36 * MiB && m.x.conv === ref.conv &&
+        reference.rows[1].cache === 96 * MiB && reference.rows[1].cacheIO === 98328 * KiB &&
+        compactKV.rows[1].cacheIO === 49164 * KiB && savedKV === 49164 * KiB &&
+        savedState(m) === 72 * MiB && savedState(m) > savedKV && m.rows[1].duration < compactKV.rows[1].duration }
+  ];
+
+  // A movable third sample. The kit keeps the two reference columns pinned.
+  const largest = layout(base, 1);
+  const scale = largest.perToken * maxContext;
+  function probe(x, ctx) {
+    const m = measure(x, ctx);
+    const relation = m.cache === x.fixed ? L("matches", "等于") : m.cache < x.fixed ? L("is smaller than", "小于") : L("is larger than", "大于");
+    return { ...m, cross: x.cross,
+      result: L(`At ${tokens(ctx)}, the cache ${relation} the linear state. Together they take ${bytes(m.total)}. Each new token adds ${bytes(x.perToken)} of KV and reuses the same ${bytes(x.fixed)} of state.`,
+        `上下文有 ${tokens(ctx)} 时，KV cache ${relation}线性层状态，两者合计 ${bytes(m.total)}。每多一个 token，KV 增加 ${bytes(x.perToken)}，状态仍占 ${bytes(x.fixed)}。`) };
+  }
+  function extra(el, { view }) {
+    if (!el.firstChild) {
+      function add(parent, tag, cls, text) {
+        const node = document.createElement(tag);
+        node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        parent.appendChild(node);
+        return node;
+      }
+      // The bench shell supplies the same map as the console, without its strip.
+      const where = document.createElement("div");
+      where.className = "where line";
+      where.style.cssText = "margin:0 0 18px;font-size:12.5px;color:var(--ink-3)";
+      MAP.forEach((stage, i) => {
+        if (i) where.append("→");
+        const here = HERE.includes(stage.id), node = add(where, "span", here ? "here" : "", stage.label);
+        node.style.cssText = "border:1px solid var(--line-2);border-radius:999px;padding:2px 10px;background:var(--paper)";
+        if (here) {
+          node.style.cssText += ";border-color:var(--blue);background:var(--blue-soft);color:var(--blue-ink);font-weight:650";
+          node.setAttribute("aria-current", "step");
+        }
+      });
+      document.getElementById("lede").after(where);
+
+      const box = add(el, "section", "");
+      box.style.cssText = "margin-top:20px;border-top:1px solid var(--line);padding-top:16px";
+      const heading = add(box, "h2", "", L("When does the cache catch up?", "KV cache 什么时候追上状态？"));
+      add(box, "p", "guide", L("Drag the context length between the two prompts or past them. Both bars use the same scale.",
+        "拖动滑块，试试介于两条 prompt 之间的长度，也可以继续加长。两根条用同一刻度。"));
+      function bar(kind) {
+        const line = add(box, "div", "topline cap");
+        const name = add(line, "span", "", kinds[kind].label);
+        name.style.color = `var(--${kinds[kind].color}-ink)`;
+        const amount = add(line, "b", ""), rail = add(box, "div", "rail");
+        rail.style.margin = "3px 0 8px";
+        rail.setAttribute("aria-hidden", "true");
+        const fill = add(rail, "i", "");
+        fill.style.setProperty("--tone", `var(--${kinds[kind].color})`);
+        return n => { amount.textContent = bytes(n); fill.style.width = 100 * n / scale + "%"; };
+      }
+      const fixedBar = bar("s"), cacheBar = bar("kv");
+      const line = add(box, "div", "topline");
+      const label = add(line, "label", "", L("Context length", "上下文长度"));
+      const value = add(line, "b", "");
+      const input = add(box, "input", "");
+      input.id = label.htmlFor = "context";
+      input.type = "range";
+      input.min = 1;
+      input.max = maxContext;
+      input.step = 1;
+      input.value = short;
+      input.style.cssText = "width:100%;margin:0;height:30px;accent-color:var(--blue)";
+      const buttons = add(box, "div", "chips");
+      const result = add(box, "p", "result");
+      result.style.marginTop = "10px";
+      result.setAttribute("role", "status");
+      function jump(text, target) {
+        const b = add(buttons, "button", "", text);
+        b.type = "button";
+        b.onclick = () => { input.value = target(); input.oninput(); };
+        return b;
+      }
+      jump(tokens(short), () => short);
+      const tie = jump("", () => +tie.value);
+      jump(tokens(long), () => long);
+      const step = jump(L("Decode one token", "再 decode 一个 token"), () => +input.value + 1);
+      el.update = x => {
+        fixedBar(x.fixed);
+        const { cross } = x;
+        tie.value = cross;
+        tie.textContent = L(`KV ≥ state · ${num(cross)}`, `KV ≥ 状态 · ${num(cross)}`);
+        let previous;
+        input.oninput = () => {
+          if (previous === input.value) return;
+          previous = input.value;
+          const p = probe(x, +input.value);
+          cacheBar(p.cache);
+          value.textContent = tokens(p.ctx);
+          input.setAttribute("aria-valuetext", value.textContent);
+          step.disabled = p.ctx === maxContext;
+          result.textContent = p.result;
+          box.setAttribute("aria-label", L(`${heading.textContent} KV ${bytes(p.cache)}. ${p.result}`, `${heading.textContent} KV ${bytes(p.cache)}。${p.result}`));
+        };
+        input.oninput();
+      };
+    }
+    el.update(view.x);
+  }
+
+  const peak = measure(largest, long);
+  const roundUp = n => Math.ceil(n / (10 * MiB)) * 10 * MiB;
+  const cross = ref.cross;
+  return {
+    config, kinds, formats, parts, groups, devices, recipes, presets, model, extra, probe, bytes, time,
+    laneValue: n => String(n),
+    limits: { part: ref.s, store: largest.k * long, total: roundUp(peak.total),
+      duration: Math.ceil(peak.duration * 1e5) / 1e5 },
+    lede: L("You’re reserving memory for a request that’s about to leave prefill. Which buffers will need more room as the reply grows? Pick a block to change its precision, then drag the context length below the budget to see when the cache catches up.",
+      "一条请求刚跑完 prefill，接下来生成回答，哪些缓冲区还得再留空间？点色块可以换存储精度，拖动预算下方的上下文滑块，看看 KV cache 什么时候追上状态。"),
+    mapTitle: L("What does one request keep?", "一条请求要留住什么？"),
+    guide: L(`Each linear layer has one matrix per value head. Its convolution needs the last ${history} inputs. Shapes show one layer of Qwen3-Next, while the filled areas count bytes across all layers of that kind.`,
+      `线性层的每个 value 头都要更新一份矩阵，卷积还需要最近 ${history} 行输入。标注是 Qwen3-Next 单层的形状，色块面积按所有同类层合计的字节数画。`),
+    storeTitle: L("State and cache on the same scale", "状态和缓存共用一个刻度"),
+    common: L("Matrix + convolution", "矩阵和卷积历史"),
+    hint: L("T counts tokens. Each full attention head needs past keys to score the next query and their values to form the output. The group editor shows the short prompt’s size.",
+      "T 是 token 数。全注意力头要用过去的 key 给新 query 算分，再用对应的 value 算输出。成组修改时显示的是短 prompt 的占用。"),
+    budgetTitle: L("What does the first decode step cost?", "第一步 decode 需要多少显存和带宽？"),
+    mode: L("Full and linear layers", "全注意力层和线性层的数量"),
+    budgetHint: L(`Both prompts use the same layer mix. The first bar counts bytes kept after prefill. The second estimates how long an H200 spends moving that history for one request, including the new KV pair per head.`,
+      `两条 prompt 用同一种层配置。上面的条表示 prefill 结束后留下的字节数，下面的条估算 H200 为一条请求读写这些历史数据的时间，包括每个头新增的一对 KV。`),
+    cost: L("Kept per request", "每条请求保留"), duration: L("HBM transfer", "显存读写时间"),
+    hypothetical: L("Transfer if it fit", "假设能放下的读写时间"),
+    worked: [
+      L(`With ${ref.full} full layers, FP32 matrices and BF16 KV, when do both kinds of history take the same space?`,
+        `有 ${ref.full} 个全注意力层，状态矩阵存 FP32，KV 存 BF16。上下文多长时，两类历史占用一样大？`),
+      L(`The ${ref.linear} linear layers keep ${bytes(ref.s)} of matrices and ${num(ref.conv / KiB)} KiB of convolution history, or ${num(ref.fixed / KiB)} KiB together. Each token adds ${ref.full} × ${A} × ${W} × ${formats.b.bytes} B for keys and as much for values. Dividing by ${bytes(ref.perToken)} per token gives ${tokens(cross)}. The next token puts KV ahead by ${bytes(ref.perToken)}.`,
+        `${ref.linear} 个线性层的矩阵占 ${bytes(ref.s)}，卷积历史占 ${num(ref.conv / KiB)} KiB，合计 ${num(ref.fixed / KiB)} KiB。每个 token 的 key 占 ${ref.full} × ${A} × ${W} × ${formats.b.bytes} B，value 也一样大。用总状态除以每个 token 的 ${bytes(ref.perToken)}，得到 ${tokens(cross)}。再来一个 token，KV 就多占 ${bytes(ref.perToken)}。`)
+    ],
+    how: [
+      [L("Compute each chunk", "块内并行算"), L(`In the episode’s unnormalized head, S starts at zero. Each token adds k vᵀ and the query reads qᵀS. When keys and queries equal one, each chunk can compute its own running sums in parallel.`,
+        "本集用一个不做归一化的注意力头举例。S 从零开始，每个 token 加入 k vᵀ，query 再读 qᵀS。key 和 query 都取 1 时，各块可以独立算出块内的前缀和。")],
+      [L("Carry the last state", "传递最后的状态"), L(`The first chunk ends at ${example.carry}, so the second chunk’s local sums of ${list(example.local)} become ${list(example.second)}. Decode adds ${example.next} to ${example.last} in the same slot and reads ${example.output}.`,
+        `第一块结束时状态是 ${example.carry}，第二块的局部和 ${list(example.local)} 加上它，得到 ${list(example.second)}。decode 就在原位给 ${example.last} 加上 ${example.next}，读出 ${example.output}。`)],
+      [L("Keep both histories", "两种历史都要留"), L(`Qwen3-Next uses a gated update, so the arithmetic changes. Each linear layer still hands over its final state, while each full layer keeps the keys and values for every position.`,
+        "Qwen3-Next 用门控来更新状态，具体算法不同。每个线性层仍然交出最终状态，每个全注意力层则保留所有位置的 key 和 value。")],
+      [L("Count the write too", "写回也占带宽"), L(`A new token appends a pair to each KV head, but the linear layer rewrites its state. That’s why the smaller buffer can take more bandwidth.`,
+        "每个 KV 头只需追加一对 key 和 value，线性层却要把更新后的状态写回。占用更小的缓冲区，读写量也可能更大。")]
+    ],
+    fine: [
+      L(`The shapes follow Qwen3-Next-80B-A3B. Of ${layers} layers, ${ref.full} use full attention with ${A} KV heads of width ${W}. Each Gated DeltaNet layer has ${H} value heads and ${K} key heads of width ${D}. Its convolution covers ${channels} channels for queries, keys and values. For comparison, we also model ${largest.full} full attention layers with the same head sizes and weight budget.`,
+        `形状取自 Qwen3-Next-80B-A3B。共 ${layers} 层，其中 ${ref.full} 个全注意力层各有 ${A} 个 ${W} 维 KV 头。每个 Gated DeltaNet 层有 ${H} 个 value 头和 ${K} 个 key 头，维度都是 ${D}。卷积覆盖 query、key 和 value 共 ${channels} 个通道。改成 ${largest.full} 个全注意力层是为了对比，假设各头维度和权重总字节数不变。`),
+      L(`As in the episode’s serving model, requests share ${config.memory / GB} GB × ${100 * config.usable}% − ${config.weights / GB} GB of FP8 weights − ${config.reserve / GB} GB of workspace = ${(pool / GB).toFixed(1)} GB. We divide by bytes held at handoff and cap the batch at ${config.maxBatch}. Longer replies need more space. GB is decimal and MiB is binary.`,
+        `沿用本集服务模型的假设。H200 的 ${config.memory / GB} GB 显存取 ${100 * config.usable}%，扣掉 ${config.weights / GB} GB 的 FP8 权重和 ${config.reserve / GB} GB 工作区，剩 ${(pool / GB).toFixed(1)} GB。按交接时每条请求的占用算能放几条，batch 上限为 ${config.maxBatch}。继续生成还要留空间。GB 用十进制，MiB 用二进制。`),
+      L(`We assume ${100 * config.efficiency}% of the H200’s ${config.bandwidth / 1e12} TB/s peak bandwidth. We count one read and write of all linear state, one read of prior KV and one append. These transfer estimates omit weights, compute and launches. The precision settings change only how many bytes we count. Check kernel support, scales and accuracy before deploying, and profile prefill and decode separately.`,
+        `带宽按 H200 峰值 ${config.bandwidth / 1e12} TB/s 的 ${100 * config.efficiency}% 算。线性层状态全部读写各一次，旧 KV 读一遍，再追加新 KV。这里只估算历史数据的读写时间，省略权重、计算和 kernel 启动开销。切换精度只估算存储变化，部署前要核对 kernel 支持、量化 scale 和精度，分别测 prefill 和 decode。`)
+    ],
+    links: [
+      [L("Qwen3-Next-80B-A3B config", "Qwen3-Next-80B-A3B 配置"), "https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct/blob/main/config.json"],
+      [L("NVIDIA H200", "NVIDIA H200"), "https://www.nvidia.com/en-us/data-center/h200/"],
+      [L("Chunked prefill in the episode", "本集的分块 prefill"), "index.html#chunks"]
+    ]
+  };
+})();
+
+
+/* Optional BENCH.extra(el, ctx): the page's own figure for what the kit can't draw. The kit calls it after each redraw with #extra (an empty div inside the view) and the current state; build a canvas or table in el once and redraw it. Use the theme colors from getComputedStyle, size the canvas with devicePixelRatio, and keep it to one figure. */
+/* BENCH contract (pure data and functions, localized with L in the episode).
+   kinds[id] = {label,color} uses a theme color. formats[id] = {label,pattern}
+   uses solid, hatch or dots. parts in reading order have id, label, kind, shape,
+   why and choices (format ids). One choice means fixed. An operation can omit
+   id and provide note instead. Optional fold = {first,last,label} brackets a run.
+   groups = [[label,partIds]]. recipes = [{label,set}] patch a partId -> formatId
+   state. Recipe 0 is complete. devices = [{label,...}]. A preset has k, q, ask,
+   choices, answer index, recipe and device indices, optional open part id, says,
+   check(model) and explain(model). Presets start from recipe 0.
+   model(state, deviceIndex) returns
+     sizes by part, summary, optional details by part, stores [{id,values:[amount per point]}] drawn below
+     the main parts, optional lanes by part {title,note,rows:[[label,value]],
+     reference,result}, and two rows, each with point {label,detail}, reads by
+     kind, total, duration, fits, view {headline,breakdown:[[kind,text]],estimate,
+     formula,fit,result}. limits fixes part, store, total and duration scales.
+   bytes(amount), time(seconds) and laneValue(value) format quantities. Text fields match the
+   shell ids plus hint, common, mode, cost, duration, hypothetical, worked [question,solution],
+   how [[heading,body]], fine [paragraphs], links [[label,href]]. No HTML needed. */
+(function (B) {
+  const $ = id => document.getElementById(id);
+  const el = (tag, parent, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  };
+  function button(parent, text, click, cls) {
+    const b = el("button", parent, cls, text);
+    b.type = "button";
+    b.onclick = click;
+    return b;
+  }
+  const press = (b, on) => b.setAttribute("aria-pressed", String(on));
+  const label = (e, text) => e.setAttribute("aria-label", text);
+  const percent = f => 100 * f + "%";
+  const part = id => B.parts.find(p => p.id === id);
+  const byId = {}, shapes = {}, tags = {}, inventories = {}, strips = {};
+  let state = { ...B.recipes[0].set }, device = 0, view, active = null;
+  let trigger = null, question = null;
+
+  // SVG stays sharp at any pixel ratio. Theme variables update even while idle.
+  function colors(e, kind) {
+    const c = B.kinds[kind].color;
+    e.style.setProperty("--tone", "var(--" + c + ")");
+    e.style.setProperty("--tone-ink", "var(--" + c + "-ink)");
+  }
+  function svg(tag, parent, attrs) {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e);
+    return e;
+  }
+  function patterns() {
+    for (const [kind, k] of Object.entries(B.kinds)) {
+      const s = el("span", $("key"));
+      colors(el("i", s, "swatch"), kind);
+      el("span", s, "", k.label);
+      for (const type of ["hatch", "dots"]) {
+        const pat = svg("pattern", $("patterns"), { id: kind + "-" + type, patternUnits: "userSpaceOnUse", width: 6, height: 6 });
+        svg("rect", pat, { width: 6, height: 6, fill: "var(--" + k.color + "-soft)" });
+        if (type === "dots") svg("circle", pat, { cx: 3, cy: 3, r: 1.5, fill: "var(--" + k.color + ")" });
+        else svg("path", pat, { d: "M-1 1L1 -1 M0 6L6 0 M5 7L7 5", stroke: "var(--" + k.color + ")", "stroke-width": 2 });
+      }
+    }
+    for (const f of Object.values(B.formats)) {
+      const s = el("span", $("key"));
+      el("i", s, "swatch " + f.pattern);
+      el("span", s, "", f.label);
+    }
+  }
+
+  function detail(p) {
+    return view.details && view.details[p.id] || B.bytes(view.sizes[p.id]);
+  }
+  function hint(p) {
+    $("note").textContent = p ? p.label + (p.id ? " · " + detail(p) : "") + "　" + p.why : B.hint;
+  }
+  function explain(b, p) {
+    b.onmouseenter = b.onfocus = () => hint(p);
+    b.onmouseleave = b.onblur = () => hint(active && active.ids.length === 1 ? part(active.ids[0]) : null);
+    b.title = p.why;
+  }
+  function wire(b, p) {
+    byId[p.id] = b;
+    colors(b, p.kind);
+    explain(b, p);
+    b.setAttribute("aria-controls", "editor");
+    b.onclick = () => select(b, p.label, [p.id]);
+  }
+  function map() {
+    const main = B.parts.filter(p => !view.stores.some(s => s.id === p.id));
+    const grid = $("map");
+    grid.style.setProperty("--count", main.length);
+    if (B.fold) {
+      const fold = el("div", grid, "fold", B.fold.label);
+      fold.style.setProperty("--start", main.findIndex(p => p.id === B.fold.first) + 1);
+      fold.style.setProperty("--end", main.findIndex(p => p.id === B.fold.last) + 2);
+    }
+    for (const p of main) {
+      if (!p.id) {
+        const op = el("div", grid, "part op");
+        op.tabIndex = 0;
+        explain(op, p);
+        el("b", op, "", p.label);
+        el("span", op, "dim", p.note);
+        label(op, p.label + " " + p.why);
+        continue;
+      }
+      const b = button(grid, "", null, "part");
+      wire(b, p);
+      el("b", b, "", p.label);
+      el("span", b, "dim", p.shape);
+      const chart = svg("svg", b, { "aria-hidden": "true" });
+      shapes[p.id] = svg("rect", chart, { width: "100%" });
+      tags[p.id] = el("span", b, "tag");
+    }
+    // The magnified parts above and the two stores below share a common
+    // reference here. The small segments duplicate the keyboard targets above.
+    const common = el("div", $("stores"), "store common");
+    el("span", common, "", B.common);
+    for (const m of view.rows) {
+      const col = el("span", common);
+      el("span", col, "", m.point.label + " · " + m.point.detail);
+      const rail = el("span", col, "rail");
+      rail.setAttribute("aria-hidden", "true");
+      for (const p of main.filter(p => p.id)) {
+        const segment = el("i", rail);
+        colors(segment, p.kind);
+        segment.onclick = () => byId[p.id].click();
+        segment.onmouseenter = () => hint(p);
+        segment.onmouseleave = () => hint(null);
+        if (!strips[p.id]) strips[p.id] = [];
+        strips[p.id].push(segment);
+      }
+    }
+    for (const s of view.stores) {
+      const p = part(s.id), b = button($("stores"), "", null, "store");
+      wire(b, p);
+      const head = el("span", b);
+      el("b", head, "", p.label + " · ");
+      tags[p.id] = el("span", head, "tag");
+      el("small", head, "", p.shape);
+      inventories[p.id] = view.rows.map(() => {
+        const col = el("span", b), number = el("b", col);
+        return { number, fill: el("i", el("span", col, "rail")) };
+      });
+    }
+  }
+  function draw() {
+    $("summary").textContent = view.summary;
+    for (const [id, b] of Object.entries(byId)) {
+      const p = part(id), f = B.formats[state[id]], fixed = p.choices.length === 1;
+      const t = tags[id];
+      t.textContent = "";
+      el("i", t, "swatch " + f.pattern);
+      el("span", t, "", f.label + (fixed ? " · " + L("fixed", "固定") : ""));
+      const r = shapes[id];
+      if (r) {
+        const ratio = view.sizes[id] / B.limits.part;
+        r.setAttribute("height", percent(ratio));
+        r.setAttribute("y", percent(1 - ratio));
+        r.setAttribute("fill", f.pattern === "solid" ? "var(--tone)" : "url(#" + p.kind + "-" + f.pattern + ")");
+        for (const s of strips[id]) {
+          s.title = [p.label, f.label, B.bytes(view.sizes[id])].join(" · ");
+          s.className = f.pattern;
+          s.style.width = percent(view.sizes[id] / B.limits.store);
+        }
+      }
+      const store = view.stores.find(s => s.id === id);
+      if (store) store.values.forEach((v, i) => {
+        const item = inventories[id][i];
+        item.number.textContent = B.bytes(v);
+        item.fill.style.width = percent(v / B.limits.store);
+        item.fill.className = f.pattern;
+      });
+      const size = store ? store.values.map((v, i) => view.rows[i].point.label + " " + B.bytes(v)).join(" / ") : detail(p);
+      label(b, [p.label, p.shape, t.textContent, size, p.why].join(" · "));
+    }
+  }
+
+  // Focus the choices. Escape returns to the originating part or group.
+  function select(b, name, ids) {
+    if (trigger === b) return closeEditor();
+    trigger = b;
+    active = { name, ids };
+    edit();
+    $("formats").firstElementChild.focus({ preventScroll: true });
+    $("editor").scrollIntoView({ block: "nearest" });
+  }
+  function closeEditor(back = true) {
+    const b = trigger;
+    trigger = active = null;
+    edit();
+    if (back && b) b.focus();
+  }
+  function edit() {
+    $("diagram").classList.toggle("picking", !!active);
+    for (const [id, b] of Object.entries(byId)) b.setAttribute("aria-expanded", String(!!active && active.ids.includes(id)));
+    groups.forEach(b => b.setAttribute("aria-expanded", String(b === trigger)));
+    $("editor").hidden = !active;
+    const p = active && part(active.ids[0]);
+    hint(active && active.ids.length === 1 ? p : null);
+    if (!active) return;
+    const ids = active.ids, single = ids.length === 1;
+    $("selection").textContent = active.name + " · " + (single ? detail(p) : B.bytes(ids.reduce((a, id) => a + view.sizes[id], 0)));
+    $("formats").textContent = "";
+    if (p.choices.length > 1) {
+      for (const f of p.choices.filter(x => ids.every(id => part(id).choices.includes(x)))) {
+        const b = button($("formats"), B.formats[f].label, () => {
+          const set = Object.fromEntries(ids.map(id => [id, f]));
+          apply(set, device, true);
+          $("formats").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+        });
+        press(b, ids.every(id => state[id] === f));
+      }
+    }
+    button($("formats"), L("Done", "完成"), () => closeEditor()).id = "close";
+    lane(single && view.lanes && view.lanes[p.id]);
+  }
+  function lane(l) {
+    const box = $("lane");
+    box.hidden = !l;
+    if (!l) return;
+    box.textContent = "";
+    el("b", box, "", l.title);
+    el("p", box, "muted", l.note);
+    const max = Math.max(l.reference, ...l.rows.map(r => r[1]));
+    for (const [title, n] of l.rows) {
+      el("span", box, "cap", title + " · " + B.laneValue(n));
+      const rail = el("div", box, "rail");
+      el("i", rail).style.width = percent(n / max);
+      el("span", rail, "tick").style.left = percent(l.reference / max);
+    }
+    el("p", box, "", l.result);
+  }
+
+  // Only the budget changes over time. One 600 ms ease-out, with no idle loop.
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const tracks = [];
+  let frameId = 0, moving = [];
+  function visible(e) {
+    const r = e.getBoundingClientRect();
+    return !document.hidden && r.bottom > 0 && r.top < innerHeight && r.width > 0;
+  }
+  function frame(t) {
+    const eased = 1 - Math.pow(1 - clamp(t / .6, 0, 1), 3);
+    for (const a of moving) {
+      if (!a.done && (reduced.matches || !visible(a.rail))) a.done = true;
+      a.fill.style.width = percent(a.from + (a.to - a.from) * (a.done ? 1 : eased));
+    }
+  }
+  window.__seek = t => { cancelAnimationFrame(frameId); frame(t); };
+  function finish() { window.__seek(.6); }
+  document.addEventListener("visibilitychange", finish);
+  reduced.addEventListener("change", finish);
+  function animate() {
+    cancelAnimationFrame(frameId);
+    moving = [];
+    for (const { rail, fill, to } of tracks) {
+      const from = parseFloat(fill.style.width) / 100;
+      if (Number.isFinite(from) && from !== to && !reduced.matches && visible(rail)) moving.push({ rail, fill, from, to });
+      else fill.style.width = percent(to);
+    }
+    if (!moving.length) return;
+    const start = performance.now();
+    function tick(now) {
+      const t = (now - start) / 1000;
+      frame(t);
+      if (t < .6 && moving.some(a => !a.done)) frameId = requestAnimationFrame(tick);
+    }
+    frameId = requestAnimationFrame(tick);
+  }
+  function track(rail, kind) {
+    const fill = el("i", rail);
+    if (kind) colors(fill, kind);
+    const item = { rail, fill, to: 0 };
+    tracks.push(item);
+    return item;
+  }
+  function scale(parent, max) {
+    const line = el("div", parent, "scale");
+    el("span", line, "", "0");
+    el("span", line, "", max);
+  }
+  function panel(m) {
+    const box = el("section", $("results"), "point");
+    el("h3", box, "", m.point.label);
+    el("div", box, "muted", m.point.detail);
+    const row = el("div", box, "readout");
+    el("span", row, "", B.cost);
+    const total = el("b", row), rail = el("div", box, "rail");
+    const bars = m.view.breakdown.map(([k]) => track(rail, k));
+    scale(box, B.bytes(B.limits.total));
+    const key = el("div", box, "key");
+    const amounts = m.view.breakdown.map(([k]) => {
+      const s = el("span", key, "item");
+      colors(s, k);
+      el("i", s, "swatch");
+      el("span", s, "", B.kinds[k].label);
+      return el("b", s);
+    });
+    const line = el("div", box, "readout"), title = el("span", line), time = el("b", line);
+    const duration = track(el("div", box, "rail"));
+    scale(box, B.time(B.limits.duration));
+    const formula = el("div", box, "muted"), fit = el("div", box), result = el("p", box, "result");
+    return data => {
+      const v = data.view;
+      total.textContent = v.headline;
+      v.breakdown.forEach(([k, text], i) => {
+        bars[i].to = data.reads[k] / B.limits.total;
+        amounts[i].textContent = text;
+      });
+      duration.to = data.duration / B.limits.duration;
+      title.textContent = data.fits ? B.duration : B.hypothetical;
+      time.textContent = v.estimate;
+      formula.textContent = v.formula;
+      fit.className = data.fits ? "fit" : "fit loss";
+      fit.textContent = v.fit;
+      result.textContent = v.result;
+      const breakdown = v.breakdown.map(([k, value]) => B.kinds[k].label + " " + value);
+      label(box, [data.point.label, data.point.detail, v.result, ...breakdown, title.textContent, v.estimate, v.fit].join(" · "));
+    };
+  }
+
+  function render() {
+    draw();
+    edit();
+    devices.forEach((b, i) => press(b, device === i));
+    recipes.forEach((b, i) => press(b, Object.entries(B.recipes[i].set).every(([id, f]) => state[id] === f)));
+    view.rows.forEach((row, i) => panels[i](row));
+    animate();
+    if (B.extra) B.extra($("extra"), { state, device, view });   // a page's own figure, redrawn with the bench
+  }
+  function reveal() {
+    $("bench").classList.remove("blind");
+    $("prediction").hidden = true;
+  }
+  function apply(set, nextDevice, keep) {
+    // Editing directly also skips the prediction. Only a submitted prediction
+    // loads its preset, so opening a question never changes the current recipe.
+    reveal();
+    $("feedback").textContent = "";
+    cards.forEach(b => press(b, false));
+    if (!keep) closeEditor(false);
+    if (device === nextDevice && Object.keys(set).every(id => state[id] === set[id])) return;
+    state = { ...state, ...set };
+    device = nextDevice;
+    view = B.model(state, device);
+    render();
+  }
+  function predict(i, focus) {
+    question = B.presets[i];
+    closeEditor(false);
+    cards.forEach((b, n) => press(b, n === i));
+    $("feedback").textContent = "";
+    $("prediction").hidden = false;
+    $("bench").classList.add("blind");
+    $("ask").textContent = question.ask;
+    const list = $("answers");
+    list.textContent = "";
+    question.choices.forEach((choice, j) => button(list, choice, () => answer(j)));
+    button(list, L("Skip", "跳过"), () => answer(-1)).id = "skip";
+    if (focus) list.firstElementChild.focus();
+  }
+  function answer(choice) {
+    const q = question;
+    reveal();
+    closeEditor(false);
+    device = q.device;
+    state = { ...B.recipes[0].set, ...B.recipes[q.recipe].set };
+    view = B.model(state, device);
+    const feedback = $("feedback");
+    const prefix = choice === q.answer ? L("Yes. ", "猜对了。") : "";
+    el("b", feedback, "", prefix + q.says + " ");
+    el("span", feedback, "", q.explain(view));
+    if (q.open) {
+      active = { name: part(q.open).label, ids: [q.open] };
+      trigger = byId[q.open];
+    }
+    render();
+    feedback.focus({ preventScroll: true });
+  }
+
+  for (const id of ["lede", "mapTitle", "guide", "storeTitle", "budgetTitle", "budgetHint"]) $(id).textContent = B[id];
+  $("problem").textContent = B.worked[0];
+  $("solution").textContent = B.worked[1];
+  for (const [title, text] of B.how) {
+    const li = el("li", $("how"));
+    el("b", li, "", title);
+    el("span", li, "", text);
+  }
+  for (const text of B.fine) el("p", $("fine"), "", text);
+  const links = el("div", $("fine"), "key");
+  for (const [title, url] of B.links) el("a", links, "", title).href = url;
+  const cards = B.presets.map((q, i) => {
+    const b = button($("qs"), "", () => predict(i, true), "q");
+    el("small", b, "", q.k);
+    el("span", b, "", q.q);
+    return b;
+  });
+  const recipes = B.recipes.map(r => button($("recipes"), r.label, () => apply(r.set, device, false)));
+  const groups = B.groups.map(([name, ids]) => {
+    const b = button($("groups"), name, () => select(b, name, ids));
+    b.setAttribute("aria-controls", "editor");
+    return b;
+  });
+  label($("device"), B.mode);
+  const devices = B.devices.map((g, i) => button($("device"), g.label, () => apply({}, i, true)));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && active) closeEditor();
+  });
+  view = B.model(state, device);
+  patterns();
+  map();
+  const panels = view.rows.map(panel);
+  const q = new URLSearchParams(location.search).get("q");
+  predict(q !== null && B.presets[+q] ? +q : 0, false);
+  render();
+})(BENCH);
+
 </script></body></html>

@@ -2,41 +2,76 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KV cache 换成 FP8，prefill 能快一倍吗？ · Infra 201</title>
+<title>KV cache 换成 FP8，prefill 能快一倍吗？ · 性能剖析 · Infra 201</title>
+<meta name="description" content="把同一份 FP8 缓存放到两条模拟执行路径里，分开算显存和 prefill 耗时。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 14px}
+.where{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 18px;font-size:12.5px;color:var(--ink-3)}
+.where span{border:1px solid var(--line-2);border-radius:999px;padding:2px 10px;background:var(--paper)}
+.where span.here{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-ink);font-weight:650}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.pick{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pick button,.tool button{cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:7px 14px}
+.pick button:hover,.tool button:hover{border-color:var(--blue)}.pick .skip{color:var(--ink-3)}
+.said{display:inline-block;margin-left:6px;font-size:13px;color:var(--ink-3)}
+.profile{border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+.tool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+#clock{margin-left:auto;font:600 12.5px ui-monospace,Menlo,monospace;color:var(--ink-3)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+
+[hidden]{display:none!important}
+button:disabled{opacity:.55;cursor:default}
+#controls,#plots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px}
+#controls{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:620;font-size:14px}
+.seg label{display:flex;align-items:center}
+figure{margin:0;padding:14px 18px 18px}
+figure h2{margin:0 0 3px}
+#guide,#read,#inspect,.note{font-size:14px;color:var(--ink-2)}
+#read{margin:4px 0 12px}
+#plots{grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr))}
+.plot{min-width:0}
+.plot h3{margin:2px 0;font-size:16px}
+canvas{display:block;width:100%}
+#trace{cursor:pointer}
+#legend{display:flex;gap:5px 16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin-bottom:10px}
+#legend i{display:inline-block;width:13px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+#inspect{background:var(--panel);padding:9px 12px;border-radius:10px;margin-top:8px}
+#inspect select{max-width:100%;font:600 13px system-ui;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:7px;padding:6px;margin-right:10px}
+table{width:100%;border-collapse:collapse;font:550 13px/1.5 ui-monospace,Menlo,monospace}
+th,td{text-align:right;padding:5px 3px;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left}thead{color:var(--ink-2);font-size:12px}
+tr.active{background:var(--fill)}
+.note{margin-top:8px}
+#result{font-size:16px;line-height:1.45;margin-top:13px;font-weight:620}
+#problem{max-width:820px}summary{cursor:pointer;font-weight:600;color:var(--blue-ink)}
+@media(max-width:900px){.qs{grid-template-columns:1fr}}
+@media(max-width:560px){#controls{grid-template-columns:1fr;gap:8px}#controls,figure,.tool{padding:12px 10px}#clock{margin-left:0;width:100%}.tool button{font-size:13px;padding:7px 10px}table{font-size:12px}thead{font-size:11px}nav{gap:10px}}
+@media(prefers-reduced-motion:reduce){.q{transition:none}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,61 +116,715 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>KV cache 换成 FP8，prefill 能快一倍吗？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">性能剖析　/　在线推理</div>
+<h1>KV cache 换成 FP8，prefill 能快一倍吗？</h1>
+<p class="lede" id="lede"></p>
+<div class="where" id="where"></div>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="profile" id="profile">
+ <div id="controls"></div>
+ <div class="tool">
+  <button type="button" id="pause"></button>
+  <button type="button" id="step">单步 ▸</button>
+  <button type="button" id="restart">↺ 重播</button>
+  <button type="button" id="skip">跳到结尾</button>
+  <span id="clock"></span>
+ </div>
+ <figure id="figure" aria-labelledby="head">
+  <h2 id="head"></h2>
+  <div id="guide"></div>
+  <div id="read"></div>
+  <div id="legend"></div>
+  <div id="plots"></div>
+  <div id="inspect" hidden>
+   <select id="box" aria-label="查看时间段"></select>
+   <span id="why" aria-live="polite"></span>
+  </div>
+  <div id="extra"></div>
+  <figcaption id="result" aria-live="polite"></figcaption>
+ </figure>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<section id="problem" hidden>
+ <h2>算一算</h2>
+ <p id="exercise"></p>
+ <details><summary>展开计算过程</summary><p id="solution"></p></details>
+</section>
+<h2>怎么看这张图</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#timing">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/quantization-regression/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#timing">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "ctx", "label": "上下文组装"}, {"id": "sched", "label": "排队与组批"}, {"id": "prefill", "label": "Prefill"}, {"id": "kv", "label": "KV cache"}, {"id": "decode", "label": "Decode"}, {"id": "out", "label": "模型输出"}], HERE = ["prefill", "kv"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
+  }
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='基线 prefill 用时 100 毫秒。对照只换 KV 存储和同时改变注意力计算的两条路径。两者存下的 KV 字节数相同。实测时固定设备、batch、token 编号、前缀命中和预热条件。';
-slider('attention','原注意力与缓存写入',5,90,20,' ms');
-slider('factor','该段加速比，未计转换',0.5,4,2,'×',0.25);
-slider('over','额外转换时间',0,25,2,' ms');
-check('storage','只改存储格式');
-function run(){
- const a=read('attention'),b=100-a,k=read('storage')?1:read('factor'),d=read('over'),t=b+a/k+d;
- $('factor').disabled=read('storage');
- const fmt=x=>+x.toFixed(2),mx=Math.max(100,t,100+d);
- const lane=(name,x,z)=>bar(name,fmt(b+x+z)+' ms',[[b,'','blue'],[x,'','green'],[z,'','orange'],[mx-b-x-z,'','']]);
- status(fmt(t)+' ms',fmt(100/t)+'×  ·  '+(t>100?'+':'')+fmt(t-100)+'%',t==100?null:t<100);
- show(cap('其余工作 · 注意力与写入 · 额外转换')+
- lane('BF16',a,0)+lane('仅 FP8 存储',a,d)+lane('选中路径',a/k,d)+
- steps([['其余工作',b+' ms','blue'],[a+' ÷ '+k,fmt(a/k)+' ms','green'],['转换','+'+d+' ms','orange'],['键值数据量','1 GiB → 512 MiB','']]),
- 'prefill 耗时 = '+b+' + '+a+' ÷ '+k+' + '+d+' ms. '+(a-a/k<0?'还没算转换成本，注意力就已经变慢了。':'转换时间低于 '+fmt(a-a/k)+' 毫秒才能快过基线。')+' 时间均为模拟值。实测 prefill 的中位数和 P95，另列首 token 延迟和 decode 耗时。');
-}
-$('intro').insertAdjacentHTML('afterend','<p class="fine" style="margin:0 0 24px"><b>vLLM</b>　<code style="overflow-wrap:anywhere">vllm serve MODEL --kv-cache-dtype fp8</code><br>用支持该格式的模型与后端，把 MODEL 换成校准后的检查点，核对实际加载的 scale 与执行的算子。<a href="https://docs.vllm.ai/en/stable/features/quantization/quantized_kvcache/" target="_blank" rel="noopener">配置与校准文档 ↗</a></p>');
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+/* ---------- this episode's profile: sources/fp8-kv-prefill/profile.js ---------- */
+/* story.js supplies the simulated prefill times. lab.js supplies the Llama 3.1
+   8B shape, causal FLOP estimate, H100 SXM specs and bandwidth efficiency.
+   Split heads evenly across two GPUs. Times are wall times, roofs per GPU. */
+const PROFILE = (() => {
+  const layers = 32, hidden = 4096, kvHeads = 8, headDim = 128;
+  const gpus = 2, bandwidth = 3.35, efficiency = .8, peaks = [989, 1979];
+  const prompt = 8192, tile = 128, widths = [2, 1];
+  const baseline = 100, attention = 20, conversion = 2, kernelGain = 2;
+  const formats = [L("BF16", "BF16"), L("FP8", "FP8")];
+  const ridge = i => Math.round(peaks[i] / bandwidth);
+  const num = n => n.toLocaleString("en-US");
+  const size = bytes => bytes >= GiB ? L(`${bytes / GiB} GiB`, `${bytes / GiB} GiB`) : fmtB(bytes);
+  const ms = n => L(`${n} ms`, `${n} ms`);
+  const us = n => L(`${Math.round(n)} µs`, `${Math.round(n)} µs`);
+
+  function profile(tokens) {
+    const scale = tokens / prompt, other = (baseline - attention) * scale;
+    const kv = widths.map(b => 2 * layers * kvHeads * headDim * tokens * b);
+    const work = attention * scale ** 2, convert = conversion * scale;
+    const path = (name, bytes, attn, extra) => ({
+      name, bytes, other, attn, extra, total:other + attn + extra
+    });
+    const base = path(L("BF16", "BF16"), kv[0], work, 0);
+    const store = path(L("FP8 storage only", "只用 FP8 存储"), kv[1], work, convert);
+    const fast = path(L("FP8 attention", "FP8 attention"), kv[1], work / kernelGain, convert);
+    const saved = base.total - fast.total, cut = 100 * saved / base.total;
+    const speedup = (base.total / fast.total).toFixed(2);
+
+    // A causal tile reads through its last key. Across tiles the number of
+    // full-cache equivalents is (1 + ... + tiles) / tiles, plus one KV write.
+    const passes = (tokens / tile + 1) / 2;
+    const io = 2 * layers * hidden * tokens * widths[0] + kv[0]; // BF16 Q in, O out, K/V in
+    const pairFlops = 4 * layers * hidden;
+    function point(i, flops, bytes, seconds, time) {
+      return {label:formats[i], intensity:flops / bytes, rate:flops / (gpus * seconds * 1e12), time, bytes};
+    }
+    const pre = [base, fast].map((r,i) => {
+      const elapsed = r.attn + r.extra;
+      return point(i, pairFlops * tokens ** 2 / 2, io + (passes + 1) * r.bytes, elapsed / 1000, elapsed);
+    });
+    // A single decode query scans the resident keys and values once.
+    // Isolate that scan from projections, launches and writing the new token.
+    const scan = kv.map(bytes => bytes / (gpus * bandwidth * efficiency * 1e12) * 1e6);
+    const dec = kv.map((bytes,i) => point(i, pairFlops * tokens, bytes, scan[i] / 1e6, Math.round(scan[i])));
+    return {tokens, base, store, fast, saved, cut, speedup, pre, dec, scan, passes};
+  }
+
+  function model(p) {
+    const data = profile(prompt * (p.long ? 2 : 1));
+    const {tokens, base, store, fast, saved, cut, speedup, pre, dec} = data;
+    const active = +p.low, focus = p.low ? fast : base;
+    const guide = L(`Prefill attention does ${Math.round(pre[active].intensity)} FLOP/B, above the ${formats[active]} ridge of ${ridge(active)}. The decode scan does only ${dec[active].intensity} FLOP/B, so memory bandwidth limits it.`,
+      `Prefill 的 attention 每字节做 ${Math.round(pre[active].intensity)} 次浮点运算，超过 ${formats[active]} 的拐点 ${ridge(active)} FLOP/B。decode 读 KV 时每字节只算 ${dec[active].intensity} 次，受显存带宽限制。`);
+    const panels = [
+      {name:L(`Prefill · ${num(tokens)} tokens · ms`, `Prefill · ${num(tokens)} 个 token · ms`), bandwidth, peaks, points:pre,
+       note:L(`FP8 attention and cache writes take ${ms(fast.attn)}. Conversion adds ${ms(fast.extra)}, so this part of prefill takes ${ms(pre[1].time)}.`,
+         `FP8 attention 和写 cache 用了 ${ms(fast.attn)}，转换再花 ${ms(fast.extra)}，这部分合计 ${ms(pre[1].time)}。`)},
+      {name:L("Decode · one query · µs", "Decode · 单个 query · µs"), bandwidth, peaks, points:dec,
+       note:L(`Each GPU reads ${size(focus.bytes / gpus)} of ${formats[active]} KV in about ${us(dec[active].time)}. This times only the scan, so a full decode step takes longer.`,
+         `每张卡读 ${size(focus.bytes / gpus)} 的 ${formats[active]} KV 约用 ${us(dec[active].time)}。这里只算读 KV 的时间，完整的 decode 步还要更久。`)}
+    ];
+    const result = p.low
+      ? L(`Both FP8 paths store ${size(fast.bytes)}, but storage alone takes ${ms(store.total)} while FP8 attention cuts prefill from ${ms(base.total)} to ${ms(fast.total)}, saving ${ms(saved)} (${cut}%, or ${speedup}×).`,
+          `两条 FP8 路径都存 ${size(fast.bytes)}。只改存储要 ${ms(store.total)}，连 attention 也改用 FP8 才把 prefill 从 ${ms(base.total)} 降到 ${ms(fast.total)}，省了 ${ms(saved)}（${cut}%，加速比 ${speedup}×）。`)
+      : L(`BF16 doubles the KV read from ${us(dec[1].time)} to ${us(dec[0].time)}, but only ${ms(base.attn)} of the ${ms(base.total)} prefill goes to attention and cache writes.`,
+          `换回 BF16，读 KV 的时间从 ${us(dec[1].time)} 翻倍到 ${us(dec[0].time)}。而 ${ms(base.total)} 的 prefill 里，只有 ${ms(base.attn)} 用在 attention 和写 cache 上。`);
+    return {...data, panels, active, guide, result};
+  }
+
+  // One static breakdown on a common scale. Keep open rows intact during playback.
+  function extra(el, {m}) {
+    if (el.profile === m) return;
+    el.profile = m;
+    const {base, store, fast} = m;
+    const parts = [L("Other work", "其余工作"), L("Attention + KV write", "Attention 和写 KV"), L("Conversion", "转换")];
+    const colors = ["blue", "green", "orange"];
+    const why = [
+      L(`Projections, feed-forward layers and the rest take ${ms(base.other)}. They do the same work on all three paths.`,
+        `投影、前馈层等工作共用 ${ms(base.other)}，三条路径都要做这些计算。`),
+      L(`Storing each value in ${widths[1]} byte instead of ${widths[0]} halves the cache. The kernel still computes attention in BF16, so conversion adds ${ms(store.extra)} to the original ${ms(base.total)}.`,
+        `每个数从 ${widths[0]} 字节缩到 ${widths[1]} 字节，cache 就小了一半。kernel 仍用 BF16 算 attention，转换 K、V 又在原来的 ${ms(base.total)} 上多花了 ${ms(store.extra)}。`),
+      L(`The kernel quantizes queries too. Cutting attention and writes from ${ms(base.attn)} to ${ms(fast.attn)} saves ${ms(base.attn - fast.attn)} before conversion.`,
+        `这条路径连 query 也量化。attention 和写 cache 从 ${ms(base.attn)} 缩短到 ${ms(fast.attn)}，扣除转换开销前省了 ${ms(base.attn - fast.attn)}。`)
+    ];
+    const width = v => 100 * v / store.total + "%";
+    const key = parts.map((s,i) => `<span><i style="display:inline-block;width:10px;height:10px;background:var(--${colors[i]});margin-right:5px"></i>${s}</span>`).join("");
+    const rows = [base, store, fast].map((r,i) => {
+      const values = [r.other, r.attn, r.extra].filter(Boolean);
+      const bars = values.map((v,k) => `<span style="width:${width(v)};background:var(--${colors[k]})"></span>`).join("");
+      return `<details style="margin-top:10px"><summary style="color:var(--ink)">
+        ${r.name} · ${size(r.bytes)}
+        <span style="display:inline-block;float:right;font-variant-numeric:tabular-nums">${values.join(" + ")} = ${ms(r.total)}</span>
+        <span aria-hidden="true" style="clear:both;display:flex;height:12px;margin-top:4px;position:relative;background:var(--fill)">${bars}<i style="position:absolute;left:${width(base.total)};top:-2px;bottom:-2px;border-left:1px dashed var(--ink)"></i></span>
+      </summary><div class="note">${why[i]}</div></details>`;
+    }).join("");
+    el.innerHTML = `<div style="border-top:1px solid var(--line-2);margin-top:16px;padding-top:12px;font-size:14px">
+      <b>${L("Whole prefill · open a row to inspect it", "整段 prefill · 点开任意一行看用时")}</b>
+      <div class="note" style="display:flex;gap:4px 16px;flex-wrap:wrap">${key}</div>${rows}</div>`;
+  }
+
+  const short = profile(prompt), long = profile(prompt * 2);
+  const {base, store, fast} = short;
+  const oppositeSides = m => m.pre.every((pt,i) => pt.intensity > 1.25 * peaks[i] / bandwidth)
+    && m.dec.every((pt,i) => pt.intensity < .8 * peaks[i] / bandwidth);
+  return {
+    view:"roofline", format:"low", model, extra, x:[3,1200], y:[8,4096],
+    lede:L("You’ve enabled FP8 KV in vLLM. Did the backend also switch the attention kernel? Follow either format through prefill and decode, then change the prompt length to see how much of prefill the kernel can save.",
+      "在 vLLM 里开了 FP8 KV，后端跑的 attention kernel 也换了吗？选一种精度，看它在 prefill 和 decode 的工作点，再改 prompt 长度，看看换 kernel 能给整段 prefill 省多少时间。"),
+    head:L("Where does a smaller cache save time?", "cache 变小，时间省在哪儿？"),
+    read:L(`These simulated profiles show one of ${gpus} GPUs on log scales. Each point uses the same format for attention and KV. The bands apply to the selected format. The rows below include the storage-only path.`,
+      `两张模拟图都取 ${gpus} 张 GPU 中的一张，双轴用对数刻度。图中每个点的 attention 和 KV 精度一致，色带按所选精度划分。下方另列了只改存储的路径。`),
+    controls:[
+      {id:"low", label:L("Follow attention and KV", "跟踪 attention 和 KV 的精度"), value:true, options:formats},
+      {id:"long", label:L("Prompt length", "Prompt 长度"), value:false,
+       options:[short,long].map(d => L(`${num(d.tokens)} tokens`, `${num(d.tokens)} 个 token`))}
+    ],
+    questions:[
+      {k:L("01 / BACKEND", "01 / 后端"), q:L(`Which FP8 path beats ${ms(base.total)}?`, `哪条 FP8 路径能跑进 ${ms(base.total)}？`),
+       set:{low:true, long:false},
+       predict:{ask:L(`Both shrink the cache from ${size(base.bytes)} to ${size(fast.bytes)} and add ${ms(fast.extra)} of conversion. Attention and writes take ${ms(store.attn)} with storage alone or ${ms(fast.attn)} with FP8 attention. The rest takes ${ms(base.other)}.`,
+         `两条路径都把 cache 从 ${size(base.bytes)} 压到 ${size(fast.bytes)}，转换都要 ${ms(fast.extra)}。只改存储，attention 和写 cache 仍要 ${ms(store.attn)}，改用 FP8 计算则要 ${ms(fast.attn)}。其余工作占 ${ms(base.other)}。`),
+         options:[L("Both","都能"),L("Only FP8 attention","只有 FP8 attention"),L("Neither","都不能")], answer:1},
+       says:L(`Storage alone takes ${ms(store.total)}. FP8 attention takes the whole pass down to ${ms(fast.total)}, an ${short.cut}% cut or a speedup of about ${short.speedup}×.`,
+         `只改存储要 ${ms(store.total)}，用 FP8 算 attention 才把整段时间降到 ${ms(fast.total)}，耗时减少 ${short.cut}%，加速比约 ${short.speedup}×。`),
+       check:m => oppositeSides(m) && m.base.bytes === GiB && m.fast.bytes === 512 * MiB && m.store.bytes === m.fast.bytes
+         && m.base.total === 100 && m.base.other === 80 && m.base.attn === 20 && m.store.attn === 20 && m.fast.attn === 10
+         && m.store.extra === 2 && m.fast.extra === 2 && m.store.total === 102 && m.fast.total === 92
+         && m.pre[0].time === 20 && m.pre[1].time === 12 && m.saved === 8 && m.cut === 8 && m.speedup === "1.09"},
+      {k:L("02 / LONGER PROMPT","02 / 加长 prompt"), q:L("How much time does FP8 attention save on a longer prompt?", "prompt 变长后，FP8 attention 能省多久？"),
+       set:{low:true, long:true},
+       predict:{ask:L(`At ${num(long.tokens)} tokens, attention and writes drop from ${ms(long.base.attn)} to ${ms(long.fast.attn)}. Conversion takes ${ms(long.fast.extra)} and other work stays at ${ms(long.base.other)}.`,
+         `prompt 加长到 ${num(long.tokens)} 个 token，attention 和写 cache 从 ${ms(long.base.attn)} 降到 ${ms(long.fast.attn)}。转换要 ${ms(long.fast.extra)}，其余工作仍要 ${ms(long.base.other)}。`),
+         options:[long.fast.extra, long.base.attn - long.fast.attn, long.saved].map(ms), answer:2},
+       says:L(`Each new query sees all earlier keys, so attention takes a bigger share. Prefill falls from ${ms(long.base.total)} to ${ms(long.fast.total)}, saving ${ms(long.saved)} or ${long.cut}%.`,
+         `每个 query 都要看前面的 key，attention 的占比随之上升。prefill 从 ${ms(long.base.total)} 降到 ${ms(long.fast.total)}，省了 ${ms(long.saved)}，耗时减少 ${long.cut}%。`),
+       check:m => oppositeSides(m) && m.tokens === 16384 && m.base.attn === 80 && m.fast.attn === 40 && m.fast.extra === 4
+         && m.base.other === 160 && m.base.total === 240 && m.fast.total === 204 && m.saved === 36 && m.cut === 15
+         && m.base.attn / m.base.total > base.attn / base.total},
+      {k:L("03 / DECODE","03 / DECODE"), q:L("Which operation hits the bandwidth limit?", "哪一项受显存带宽限制？"),
+       set:{low:false, long:false},
+       predict:{ask:L(`The BF16 roof flattens at ${ridge(0)} FLOP/B. Prefill attention does about ${Math.round(short.pre[0].intensity)} FLOP/B and the decode scan does ${short.dec[0].intensity}.`,
+         `BF16 的 roofline 到 ${ridge(0)} FLOP/B 就转为水平。prefill 的 attention 约为 ${Math.round(short.pre[0].intensity)} FLOP/B，decode 读 KV 时为 ${short.dec[0].intensity} FLOP/B。`),
+         options:[L("Only the decode scan","只有 decode 读 KV"),L("Only prefill attention","只有 prefill 的 attention"),L("Both","两者都是")], answer:0},
+       says:L(`The scan stays left of the ridge in both formats. FP8 halves each GPU’s read from ${size(base.bytes / gpus)} to ${size(fast.bytes / gpus)}, so the scan falls from about ${us(short.dec[0].time)} to ${us(short.dec[1].time)}. The rest of decode still has to run.`,
+         `两种精度下，decode 读 KV 的工作点都在拐点左侧。换成 FP8，每张卡从读 ${size(base.bytes / gpus)} 减到读 ${size(fast.bytes / gpus)}，用时也从约 ${us(short.dec[0].time)} 降到 ${us(short.dec[1].time)}。decode 的其余计算还得照做。`),
+       check:m => oppositeSides(m) && m.active === 0 && ridge(0) === 295 && Math.round(m.pre[0].intensity) === 426
+         && m.base.bytes / gpus === 512 * MiB && m.fast.bytes / gpus === 256 * MiB
+         && m.dec[0].time === 200 && m.dec[1].time === 100 && m.scan[0] === 2 * m.scan[1]
+         && m.dec[0].intensity === 4 && m.dec[1].intensity === 8}
+    ],
+    how:[
+      [L("What bends the roof?", "拐点在哪儿？"), L("Each byte of memory traffic buys more work as you move right. The slope ends where bandwidth times FLOP per byte reaches peak compute. Prefill reuses keys across queries, while decode scans the cache for a single query.",
+        "越往右，每搬一个字节能做的计算越多。显存带宽乘以每字节的 FLOP 数，达到算力峰值时就是拐点。prefill 的多个 query 能复用同一批 key，decode 却要为单个 query 读完整份 cache。")],
+      [L("Which kernel ran?", "跑的是哪个 kernel？"), L("In vLLM, --kv-cache-dtype fp8 sets the storage format. FlashAttention 3 can also quantize queries and run FP8 attention. Because both paths write the same cache, check the kernel trace to tell them apart.",
+        "vLLM 的 --kv-cache-dtype fp8 指定了存储格式。FlashAttention 3 还可以量化 query，用 FP8 算 attention。两条路径写出的 cache 一样大，要看 trace 才能分清跑的是哪个 kernel。")],
+      [L("What should you time?", "实测时怎么计时？"), L("Warm up both paths with the same batch and prefix reuse on the same hardware. Time prefill separately from queueing and decode. Check peak memory and answer quality after loading calibrated scales.",
+        "两条路径用相同的硬件、batch 和前缀复用比例，预热后单独测 prefill，把排队和 decode 分开。确认校准过的 scale 已加载，再检查显存峰值和回答质量。")]
+    ],
+    fine:L(`Simulated times from the talk, with no prefix reuse. Doubling the prompt quadruples attention and writes as a group and doubles the other costs. Llama 3.1 8B’s config gives ${layers} layers, width ${num(hidden)} and ${kvHeads} KV heads of width ${headDim}. We split heads evenly across ${gpus} H100 SXMs and use NVIDIA’s dense peaks. We count ${4 * layers * hidden} FLOPs per query and key pair across layers, approximating causal pairs by half the square of the prompt length. Each tile of ${tile} queries reads all KV through its last key. We count BF16 inputs and output plus the cache write, with fused conversion and no scales or padding in the byte count. The decode scan assumes ${efficiency * 100}% of peak bandwidth as in the original lab.`,
+      `用时取自讲解中的模拟案例，不复用前缀。假设 prompt 长度翻倍，attention 和写 cache 合计用时变为四倍，其余开销翻倍。按 Llama 3.1 8B 的配置，模型有 ${layers} 层，隐藏维度 ${num(hidden)}，每层有 ${kvHeads} 个 ${headDim} 维 KV 头。各头均分给 ${gpus} 张 H100 SXM，稠密峰值取自 NVIDIA 数据手册。每对 query 和 key 跨层共算 ${4 * layers * hidden} FLOP，因果 attention 的配对数约为 prompt 长度平方的一半。每块 ${tile} 个 query，读到该块最后一个 key 为止。流量还包括 BF16 输入、输出和写 cache，假设融合转换，不计 scale 和填充。decode 读 KV 沿用原实验的假设，带宽取峰值的 ${efficiency * 100}%。`)
+  };
+})();
+
+/* ---------- /profile ---------- */
+/* Optional PROFILE.extra(el, ctx): the page's own figure for what the kit can't draw. The kit calls it after each redraw with #extra (an empty div inside the view) and the current state; build a canvas or table in el once and redraw it. Use the theme colors from getComputedStyle, size the canvas with devicePixelRatio, and keep it to one figure. */
+/* ---------- Profiler view · PROFILE contract (sources/<slug>/profile.js) ----------
+   The source is DOM-free. All reader-facing text uses L(en, zh).
+   lede, head, read, how:[[title, text]], fine, optional problem:{ask, answer}.
+   controls:[{id,label,value:boolean,options:[offLabel,onLabel]}]. Order is false then true.
+   questions:[{k,q,set,compare?,predict:{ask,options:[a,b,c],answer:zeroBasedIndex},
+               says,check(model)->boolean}]. set overrides defaults, compare names the choice to isolate.
+   model(p,compare) is deterministic (p.seed fixed). Return {guide,result,active:0|1,...}:
+   - view:"lanes", unit, span, ticks. Fixed shared time range [0,span], ticks intervals.
+     traces:[{label,end,rows:[{label,boxes:[{t0,t1,name,why,color,dashed?,critical?,highlight?}]}]}].
+     Compare false/true for the last changed control, holding others fixed. active marks the selected trace.
+     Times use unit. color is a site palette name or "idle". critical underlines the dependency chain,
+     highlight:[start,end] fills its exposed portion. Rows can represent any stream, rank or host.
+     For a memory row, give the row a fixed capacity in bytes and each consecutive interval a
+     bands:[{name,color,bytes}] array instead of color. The inspector lists the allocation sizes.
+     Optional model.stops specifies the time boundaries for stepping through a dense trace.
+   - view:"roofline", format (control id), x,y:[min,max] fixed positive log domains.
+     panels:[{name,bandwidth (TB/s),peaks:[TFLOP/s,TFLOP/s],note,
+              points:[{label,intensity (FLOP/B),rate (TFLOP/s),time (layer units)}, ...]}].
+     One pair per workload in format order. active selects the format. Only one point travels at once.
+   window.__seek(t) pauses at wall time t in seconds from the start of the sweep.
+   scripts/profile_check.py exercises both the model and this renderer without a browser. */
+(function () {
+  const $ = id => document.getElementById(id), F = PROFILE, lanes = F.view === "lanes";
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const mono = "ui-monospace,Menlo,monospace", sans = "Inter,system-ui,sans-serif";
+  const C = {}, defaults = {seed:11};
+  for (const c of F.controls) defaults[c.id] = c.value;
+  let p, m, stops, duration, t, paused, visible = false, frameID = 0, last = null;
+  let hits = [], selected = -1, question = null, offsets = [];
+  const beat = lanes ? .8 : .6;
+
+  function colors() {
+    const css = getComputedStyle(document.documentElement);
+    for (const key of ["ink","ink-2","ink-3","paper","line","line-2","fill"]) C[key] = css.getPropertyValue("--" + key).trim();
+    for (const key of ["blue","orange","green","amber","red"]) {
+      C[key] = css.getPropertyValue("--" + key).trim();
+      for (const suffix of ["-soft","-ink"]) C[key + suffix] = css.getPropertyValue("--" + key + suffix).trim();
+    }
+  }
+  function fit(cv, h) {
+    const w = cv.getBoundingClientRect().width, d = devicePixelRatio || 1;
+    cv.style.height = h + "px";  // never measure height from the canvas itself
+    if (cv.width !== Math.round(w*d) || cv.height !== Math.round(h*d)) {
+      cv.width = Math.round(w*d); cv.height = Math.round(h*d);
+    }
+    const g = cv.getContext("2d");
+    g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,w,h);
+    return [g,w,h];
+  }
+  function line(g, x, y, u, v, color, width = 1, dash = []) {
+    g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
+    g.beginPath(); g.moveTo(x,y); g.lineTo(u,v); g.stroke(); g.setLineDash([]);
+  }
+  function text(g, s, x, y, align = "left", color = C["ink-2"], font = "500 11px " + mono) {
+    g.textAlign = align; g.font = font; g.fillStyle = color; g.fillText(s,x,y);
+  }
+  const time = n => +n.toFixed(2) + " " + F.unit;
+  function playhead() {
+    const pos = t / beat, i = Math.min(stops.length-2, Math.floor(pos));
+    return stops[i] + (stops[i+1]-stops[i]) * (pos-i);
+  }
+
+  /* Lane geometry is shared by hit testing, the keyboard inspector and drawing. */
+  const rowHeight = row => row.capacity ? 98 : 42;
+  function drawLanes() {
+    const height = 34 + m.traces.reduce((h,a) => h + 44 + a.rows.reduce((s,r) => s + rowHeight(r),0),0);
+    const [g,w,h] = fit($("trace"), height), small = w < 520;
+    const left = small ? 62 : 100, right = w - 19, x = v => left + (right-left)*v/F.span;
+    const cursor = x(playhead()), font = "600 " + (small ? 11 : 13) + "px " + sans;
+    hits = [];
+    text(g, F.unit, 3, 16);
+    for (let i=0; i<=F.ticks; i++) {
+      const v = F.span*i/F.ticks;
+      line(g,x(v),24,x(v),h-8,C.line);
+      text(g,fmtN(v),x(v),16,"center");
+    }
+    // Draw behind the trace headers so the cursor never obscures their text.
+    line(g,cursor,26,cursor,h-6,C.ink,1.4);
+    let top = 32;
+    m.traces.forEach((a,j) => {
+      const on = j === m.active, y0 = top+31;
+      let y = y0;
+      g.fillStyle = C.paper; g.fillRect(0,top,w,24);
+      text(g,(on ? "●  " : "○  ") + a.label,3,top+16,"left",on ? C["blue-ink"] : C.ink,"700 14px " + sans);
+      text(g,L("Step ","整步 ") + time(a.end),w-3,top+16,"right",C.ink,"700 13px " + mono);
+      for (const row of a.rows) {
+        const bh = rowHeight(row)-12;
+        text(g,row.label,left-8,y+19,"right",C["ink-2"],font);
+        if (row.capacity) text(g,fmtB(row.capacity),left-8,y+36,"right");
+        for (const b of row.boxes) {
+          const u = x(b.t0), v = x(b.t1), width = v-u, idle = b.color === "idle";
+          if (selected === hits.length) {
+            g.strokeStyle = C.ink; g.lineWidth = 2; g.strokeRect(u-2,y-2,width+4,bh+4);
+          }
+          hits.push({u,v,y,bh});
+          if (row.capacity) {
+            let bottom = y+bh;
+            for (const band of b.bands) {
+              const size = band.bytes/row.capacity*bh;
+              bottom -= size;
+              g.fillStyle = C[band.color]; g.fillRect(u,bottom,width,size);
+            }
+            continue;
+          }
+          const ink = idle ? C["ink-2"] : C[b.color+"-ink"];
+          g.fillStyle = idle ? C.fill : C[b.color+"-soft"]; g.fillRect(u,y,width,30);
+          if (b.highlight) {
+            const [s,e] = b.highlight;
+            g.fillStyle = C[b.color]; g.fillRect(x(s),y,x(e)-x(s),30);
+          }
+          if (!idle) {
+            g.strokeStyle = ink; g.lineWidth = 1.5; g.setLineDash(b.dashed ? [5,3] : []);
+            g.strokeRect(u+.75,y+.75,Math.max(0,width-1.5),28.5); g.setLineDash([]);
+          }
+          if (b.critical) line(g,u,y+34,v,y+34,ink,3);
+          const d = time(b.t1-b.t0);
+          g.font = font;
+          const s = [b.name+" · "+d,d,fmtN(b.t1-b.t0)].find(label => g.measureText(label).width <= width-6);
+          if (s) {
+            const mid = (u+v)/2, size = g.measureText(s).width;
+            if (b.highlight) { g.fillStyle = C.paper; g.fillRect(mid-size/2-2,y+5,size+4,20); }
+            text(g,s,mid,y+19,"center",ink,font);
+          }
+        }
+        y += rowHeight(row);
+      }
+      line(g,cursor,y0,cursor,y-8,C.ink,1.4);
+      line(g,x(a.end),y0-5,x(a.end),y-4,C.ink,1.7);
+      top = y+13;
+    });
+    // One cursor spans both traces, with a triangular handle above the first row.
+    g.fillStyle = C.ink; g.beginPath(); g.moveTo(cursor-5,22); g.lineTo(cursor+5,22); g.lineTo(cursor,30); g.fill();
+  }
+  function inspect(i) {
+    selected = i; $("box").selectedIndex = i+1;
+    const b = m.traces.flatMap(a => a.rows.flatMap(r => r.boxes))[i];
+    $("why").textContent = b ? [b.why,...(b.bands || []).map(s => s.name+" "+fmtB(s.bytes))].join(" · ") : "";
+    if (i >= 0) paused = true;
+    render();
+  }
+  function laneLayout() {
+    const opts = [], times = new Set([0]);
+    for (const a of m.traces) {
+      times.add(a.end);
+      for (const r of a.rows) for (const b of r.boxes) {
+        times.add(b.t0); times.add(b.t1);
+        opts.push(`<option>${a.label} · ${b.name} · ${time(b.t1-b.t0)}</option>`);
+      }
+    }
+    stops = m.stops || [...times].sort((a,b) => a-b);
+    $("plots").innerHTML = '<canvas id="trace"></canvas>';
+    $("trace").setAttribute("aria-label",m.result);
+    $("trace").onclick = e => {
+      const r = $("trace").getBoundingClientRect(), x = e.clientX-r.left, y = e.clientY-r.top;
+      inspect(hits.findIndex(b => x>=b.u && x<=b.v && y>=b.y && y<=b.y+b.bh));
+    };
+    $("inspect").hidden = false;
+    $("box").innerHTML = "<option>" + L("Inspect a box","查看方块") + "</option>" + opts.join("");
+    $("box").onchange = () => inspect($("box").selectedIndex-1);
+    $("why").textContent = ""; selected = -1;
+  }
+
+  /* Both formats share the bandwidth line up to the lower ridge. Only the
+     selected format determines the shading. Log interpolation is linear on screen. */
+  const symbols = ["●","◆"], inks = ["blue-ink","orange-ink"];
+  function roofLayout() {
+    stops = [0]; offsets = [];
+    $("legend").innerHTML = [["red",L("Memory-bound","受显存带宽限制")],["amber",L("Near the ridge","接近拐点")],["green",L("Compute-bound","受算力限制")]]
+      .map(([c,s]) => `<span><i style="background:var(--${c}-soft);border:1px solid var(--${c})"></i>${s}</span>`).join("");
+    $("plots").innerHTML = m.panels.map((d,j) => {
+      offsets.push(stops.length-1);
+      const rows = d.points.map((pt,i) => {
+        if (i%2) stops.push(stops.length);
+        return `<tr class="${i%2 === m.active ? "active" : ""}"><th style="color:var(--${inks[i%2]})">${symbols[i%2]} ${pt.label}</th><td>${Math.round(pt.intensity)}</td><td>${Math.round(pt.rate)}</td><td>${pt.time}</td></tr>`;
+      }).join("");
+      const ridge = Math.round(d.peaks[m.active]/d.bandwidth);
+      return `<div class="plot"><h3>${d.name}</h3><div class="note">${d.bandwidth} TB/s · ${d.points[m.active].label} ${L("ridge","拐点")} ≈ ${ridge} FLOP/B</div>
+        <canvas id="roof-${j}"></canvas>
+        <table><thead><tr><th>${L("Format","精度")}</th><th>FLOP/B</th><th>TFLOP/s</th><th>${L("Units","时间单位")}</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="note">${d.note}</div></div>`;
+    }).join("");
+    m.panels.forEach((d,i) => $("roof-"+i).setAttribute("aria-label", d.name + " · " + m.result));
+  }
+  function drawRoof(d,j) {
+    const [g,w,h] = fit($("roof-"+j), 274), left = 40, right = w-18, top = 27, bottom = h-45;
+    const log = (v,[a,b]) => Math.log(v/a)/Math.log(b/a);
+    const x = v => left + log(v,F.x)*(right-left), y = v => bottom - log(v,F.y)*(bottom-top);
+    const ridge = d.peaks[m.active]/d.bandwidth;
+    const cuts = [left,clamp(x(.8*ridge),left,right),clamp(x(1.25*ridge),left,right),right];
+    ["red","amber","green"].forEach((c,i) => {
+      g.fillStyle = C[c+"-soft"]; g.fillRect(cuts[i],top,cuts[i+1]-cuts[i],bottom-top);
+      g.fillStyle = C[c]; g.fillRect(cuts[i],top,cuts[i+1]-cuts[i],3);
+    });
+    text(g,L("Achieved TFLOP/s","实际吞吐量 TFLOP/s"),left,16);
+    text(g,L("Arithmetic intensity · FLOP/B","算术强度 · FLOP/B"),(left+right)/2,h-6,"center");
+    for (let v=F.x[0]; v<=F.x[1]; v*=2) {
+      line(g,x(v),top+3,x(v),bottom,C["line-2"]);
+      text(g,String(v),x(v),bottom+16,"center");
+    }
+    for (let v=F.y[0]; v<=F.y[1]; v*=2) {
+      line(g,left,y(v),right,y(v),C["line-2"]);
+      text(g,String(v),left-6,y(v)+4,"right");
+    }
+    const high = Math.max(...d.peaks), knee = high/d.bandwidth;
+    line(g,left,y(F.x[0]*d.bandwidth),x(knee),y(high),C.ink,2);
+    d.peaks.forEach((peak,i) => {
+      const k = x(peak/d.bandwidth), c = C[inks[i]];
+      line(g,k,y(peak),right,y(peak),c,2.2,i ? [6,3] : []);
+      text(g,d.points[i].label+" "+peak,right-3,y(peak)-6,"right",c,"650 11px "+mono);
+      g.fillStyle = c; g.fillRect(k-2.5,y(peak)-2.5,5,5);
+    });
+    for (let i=0; i<d.points.length; i+=2) {
+      const pair = d.points.slice(i,i+2), a = pair[1-m.active], b = pair[m.active];
+      const f = clamp(t/beat-offsets[j]-i/2,0,1), u = f*f*(3-2*f);
+      const xx = x(a.intensity)*(1-u)+x(b.intensity)*u, yy = y(a.rate)*(1-u)+y(b.rate)*u;
+      line(g,x(a.intensity),y(a.rate),x(b.intensity),y(b.rate),C["ink-2"],1,[2,2]);
+      pair.forEach((pt,k) => {
+        const px = x(pt.intensity), py = y(pt.rate);
+        g.strokeStyle = C[inks[k]]; g.lineWidth = 2; g.beginPath();
+        if (k) { g.moveTo(px,py-5); g.lineTo(px+5,py); g.lineTo(px,py+5); g.lineTo(px-5,py); }
+        else g.arc(px,py,4,0,2*Math.PI);
+        g.closePath(); g.stroke();
+      });
+      g.fillStyle = C.ink; g.beginPath(); g.arc(xx,yy,3,0,2*Math.PI); g.fill();
+      g.strokeStyle = C.ink; g.lineWidth = 1.6; g.beginPath(); g.arc(xx,yy,7,0,2*Math.PI); g.stroke();
+    }
+  }
+
+  /* A single wall clock. No callbacks while paused, hidden, off screen or done. */
+  let observer, canvases = [], inView = new Set();
+  function schedule() {
+    const i = lanes ? 0 : offsets.reduce((k,start,j) => start <= t/beat ? j : k,0);
+    visible = inView.has(canvases[i]);
+    if (paused || !visible || document.hidden || $("profile").hidden || t >= duration) {
+      if (frameID) cancelAnimationFrame(frameID);
+      frameID = 0; last = null;
+    } else if (!frameID) frameID = requestAnimationFrame(frame);
+  }
+  function render() {
+    if (!m || $("profile").hidden) return;
+    if (lanes) drawLanes(); else m.panels.forEach(drawRoof);
+    if (F.extra) F.extra($("extra"), { p, m, t, duration, C });   // a page's own figure, redrawn with the profile
+    const done = t >= duration;
+    $("clock").textContent = (lanes ? time(playhead()) : L("Format change","切换精度")) +
+      (done ? L(" · complete"," · 已结束") : paused ? L(" · paused"," · 已暂停") : "");
+    $("pause").textContent = paused && !done ? L("▶ Play","▶ 继续") : L("Ⅱ Pause","Ⅱ 暂停");
+    $("pause").disabled = $("skip").disabled = done;
+    schedule();
+  }
+  function frame(now) {
+    frameID = 0;
+    if (last !== null) t = Math.min(duration,t+(now-last)/1000);
+    last = now; render();
+  }
+  function seek(seconds, hold = true) {
+    t = clamp(seconds,0,duration); last = null; paused = hold; render();
+  }
+  function replay() { seek(motion.matches ? duration : 0, motion.matches); }
+  function pause() { if (m && t < duration) seek(t,!paused); }
+  window.__seek = seek;
+  $("pause").onclick = pause;
+  $("step").onclick = () => seek(t >= duration ? beat : (Math.floor(t/beat+1e-8)+1)*beat);
+  $("restart").onclick = replay;
+  $("skip").onclick = () => seek(duration);
+  document.addEventListener("keydown",e => {
+    if (e.code !== "Space" || e.repeat || $("profile").hidden || e.target.closest("input,select,textarea,button,summary,a")) return;
+    e.preventDefault(); pause();
+  });
+  document.addEventListener("visibilitychange",() => { if (m) schedule(); });
+  motion.addEventListener("change",() => { if (m && motion.matches) seek(duration); });
+  function refresh() { colors(); render(); }
+  addEventListener("resize",refresh);
+  new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change",refresh);
+
+  function update(compare, animate) {
+    m = F.model(p,compare);
+    $("guide").textContent = m.guide;
+    $("result").textContent = m.result;
+    $("figure").setAttribute("aria-label",m.result);
+    if (lanes) laneLayout(); else roofLayout();
+    duration = (stops.length-1)*beat;
+    if (observer) observer.disconnect();
+    inView.clear();
+    canvases = lanes ? [$("trace")] : m.panels.map((_,j) => $("roof-"+j));
+    observer = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.isIntersecting && e.intersectionRatio >= .3) inView.add(e.target);
+        else inView.delete(e.target);
+      }
+      schedule();
+    },{threshold:.3});
+    canvases.forEach(cv => observer.observe(cv));
+    if (animate) replay(); else seek(duration);
+  }
+
+  /* A default example plays without interaction. Presets never render their answer
+     until a prediction (or an explicit skip). Keep the explanation tied to that run. */
+  $("lede").textContent = F.lede;
+  $("where").innerHTML = MAP.map(n => `<span class="${HERE.includes(n.id) ? "here" : ""}">${n.label}</span>`).join("→");
+  for (const key of ["head","read","fine"]) $(key).textContent = F[key];
+  $("how").innerHTML = F.how.map(([a,b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  if (F.problem) {
+    $("exercise").textContent = F.problem.ask;
+    $("solution").textContent = F.problem.answer;
+  }
+  $("qs").innerHTML = F.questions.map((q,i) =>
+    `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${q.k}</small>${q.q}</button>`).join("");
+  $("controls").innerHTML = F.controls.map(c =>
+    `<div role="group" aria-labelledby="label-${c.id}"><span id="label-${c.id}">${c.label}</span><div class="seg">${c.options.map((label,i) =>
+      `<label><input type="radio" name="${c.id}" value="${i}">${label}</label>`).join("")}</div></div>`).join("");
+  function run(q) {
+    p = Object.assign({},defaults,q && q.set);
+    for (const c of F.controls) document.querySelector(`input[name="${c.id}"][value="${+p[c.id]}"]`).checked = true;
+    $("profile").hidden = false; $("problem").hidden = !F.problem;
+    update(q && q.compare || F.controls[0].id, true);
+  }
+  function mark(i) {
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed",+b.dataset.i === i));
+  }
+  function intro() {
+    question = null; mark(-1);
+    $("scenario").textContent = L("Pick a question to predict the outcome, or explore the example below.","选一道题先猜结果，也可以直接试试下方的例子。");
+  }
+  $("controls").onchange = e => {
+    const id = e.target.name;
+    if (question) intro();
+    p[id] = !!+e.target.value;
+    update(id,lanes || id === F.format);
+  };
+  function choose(i) {
+    question = F.questions[i]; mark(i);
+    $("profile").hidden = $("problem").hidden = true;
+    if (m) schedule();
+    const {q,predict} = question;
+    $("scenario").innerHTML = `<b>${q}</b> ${predict.ask}<div class="pick">${predict.options.map((o,k) =>
+      `<button type="button" data-k="${k}">${o}</button>`).join("")}<button class="skip" type="button" data-k="-1">${L("Skip and reveal","跳过，直接看")}</button></div>`;
+  }
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("scenario").onclick = e => {
+    const b = e.target.closest("button");
+    if (!b || !question) return;
+    const {q,predict,says} = question, k = +b.dataset.k;
+    const said = k < 0 ? "" : L("You chose ","你选了") + predict.options[k];
+    const answer = k === predict.answer ? L("You got it. ","猜对了。") : L("The answer is ","答案是") + predict.options[predict.answer] + L(". ","。");
+    $("scenario").innerHTML = `<b>${q}</b><span class="said">${said}</span><details><summary>${L("Show the answer","看答案")}</summary><p>${answer}${says}</p></details>`;
+    run(question);
+  };
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && F.questions[+rq]) choose(+rq);
+  else { intro(); run(null); }
+})();
+
 </script></body></html>

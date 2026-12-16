@@ -54,7 +54,7 @@ scene({
   ],
   svg() {
     return T(78,212,["The code runs on a new GPU.", "Is the job ready?"],{f:'disp',size:60,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · hardware portability",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · kernels and numerics",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -63,8 +63,8 @@ scene({
 scene({
   id: "input", act: 0, title: "Test one layer all the way through",
   steps: [
-    "A run without errors says nothing about what each stage computed: the packed input, the weight layout, which kernel ran, the gradients. Move a training job to the new machine with its Python code unchanged, cut down to one input and one small layer so each value can be worked out by hand, and trace that input from the host processor to the GPU.",
-    "The original host packs the input with a vector instruction. The new host lacks it. Select the portable implementation and verify the same input values, 1, 0 and 2."
+    "A run without errors tells you nothing about what each stage computed, from how the input was packed to which kernel ran. So move the training job to the new machine with its Python code unchanged, and cut it down to one input and one small layer, so every value can be worked out by hand. Then follow that input from the host processor to the GPU.",
+    "Even the host side changes. The old host packed the input with a vector instruction that the new host doesn't have, so pick the portable implementation, and check that the GPU still receives the same values, 1, 0 and 2."
   ],
   svg() {
     return lineTitle("One job on a new machine",appear())+plane()+G(B(115,254,224,68,"Pack input",{k:'blue',size:24})+B(855,254,224,68,"Layer",{k:'blue',size:24}),{s:0,x:1})+
@@ -78,8 +78,8 @@ scene({
 scene({
   cont: true, id: "matrix", act: 0, title: "The reference layer has two outputs",
   steps: [
-    "The layer multiplies that row by a matrix with 3 rows and 2 columns. Each output is a weighted sum down one column.",
-    "The middle input is zero. Add the top row to twice the bottom row. The reference outputs are 11 and 14."
+    "The layer multiplies that row by a matrix of 3 rows and 2 columns, so each output is a weighted sum down one column.",
+    "Because the middle input is zero, each output is the top row plus twice the bottom row, which gives the reference outputs, 11 and 14."
   ],
   svg() {
     return lineTitle("Reference output",appear())+dataRow()+G(grid(),{s:0,x:1})+
@@ -91,8 +91,8 @@ scene({
 scene({
   cont: true, id: "layout", act: 1, title: "Identical bytes can describe different rows",
   steps: [
-    "The saved weights are packed by column. The first column comes first, then the second. The new kernel expects rows side by side.",
-    "Read the bytes as rows by mistake. All 6 values are present and the multiply runs, but the outputs become 9 and 15."
+    "Now the weights. The checkpoint stores them by column, the whole first column and then the second, but the new kernel expects them row by row.",
+    "If it reads those bytes as rows anyway, all 6 values are there and the multiply runs without complaint, but the outputs come out as 9 and 15."
   ],
   svg() {
     return lineTitle("Stored by column",appear())+G(fileRow(),appear())+
@@ -105,8 +105,8 @@ scene({
 scene({
   cont: true, id: "convert", act: 1, title: "Convert the layout before dispatch",
   steps: [
-    "Read the layout tag when loading. Here we know both layouts, so we can put every weight back in its intended row. If the layout is unknown, stop before running.",
-    "The converted matrix gives 11 and 14 again. Keep this small reference input as a test for every implementation."
+    "So read the layout tag when you load the weights. Here both layouts are known, so every weight can go back into the row it belongs to. If the layout is unknown, stop before anything runs.",
+    "The converted matrix gives 11 and 14 again. Keep this small input and its reference as a test that every implementation has to pass."
   ],
   svg() {
     return lineTitle("Stored by column")+fileRow()+unpack(true,0)+
@@ -119,8 +119,8 @@ scene({
 scene({
   cont: true, id: "dispatch", act: 1, title: "A fallback changes which kernel runs",
   steps: [
-    "The matrix now has the right layout. Our preferred kernel also needs a matrix instruction that the new device cannot execute.",
-    "Choose a tested fallback and record its name. The caller still asks for a matrix multiply. The trace tells us which implementation actually ran."
+    "With the layout right, there's one more difference. The kernel the framework prefers needs a matrix instruction that the new GPU can't execute.",
+    "So a fallback has to run instead, and the caller, which still asks for a matrix multiply as before, never sees the switch. That's why you choose a tested fallback, record its name, and read the trace to see which kernel ran."
   ],
   svg() {
     return lineTitle("Which kernel ran?")+G(route(),appear())+
@@ -130,10 +130,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "backward", act: 2, title: "Forward agreement still leaves a backward pass to check",
+  cont: true, id: "backward", act: 2, title: "The backward pass needs its own check",
   steps: [
-    "Test the fallback in training. Use the sum of both outputs as the loss. Each output then sends a gradient of 1 back through the layer.",
-    "Each input gradient is the sum of its row of weights. We expect 3, 7 and 11. Compare weight gradients and the first optimizer update as well."
+    "Matching outputs don't prove the fallback trains correctly, so test the backward pass too. If the loss is the sum of both outputs, each output sends a gradient of 1 back through the layer.",
+    "Then each input's gradient is the sum of its row of weights, so we expect 3, 7 and 11. Compare the weight gradients and the first optimizer update as well."
   ],
   svg() {
     let s=lineTitle("Loss = sum of outputs")+grid();
@@ -148,8 +148,8 @@ scene({
 scene({
   cont: true, id: "budget", act: 2, title: "The fallback can pass the math and miss the deadline",
   steps: [
-    "Now time a representative batch. In this fictional test we allow 4 milliseconds. Host work takes 1 millisecond and the fallback takes 4, one after the other.",
-    "That makes 5 milliseconds. The fallback passed the numerical test but missed the budget by 1 millisecond. A successful launch would have hidden that cost."
+    "Correct isn't the same as fast enough, so time a representative batch too. In this made-up test the budget is 4 milliseconds. The host work takes 1 millisecond, and then the fallback takes 4.",
+    "That's 5 milliseconds, 1 over the budget, even though the fallback passed every numerical test. If you had only checked that it launched, you'd never have seen that cost."
   ],
   svg() {
     return lineTitle("Representative batch  ·  example times")+schedule()+
@@ -162,8 +162,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Name the path and the tests it passed",
   steps: [
-    "So this path launches and matches the reference, but misses its time budget. It still needs a faster kernel or a different budget.",
-    "Repeat the checks on real shapes and other machines, and record peak memory and which kernel ran. A successful launch proves only that some kernel ran, not that it is correct or fast enough."
+    "So is the job ready? Not yet. This path launches and matches the reference, but it misses its time budget, so it needs a faster kernel or a new budget.",
+    "Before you call it ready, repeat these checks on real shapes and on other machines, and record the peak memory and which kernel ran. A clean launch only tells you that some kernel ran, not whether it's correct or fast enough."
   ],
   svg() {
     const verdicts=[["Launch","Fallback"],["Reference",result.join(' , ')],["Time limit",msT(total)+' > '+msT(limit)]];

@@ -9,12 +9,12 @@ s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
 s=s.replace('<footer class="foot">', '<footer class="foot">\n      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">Read the illustrated notes →</a>', 1)
-TITLE="Why train an actor when we have a critic?"
+TITLE="Why train an actor if you already have a critic?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A two-token policy shows what a value estimate leaves out and how subtracting it can steady a policy gradient."'),
- ('content="ONE SENTENCE: what the talk shows."','content="A two-token policy shows what a value estimate leaves out and how subtracting it can steady a policy gradient."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A policy with two tokens to choose from shows what a value estimate can\'t tell you, and how subtracting it steadies the policy gradient."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="A policy with two tokens to choose from shows what a value estimate can\'t tell you, and how subtracting it steadies the policy gradient."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 13, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

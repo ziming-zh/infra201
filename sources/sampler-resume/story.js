@@ -86,10 +86,10 @@ scene({
 });
 
 scene({
-  id: "order", act: 0, title: "The same image can occupy different positions",
+  id: "order", act: 0, title: "The same image can come up twice",
   steps: [
-    "Say a sampler picks images in a fixed order. We call each pick a draw. The order here is P, Q, P, R.",
-    "The sampler allows repeats. Draw 1 and draw 3 refer to the same image, P."
+    "Say the sampler hands out images in a fixed order, and each pick is called a draw. Here the order is P, Q, P, R.",
+    "Repeats are allowed, so draw 1 and draw 3 are the same image, P. That repeat is what makes a restart tricky."
   ],
   svg() {
     let s="";
@@ -99,10 +99,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "commit", act: 0, title: "The saved training state includes P and Q",
+  cont: true, id: "commit", act: 0, title: "The checkpoint covers P and Q",
   steps: [
-    "Follow those draws into training. In this example each image contributes to a separate update. The trainer finishes P, then Q.",
-    "We save the model and optimizer after Q. This checkpoint reflects 2 completed draws. That count is our committed cursor."
+    "Now follow the draws into training. To keep the example small, each image gets an update of its own, so the trainer finishes P and then Q.",
+    "Right after Q, the job saves the model and the optimizer in a checkpoint. The checkpoint holds 2 draws, and that count is the committed position."
   ],
   svg() {
     let s=strip()+bracket({x:0});
@@ -112,10 +112,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "prefetch", act: 0, title: "A worker has already fetched the next P",
+  cont: true, id: "prefetch", act: 0, title: "A worker has already read the next P",
   steps: [
-    "By the time we save that checkpoint, a worker has already read draw 3 into memory. Reading ahead like this is called prefetching.",
-    "So the worker has read 3 images. Only 2 have affected the saved model."
+    "But the loader doesn't wait for training. By the time the checkpoint is saved, one of its workers has already read draw 3 into memory, which is called prefetching.",
+    "So the worker has read 3 images, but only 2 of them have changed the saved model."
   ],
   svg() {
     const ahead=read-1;
@@ -127,11 +127,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "skip", act: 1, title: "Resuming at the read position skips a draw",
+  cont: true, id: "skip", act: 1, title: "Resuming where the worker stopped skips a draw",
   steps: [
-    "Imagine the process stops and the prefetched image disappears. If we resume after the last read, we go straight to R.",
-    "That skips draw 3. What if we keep a list of image IDs the trainer has seen?",
-    "P is already on that list. Filtering out every P would lose the very same draw."
+    "Now suppose the job crashes, and the prefetched image is lost with the worker's memory. If the loader picks up after the last image it read, it goes straight to R.",
+    "That skips draw 3, which training never saw. You might try to guard against this with a list of the image IDs training has already seen.",
+    "But P is already on that list, from the first draw. So a filter that drops every image it has seen would still lose the second P."
   ],
   svg() {
     let s=strip()+done()+tag(read-1,"Prefetched","orange",{x:0})+savedCursor({x:1})+worker({x:1});
@@ -144,10 +144,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "restore", act: 1, title: "Pair the saved training state with its draw order and cursor",
+  cont: true, id: "restore", act: 1, title: "Save the draw order and the count",
   steps: [
-    "To tell those occurrences of P apart, save the draw order with the checkpoint. Our list is short enough to store in full.",
-    "Save the committed count alongside it. Here the completed updates cover exactly 2 draws."
+    "To tell the two draws of P apart, the checkpoint has to know the order they came in. So save the draw order with it, and since this one is short, store it whole.",
+    "Next to the order, save how many draws training has used. The updates in this checkpoint cover exactly 2."
   ],
   svg() {
     return strip()+done()+seenIds({x:0})+tag(committed,"Skipped","red",{x:0})+tag(read,"Next","orange",{x:0})+
@@ -159,8 +159,8 @@ scene({
 scene({
   cont: true, id: "resume", act: 1, title: "The next draw is P, then R",
   steps: [
-    "On restart, restore that same order and count. Add 1 to the count of 2. The next draw is number 3.",
-    "Load P again, then R. Together with the saved updates, that reproduces the intended sample order."
+    "When the job restarts, the loader restores that order and that count. The count is 2, so adding 1 gives the next draw, number 3.",
+    "That's image P again, and then image R. With the updates already in the checkpoint, training sees the order it would have seen without the crash."
   ],
   svg() {
     let s=strip()+done()+orderBox({x:0})+countBox({x:0})+L(sx(committed)-121,130,sx(committed)-121,425,{col:"green",sw:4});
@@ -173,10 +173,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "crop", act: 1, title: "Replaying the order may give a different crop",
+  cont: true, id: "crop", act: 1, title: "The same draw can still give a different crop",
   steps: [
-    "Look closer at that repeated P. If training takes a random crop, the original worker might have picked this region.",
-    "After a restart the same draw could give a different region. To reproduce the pixels too, restore the crop's randomness or derive it deterministically from the draw and a fixed seed."
+    "With the order restored, look closer at that second P. If training cuts a random crop from each image, the worker that prefetched it may have cut this region.",
+    "After a restart, the same draw can land on a different region. So if you need the same pixels too, save the random state behind the crop, or compute the crop from a fixed seed and the draw number."
   ],
   svg() {
     const x=sx(committed), left=392, right=808;
@@ -191,18 +191,18 @@ scene({
 });
 
 scene({
-  id: "takeaways", act: 2, title: "Yes, read P again at its next scheduled position",
+  id: "takeaways", act: 2, title: "Resume from the count the checkpoint saved",
   steps: [
-    "Read P again. The saved updates end at Q, and the sampler calls for P next.",
-    "Restore the draw order and resume after the last draw included in the checkpoint, even if prefetch ran ahead.",
-    "That recovers the sample order. Reproducing random transformations takes additional state or deterministic choices."
+    "So the loader should read P again. The checkpoint's updates end at Q, and in the saved order P comes next.",
+    "Workers usually read ahead of training, so their position overstates what the model has used. Restore the draw order, then continue after the last draw the checkpoint counted.",
+    "That brings back the order of the samples. A random transform like the crop needs its own saved state, or a choice you can recompute from the draw."
   ],
   svg() {
     let s="";
     const rows=[
       ["Read "+repeated+" again","Use the next draw in the saved order."],
-      ["Save the committed position","Keep the sampling order with the training state."],
-      ["Replay random transforms separately","Matching image IDs alone cannot reproduce a random crop."]
+      ["Save the committed position","Store the draw order with the checkpoint."],
+      ["Replay random transforms separately","The same image can still get a different crop."]
     ];
     rows.forEach(([title,sub],i)=>{
       const y=119+i*158;
@@ -219,7 +219,7 @@ scene({
 (function checkNarration(){
   const next = saved.cursor+1;
   const expected={order:[[],paired.map(i=>i+1)],commit:[[],[committed]],prefetch:[[read],[read,committed]],
-    skip:[[],[next],[]],restore:[[],[saved.cursor]],resume:[[1,committed,next],[]]};
+    skip:[[],[next],[]],restore:[[],[saved.cursor]],resume:[[committed,1,next],[]]};
   for(const sc of SCENES) sc.steps.forEach((line,k)=>{
     const nums=(line.match(/\d+/g)||[]).map(Number);
     const want=sc.id==='resume' && k===0 && /重启/.test(line)

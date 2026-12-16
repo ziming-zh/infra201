@@ -99,7 +99,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Why did each reply cost more", "when every request succeeded?"],{f:'disp',size:62,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · operations  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -108,8 +108,8 @@ scene({
 scene({
   id: "bill", act: 0, title: "The same six requests cost more",
   steps: [
-    "A service that answers questions about documents is billed in credits. A test window of 6 requests keeps every charge checkable: each gets a reply, and the bill is 6 credits.",
-    "During the rollout, the same inputs are replayed at the same times. All 6 succeed again, yet the bill reads 9 credits: 3 more."
+    "Take a service that answers questions about documents and is billed in credits. To keep every charge easy to check, look at a small test window of 6 requests. Each gets a reply, and the bill is 6 credits.",
+    "During the rollout of a new release, the same requests are replayed at the same times. All 6 succeed again, but now the bill says 9 credits, 3 more than before."
   ],
   svg() {
     let s=header("Same arrivals · same inputs",{s:0})+idRow({s:0,fx:'pop',d:.25});
@@ -122,8 +122,8 @@ scene({
 scene({
   cont: true, id: "attempts", act: 0, title: "One request can trigger more than one attempt",
   steps: [
-    "In this example each attempt costs 1 credit as soon as it starts. Give each user request a stable ID. Keep it on every retry.",
-    "Group the bill by that ID. Requests D, E and F each have a second attempt. Now we can account for all 9 charges."
+    "Here each attempt costs 1 credit the moment it starts. So give every user request an ID that stays the same on every retry, and you can tell which attempts belong together.",
+    "Grouping the bill by that ID shows that requests D, E and F each had a second attempt, which accounts for all 9 charges."
   ],
   svg() {
     let s=idRow()+header("One charge per attempt",{s:0,fx:'rise'});
@@ -139,8 +139,8 @@ scene({
 scene({
   cont: true, id: "trace", act: 1, title: "A trace shows where request D waited",
   steps: [
-    "Follow request D into its trace. A trace connects the timed operations for one request. Here the new release waits 80 milliseconds in a queue.",
-    "The model then runs for 50 milliseconds. The first attempt finishes at 130 milliseconds. The client has already stopped waiting for it."
+    "To see why D was tried twice, open its trace, which records every timed step of that one request. On the new release, D first waits 80 milliseconds in a queue.",
+    "Then the model runs for 50 milliseconds, so the first attempt finishes at 130. By then the client has stopped waiting for it."
   ],
   svg() {
     return traceTag()+G(axis()+topLane(false),{s:0,d:.9,fx:'rise'})+
@@ -154,9 +154,9 @@ scene({
 scene({
   cont: true, id: "deadline", act: 1, title: "A timeout can leave the first attempt running",
   steps: [
-    "The client gives that attempt 100 milliseconds. At the deadline it retries on the old release. The original work keeps running here.",
-    "The old release queues for 20 milliseconds and computes for 50. The retry returns at 170 milliseconds. The client ignores the late result from the first attempt.",
-    "Both attempts ran together for 30 milliseconds. Adding their full durations would double count that overlap."
+    "That's because the client gives the first attempt only 100 milliseconds. At the deadline it retries on the old release, but nothing cancels the first attempt, so it keeps running.",
+    "On the old release, the retry queues for 20 milliseconds and computes for 50, so it returns at 170. The late result from the first attempt is thrown away.",
+    "For 30 milliseconds both attempts were running at once. So if you added up their full durations, you'd count that stretch twice."
   ],
   svg() {
     return pinned()+axis()+topLane()+G(cut(),{s:0,d:.27})+
@@ -170,10 +170,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "split", act: 1, title: "The release tag separates the two queues",
+  cont: true, id: "split", act: 1, title: "Grouping by release points to the queue",
   steps: [
-    "Does the same pattern appear elsewhere? Group by the release that received the first attempt. The 3 requests sent to the old release finish in 70 milliseconds each.",
-    "The other 3 start on the new release. All need a retry. Model time is the same in both groups, so check the queue change first."
+    "Is D the only one? Group the requests by the release that got their first attempt. The 3 that went to the old release each finish in 70 milliseconds.",
+    "The other 3 start on the new release, and every one of them needs a retry. The model takes the same time on both releases, so the queue is the first thing to look at."
   ],
   svg() {
     return G(pinned()+axis()+topLane()+cut()+bottomLane()+bracket(),{x:0,xd:.48,m:0,my:-36})+
@@ -184,10 +184,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "unit", act: 2, title: "Count one reply per request and charge all attempts",
+  cont: true, id: "unit", act: 2, title: "Paid retries raise the cost per reply",
   steps: [
-    "The 9 charges bought 6 replies. Each reply cost 1.5 credits on average, up 50 percent from the original run.",
-    "Now require a reply within 150 milliseconds. Only 3 qualify. The same bill works out to 3 credits per timely reply."
+    "So the 9 charges bought 6 replies, which comes to 1.5 credits a reply on average, 50 percent more than before the rollout.",
+    "And if a reply only counts when it arrives within 150 milliseconds, only 3 qualify, so the same bill works out to 3 credits for each timely reply."
   ],
   svg() {
     return G(releaseGroup(false)+releaseGroup(true),{x:0,xd:.34,m:0,my:-17})+
@@ -198,10 +198,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "mitigate", act: 2, title: "Stop new exposure and verify the route",
+  cont: true, id: "mitigate", act: 2, title: "Pause the rollout and check where requests go",
   steps: [
-    "The on-call engineer pauses the rollout and routes new requests to the old release. Check the release recorded on each reply before trusting the switch.",
-    "Replay the same 6 inputs at the same arrival times. All 6 now meet the target, with no retries. The bill returns to 6 credits."
+    "To stop the damage, the on-call engineer pauses the rollout and sends new requests to the old release. Before trusting the switch, check the release recorded on each reply, to make sure it took effect.",
+    "When the same 6 requests are replayed at the same times, all 6 now meet the target with no retries, and the bill is back to 6 credits."
   ],
   svg() {
     return G(totals(true),{x:0,xd:.43})+G(notices(),{s:0,d:.69})+
@@ -215,8 +215,8 @@ scene({
 scene({
   cont: true, id: "isolate", act: 2, title: "A controlled replay tests the queue change",
   steps: [
-    "A rollback changes a whole release. To isolate the cause in a test, keep the new model path and change only its queue delay from 80 to 20 milliseconds.",
-    "The first attempt now takes 70 milliseconds and no retry fires. Save the synthetic arrival pattern and test both retry count and cost on future releases."
+    "But a rollback swaps out the whole release, so it doesn't say which part caused the trouble. To find out, a test keeps the new model path and changes only its queue delay, from 80 milliseconds to 20.",
+    "Now the first attempt takes 70 milliseconds and no retry fires, so the queue was the cause. Keep this synthetic arrival pattern as a test, and on every future release, check how many retries it triggers and what they cost."
   ],
   svg() {
     return G(notices()+receipts(true),{x:0,xd:.28,m:0,my:-40})+
@@ -233,8 +233,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Successful replies hid paid retries",
   steps: [
-    "Line up request IDs, attempt times and release tags in one window, and count every billed attempt against its reply.",
-    "So the 9 charges bought 6 replies. Every user got an answer, but each request whose first attempt crossed the timeout was paid for twice."
+    "To explain a bill like this, line up each request's ID, attempt times and release in one place, and charge every billed attempt to the reply it belongs to.",
+    "Then the 9 charges bought 6 replies. Every user got an answer, but each request whose first attempt ran past the timeout was paid for twice."
   ],
   svg() {
     return header("One request ID per reply",{s:0})+idRow({s:0,fx:'rise'})+

@@ -56,7 +56,7 @@ scene({
   ],
   svg() {
     return T(78, 216, ["Why can a queue of one", "still run out of memory?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · training systems", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · data pipeline", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         `<path d="M104 474v24l20-12z" class="c-paper"/>`, { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -65,8 +65,8 @@ scene({
 scene({
   id: "slot", act: 0, title: "One slot holds a file name",
   steps: [
-    "Imagine a training job that converts data files. Its queue holds a single file name at a time.",
-    "The name tells a worker which file to open. The file itself stays on disk until the worker reads it."
+    "Look at that queue up close. It has one slot, which can hold a single file name and nothing else.",
+    "The name only tells a worker which file to open. The file itself stays on disk until the worker reads it."
   ],
   svg() {
     let s = G(slotBox(), { s: 0, fx: "rise" }) + tag(0, 178, 282, { s: 0, d: 0.5, fx: "pop" });
@@ -87,9 +87,9 @@ scene({
 scene({
   cont: true, id: "hold", act: 0, title: "Taking the name frees the slot",
   steps: [
-    "A worker takes the name. The queue is empty again.",
-    "Say the worker reads 64 megabytes into an input buffer and reserves 32 megabytes for the output.",
-    "In this design the worker keeps both buffers until the write finishes. That's 96 megabytes still in use."
+    "When a worker takes the name, the queue is empty again.",
+    "The worker then reads the file, 64 megabytes, into an input buffer, and sets aside 32 megabytes for the output.",
+    "It keeps both buffers until the output is written to disk, so 96 megabytes stay in use long after the queue has emptied."
   ],
   svg() {
     return slotBox() + tag(0, 178, 282, { m: 0, md: 0.4, mx: 260, my: rowY(0) - 282 }) +
@@ -103,11 +103,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "overlap", act: 0, title: "Several writes can still be in progress",
+  cont: true, id: "overlap", act: 0, title: "Several writes are in progress at once",
   steps: [
-    "While that write is pending, the producer puts the next name in the empty slot.",
-    "Another worker takes it and starts a write of its own.",
-    "Repeat that handoff before any write finishes. Now 3 workers each hold a pair of buffers, and the queue is empty."
+    "While that write is still going, the producer that fills the queue sees a free slot and adds the next name.",
+    "A second worker takes it, reads its file and starts a write of its own.",
+    "The same thing happens once more before any write finishes. Now 3 workers each hold a pair of buffers, while the queue sits empty."
   ],
   svg() {
     let s = slotBox() + workerTitle() + writer(0);
@@ -122,8 +122,8 @@ scene({
 scene({
   cont: true, id: "peak", act: 0, title: "The overlapping writes need 288 MB",
   steps: [
-    "Count the buffers that overlap. Those 3 pairs require 288 megabytes at once.",
-    "If only 256 megabytes are available for these buffers, the last pair won't fit. We're short by 32 megabytes."
+    "Add up the buffers that are alive at the same moment. Those 3 pairs need 288 megabytes at once.",
+    "If the machine can spare only 256 megabytes for them, the last pair doesn't fit, and the job is 32 megabytes short."
   ],
   svg() {
     let s = G(required(), { m: 0, my: -442, mx: -157, md: 0.4 });
@@ -146,8 +146,8 @@ scene({
 scene({
   cont: true, id: "chunk", act: 1, title: "A smaller piece needs a smaller pair",
   steps: [
-    "To shrink each pair, suppose the same conversion can run in 4 equal, independent chunks.",
-    "Read a chunk directly into 16 megabytes and write its result from 8. That brings each pair down to 24 megabytes."
+    "One way to shrink the pairs is to convert each file in pieces. Suppose the conversion can run on 4 equal chunks, each independent of the others.",
+    "Then a chunk is read into a 16 megabyte buffer and written out from an 8 megabyte one, so each pair drops to 24 megabytes."
   ],
   svg() {
     let s = G(required(), { m: 0, my: 0, mx: -256, md: 0.35 });
@@ -168,8 +168,8 @@ scene({
 scene({
   cont: true, id: "pool", act: 1, title: "A fixed pool limits how many pairs exist",
   steps: [
-    "Now put 2 of those smaller pairs in a shared pool. A worker must borrow a pair before it can read a chunk.",
-    "The workers handling the first files borrow both pairs. The remaining worker has a name, but it has to wait before reading."
+    "Smaller pairs alone don't cap the total, since more workers could still take more pairs. So keep 2 of them in a shared pool, and make every worker borrow a pair before it reads a chunk.",
+    "The workers on files A and B borrow both pairs. The worker with file C already has its name, but it has to wait for a pair before it can read anything."
   ],
   svg() {
     let s = buffers(460, 433, chunks, { m: 0, md: 0.35, mx: 84 - 460, my: rowY(0) - 433, x: 1, xd: 0.08 });
@@ -181,10 +181,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "reuse", act: 1, title: "A completed write makes room for the next read",
+  cont: true, id: "reuse", act: 1, title: "A finished write makes room for the next read",
   steps: [
-    "The waiting worker can proceed once a chunk finishes writing and its pair returns to the pool.",
-    "It reads into that same memory. That's backpressure. Slow writes hold up new reads, and the pool stays at 48 megabytes."
+    "As soon as one chunk finishes writing, its pair goes back to the pool, and the waiting worker can go on.",
+    "It reads into that same memory. So when writes are slow, new reads wait for them, which is called backpressure, and the buffers never grow past 48 megabytes."
   ],
   svg() {
     return poolBase() + workerTags() + inUse(1) + bound() +
@@ -198,18 +198,18 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "The queue counts waiting names. Workers still hold memory.",
+  id: "answer", act: 2, title: "Workers hold memory after the queue empties",
   steps: [
-    "A queue of one can still run out of memory because workers keep buffers long after they take a name.",
-    "Count each buffer from allocation through its last use. To cap that total, limit both the size and the number of buffers.",
-    "Our 48 megabyte limit covers only the data buffers in the pool. The rest of the training job needs its own memory budget."
+    "So a queue of one can still run out of memory, because workers keep their buffers long after they take a name.",
+    "What counts is how many buffers are alive at the same time, from when each is allocated until its last use. To cap that, limit both how big each buffer is and how many can exist.",
+    "That 48 megabyte cap covers only the data buffers in the pool. The rest of the machine's memory has to be budgeted separately."
   ],
   svg() {
     let s = "";
     const lines = [
-      ["An empty queue can still have busy workers", "File names leave before writes finish."],
-      ["Count overlapping buffer lifetimes", "Limit the size of each pair and how many can be in use."],
-      [mb(poolMB) + " for the data buffers", "Budget separately for the rest of the host."]
+      ["An empty queue can still have busy workers", "Names leave the queue before writes finish."],
+      ["Count the buffers alive at once", "Limit the size of each pair and how many can be in use."],
+      [mb(poolMB) + " for the data buffers", "The rest of the machine needs its own budget."]
     ];
     lines.forEach(([main, sub], i) => {
       const y = 121 + 156 * i;

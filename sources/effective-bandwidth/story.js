@@ -149,7 +149,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 190, ["A kernel moves 400 MB", "in 2 ms on a 500 GB/s GPU.", "Is that good?"], { f: "disp", size: 58, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -159,11 +159,11 @@ scene({
 
 /* 1 · the arithmetic */
 scene({
-  id: "rate", act: 0, title: "400 MB in 2 ms is 200 GB/s: 40% of the rated 500",
+  id: "rate", act: 0, title: "The kernel streams 200 GB/s, 40% of the rated 500",
   steps: [
-    "Norms and activations do almost no math per byte, so memory alone sets their speed: they are memory-bound. Take the core of a norm, the sum of the squares of 100 million FP32 values. It reads 400 MB from memory and writes back a single number.",
-    "400 MB is 0.4 GB, and 2 ms is 0.002 seconds. Divided, that is 200 GB/s: 40% of the 500 on the spec sheet.",
-    "Check the units first. If your tool's 400 MB really means 400 MiB, the kernel read 419 million bytes, and the rate is about 210 GB/s. Bandwidth specs count in decimal gigabytes."
+    "Kernels like norms and activations do almost no math on each byte they read, so the memory decides how fast they run, which is what memory-bound means. The core of a norm is a good example. It sums the squares of 100 million FP32 values, so it reads 400 MB from memory and writes back a single number.",
+    "Its rate is the bytes divided by the time. 400 MB is 0.4 GB and 2 ms is 0.002 seconds, which gives 200 GB/s, or 40% of the 500 on the spec sheet.",
+    "Bandwidth specs count in decimal gigabytes, but your tool may count in binary units. If its 400 MB is really 400 MiB, the kernel read 419 million bytes and the rate is about 210 GB/s, so check the units before you compare."
   ],
   svg() {
     let s = "";
@@ -181,11 +181,11 @@ scene({
 
 /* 2 · the peak */
 scene({
-  cont: true, id: "peak", act: 0, title: "500 GB/s is a peak that no real access pattern reaches",
+  cont: true, id: "peak", act: 0, title: "Even a plain copy can't reach the rated 500",
   steps: [
-    "So the kernel runs at 40% of 500. But where does 500 come from? It is the bus width times the data rate, here 320 pins at 12.5 Gb/s each: what the pins could carry if every cycle moved data.",
-    "Real memory loses cycles to refresh, to switching rows, and to turning around between reads and writes. So even a plain copy kernel reaches only part of the peak, often 85 to 95%, depending on the device.",
-    "Measure that figure on your own GPU, with a streaming copy. Say it gives 450 GB/s here. Against that, our kernel's 200 is 44%: less than half of what the memory can actually deliver."
+    "40% sounds poor, but that depends on where the 500 comes from. It's the bus width times the data rate, here 320 pins at 12.5 Gb/s each, which is what the pins could carry if every cycle moved data.",
+    "Real memory can't move data on every cycle. It loses some to refresh, some to switching rows, and some to turning the bus around between reads and writes. So even a plain copy reaches only part of the peak, often 85 to 95%, depending on the device.",
+    "So measure the real ceiling on your own GPU, with a streaming copy. Say the copy reaches 450 GB/s here. Then our kernel's 200 is 44% of what this memory can deliver, less than half."
   ],
   svg() {
     let s = gauge(1);
@@ -205,11 +205,11 @@ scene({
 
 /* 3 · the roofline */
 scene({
-  cont: true, id: "roofline", act: 1, title: "Judge by bandwidth only if the kernel is memory-bound",
+  cont: true, id: "roofline", act: 1, title: "Bandwidth matters only when memory is the limit",
   steps: [
-    "That comparison assumes memory is what limits the kernel. The roofline shows both limits: a kernel can't run faster than the GPU's peak FLOPs, or than its bandwidth times the kernel's arithmetic intensity, the FLOPs it does per byte.",
-    "Say this GPU peaks at 20 TFLOP/s. Divided by 500 GB/s, the two lines meet at 40 FLOPs per byte: the ridge point. Left of it, memory sets the limit.",
-    "Our kernel does a multiply and an add per 4-byte value: 0.5 FLOPs per byte, far left of the ridge. It is memory-bound, so bandwidth is the right yardstick. A large matrix multiply sits right of the ridge, and is judged by its FLOPs instead."
+    "That comparison only makes sense if memory is what holds the kernel back. The roofline shows the two limits a kernel runs into. It can't go faster than the GPU's peak FLOPs, and it can't go faster than the bandwidth times its arithmetic intensity, the FLOPs it does per byte.",
+    "Say this GPU peaks at 20 TFLOP/s. Divide that by 500 GB/s, and the two lines meet at 40 FLOPs per byte, the ridge point. A kernel that does less work per byte than that is held back by memory.",
+    "Our kernel does one multiply and one add for each 4-byte value, which is 0.5 FLOPs per byte, far to the left of the ridge. So it's memory-bound, and bandwidth is the right way to judge it. A large matrix multiply sits right of the ridge, so you'd judge that one by its FLOPs."
   ],
   svg() {
     let s = moveAway(gauge(2), R_GAUGE);
@@ -225,12 +225,12 @@ scene({
 
 /* 4 · the bytes */
 scene({
-  cont: true, id: "bytes", act: 1, title: "Check that memory moved only the bytes the kernel needs",
+  cont: true, id: "bytes", act: 1, title: "This kernel moves only the bytes it needs",
   steps: [
-    "Both the rate and the intensity assume the kernel moved 400 MB. That is the logical count, the bytes the kernel needs. But memory moves data in whole 32-byte sectors.",
-    "When a warp's 32 threads read 32 neighbouring floats, that is 128 bytes in 4 sectors: every byte moved is used.",
-    "When each thread reads from a different place, each 4-byte float pulls in its own sector: 1,024 bytes moved for 128 used, 8 times the traffic. A cache can go the other way, serving reads so that memory moves fewer bytes.",
-    "A profiler such as Nsight Compute counts the bytes that actually crossed the memory bus. Say it reports about 400 MB here: no bytes are wasted."
+    "The rate and the intensity both assume the kernel moved 400 MB. That's what it needs, but memory doesn't move single bytes. It moves whole 32-byte sectors, so the real traffic can be larger.",
+    "When the 32 threads of a warp read 32 neighbouring floats, they need 128 bytes, which fill exactly 4 sectors. Every byte that moves gets used.",
+    "But if each thread reads from a different place, every 4-byte float drags in a sector of its own. Then 1,024 bytes move for the 128 that get used, 8 times the traffic. A cache can push the other way, because every read it serves is one that memory doesn't have to.",
+    "To see which way it went, ask a profiler such as Nsight Compute how many bytes crossed the memory bus. Say it reports about 400 MB here, which means no bytes are wasted."
   ],
   svg() {
     let s = moveAway(roof(), R_ROOF) + chips(1);
@@ -248,8 +248,8 @@ scene({
 scene({
   cont: true, id: "launch", act: 1, title: "At 2 ms, the fixed costs are a rounding error",
   steps: [
-    "The other half of the division is the time. Every kernel pays fixed costs: launching, and a tail when the last blocks run on a mostly idle GPU. They are on the order of microseconds; at 5 µs, that is 0.25% of 2 ms.",
-    "For a small kernel they would decide the answer. Reading 4 MB at 450 GB/s takes about 9 µs; add 5 more, and the best possible rate is 288 GB/s. Our kernel is long enough that this isn't the gap."
+    "The other half of the division is the time. Every kernel pays some fixed costs, for its launch and for its tail, when the last few blocks run on a mostly idle GPU. These take microseconds, so even at 5 µs they're only 0.25% of 2 ms.",
+    "In a small kernel, they'd decide the answer. Reading 4 MB at 450 GB/s takes about 9 µs, and with 5 more on top, the best it could reach is 288 GB/s. Our kernel runs long enough that the gap doesn't come from here."
   ],
   svg() {
     let s = moveAway(sectors(), R_SECT) + chips(2);
@@ -261,11 +261,11 @@ scene({
 
 /* 6 · Little's law */
 scene({
-  cont: true, id: "inflight", act: 1, title: "Bandwidth = bytes in flight ÷ latency",
+  cont: true, id: "inflight", act: 1, title: "Bandwidth is bytes in flight divided by latency",
   steps: [
-    "So the bytes and the time are right, and the kernel still reaches only 44%. The next suspect is latency. A load takes several hundred nanoseconds to come back from memory; say 500 ns.",
-    "Little's law ties these together: bandwidth equals bytes in flight divided by latency. To stream 450 GB/s with 500 ns of latency, the GPU must keep 225 KB of loads in flight at every moment.",
-    "Run it backwards on our kernel. 200 GB/s at 500 ns means only about 100 KB in flight. So the first thing to check is whether the kernel keeps enough loads in flight."
+    "So the bytes and the time are right, and the kernel still reaches only 44%. That leaves latency. A load takes several hundred nanoseconds to come back from memory, say 500 ns here.",
+    "Little's law connects the two. Bandwidth equals the bytes in flight divided by the latency, so to stream 450 GB/s when each load takes 500 ns, the GPU has to keep 225 KB of loads in flight at every moment.",
+    "Run the law backwards on our kernel. At 200 GB/s and 500 ns, it keeps only about 100 KB in flight, less than half of what it needs. So the place to look is how many loads the kernel has waiting at once."
   ],
   svg() {
     let s = moveAway(timeline(), R_TIME) + chips(3);
@@ -280,9 +280,9 @@ const smx = i => 80 + (i % 10) * 40, smy = i => 200 + Math.floor(i / 10) * 40, t
 scene({
   cont: true, id: "per-sm", act: 1, title: "Wider loads put more bytes in flight per thread",
   steps: [
-    "Those bytes in flight come from threads waiting on loads, spread over the GPU's SMs. Say it has 40: each SM then needs about 5.6 KB in flight.",
-    "With one 4-byte load per thread, that is about 1,400 threads per SM, all waiting at once. An SM holds at most 2,048 threads, fewer on many GPUs, and registers or shared memory often allow fewer still.",
-    "Load 16 bytes at a time, four floats per instruction, and about 350 threads are enough. So: wider loads, several loads issued before the first is used, and enough occupancy. Latency grows as memory gets busy, so treat these counts as a lower bound."
+    "Those bytes come from threads that are waiting on loads, and the threads are spread over the GPU's SMs. Say the GPU has 40 of them. Then each SM needs about 5.6 KB in flight.",
+    "If each thread waits on one 4-byte load, that's about 1,400 threads per SM, all waiting at once. An SM holds at most 2,048 threads, fewer on many GPUs, and the registers or shared memory a kernel uses often cut that further.",
+    "Load 16 bytes at a time instead, four floats per instruction, and about 350 threads are enough. Issuing several loads before using the first helps the same way, and so does higher occupancy. Latency grows as memory gets busy, so treat these counts as a lower bound."
   ],
   svg() {
     let s = moveAway(pipe({}, {}, {}, true), R_PIPE) + chips(4);
@@ -297,23 +297,23 @@ scene({
     s += B(560, 372, tw(THR4), 34, "", { k: "amber", r: 6, s: 1, d: 0.6, fx: "grow-x" });
     s += T(560, 438, "one 16-byte load each: ≈ " + nice(Math.round(THR16 / 10) * 10) + " threads", { size: 18, w: 600, s: 2 });
     s += B(560, 448, tw(THR16), 34, "", { k: "green", r: 6, s: 2, d: 0.3, fx: "grow-x" });
-    s += T(80, 540, "latency grows as memory gets busy: treat these as lower bounds", { size: 16, col: "ink3", s: 2, d: 1.6 });
+    s += T(80, 540, "latency grows as memory gets busy, so these are lower bounds", { size: 16, col: "ink3", s: 2, d: 1.6 });
     return s;
   }
 });
 
 /* 8 · the answer */
 scene({
-  id: "takeaways", act: 2, title: "Not yet: 44% of what this GPU can actually stream",
+  id: "takeaways", act: 2, title: "Not yet, only 44% of what a copy reaches",
   steps: [
-    "So, is 200 GB/s good? It is 40% of the rated 500, and 44% of the 450 a copy reaches. For a memory-bound kernel, that leaves more than half of the deliverable bandwidth unused.",
-    "Judge a kernel's bandwidth against a measured copy on the same GPU, and only when the kernel is memory-bound. Right of the ridge, count FLOPs instead.",
-    "Then use the gap to decide where to look: bytes moved against bytes needed, fixed costs against the kernel's length, and bytes in flight against what Little's law asks for."
+    "So, is 200 GB/s good? Not yet. It's 40% of the rated 500, but the fair comparison is the 450 a copy reaches, and against that it's 44%. For a memory-bound kernel, that leaves more than half of what this GPU can deliver unused.",
+    "Bandwidth only tells you something when memory is the limit, so first place the kernel on the roofline. Left of the ridge, compare it with a copy measured on the same GPU. Right of the ridge, count its FLOPs instead.",
+    "Then let the gap tell you where to look. Ask whether memory moves more bytes than the kernel needs, whether fixed costs matter at its length, and whether it keeps as many bytes in flight as Little's law asks for."
   ],
   svg() {
     let s = "";
     [
-      ["Not yet: " + f0(PCT_ACH) + "% of what this GPU can stream.", f0(PCT_NOM) + "% of the rated " + f0(NOM) + " GB/s; " + f0(PCT_ACH) + "% of a measured copy's " + f0(ACH) + ".", "orange"],
+      ["Not yet, only " + f0(PCT_ACH) + "% of what this GPU can stream.", f0(PCT_NOM) + "% of the rated " + f0(NOM) + " GB/s, " + f0(PCT_ACH) + "% of the " + f0(ACH) + " a copy reaches.", "orange"],
       ["Judge bandwidth only for memory-bound kernels.", AI + " FLOPs per byte, far left of the ridge at " + f0(RIDGE) + ".", "blue"],
       ["Let the gap tell you where to look.", "bytes moved vs needed · fixed costs · bytes in flight", "green"]
     ].forEach(([t, sub, col], i) => {

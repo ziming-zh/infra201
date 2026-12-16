@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -613,7 +720,7 @@ return T(78,209,["How much KV cache", "does one request need?"],{f:'disp',size:5
 });
 scene({
   id: "tokens", act: 0, title: "Each token leaves a key and a value",
-  steps: ["Serving keeps this cache so that each new token does not redo the whole prompt. Three tokens in one layer of a causal decoder are enough to see why.", "Each position produces a key and a value. A later query compares against the keys, then uses those scores to mix the values."],
+  steps: ["Serving keeps this cache so that each new token doesn't have to redo the whole prompt. To see why that works, three tokens in one layer of a causal decoder are enough.", "At each position, the layer produces a key and a value. A later query compares itself against the keys, then uses those scores to mix the values."],
   svg() {
 return mid(600,52,"One layer",25,'ink2')+many(3,i=>reveal(0,tok(i),.17*i)+reveal(1,down(i)+pair(i),.23*i))+
  reveal(1,mid(600,449,"K   Key     ·     V   Value",33,'blue-ink'),.88);
@@ -621,7 +728,7 @@ return mid(600,52,"One layer",25,'ink2')+many(3,i=>reveal(0,tok(i),.17*i)+reveal
 });
 scene({
   cont: true, id: "reuse", act: 0, title: "A new token cannot change the past",
-  steps: ["Append a fourth token. The first three positions cannot look ahead, so their keys and values stay the same.", "We could run the entire sequence again. That would rebuild three pairs we already had."],
+  steps: ["Now append a fourth token. The first three positions can't look ahead, so their keys and values stay exactly as they were.", "We could run the whole sequence again, but that would rebuild three pairs we already had."],
   svg() {
 return past()+reveal(0,tok(3))+
  reveal(0,mid(600,452,"No change at earlier positions",31,'green-ink'),.37,1)+
@@ -632,7 +739,7 @@ return past()+reveal(0,tok(3))+
 });
 scene({
   cont: true, id: "append", act: 0, title: "Cache old pairs and compute one new pair",
-  steps: ["Keep those three pairs in memory. That stored history is the KV cache.", "Compute one new pair. With full causal attention, the new query still uses all four positions."],
+  steps: ["So keep those three pairs in memory instead. That stored history is the KV cache.", "Then only the new pair needs computing, although with full causal attention, the new query still reads all four positions."],
   svg() {
 return batch()+reveal(0,tile(470,414,704,58,'KV cache','green'),.15,1)+
  reveal(1,down(3)+pair(3,'orange'))+
@@ -641,8 +748,8 @@ return batch()+reveal(0,tile(470,414,704,58,'KV cache','green'),.15,1)+
   }
 });
 scene({
-  cont: true, id: "heads", act: 1, title: "Count the stored heads",
-  steps: ["Zoom in on that new pair. In our example, four query heads share one key head and one value head.", "With 32 query heads, that gives 8 groups. We store 8 key vectors and 8 value vectors per layer at this position."],
+  cont: true, id: "heads", act: 1, title: "Four query heads share one stored pair",
+  steps: ["Zoom in on that new pair. In this example, four query heads share one key head and one value head, so there's less to store.", "With 32 query heads, that makes 8 groups. So at this position, each layer stores 8 key vectors and 8 value vectors."],
   svg() {
 return G(pair(3,'orange'),{m:0,mx:-369,my:-201})+
  many(share,i=>reveal(0,tile(363+i*158,232,116,62,'Q₄ · '+(i+1),'blue',29),.42+.1*i,1)+G(arr(363+i*158,196,600,134,0,.7+i*.11),{x:1}))+
@@ -653,7 +760,7 @@ return G(pair(3,'orange'),{m:0,mx:-369,my:-201})+
 });
 scene({
   cont: true, id: "layer", act: 1, title: "One layer stores 4 KiB per token",
-  steps: ["Each of those vectors contains 128 numbers. Each number takes 2 bytes in BF16.", "Count both keys and values across all 8 groups. One layer needs 4,096 bytes per token."],
+  steps: ["Each of those vectors holds 128 numbers, and in BF16 each number takes 2 bytes.", "Counting the keys and the values of all 8 groups, one layer needs 4,096 bytes per token."],
   svg() {
 return groups()+reveal(0,mid(600,76,"One vector   ·   8 values per cell",27,'ink2'))+
  many(16,i=>reveal(0,tile(150+i*60,161,55,60,'','blue'),i*.045))+
@@ -663,7 +770,7 @@ return groups()+reveal(0,mid(600,76,"One vector   ·   8 values per cell",27,'in
 });
 scene({
   cont: true, id: "stack", act: 2, title: "Every layer keeps its own cache",
-  steps: ["That was one layer. Stack 32 identical shapes, with separate keys and values at each layer.", "Across the model, each token adds 128 KiB of KV data."],
+  steps: ["That was one layer. The model has 32 of them, all the same shape, and each one keeps its own keys and values.", "So across the whole model, each token adds 128 KiB to the cache."],
   svg() {
 return G(formula(),{m:0,my:-377})+
  many(layers,i=>reveal(0,tile(160+i%8*126,185+Math.floor(i/8)*57,114,48,'L'+(i+1),'blue',21),i*.032))+
@@ -672,7 +779,7 @@ return G(formula(),{m:0,my:-377})+
 });
 scene({
   cont: true, id: "capacity", act: 2, title: "8,192 stored positions take 1 GiB",
-  steps: ["Start with 4,096 cached tokens. Multiply by the cost per token and the payload reaches half a gibibyte.", "Double the length to 8,192. One request now needs 1 GiB of KV data, summed over the whole model, before it is split across GPUs.", "So size it per token: keys and values, times layers, KV heads, head width and bytes per number. One request needs that times the tokens it keeps."],
+  steps: ["Now multiply by the tokens a request keeps. At 4,096 cached tokens, the cache reaches half a gibibyte.", "Double the length to 8,192, and one request needs 1 GiB. That's the total for the whole model, before it's split across GPUs.", "So work it out per token. In one layer, that's the KV heads times the head width times the bytes per number, counted once for keys and once for values. Multiply that by the layers, and then by the tokens the request keeps."],
   svg() {
 const row=(y,n,s,k)=>reveal(s,mid(202,y+9,n.toLocaleString('en-US')+" tokens",27)+
  tile(339+(n/len)*300,y,(n/len)*600,78,'',k,26,{s,fx:'grow-x',d:.15})+
@@ -731,7 +838,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Prefill leaves a key and a value for every token at every layer: the KV cache. Decode reads all of it for each new token.", "That cache stays in GPU memory until the request ends, and it grows with every token. How much does one request need?"],
+  steps: ["Prefill leaves a key and a value for every token at every layer, which together make the KV cache. Decode reads all of it for each new token.", "That cache stays in GPU memory until the request ends, and grows with every token. How much does one request need?"],
   svg() { return jobMap(WHERE_JOB, ["kv"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -739,8 +846,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Size the KV cache per token from layers, KV heads, head width and bytes, then multiply by the tokens kept."],
-  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["Size the KV cache per token from layers, KV heads,", "head width and bytes, then multiply by the tokens", "kept."], "TAKEAWAY"); }
+  steps: ["Size the KV cache from the model's shape and number format, then multiply by the tokens each request keeps."],
+  svg() { return jobMap(WHERE_JOB, ["kv"], "take", ["Size the KV cache from the model's shape and number", "format, then multiply by the tokens each request", "keeps."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

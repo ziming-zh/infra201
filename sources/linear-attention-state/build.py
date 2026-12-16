@@ -13,8 +13,8 @@ TITLE="What does linear attention keep between prefill and decode?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Split four tokens into two chunks, carry one state across the boundary and compare it with the KV cache in a hybrid model."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Split four tokens into two chunks, carry one state across the boundary and compare it with the KV cache in a hybrid model."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A linear attention layer hands decode one state of fixed size, carried from chunk to chunk through prefill, while a full attention layer beside it hands over a cache that grows with the prompt."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="A linear attention layer hands decode one state of fixed size, carried from chunk to chunk through prefill, while a full attention layer beside it hands over a cache that grows with the prompt."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 14, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

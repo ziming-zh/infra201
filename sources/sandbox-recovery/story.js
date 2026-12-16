@@ -13,7 +13,7 @@ const hint=(text,s,d=.25,col='blue-ink',o={})=>tx(600,515,text,30,col,{...entry(
 const stamp=(x,y,k,s,d)=>badge(x,y,22,k,{...entry(s,d,'pop')});
 function cover(lines){
  return T(78,202,lines,{size:58,lh:1.23,w:760,f:'disp',...entry()})+
-  T(82,373,"Infra 201 · Agent Infra",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
+  T(82,373,"Infra 201 · state and recovery",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
   G(B(80,438,260,72,"Play the story",{k:'solid-blue',r:36,size:23,a:'start',pad:67})+
    '<path d="M110 462v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
 }
@@ -42,8 +42,8 @@ scene({
 scene({
   id: "run", act: 0, title: "A sandbox can disappear while work survives elsewhere",
   steps: [
-    "Suppose an agent tests patch B in an isolated workspace called a sandbox. Through the sandbox service's API, it creates the sandbox and runs a test command inside.",
-    "Save the sandbox ID, the exact patch and the test result outside that workspace. A replacement sandbox can fetch the patch even if the original disk is gone."
+    "Say an agent is testing patch B in an isolated workspace called a sandbox. It asks the sandbox service to create one, and then runs a test command inside it.",
+    "A sandbox can vanish along with its disk, so the sandbox ID, the exact patch and the test result are saved outside it, where a replacement sandbox can fetch them."
   ],
   svg() {
     return box(entry())+vault(entry(1,.75))+
@@ -53,11 +53,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "lost", act: 0, title: "A missing reply leaves the submission unresolved",
+  cont: true, id: "lost", act: 0, title: "A lost reply leaves the outcome unknown",
   steps: [
-    "The test passes. Before submitting B for review, the runtime saves a request key K and the exact payload outside the sandbox.",
-    "The sandbox sends the request. Then the connection drops before the agent gets a reply.",
-    "The request might have stopped on the way out. Or the review service might have saved B and lost the reply. Both look like a timeout."
+    "The test passes. Before B goes out for review, the runtime saves a request key, K, and the exact request outside the sandbox.",
+    "Then the sandbox sends the request, and the connection drops before any reply comes back.",
+    "Maybe the request was lost on the way out, or maybe the review service saved B and only the reply was lost. From the agent's side, both look like the same timeout."
   ],
   svg() {
     return box()+vault()+request(entry(0,.15))+
@@ -72,11 +72,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "workspace", act: 1, title: "Reconnect to a surviving workspace or restore a new one",
+  cont: true, id: "workspace", act: 1, title: "Reconnect to the sandbox, or rebuild it",
   steps: [
-    "First locate the workspace. If the sandbox is still running, connect by its ID. If it is paused and the service can resume it, connecting wakes it up.",
-    "Check which processes are actually running. A live background command can be reattached by process ID. A restored disk alone cannot tell us the command is still running.",
-    "If the sandbox was destroyed, create another one. Restore the saved patch, verify its version and rerun any missing, repeatable tests."
+    "The first job is to find the workspace again. If the sandbox is still running, connect to it by its ID, and if it's paused but can be resumed, connecting wakes it up.",
+    "Then look at which processes are running, because a restored disk can't tell you whether a command is still alive. A background command that is alive can be reattached by its process ID.",
+    "If the sandbox was destroyed, create a new one and restore the saved patch. Check that it's the right version, then rerun any missing tests that are safe to repeat."
   ],
   svg() {
     return box({m:0,my:24})+
@@ -92,10 +92,10 @@ scene({
 scene({
   id: "receipt", act: 2, title: "Only the review service can confirm the write",
   steps: [
-    "A new workspace tells us nothing about the old submission. Ask the review service for the outcome under key K and check that it matches patch B.",
-    "If the service returns a matching receipt, save it and stop. The review already exists.",
-    "If the outcome is unknown, retry only under a reliable deduplication guarantee. Within its retention window, send the identical request under K with the same account.",
-    "If that guarantee is missing or expired, pause for reconciliation. A fresh key could create a second review."
+    "But a new workspace knows nothing about the old submission. So ask the review service what happened under key K, and check that the answer matches patch B.",
+    "If it returns a matching receipt, the review already exists, so save the receipt and stop.",
+    "If the outcome is still unknown, a retry is safe only while the service promises to drop duplicates. So within the time it remembers keys, send the identical request under K, from the same account.",
+    "If there's no such promise, or it has run out, stop and reconcile first, because a fresh key could create a second review."
   ],
   svg() {
     return node(246,157,326,"Saved request",'blue',"Account · K · B",entry())+receipt(entry(0,.25))+
@@ -115,9 +115,9 @@ scene({
 scene({
   id: "atomic", act: 2, title: "A receipt must survive the same failure as the write",
   steps: [
-    "Suppose the service saves the review, then crashes before recording K. A retry sees no key and can create a duplicate.",
-    "Our simulated service commits the review, the scoped key, the payload fingerprint and the receipt in one transaction. A conflicting payload is rejected.",
-    "That lets the runtime recover a matching receipt even after losing the sandbox. Recover the workspace from saved state and confirm the write at its destination."
+    "That promise depends on how the service stores things. Suppose it saves the review and then crashes before recording K. A retry finds no key and can create a duplicate.",
+    "So the simulated service here writes the review and its receipt in one transaction, together with the key K for this account and a fingerprint of the request. If the same key ever comes with a different request, it's rejected.",
+    "Because of that, the runtime can find a matching receipt even after the sandbox is gone. The workspace comes back from saved state, and the write is confirmed where it landed."
   ],
   svg() {
     return cap(213,91,"Separate writes",entry())+
@@ -134,10 +134,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "A matching receipt is the proof the patch went through",
+  id: "answer", act: 2, title: "A matching receipt proves the patch went through",
   steps: [
-    "So did patch B go through? The sandbox cannot say, silent or restored. It holds the work, not the outcome of the request.",
-    "The review service holds the outcome. Look up key K: a receipt that matches patch B means the patch went through."
+    "So did patch B go through? The sandbox can't say, whether it's silent or restored, because it holds the work and never learns how the request ended.",
+    "Only the review service knows that. Look up key K there, and if a receipt matches patch B, the patch went through."
   ],
   svg() {
     return node(300,196,420,"Restored sandbox",'ghost',"Patch B · test result",entry())+

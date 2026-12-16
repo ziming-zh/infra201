@@ -1,10 +1,11 @@
-"""Inline assets/theme.css (the site palette) into a built page, just before </head>, and make
+"""Inline assets/theme.css (the site palette) and assets/theme.js (the light / dark switch) into a built page, just before </head>, and make
 the page's music a random pick from assets/music/ (the page's own music.m4a if that fails).
 Every sources/<slug>/build.py calls apply(); overview pages get it from their episode shell.
 Idempotent: a page that already has the block gets the current file instead."""
 import pathlib, re
 CSS = pathlib.Path(__file__).resolve().parent.parent / "assets" / "theme.css"
 A, B = "<style id=\"infra201-theme\">", "</style><!-- /infra201 theme -->"
+JS = CSS.parent / "theme.js"   # the light / dark switch, inlined right after the palette
 TRACKS = sorted(f.name for f in (CSS.parent / "music").glob("*.m4a"))
 MUSIC_JS = """<script id="infra201-music">
 /* each visit plays one of the study loops in assets/music/, at random, never the one played last */
@@ -25,7 +26,9 @@ function infra201Music(own) {
 
 def apply(page):
     page = music(page)
-    block = A + "\n" + CSS.read_text(encoding="utf-8") + B
+    block = (A + "\n" + CSS.read_text(encoding="utf-8") + B
+             + '<script id="infra201-theme-js">\n' + JS.read_text(encoding="utf-8") + "</script><!-- /infra201 theme js -->")
+    page = re.sub(r'<script id="infra201-theme-js">.*?</script><!-- /infra201 theme js -->', "", page, flags=re.S)
     if A in page:
         return re.sub(re.escape(A) + r".*?" + re.escape(B), lambda m: block, page, flags=re.S)
     assert "</head>" in page

@@ -78,7 +78,7 @@ scene({
   ],
   svg() {
     return T(78,214,["Can a rollout survive","a tool timeout?"],{f:'disp',size:68,w:750,lh:1.17,s:0,fx:'rise'})+
-      T(82,386,"Infra 201 · agent training",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
+      T(82,386,"Infra 201 · post-training",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         '<path d="M104 474v24l20-12z" class="c-paper"/>',{s:0,d:.5,act:"play",c:"cta"});
   }
@@ -87,9 +87,9 @@ scene({
 scene({
   id: "seat", act: 0, title: "The agent chooses a booking action",
   steps: [
-    "Tool actions change things outside the model, so doing one twice can be a mistake. Take an agent learning to book a window seat in a simulator. One run through the task is a rollout.",
-    "For rollout A, policy version 8 chooses a seat. Save the input, the action and its log probability under that policy.",
-    "The worker running this rollout gives the action a unique key, K. It sends the key and the seat to the booking tool."
+    "A tool action changes something outside the model, so doing it twice can be a real mistake. Take an agent that's learning, in a simulator, to book a window seat. Each run through the task is one rollout.",
+    "In rollout A, policy version 8 picks the seat. The worker saves the input, the action and the action's log probability under that version, because training will need all three.",
+    "It also gives the action a unique key, K, and sends the key along with the seat request to the booking tool."
   ],
   svg() {
     return G(B(99,189,463,121,"A window seat, please.",{k:"card",size:30,sub:"Simulated request"})+
@@ -104,9 +104,9 @@ scene({
 scene({
   cont: true, id: "lost", act: 0, title: "The seat is booked before the reply disappears",
   steps: [
-    "The tool books that seat. It saves the key, the request and the receipt in the same transaction as the booking. They all commit together.",
-    "Now lose the reply on the way back. When the worker times out, it still can't tell whether the booking went through.",
-    "Treating that timeout as a failed booking would give this action the wrong training signal."
+    "The tool books the seat, and in the same transaction it saves the key, the request and the receipt, so either all of it is stored or none of it is.",
+    "Now the reply gets lost on its way back. The worker times out without knowing whether the booking went through.",
+    "If it scored the timeout as a failed booking, it would punish an action that worked."
   ],
   svg() {
     return worker()+outward()+seats(false,true)+
@@ -123,9 +123,9 @@ scene({
 scene({
   cont: true, id: "retry", act: 0, title: "The same key and request recover the receipt",
   steps: [
-    "To recover the missing receipt, retry under the same account, within the tool's retention window. Send the exact saved request with key K.",
-    "The tool matches both the key and the request. It returns the saved receipt without booking again. That's an idempotent retry.",
-    "If a retry changes the seat but keeps K, reject it. If the outcome can't be verified, hold the rollout out of training."
+    "So the worker retries, sending the exact saved request with the same key K, from the same account, while the tool still keeps its record of K.",
+    "The tool finds K, sees that the request matches, and returns the saved receipt instead of booking a second seat. A request you can repeat without doing the action twice is called idempotent.",
+    "A retry that keeps K but asks for a different seat gets refused, because the key no longer names one action. And if the outcome can't be verified at all, keep the rollout out of training."
   ],
   svg() {
     return worker()+seats(true)+outward()+
@@ -142,9 +142,9 @@ scene({
 scene({
   cont: true, id: "reward", act: 1, title: "One action earns one reproducible reward",
   steps: [
-    "The recovered receipt proves which seat was booked. Our scoring rule gives 1 point for a confirmed window seat and 0 for a verified miss.",
-    "Both attempts belong to action K. Save the receipt and the scoring rule version so replay produces the same reward.",
-    "Store a single training record for this rollout and action. Replaying the receipt must leave the reward at 1."
+    "The recovered receipt shows which seat was booked. The scoring rule here gives 1 point for a confirmed window seat and 0 for a verified miss.",
+    "The send and the retry are one action, K. Store the receipt with the version of the scoring rule, so that scoring it again later gives the same reward.",
+    "So this rollout gets a single training record for action K, and replaying the receipt always gives a reward of 1."
   ],
   svg() {
     return receipt(589,325,{m:0,mx:-365,my:-175,md:.24})+
@@ -162,9 +162,9 @@ scene({
 scene({
   cont: true, id: "policy", act: 1, title: "A retry does not resample the action",
   steps: [
-    "That reward belongs to the decision sampled under version 8. While the worker waited, the learner advanced to version 10.",
-    "Resending the saved request samples no new action. Relabeling it with version 10 would hide the delay and misidentify its log probability.",
-    "At selection, subtract the sampling version from the learner's version. Here the lag is 2 updates."
+    "That reward belongs to the decision made by version 8. But while the worker waited on the tool, the learner moved on to version 10.",
+    "The retry resent a saved request and sampled nothing new. So labeling the action with version 10 would hide the delay and attach the wrong log probability.",
+    "When the learner picks the rollout, it subtracts the version that sampled it from its own, which gives a lag of 2 updates."
   ],
   svg() {
     let s=reward({m:0,mx:-766,my:-312,md:.22});
@@ -186,9 +186,9 @@ scene({
 scene({
   cont: true, id: "gate", act: 1, title: "Verify the outcome and then apply a lag limit",
   steps: [
-    "For this example, our learner accepts verified records up to 2 updates old. This cutoff is a design choice for this training rule.",
-    "A just qualifies. B has a clean receipt and a lag of 1. Hold C because the retry changed the seat.",
-    "D has a valid receipt, but its lag is 3. Even a confirmed booking can miss the training cutoff."
+    "Say this learner accepts verified records up to 2 updates old. That cutoff is a design choice, and another training rule might allow more.",
+    "A makes it with exactly that lag. B has a clean receipt and a lag of 1. C is held back, because its retry changed the seat.",
+    "D has a valid receipt, but its lag is 3, so even a confirmed booking can arrive too late to train on."
   ],
   svg() {
     let s=lagBox({m:0,my:-344,md:.25})+
@@ -199,11 +199,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "throughput", act: 2, title: "Count accepted rollouts over the same time window",
+  cont: true, id: "throughput", act: 2, title: "Count usable rollouts per second",
   steps: [
-    "Those four rollouts completed review in a 10 second window. Including the retries on A and C, we sent 6 requests.",
-    "Count each rollout once. C has conflicting inputs and D is stale, leaving 2 for training.",
-    "That's 0.2 usable rollouts per second. When adding workers, track this rate together with the distribution of version lags."
+    "Those four rollouts were all reviewed within a 10 second window. Counting the retries on A and C, they sent 6 requests.",
+    "But count rollouts rather than requests, and each one once. C's requests conflict and D is too old, which leaves 2 for training.",
+    "That's 0.2 usable rollouts per second. If you add workers, watch this rate along with the spread of version lags, since faster sampling doesn't help if the rollouts arrive too old."
   ],
   svg() {
     let s="";
@@ -224,9 +224,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "A verified retry can still supply a training example",
   steps: [
-    "Yes, a rollout can survive a timeout. Recover the original result under the same action key, or hold it for review.",
-    "Use the saved evidence to score the action once. Keep the policy that actually chose it.",
-    "Measure how many distinct rollouts pass all these checks per second. At selection, apply the learner's freshness rule. A rollout that hit a timeout trains only if its outcome is verified and its policy is recent enough."
+    "So yes, a rollout can survive a timeout, as long as the worker recovers the original result with the same action key. If it can't, hold the rollout back.",
+    "Score the action once, from the saved receipt, and keep the version of the policy that chose it.",
+    "When the learner picks rollouts, apply its limit on lag, and measure how many distinct rollouts per second pass every check. A rollout that hit a timeout trains only if its outcome is verified and its policy is recent enough."
   ],
   svg() {
     const rows=[

@@ -1,7 +1,7 @@
 {
   "title": "Parallelism and communication",
   "title_zh": "并行与通信",
-  "lede": "What each link connects and which one is the bottleneck, how work is split across GPUs, and which dependency sets the step time.",
+  "lede": "How the GPUs in a job are linked and which link holds it back, how the work is split among them, and what decides how long a step takes.",
   "lede_zh": "每种链路连什么、谁是瓶颈，工作怎样切到多张 GPU 上，哪条依赖决定整步用时。",
   "poster": 1,
   "map": {
@@ -59,8 +59,8 @@
           "sync"
         ],
         "steps": [
-          "In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs at the same time.",
-          "A backward kernel is made twice as fast, yet the step takes exactly as long as before."
+          "In the backward pass, each GPU computes gradients layer by layer and sends the finished ones to the other GPUs while it works.",
+          "Then a backward kernel gets twice as fast, but the step takes exactly as long as before."
         ],
         "steps_zh": [
           "反向传播时，每块 GPU 一层层往回算梯度，同时把已经算好的梯度发给其他 GPU。",
@@ -70,8 +70,8 @@
       "setup": {
         "scene": "join",
         "steps": [
-          "Shrink the step to one kernel of 12 milliseconds and one transfer of 18. They start together and don't depend on each other.",
-          "The step ends at the join, once both are done: 18 milliseconds, when the transfer finishes."
+          "Strip the step down to one kernel of 12 milliseconds and one transfer of 18, which start together and don't depend on each other.",
+          "The step ends once both are done, at 18 milliseconds, when the transfer finishes."
         ],
         "steps_zh": [
           "把这一步简化成两件事：一个 12 毫秒的 kernel，一次 18 毫秒的传输。两者同时开始，互不依赖。",
@@ -80,14 +80,14 @@
       },
       "scene": "faster",
       "steps": [
-        "The transfer is the longest chain the step waits for: its critical path. Now halve the kernel to 6 milliseconds.",
-        "It just waits 12 milliseconds instead of 6. The join stays at 18, and the step saves nothing."
+        "The transfer is the longest chain the step waits for, which makes it the critical path. Now halve the kernel to 6 milliseconds.",
+        "The kernel then waits 12 milliseconds instead of 6, and the step still ends at 18."
       ],
       "steps_zh": [
         "传输是这一步要等的最长那条链，也就是关键路径。现在把 kernel 减半，只要 6 毫秒。",
         "它只是从等 6 毫秒变成等 12 毫秒。汇合点还在第 18 毫秒，整步一点没省。"
       ],
-      "takeaway": "A speedup shortens the step only if it lies on the longest chain of work the step's end waits for.",
+      "takeaway": "Follow the dependencies back from the end of the step before you optimize anything, because only work on that chain shortens it.",
       "takeaway_zh": "只有落在整步要等的那条最长链上，加速才能让这一步变短。",
       "experiment_scene": "calibrate"
     },
@@ -100,8 +100,8 @@
           "sync"
         ],
         "steps": [
-          "After the backward pass, the GPUs sum their gradients, within each node and across nodes.",
-          "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which sets the time?"
+          "After the backward pass, the GPUs sum their gradients, inside each node and across nodes.",
+          "The data crosses PCIe, NVLink and an RDMA network. What does each connect, and which one sets the time?"
         ],
         "steps_zh": [
           "反向传播之后，所有 GPU 要把梯度加总，节点内要加，节点之间也要加。",
@@ -111,8 +111,8 @@
       "setup": {
         "scene": "times",
         "steps": [
-          "Here 8 GPUs in two nodes sum 2 gigabytes each on a ring: 7.8 milliseconds if every hop were NVLink.",
-          "Over PCIe, 55; through one network card, 70."
+          "Here 8 GPUs in two nodes sum 2 gigabytes each around a ring, in 7.8 milliseconds if every hop were NVLink.",
+          "Over PCIe it takes 55, and through one network card, 70."
         ],
         "steps_zh": [
           "这里两个节点、8 块 GPU，沿着一个环把各自 2 GB 的梯度加总：要是每一跳都走 NVLink，需要 7.8 毫秒。",
@@ -121,16 +121,16 @@
       },
       "scene": "path",
       "steps": [
-        "NVLink joins the GPUs in a node, PCIe joins them to network cards, and RDMA links the nodes. The ring makes 6 NVLink hops and 2 network crossings.",
-        "It moves at its slowest hop: 70 milliseconds through one card, against 7.8 on NVLink.",
-        "Even sharing both cards, 35. The network is the bottleneck."
+        "NVLink joins GPUs within a node, PCIe joins them to network cards, and RDMA joins the nodes. The ring makes 6 NVLink hops and 2 network crossings.",
+        "A ring moves at its slowest hop, so one card holds it to 70 milliseconds.",
+        "Even with both cards sharing the load, it takes 35. The network is the bottleneck."
       ],
       "steps_zh": [
         "NVLink 连起节点内的 GPU，PCIe 把 GPU 连到网卡，RDMA 网络连起两个节点。这个环有 6 跳走 NVLink，2 跳跨网络。",
         "环的速度取决于最慢的一跳：只靠一块网卡要 70 毫秒，NVLink 那几跳只要 7.8 毫秒。",
         "就算两块网卡一起分担，也要 35 毫秒。瓶颈是网络。"
       ],
-      "takeaway": "The bottleneck is the slowest link the bytes actually cross, so map the path before you measure.",
+      "takeaway": "Learn which links your bytes cross before you measure, because the slowest one sets the time.",
       "takeaway_zh": "瓶颈是数据实际经过的最慢那条链路，所以先弄清路径，再去测量。"
     },
     {
@@ -144,7 +144,7 @@
         ],
         "steps": [
           "Inside each layer, GPUs share attention by tensor parallelism and the experts by expert parallelism, then wait for each other.",
-          "One GPU finishes late and the rest wait. Is its share of the work larger, or is the GPU itself slow?"
+          "One GPU keeps finishing late while the rest wait. Did it get more work, or is it slow?"
         ],
         "steps_zh": [
           "每一层里，几块 GPU 分摊工作：注意力用张量并行，专家用专家并行，算完再互相等齐。",
@@ -157,7 +157,7 @@
           0
         ],
         "steps": [
-          "Record each GPU's compute time, waiting time and tokens for four steps, under tensor and under expert parallelism."
+          "For four steps, record each GPU's compute time, wait and tokens, under tensor and under expert parallelism."
         ],
         "steps_zh": [
           "连着记四个 step，每块 GPU 记下计算时间、等待时间和 token 数，张量并行和专家并行各记一组。"
@@ -170,16 +170,16 @@
         3
       ],
       "steps": [
-        "Which GPU is late does not settle it, so plot each GPU's compute time against its tokens.",
-        "Under expert parallelism every point lies on one line, 10 milliseconds per 1000 tokens: the router just sent the late GPU more tokens.",
-        "Under tensor parallelism every GPU gets the same tokens, yet GPU 2 takes 25 percent longer: a slow GPU."
+        "Which GPU is late doesn't settle it, so plot each GPU's compute time against its tokens.",
+        "Under expert parallelism every point lies on one line, 10 milliseconds per 1000 tokens, so the late GPU only got more tokens.",
+        "Under tensor parallelism every GPU gets the same tokens, yet GPU 2 takes 25 percent longer, so the GPU itself is slow."
       ],
       "steps_zh": [
         "光看哪块 GPU 落后还定不了。把每块 GPU 的计算时间和它的 token 数画在一起。",
         "专家并行这组，所有点都在一条直线上，每 1000 个 token 10 毫秒：只是 router 给落后的 GPU 多发了 token。",
         "张量并行这组，每块 GPU 的 token 一样多，GPU 2 却多花 25% 的时间：这是一块慢 GPU。"
       ],
-      "takeaway": "Compare time per token, not who is late: more tokens means routing, more time per token means a slow GPU.",
+      "takeaway": "When a GPU lags, divide its time by its tokens, since more tokens point to routing and more time per token to the GPU.",
       "takeaway_zh": "别只看谁落后，要比每个 token 的耗时：token 多是路由的问题，每 token 更慢才是 GPU 慢。"
     },
     {
@@ -206,7 +206,7 @@
           1
         ],
         "steps": [
-          "Here a layer's weights fill one buffer of 28 rows, cut equally among 4 GPUs, and each GPU quantizes its piece.",
+          "Here a layer's weights fill a buffer of 28 rows, cut equally among 4 GPUs, and each GPU quantizes its piece.",
           "Every block of 4 rows shares one scale, from its largest value."
         ],
         "steps_zh": [
@@ -216,9 +216,9 @@
       },
       "scene": "ragged",
       "steps": [
-        "But the equal cuts, at rows 7, 14 and 21, split 3 of the 7 blocks. Neither side can compute those scales.",
-        "Cut at rows 8, 16 and 24 instead: 2, 2, 2 and 1 blocks, each piece still contiguous.",
-        "That is RaggedShard: shard in whole blocks.",
+        "But the equal cuts, at rows 7, 14 and 21, split 3 of the 7 blocks, and neither side can compute those scales.",
+        "Cut at rows 8, 16 and 24 instead, giving the GPUs 2, 2, 2 and 1 blocks, each still contiguous.",
+        "That's RaggedShard, which shards in whole blocks.",
         "Even sharding is its special case."
       ],
       "steps_zh": [
@@ -239,8 +239,8 @@
           "gather"
         ],
         "steps": [
-          "Before a layer runs, an all-gather collects every GPU's shard. To make it cheaper, each GPU can compress its shard first.",
-          "Yet with every shard smaller, the gathered result can come out as large as before."
+          "The same all-gather runs before every layer, and to make it cheaper, each GPU can compress its shard first.",
+          "But even when every shard gets smaller, the gathered result can come out as large as before."
         ],
         "steps_zh": [
           "某一层开算之前，all-gather 要收齐每块 GPU 的分片。为了少传点，每块 GPU 可以先把自己那片压缩。",
@@ -250,8 +250,8 @@
       "setup": {
         "scene": "padding",
         "steps": [
-          "Here three shards of 256 bytes compress to 80, 112 and 224. This all-gather pads each into an equal slot, a multiple of 32 bytes: 224.",
-          "Three slots make 672 bytes, 96 fewer than the raw 768."
+          "Here three shards of 256 bytes compress to 80, 112 and 224. This all-gather pads each to one slot, a multiple of 32 bytes, which is 224.",
+          "So three slots make 672 bytes, 96 fewer than the raw 768."
         ],
         "steps_zh": [
           "这里三片各 256 字节，压缩后是 80、112 和 224 字节。这个 all-gather 要把每片补成等长的槽位，长度取 32 字节的倍数：224。",
@@ -260,14 +260,14 @@
       },
       "scene": "gather",
       "steps": [
-        "Now let the widest shard grow by one byte, to 225. It no longer fits, so every slot grows by 32, to 256.",
-        "Three slots of 256 make 768 bytes, the raw size. Nothing is saved."
+        "Now let the widest shard grow by one byte, to 225. It no longer fits, so every slot grows by 32 bytes, to 256.",
+        "Three slots of 256 make 768 bytes, the raw size again, so the compression saves nothing."
       ],
       "steps_zh": [
         "现在让最长那片多一个字节，变成 225。原来的槽位装不下了，每个槽位都加 32 字节，变成 256。",
         "三个 256 字节的槽位就是 768 字节，跟原来一样大，一个字节也没省。"
       ],
-      "takeaway": "When a collective pads shards to equal slots, the widest shard sets the size of all of them.",
+      "takeaway": "If your collective pads every shard to one slot size, shrink the widest shard first, because it sets the size of every slot.",
       "takeaway_zh": "通信要把分片补成等长槽位时，最宽的那片决定了所有槽位的大小。"
     },
     {
@@ -279,8 +279,8 @@
           "attn"
         ],
         "steps": [
-          "Inside each layer, attention lets each position read earlier positions' keys and values, separately in every head.",
-          "A long sequence is split by position, so each GPU holds half. How can it attend to all of it?"
+          "Inside each layer, each position's attention reads earlier positions' keys and values, separately in every head.",
+          "Split a long sequence by position, and each GPU holds half. How can it attend to all of it?"
         ],
         "steps_zh": [
           "每一层里，注意力让每个位置去读前面各位置的 key 和 value，每个头各算各的。",
@@ -294,8 +294,8 @@
           2
         ],
         "steps": [
-          "Here rows are 6 positions, columns 4 heads. GPU A holds positions 1 to 3, B holds 4 to 6.",
-          "On B, the query at position 5, head 3, needs earlier keys and values, which sit on A."
+          "Here 6 rows are positions and 4 columns are heads. GPU A holds positions 1 to 3, and B holds 4 to 6.",
+          "On B, the query at position 5, head 3, needs earlier keys and values that sit on A."
         ],
         "steps_zh": [
           "这里 6 行是 6 个位置，4 列是 4 个头。A 卡有位置 1 到 3，B 卡有位置 4 到 6。",
@@ -304,16 +304,16 @@
       },
       "scene": "exchange",
       "steps": [
-        "It all lies in head 3, and heads are independent: give heads 1 and 2 to A, 3 and 4 to B.",
-        "An all-to-all sends each GPU the rows it is missing.",
-        "Each GPU now holds all 6 positions for 2 heads; a reverse exchange returns the outputs."
+        "They're all in head 3, and heads are independent, so give heads 1 and 2 to A, 3 and 4 to B.",
+        "An all-to-all sends each GPU the rows it's missing.",
+        "Each GPU now holds all 6 positions for 2 heads, and a reverse exchange returns the outputs."
       ],
       "steps_zh": [
         "缺的数据全在头 3 里，而各个头互不相干。那就把头 1、2 交给 A 卡，头 3、4 交给 B 卡。",
         "做一次 all-to-all，把各自缺的行发给对方。",
         "现在每张卡拿着 2 个头的全部 6 个位置。算完注意力，再反向交换，把输出送回去。"
       ],
-      "takeaway": "When attention needs the whole sequence, split by head instead of position, then swap back.",
+      "takeaway": "When attention needs the whole sequence, split by head instead of by position, then swap back.",
       "takeaway_zh": "注意力要读整段序列时，就临时改成按头切、不按位置切，算完再换回来。"
     },
     {
@@ -326,7 +326,7 @@
         ],
         "steps": [
           "Before the first step, each GPU fills its shard of the weights with random draws from a seeded generator.",
-          "The seed stayed the same, yet splitting the weights a new way gave a different model."
+          "The seed stays the same, but split the weights differently and you get a different model."
         ],
         "steps_zh": [
           "第一步之前，每块 GPU 用带种子的随机数生成器，给自己那一片权重抽出初始值。",
@@ -336,7 +336,7 @@
       "setup": {
         "scene": "split",
         "steps": [
-          "One GPU fills a layer of 8 weights with draws A to H, in order. Now split the layer between two GPUs: 3 weights and 5.",
+          "One GPU fills a layer of 8 weights with draws A to H, in order. Now split it between two GPUs, 3 weights and 5.",
           "Both start their own generator from the same seed, at draw A."
         ],
         "steps_zh": [
@@ -346,14 +346,14 @@
       },
       "scene": "offset",
       "steps": [
-        "So the second GPU fills its 5 weights with A to E. Its first weight, position 4, gets A instead of D.",
-        "Instead, give each weight the draw at its position in the layer: the second GPU starts at D, and every weight matches."
+        "So the second GPU fills its 5 weights with A to E, and its first weight, position 4, gets A instead of D.",
+        "Instead, give each weight the draw for its position in the layer, and the second GPU starts at D, so every weight matches."
       ],
       "steps_zh": [
         "于是第二张卡给它的 5 个权重用了 A 到 E。它的第一个权重排在第 4 位，本该是 D，却拿到了 A。",
         "改成让每个权重按它在整层里的位置取数：第二张卡从 D 开始，每个权重就都对上了。"
       ],
-      "takeaway": "Tie each random draw to the weight's position in the full tensor, not its place in the shard.",
+      "takeaway": "Tie each random draw to the weight's position in the full tensor, so a new split can't change the model.",
       "takeaway_zh": "每次随机抽样要对应权重在完整张量里的位置，而不是它在分片里的位置。"
     },
     {
@@ -366,7 +366,7 @@
         ],
         "steps": [
           "In a mixture-of-experts layer, a router picks experts for each token, and the token is sent to the GPUs that hold them.",
-          "Each token picks two experts. Must it cross the link twice?"
+          "If each token picks two experts, does it have to cross the link twice?"
         ],
         "steps_zh": [
           "在 MoE 层里，router 给每个 token 挑几位专家，再把这个 token 发到放着这些专家的 GPU 上。",
@@ -377,7 +377,7 @@
         "scene": "route",
         "steps": [
           "Here one token's activation, x, sits on its source GPU, and the router picks experts A and B.",
-          "A gets a quarter of the weight and B three quarters. Both read the same x."
+          "A gets a quarter of the weight and B three quarters, but both read the same x."
         ],
         "steps_zh": [
           "这里一个 token 的激活 x 在源卡上，router 给它选了专家 A 和 B。",
@@ -387,15 +387,15 @@
       "scene": "copies",
       "steps": [
         "If A and B sit on the same remote GPU, x crosses the link once.",
-        "The dispatch keeps both routes and weights, and that GPU gives each expert its own copy.",
-        "Move B to another GPU, and x crosses twice: one copy per distinct destination GPU."
+        "The dispatch keeps both routes and weights, and that GPU hands each expert its own copy.",
+        "Move B to another GPU and x crosses twice, because it takes one copy per destination GPU."
       ],
       "steps_zh": [
         "如果 A 和 B 在同一张远端卡上，x 只要传一次。",
         "分发时保留两条路由和各自的权重，由那张卡在本地给两位专家各一份。",
         "把 B 挪到另一张卡，x 就要传两次：每张不同的目的卡一份。"
       ],
-      "takeaway": "Count dispatch traffic by each token's distinct destination GPUs, not by the experts it picks.",
+      "takeaway": "To estimate dispatch traffic, count the different GPUs each token goes to, since experts on one GPU share a copy.",
       "takeaway_zh": "算分发流量，要数每个 token 有几张不同的目的卡，而不是它选了几位专家。"
     },
     {
@@ -407,7 +407,7 @@
           "attn"
         ],
         "steps": [
-          "The same attention runs when models generate: a diffusion model denoising video, or a language model reading a long prompt.",
+          "The same attention runs when a diffusion model denoises a video or a language model reads a long prompt.",
           "Such sequences are split across GPUs by position. What do Ulysses and Ring move so attention sees it all?"
         ],
         "steps_zh": [
@@ -418,7 +418,7 @@
       "setup": {
         "scene": "work",
         "steps": [
-          "Here a diffusion transformer works on 8 image patches; a video makes the sequence far longer.",
+          "Here a diffusion transformer works on 8 image patches. A video makes the sequence far longer.",
           "Each denoising step can change every patch, so attention reruns over all of them."
         ],
         "steps_zh": [
@@ -429,15 +429,15 @@
       "scene": "exchange",
       "steps": [
         "Split across two GPUs, each starts with 4 positions and all 4 heads.",
-        "Ulysses swaps queries, keys and values in an all-to-all: each GPU gets all 8 positions for 2 heads, and swaps back after.",
-        "Ring keeps queries in place and passes blocks of keys and values around, merging results as each block arrives."
+        "Ulysses swaps queries, keys and values in an all-to-all, so each GPU gets all 8 positions for 2 heads, then swaps back.",
+        "Ring keeps queries in place and passes blocks of keys and values around, merging results as blocks arrive."
       ],
       "steps_zh": [
         "切给两张卡，每张卡起初有 4 个位置、全部 4 个头。",
         "Ulysses 用 all-to-all 交换 query、key 和 value：每张卡拿到 2 个头的全部 8 个位置，算完再换回去。",
         "Ring 让 query 留在原地，把 key 和 value 一块块沿环传过去，每到一块就把这部分结果合进来。"
       ],
-      "takeaway": "Regroup by head when heads divide evenly; circulate keys and values when compute hides the transfer.",
+      "takeaway": "Use Ulysses when heads divide evenly across the GPUs, and Ring when block compute can hide the transfer.",
       "takeaway_zh": "头数能均分，就按头重排；计算盖得住传输，就让 key 和 value 沿环传。"
     }
   ]

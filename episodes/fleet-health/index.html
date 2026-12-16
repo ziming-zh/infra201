@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -679,7 +786,7 @@ scene({
   ],
   svg() {
     return T(78,216,["When should a slow node","stop taking new work?"],{f:"disp",size:65,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · GPU fleet  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
@@ -687,9 +794,9 @@ scene({
 scene({
   id: "trace", act: 0, title: "The slowest worker sets the finish time",
   steps: [
-    "Pausing a node only helps if the delay belongs to the node, not to the work it was given. To tell which, follow two of the job's nodes, A and D, through one training step. Node A finishes a short batch in 100 milliseconds.",
-    "Node D gets a long batch and takes 210 milliseconds. Both workers have to finish before training can advance.",
-    "That leaves A waiting for 110 milliseconds. How much of the delay comes from the batch itself?"
+    "Pausing a node helps only when the node itself causes the delay, because a long batch would be slow on any node. So follow two of the job's nodes, A and D, through one training step. Node A finishes a short batch in 100 milliseconds.",
+    "Node D gets a long batch and takes 210 milliseconds, and training can't move on until both have finished.",
+    "So A sits waiting for 110 milliseconds. But how much of that delay comes from the batch, and how much from D?"
   ],
   svg() {
     return G(servers()+timeline(),{s:0})+heading("Original assignment",{s:0})+
@@ -699,11 +806,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "swap", act: 0, title: "Swap the batches to separate work from location",
+  cont: true, id: "swap", act: 0, title: "Swapping the batches separates work from node",
   steps: [
-    "Replay those batches with the assignments reversed. Keep the model, program and settings fixed.",
-    "The long batch takes 140 milliseconds on A. Even with the short batch, D still takes 150.",
-    "Compare the same short batch across nodes. It took 100 milliseconds on A. This points to a difference between the nodes or their surroundings."
+    "To separate the two, replay the batches with the assignments swapped, keeping the model, the program and the settings the same.",
+    "On A, the long batch takes 140 milliseconds. But D still takes 150, even with the short batch.",
+    "That same short batch took 100 milliseconds on A, so the extra time stays with D. It points to something about the node, or its surroundings."
   ],
   svg() {
     return servers()+timeline({s:1})+heading("Swap the batches",{s:0,fx:"rise"})+
@@ -716,11 +823,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "reference", act: 0, title: "Compare repeated runs against matched peers",
+  cont: true, id: "reference", act: 0, title: "D stays slow next to matched peers",
   steps: [
-    "For a fair comparison, warm up similar nodes with the same short reference batch and no competing jobs. The median of the peer timings is 100 milliseconds.",
-    "Suppose we pause new assignments after 3 consecutive runs above 120 percent of the peer median. That puts the limit at 120 milliseconds here.",
-    "Node D takes 148, 150 and 152 milliseconds. Every run crosses the line."
+    "One swap could still be noise, so compare D with similar nodes that run the same short reference batch, warmed up and with no other jobs. Their median time is 100 milliseconds.",
+    "Decide the rule before the test, so the results can't shape it. Say new work stops after 3 runs in a row above 120 percent of the peer median, which puts the limit at 120 milliseconds.",
+    "Node D takes 148, 150 and 152 milliseconds, so every run crosses the line."
   ],
   svg() {
     return machine(151,by(0),0,"blue",{m:0,my:-78,mx:center(0)-151,ms:0.7,md:0.2,x:1})+
@@ -732,11 +839,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "signals", act: 1, title: "Counter changes help narrow the investigation",
+  cont: true, id: "signals", act: 1, title: "A throttling counter narrows the search",
   steps: [
-    "Those timings cross our limit, but they do not tell us why. Check a counter that records clock throttling events during each run.",
-    "The counter rises by 2, then 1, then 3. We subtract the start reading from the end reading for each run.",
-    "Check power limits, temperature and clock traces alongside the timings. The counter alone cannot identify a faulty component."
+    "Those timings cross the limit, but they don't say why. So check a counter that records how often the clocks were throttled during each run.",
+    "Taking each run's end reading minus its start reading, the counter rises by 2, then 1, then 3.",
+    "A counter alone can't point to a faulty part, so look at power limits, temperature and clock traces next to the timings."
   ],
   svg() {
     return slowBlock()+heading("Throttling events",{s:0,fx:"rise"})+
@@ -746,11 +853,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "drain", act: 1, title: "Stop new placements and let current work finish",
+  cont: true, id: "drain", act: 1, title: "Stop new work and let running jobs finish",
   steps: [
-    "After those repeated slow runs, stop assigning new jobs to D. Other healthy nodes can still accept work.",
-    "If a job is still running there, let it finish or coordinate a checkpoint and a safe restart with the whole training group.",
-    "Once D is empty, keep it out of normal scheduling during diagnosis and maintenance."
+    "With repeated slow runs on record, stop assigning new jobs to D, while the other healthy nodes keep taking work.",
+    "If a job is still running on D, let it finish, or have the whole training group save a checkpoint and restart safely together.",
+    "Once D is empty, it stays out of normal scheduling while it's diagnosed and repaired."
   ],
   svg() {
     return machine(151,382,3,"red",{x:2})+machine(151,130,0,"blue",{s:0,fx:'rise'})+
@@ -765,11 +872,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "retest", act: 1, title: "Use a separate rule for readmission",
+  cont: true, id: "retest", act: 1, title: "Readmission needs its own, stricter rule",
   steps: [
-    "After maintenance, keep D isolated for another controlled test. Use the same reference batch and check that the peer baseline is still stable.",
-    "Our example requires 3 consecutive runs at or below 110 milliseconds, with no new throttling events. This tighter limit leaves room for small fluctuations.",
-    "D now takes 102, 104 and 103 milliseconds. The counter stays flat. Reopen the node and monitor its next real workload."
+    "After the repair, D stays isolated for one more controlled test with the same reference batch, and the peers are checked again to make sure their baseline hasn't moved.",
+    "To come back, this example asks for 3 runs in a row at or below 110 milliseconds, with no new throttling events. That bar sits below the one for pausing, so a node near the limit doesn't flip in and out.",
+    "Now D takes 102, 104 and 103 milliseconds, and the counter stays flat. So the node goes back into service, and its next real job is watched closely."
   ],
   svg() {
     return isolated({x:2})+peerRow({s:0,fx:'rise'})+
@@ -780,11 +887,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "capacity", act: 1, title: "Measure the capacity held out of the pool",
+  cont: true, id: "capacity", act: 1, title: "Count the GPU time the node was out",
   steps: [
-    "How much capacity did we lose before D came back? Count from the end of the drain to readmission. Suppose that interval lasted 45 minutes.",
-    "The node holds 8 GPUs. Taking them out for that interval removes 360 GPU minutes, or 6 GPU hours, from normal scheduling.",
-    "Track the drain separately, since some devices may still be doing useful work. Actual lost training progress also depends on demand and spare capacity."
+    "Taking D out also cost capacity. Count it from the end of the drain until D was readmitted, which here was 45 minutes.",
+    "The node holds 8 GPUs, so that stretch took 360 GPU minutes, or 6 GPU hours, away from normal scheduling.",
+    "Count the drain itself separately, since some of its GPUs may still be doing useful work then. And how much training was lost in the end depends on demand, and on how much spare capacity the cluster had."
   ],
   svg() {
     const left=311, width=804, x=i=>left+i*width/gpus;
@@ -807,11 +914,11 @@ scene({
   }
 });
 scene({
-  id: "answer", act: 2, title: "Pause on repeated evidence and reopen after a clean retest",
+  id: "answer", act: 2, title: "Pause a node when its slowdown repeats",
   steps: [
-    "Swap the work, then rerun the same reference batch beside matched peers, with the limit agreed before the test.",
-    "Let existing work finish safely, retest before readmission, and count the capacity held out until the next job runs normally.",
-    "So stop giving a node new work when the slowdown stays with the node, run after run, past that limit."
+    "First make sure the slowdown follows the node. Swap the work, then rerun the same reference batch next to matched peers, against a limit agreed before the test.",
+    "When you pause it, let running work finish safely, retest before letting the node back in, and count the capacity it held out until its next job runs normally.",
+    "So a slow node should stop taking new work once the same work stays slow on it, run after run, past a limit you set in advance."
   ],
   svg() {
     let v="";
@@ -883,7 +990,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE SHARED GPU CLUSTER", "back": [["health", "place", "drain or readmit"]], "nodes": [{"id": "arrive", "label": ["Incoming", "work"]}, {"id": "admit", "label": ["Admission"]}, {"id": "queue", "label": ["Wait queue"]}, {"id": "place", "label": ["Placement"]}, {"id": "run", "label": ["Running on", "GPUs"]}, {"id": "health", "label": ["Health", "checks"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["A job's workers run each training step together, and health checks decide which nodes keep getting work.", "One node keeps finishing late, and the others wait for it. When should it stop taking new work?"],
+  steps: ["A job's workers run each step together, and health checks decide which nodes keep getting work.", "One node keeps finishing late, and the others wait. When should it stop taking new work?"],
   svg() { return jobMap(WHERE_JOB, ["run", "health"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -891,8 +998,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Pause a node when identical work stays slow on it in repeated runs, past a preset limit."],
-  svg() { return jobMap(WHERE_JOB, ["run", "health"], "take", ["Pause a node when identical work stays slow on it in", "repeated runs, past a preset limit."], "TAKEAWAY"); }
+  steps: ["Pause a node only when the same work stays slow on it, run after run, past a preset limit."],
+  svg() { return jobMap(WHERE_JOB, ["run", "health"], "take", ["Pause a node only when the same work stays slow on", "it, run after run, past a preset limit."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

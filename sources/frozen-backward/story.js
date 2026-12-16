@@ -68,11 +68,11 @@ const numbers=(o={})=>G(mid(loc[1],321,'h = '+h,{col:'green-ink'})+
 scene({
   id: "start", act: 0, title: "Why backpropagate through a frozen language model?",
   steps: [
-    "Why backpropagate through a frozen language model?"
+    "If the language model is frozen and only a small adapter trains, why does backward still have to go through it?"
   ],
   svg() {
     return T(77,210,["Why backpropagate through", "a frozen language model?"],{f:'disp',size:59,w:760,lh:1.15,s:0,fx:'rise'})+
-      T(80,392,"Infra 201 · simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
+      T(80,392,"Infra 201 · model training  /  simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
       G(B(80,452,242,62,"Play the story",{k:'solid-blue',r:31,size:21,a:'start',pad:60})+
       '<path d="M105 470v25l20-12.5z" class="c-paper"/>',{s:0,d:.6,act:'play',c:'cta'});
   }
@@ -81,9 +81,9 @@ scene({
 scene({
   id: "path", act: 0, title: "Only the adapter learns from this picture",
   steps: [
-    "An image encoder turns a picture into features. Freeze its weights and leave the image itself unchanged.",
-    "A small adapter learns to turn those features into inputs the language model can use.",
-    "Freeze the language model too. Its prediction still determines the loss that trains the adapter."
+    "In this vision-language model, an image encoder turns a picture into features. Its weights are frozen, and nothing changes the image itself.",
+    "Next comes a small adapter, the only part that trains. It learns to turn those features into inputs the language model can use.",
+    "The language model is frozen too. But its prediction is what the loss scores, and that loss is what trains the adapter."
   ],
   svg() {
     return part(0,{s:0,fx:'rise'})+photo(loc[0],381,{s:0,d:.32})+
@@ -98,9 +98,9 @@ scene({
 scene({
   cont: true, id: "forward", act: 0, title: "A frozen weight still shapes the prediction",
   steps: [
-    "Follow one feature through a copy of that system with one number per part, so each step is plain arithmetic. The encoder gives 2.",
-    "The adapter multiplies it by a trainable weight that starts at 1. Its output is still 2.",
-    "Our frozen language model just multiplies by 3. Its prediction is 6."
+    "To check each step by hand, shrink every part to a single number and follow one feature through. The encoder gives 2.",
+    "The adapter multiplies it by its trainable weight, which starts at 1, so its output is still 2.",
+    "The frozen language model, in miniature, multiplies by 3, which makes the prediction 6."
   ],
   svg() {
     return chain()+photo(loc[0],381,{m:0,my:51,md:.05,x:1})+
@@ -115,9 +115,9 @@ scene({
 scene({
   cont: true, id: "loss", act: 0, title: "The prediction error gives the first gradient",
   steps: [
-    "Compare the prediction of 6 with a target of 4. The error is 2.",
-    "Use half the squared error as the loss. Its value here is 2.",
-    "The slope of that curve at the prediction equals the error, 2. This slope is the gradient we send back."
+    "The prediction is 6 and the target is 4, so the error is 2.",
+    "The loss is half the squared error, which here also comes to 2.",
+    "At the prediction, the slope of that curve equals the error, 2, and that slope is the gradient sent back through the model."
   ],
   svg() {
     return chain()+row(initial,{s:0})+
@@ -133,9 +133,9 @@ scene({
 scene({
   cont: true, id: "input", act: 1, title: "The frozen model scales the gradient at its input",
   steps: [
-    "Send that gradient of 2 back to the language model. How much does the loss change if its input moves a little?",
-    "The model multiplies every change in its input by 3, even with its weight fixed.",
-    "Multiply those slopes. The gradient at the model input is 6. That input came from the adapter."
+    "That gradient of 2 now reaches the language model, and the question there is how much the loss changes when the model's input moves a little.",
+    "Even with its weight fixed, the model multiplies every change in its input by 3.",
+    "So the two slopes multiply, and the gradient at the model's input is 6. That input is the adapter's output."
   ],
   svg() {
     return forward()+seed({s:0,fx:'draw'})+backwards(3,0)+
@@ -146,9 +146,9 @@ scene({
 scene({
   cont: true, id: "chain", act: 1, title: "The adapter receives a gradient through the frozen model",
   steps: [
-    "Trace the whole path. The loss sends back 2. Crossing the frozen multiplier gives 6 at the adapter output.",
-    "The adapter multiplies its weight by the feature, 2. So the slope with respect to its weight is 2.",
-    "The adapter weight gets a gradient of 12. Only this weight needs an update."
+    "Put the whole path together. The loss sends back 2, and crossing the frozen multiplier turns it into 6 at the adapter's output.",
+    "The adapter multiplies its weight by the feature, 2, so the slope of its output with respect to that weight is 2.",
+    "Multiplying the two gives the adapter's weight a gradient of 12, and that's the only weight that needs updating."
   ],
   svg() {
     return forward()+seed()+backwards(3,null)+turn(2,weight)+backwards(2,null)+
@@ -162,9 +162,9 @@ scene({
 scene({
   cont: true, id: "update", act: 1, title: "One small update lowers the loss",
   steps: [
-    "Use that gradient of 12 for a single step of gradient descent. Set the learning rate to 0.05.",
-    "Subtract the scaled gradient. The adapter weight falls from 1 to 0.4.",
-    "Run the same picture again. The prediction moves to 2.4 and the loss falls to 1.28. The frozen weights never moved."
+    "To check that this gradient of 12 points the right way, take one step of gradient descent with a learning rate of 0.05.",
+    "Subtracting the scaled gradient takes the adapter's weight from 1 down to 0.4.",
+    "Run the same picture again, and the prediction moves to 2.4 while the loss falls to 1.28. The frozen weights never moved."
   ],
   svg() {
     return chain()+row()+gradBox({m:0,mx:-283,my:-78,md:.24})+
@@ -177,9 +177,9 @@ scene({
 scene({
   cont: true, id: "cut", act: 2, title: "Turning off recording can leave the same prediction",
   steps: [
-    "Reset the adapter to 1. In PyTorch, try running the entire language model under no grad.",
-    "The prediction is still 6 and the loss is still 2. Forward tests pass.",
-    "That multiplication left no backward path. The loss here has no gradient function. Calling backward on it fails."
+    "What if you freeze the model by turning off recording instead? Reset the adapter to 1, and in PyTorch, run the whole language model under no grad.",
+    "The prediction is still 6 and the loss is still 2, so any test of the forward pass passes.",
+    "But under no grad, that multiplication left nothing for backward to go through. Here the loss has no gradient function at all, so calling backward on it fails."
   ],
   svg() {
     return chain()+numbers({s:1,d:.23,fx:'rise'})+
@@ -195,9 +195,9 @@ scene({
 scene({
   cont: true, id: "edge", act: 2, title: "The encoder can stop recording earlier",
   steps: [
-    "Restore recording through the language model. The adapter gradient returns.",
-    "Look upstream of the adapter. Neither the image nor the encoder needs gradients, so the encoder can run without recording.",
-    "Keep its output available. That feature still enters the adapter weight gradient."
+    "Turn recording back on through the language model, and the adapter's gradient comes back.",
+    "Upstream of the adapter it's a different story. Neither the image nor the encoder needs a gradient, so the encoder can run without recording.",
+    "Its output still has to be kept, though, because that feature is part of the adapter's weight gradient."
   ],
   svg() {
     return chain()+row()+seed({s:0})+backwards(3,0)+backwards(2,0,{d:.7})+
@@ -210,11 +210,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Freeze the weights and preserve the path back to the adapter",
+  id: "answer", act: 2, title: "The adapter learns only through the frozen model",
   steps: [
-    "In a real model, check the adapter gradient and the weight changes after a step: a matching forward result can hide a broken path.",
-    "Measure peak memory on the actual batch. Computing input gradients can still require saved activations inside the frozen model.",
-    "So backpropagate through it: the adapter needs the language model's input gradient, and freezing the model's weights still lets that gradient flow."
+    "A forward pass that matches can still hide a broken backward path. So in a real model, check that the adapter gets a gradient, and see which weights changed after one step.",
+    "That backward pass has a cost. To compute the gradient at its input, the frozen model may still have to keep activations, so measure peak memory on a real batch.",
+    "So backward has to go through the frozen model, because that's the only way the adapter gets its gradient. Freezing stops the model's weights from changing, and the gradient still flows through them."
   ],
   svg() {
     return chain()+seed({s:2})+backwards(3,2)+backwards(2,2,{d:.6})+

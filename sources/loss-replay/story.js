@@ -88,7 +88,7 @@ scene({
   ],
   svg() {
     return T(78,202,["Can two GPUs help isolate", "a loss spike?"],{f:'disp',size:61,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,361,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.3})+
+      T(81,361,"Infra 201 · data pipeline  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.3})+
       G(B(80,443,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 464v24l20-12z" class="c-paper"/>',{s:0,d:.5,act:'play',c:'cta'});
   }
@@ -97,9 +97,9 @@ scene({
 scene({
   id: "spike", act: 0, title: "Find the inputs behind the spike",
   steps: [
-    "Suppose a training run usually reports a loss near 1.2. One step jumps to 3.8. Then the curve settles again.",
-    "Select that step. The log gives us the batch and the model state just before its update.",
-    "Keep that state for every test. Comparing adjacent steps directly would change the weights as well as the data."
+    "On the loss curve, the run sits near 1.2, jumps to 3.8 for a single step, and settles again right after.",
+    "Pick out that step. The log gives you the batch it used and the model's weights from right before its update.",
+    "Start every test from those same weights. If you compared the spike with the steps around it, the weights would differ as well as the data, and you couldn't tell which one mattered."
   ],
   svg() {
     return plot()+runPin({s:0,d:1.18,fx:'pop'})+
@@ -112,11 +112,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "batch", act: 0, title: "Restore the exact examples and their boundaries",
+  cont: true, id: "batch", act: 0, title: "Rebuild the batch exactly as it ran",
   steps: [
-    "The spike batch contains four short prompts, each followed by a single answer token. Replay them in their original order.",
-    "Use two GPUs. Pack the first pair on the left and the second pair on the right. Keep attention within each example.",
-    "Only the answers contribute to loss. Keep the same random choices per example and run without a weight update."
+    "The spike batch holds four short prompts, each followed by a single answer token, and the replay feeds them in their original order.",
+    "Two GPUs are enough to replay it. The first pair of examples goes on the left GPU and the second pair on the right, and attention stays inside each example, as in the original run.",
+    "Only the answers count toward the loss. Each example keeps the random choices it had before, and the replay never updates the weights, so every test starts from the same place."
   ],
   svg() {
     return state({m:0,mx:-168,my:-349,md:.12})+runPin()+
@@ -131,9 +131,9 @@ scene({
 scene({
   cont: true, id: "match", act: 1, title: "Match the recorded loss before changing anything",
   steps: [
-    "The answer mask gives us 4 scored positions across both GPUs. Add their losses before dividing by that count.",
-    "Their total is 15.2. The mean is 3.8, just as in the original run.",
-    "Check individual scores against the trace as well. Matching averages alone can hide a change in which answers were scored."
+    "Across both GPUs, the answer mask marks 4 positions to score. So add up their losses first, and only then divide by that count.",
+    "The losses add up to 15.2, which gives a mean of 3.8, the same as the original run.",
+    "But a matching mean could still hide a change in which answers were scored. So also check each score against the one the original run recorded."
   ],
   svg() {
     return lane(0)+lane(1)+strip()+masks()+
@@ -145,11 +145,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "cross", act: 1, title: "Change the batch and the implementation separately",
+  cont: true, id: "cross", act: 1, title: "Change the batch and the code one at a time",
   steps: [
-    "The new implementation reproduced the spike. On a control batch, the last example changes and the loss drops to 1.2.",
-    "Run the original implementation on both batches with the same weights. It gives 1.2 on the control and 3.8 on the spike batch.",
-    "Both columns change together. Look inside the batch before blaming the new code. A hard but valid example could also do this."
+    "So the new code reproduces the spike. Now make a control batch that swaps only the last example, and on it the loss drops to 1.2.",
+    "Then run the original code on both batches, from the same weights. It also gives 1.2 on the control and 3.8 on the spike batch.",
+    "Both columns move together, so the spike follows the batch, whichever code runs it. Look inside the batch before you blame the new code. A hard example with a correct label could cause this too."
   ],
   svg() {
     return G(means(),{m:0,my:-411,mx:-378,ms:.53,md:.05})+
@@ -161,11 +161,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "inspect", act: 1, title: "Which answer contributes most?",
+  cont: true, id: "inspect", act: 1, title: "One answer carries most of the loss",
   steps: [
-    "Open the spike batch. The first three answers each contribute 1.2.",
-    "The last answer contributes 11.6. That one position accounts for most of the total.",
-    "Check its scored token, then read the original question and label together."
+    "Inside the spike batch, the first three answers each contribute 1.2.",
+    "The last answer contributes 11.6, so that one position makes up most of the total.",
+    "First check that the scored token is the answer, then read the original question next to its label."
   ],
   svg() {
     return G(cell(1,1,high),{m:0,mx:13,my:-271,ms:.58})+
@@ -178,11 +178,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "label", act: 2, title: "Use the source to check the label",
+  cont: true, id: "label", act: 2, title: "The source shows the label is wrong",
   steps: [
-    "That last question asks for the color of a blue square. The recorded target says red.",
-    "The source confirms a labeling error. In a separate replay, change only the target to blue. Its loss falls to 1.2.",
-    "The batch mean returns to 1.2 as well. Keep the original and the corrected example for future tests."
+    "That last question asks for the color of a blue square, but the recorded target says red.",
+    "The source confirms the label is wrong. So in a separate replay, change only the target to blue, and that answer's loss falls to 1.2.",
+    "The batch mean drops back to 1.2 as well. Keep both the original and the corrected example, so future tests can catch the same mistake."
   ],
   svg() {
     return G(focusBar(),{m:0,mx:-675,my:181,ms:.44,x:1})+
@@ -196,11 +196,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "joint", act: 2, title: "What if only the new code spikes?",
+  cont: true, id: "joint", act: 2, title: "When only the new code spikes",
   steps: [
-    "Return to the same four tests. Imagine a different outcome with a valid label on the last question.",
-    "Now only the new code on the spike batch gives 3.8. The old code handles that same input normally.",
-    "That pattern depends on both the example and the code. Compare packed positions, masks and scores to find the first difference."
+    "Now go back to the same four tests and imagine a different result, where the last question's label is correct.",
+    "This time only the new code on the spike batch gives 3.8, while the old code handles the same input normally.",
+    "Then the spike needs both that example and the new code. To find the first place the two runs differ, compare how each packs the examples, which positions it scores, and the scores themselves."
   ],
   svg() {
     return G(prompt(),{m:0,mx:-168,my:-173,ms:.31})+
@@ -214,9 +214,9 @@ scene({
 scene({
   id: "answer", act: 3, title: "A small replay can narrow the search",
   steps: [
-    "Yes, if the small run reproduces the relevant behavior. Check the selected positions and the loss against the original run.",
-    "Change one factor at a time. Check the source before deciding to change a label.",
-    "If the symptom depends on communication timing or how the work is split, test again on the original layout."
+    "So yes, two GPUs can isolate the spike, as long as the small run reproduces what matters. Before trusting it, check that it scores the same positions and gets the same loss as the original run.",
+    "Then change one thing at a time, the batch or the code, and read the source before you change a label.",
+    "And if the problem depends on communication timing, or on how the work is split across GPUs, test again on the original layout."
   ],
   svg() {
     return conclusion([

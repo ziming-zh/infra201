@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>What does attention still compute after a prefix cache hit? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Reusing the first 6 of 8 tokens leaves 15 visible query–key pairs per head. Of those, 12 still use cached keys.">
+<meta name="description" content="When the first 6 of 8 tokens come from the cache, prefill still scores 15 query and key pairs per head, and 12 of them use the cached keys.">
 <meta property="og:title" content="What does attention still compute after a prefix cache hit?">
-<meta property="og:description" content="Reusing the first 6 of 8 tokens leaves 15 visible query–key pairs per head. Of those, 12 still use cached keys.">
+<meta property="og:description" content="When the first 6 of 8 tokens come from the cache, prefill still scores 15 query and key pairs per head, and 12 of them use the cached keys.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -650,8 +757,8 @@ scene({
 scene({
   id: "prompts", act: 0, title: "Two questions start with the same instructions",
   steps: [
-    "Long shared instructions open many prompts. Cut one down to 8 tokens, one letter per token ID, and every attention pair can be counted. Its keys and values are already in the cache.",
-    "A second question comes in. It starts with the same instructions, but the last 2 tokens have changed."
+    "Take one prompt that opens with such instructions, and shrink it to 8 tokens, one letter per token ID, so that every attention pair can be counted. Its keys and values are already in the cache.",
+    "Then a second question comes in. It starts with the same instructions, but its last 2 tokens are different."
   ],
   svg() {
     return mid(586,89,"Earlier prompt",up(0))+old(0)+
@@ -662,11 +769,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "blocks", act: 0, title: "A reusable block also depends on everything before it",
+  cont: true, id: "blocks", act: 0, title: "Reuse depends on everything before the block",
   steps: [
-    "Can we reuse the saved keys and values? Suppose our cache keeps complete blocks of 2 tokens. We use the same model, adapter and positions for both prompts.",
-    "For each block, check its token IDs and the prefix that led to it. An earlier change can affect later keys and values, even if those later IDs match.",
-    "The first 3 blocks match. With causal attention, changing the ending cannot affect the first 6 tokens, so we can reuse their keys and values."
+    "Can those saved keys and values be reused? Suppose the cache keeps complete blocks of 2 tokens, and both prompts use the same model, adapter and positions.",
+    "A block's keys and values depend on every token before it, so a change early on alters later blocks even when their own IDs match. That's why each block is checked together with the prefix that led to it.",
+    "Here the first 3 blocks match. With causal attention, a change at the end can't reach back to the first 6 tokens, so their keys and values can be reused."
   ],
   svg() {
     let s=old()+G(fresh(),{x:2})+G(checked(),{s:2})+
@@ -688,9 +795,9 @@ scene({
 scene({
   cont: true, id: "miss", act: 1, title: "With a miss, every prompt position makes a query",
   steps: [
-    "Take that same new prompt and first imagine a cache miss. Look at a single attention head. Each query compares against keys, then uses the scores to weight the corresponding values.",
-    "In full causal attention, a query sees its own position and every earlier one. Row 1 has a single pair. Row 2 has 2.",
-    "Count the visible query and key pairs up through row 8. That makes 36 pairs in this head."
+    "To see what the hit saves, first imagine the same new prompt missing the cache, and look at a single attention head. Each query is compared against the keys, and the scores then weight the matching values.",
+    "With full causal attention, a query sees its own position and every earlier one. So row 1 has a single pair, and row 2 has 2.",
+    "Keep counting down to row 8, and this head has 36 query and key pairs to score."
   ],
   svg() {
     let s=G(checked(),{m:0,mx:kx(1)-column(1)+(48-96)*(n-1)/2,my:capY-lower,ms:.5,md:.09,x:1})+
@@ -711,11 +818,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "hit", act: 1, title: "The hit removes query rows and keeps the prefix columns",
+  cont: true, id: "hit", act: 1, title: "The hit drops rows but keeps the prefix keys",
   steps: [
-    "Now turn the cache hit back on. The first 6 query rows disappear from this prefill. That saves 21 pairs.",
-    "The query at position 7 still needs all 6 cached keys and its own key. That's 7 pairs.",
-    "The last query sees all 8 positions. The 2 remaining rows contain 15 visible pairs."
+    "Now turn the cache hit back on. The first 6 query rows drop out of this prefill, which saves 21 pairs.",
+    "But the query at position 7 still needs all 6 cached keys plus its own, so it has 7 pairs.",
+    "The last query sees all 8 positions, so the 2 remaining rows hold 15 pairs in all."
   ],
   svg() {
     let s=axis()+headers(hit)+
@@ -732,8 +839,8 @@ scene({
 scene({
   cont: true, id: "cross", act: 1, title: "Most remaining pairs reach back into the prefix",
   steps: [
-    "Of those 15 pairs, how many use cached keys? Each of the 2 new queries reaches back to all 6 prefix positions. That gives 12 pairs.",
-    "Only 3 pairs stay within the new suffix. Each query uses both groups in the same softmax, then combines the values with those weights."
+    "How many of those 15 pairs use cached keys? Each of the 2 new queries reaches back to all 6 prefix positions, which makes 12 pairs.",
+    "Only 3 pairs stay inside the new tokens. Each query puts both groups into one softmax, then mixes the values with the weights it gets."
   ],
   svg() {
     let s=keys(hit)+skipped()+suffix();
@@ -752,8 +859,8 @@ scene({
 scene({
   cont: true, id: "decode", act: 2, title: "The next decode query sees the whole prompt",
   steps: [
-    "After those 2 rows, the model picks the first answer token. Feed it back at position 9 to predict the next one.",
-    "This new query can see all 8 prompt positions and itself. It has 9 visible pairs whether the prefix hit or missed."
+    "After those 2 rows, the model picks the first answer token, and feeds it back in at position 9 to predict the next one.",
+    "This new query sees all 8 prompt positions and itself, so it has 9 pairs, whether the prefix hit or missed."
   ],
   svg() {
     let s=keys(hit)+skipped()+suffix(true)+
@@ -772,8 +879,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Prefix reuse saves prefill work and preserves the context",
   steps: [
-    "Counted in attention pairs, prefill drops from 36 to 15, and the next decode row still has 9.",
-    "So a hit skips the queries of the cached prefix, but not its keys and values: every new query, in prefill and in decode, still attends to the whole prefix."
+    "Counted in attention pairs, the hit cuts prefill from 36 to 15, while the next decode row still has 9.",
+    "So what a hit saves is the prefix's own queries. Its keys and values are still in use, because every new query, in prefill and in decode, attends to the whole prefix."
   ],
   svg() {
     function chart(cx,reuse){
@@ -844,7 +951,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Prefill stores each prompt's keys and values. A prefix cache keeps them, so a later prompt with the same start can skip that part.", "Many requests share long instructions. After a hit, what attention work does prefill still have to do?"],
+  steps: ["Prefill stores each prompt's keys and values, and a prefix cache keeps them, so a later prompt with the same start can skip that part.", "Many requests share long instructions. After a hit, what attention work does prefill still have to do?"],
   svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -852,8 +959,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 3, title: "Back to the whole job",
-  steps: ["A prefix hit skips the cached tokens' own queries, but every new token still attends to the whole prefix."],
-  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "take", ["A prefix hit skips the cached tokens' own queries,", "but every new token still attends to the whole", "prefix."], "TAKEAWAY"); }
+  steps: ["Expect a hit to skip only the cached tokens' own queries, since every new token still attends to the whole prefix."],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "take", ["Expect a hit to skip only the cached tokens' own", "queries, since every new token still attends to the", "whole prefix."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

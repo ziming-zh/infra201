@@ -57,7 +57,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Who owns the next batch", "when a replica rejoins?"],{f:'disp',size:59,w:760,lh:1.18,s:0,fx:'rise'})+
-      T(81,384,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,384,"Infra 201 · state and recovery  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -66,8 +66,8 @@ scene({
 scene({
   id: "draws", act: 0, title: "Every draw has its own position",
   steps: [
-    "A replica is a group of workers with its own full copy of the model. To track each replica's share by hand, give every update just 6 equally weighted draws, each at its own position in the input sequence.",
-    "The same document can appear again. Keep both draws when their positions differ."
+    "A replica is a group of workers holding its own full copy of the model. To follow each replica's share by hand, give every update only 6 draws of equal weight, each at its own position in the input.",
+    "The same document can be drawn twice, and that's fine, because the two draws sit at different positions and both count."
   ],
   svg() {
     return drawRow(0,{s:0,fx:'rise'})+T(81,297,"Document",{size:24,w:650,s:1})+
@@ -85,8 +85,8 @@ scene({
 scene({
   cont: true, id: "split", act: 0, title: "One update spans the whole group",
   steps: [
-    "Assign those positions to 3 replicas: A, B and C.",
-    "Each replica gets 2 draws. Combine their contributions and commit the update as step 40."
+    "Those positions are shared out among 3 replicas, A, B and C.",
+    "Each replica gets 2 draws, and their contributions are combined into one update, committed as step 40."
   ],
   svg() {
     return drawRow(0)+[0,1,2].map(i=>rep(i,i,colors[i],{s:0,d:.22*i,fx:'pop'})+
@@ -97,11 +97,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "shrink", act: 0, title: "After a failure the next batch still has the same size",
+  cont: true, id: "shrink", act: 0, title: "The batch keeps its size after a failure",
   steps: [
-    "After that commit, replica C fails. Suppose this runtime can safely reform the group from a verified boundary.",
-    "The remaining replicas take the next 6 draws. Each handles 3. Keep the same total weight and normalize across the whole batch.",
-    "They commit step 41 together. Record which draws were consumed before planning another change."
+    "After that commit, replica C fails. Suppose the runtime can safely regroup the survivors at a step it has verified.",
+    "The two that are left take the next 6 draws, 3 each, and the gradient is still averaged over the whole batch, so every draw keeps its weight.",
+    "They commit step 41 together. Before planning any other change, record which draws they used, so that no draw is used twice or skipped."
   ],
   svg() {
     return rep(0)+rep(1)+rep(2,2,'orange',{x:1})+committed(k,{x:1})+
@@ -116,9 +116,9 @@ scene({
 scene({
   cont: true, id: "prepare", act: 1, title: "The replacement needs state from a specific step",
   steps: [
-    "A replacement called D has warmed up. To join at this boundary, it needs a consistent copy of the state from step 41.",
-    "Transfer model weights, optimizer history and training progress. Prepare the random streams for the new layout.",
-    "D confirms installation. The input workers still have to agree on the assignments for the next batch."
+    "A replacement called D has warmed up. To join after this step, it needs a consistent copy of the state from step 41.",
+    "So it receives the weights, the optimizer history and the training progress, and the random streams are set up for the new layout.",
+    "D confirms that the state is installed. But the input workers still have to agree on who gets which draws in the next batch."
   ],
   svg() {
     return committed(k+1,{m:0,my:-135,md:.12,x:1})+install({s:0,d:.72,fx:'rise'})+
@@ -130,11 +130,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "overlap", act: 1, title: "Combining old and new assignments repeats two draws",
+  cont: true, id: "overlap", act: 1, title: "Mixing old and new splits repeats two draws",
   steps: [
-    "Look at the proposed batch for step 42. A and B still use the old split of 3 draws each.",
-    "D uses the new split. It asks for positions 17 and 18. B already claimed both.",
-    "That makes 8 claims for 6 draws. Stop before computation. Even a correct copy of the weights cannot fix these assignments."
+    "Now look at the proposed batch for step 42. A and B are still on the old split, with 3 draws each.",
+    "D is on the new split, so it asks for positions 17 and 18, which B has already claimed.",
+    "That's 8 claims for 6 draws, so stop before anything is computed. Even with exactly the right weights, two draws would count twice."
   ],
   svg() {
     return tagD({x:1})+drawRow(2,{s:0,fx:'rise'})+
@@ -148,11 +148,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "agree", act: 1, title: "The routes and the training group must switch together",
+  cont: true, id: "agree", act: 1, title: "Switch the group and its routes together",
   steps: [
-    "Keep the new assignments pending. Prepare the full split for A, B and D under one membership version.",
-    "Check the last committed step, the membership version and the draw ranges on every participant. Wait for the last acknowledgment.",
-    "Only then activate the new group and its routes together. Each replica gets 2 draws and every position appears once."
+    "So hold D's assignments back, and plan the whole split for A, B and D together, under one membership version.",
+    "Then every replica confirms the last committed step, the membership version and its draw ranges, and nothing changes until the last one has answered.",
+    "Only then do the new group and its routes switch on together. Each replica gets 2 draws, and every position appears exactly once."
   ],
   svg() {
     return drawRow(2)+[0,1,2].map(i=>ver(i,2,{s:0,d:i*.24})).join('')+
@@ -166,9 +166,9 @@ scene({
 scene({
   cont: true, id: "abort", act: 1, title: "A failed installation needs a safe way back",
   steps: [
-    "What if D fails during installation, before activation? Cancel the pending change and block work from the canceled version.",
-    "If A and B still agree on the committed state and the old group is safe, keep that group. Split the same batch between them.",
-    "If the active version is uncertain, stop and recover together from a verified checkpoint. Replay any work lost since then."
+    "But what if D fails while it's being installed, before anything switches? Then cancel the pending change, and refuse any work tagged with the canceled version.",
+    "If A and B still agree on the committed state and the old group is safe, keep that group and split the same batch between the two of them.",
+    "But if nobody can be sure which version is active, stop everyone, restore together from a verified checkpoint, and redo the work lost since then."
   ],
   svg() {
     return drawRow(2)+failed({s:0,fx:'pop'})+keep({s:1,fx:'rise'})+
@@ -177,11 +177,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "test", act: 2, title: "A different split should preserve the next update",
+  cont: true, id: "test", act: 2, title: "Either split should give the same next update",
   steps: [
-    "Test both safe paths from the same committed state. Give the next 6 draws these scalar gradient contributions.",
-    "Both splits produce a sum of 21 and a mean of 3.5. The model sees the same gradient in this example.",
-    "In a real test, compare the ordered input positions, the optimizer state and the updated weights against a continuous run. Agree on numerical tolerances first."
+    "To test both safe paths, start each from the same committed state, and give the next 6 draws these gradients, one number per draw.",
+    "Both splits give a sum of 21 and a mean of 3.5, so the model gets the same gradient either way.",
+    "In a real test, compare the input positions in order, the optimizer state and the updated weights with a run that never lost a replica. If the numbers can differ slightly, agree beforehand on how much."
   ],
   svg() {
     return drawRow(2)+
@@ -192,11 +192,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Only the confirmed group may consume the next batch",
+  id: "answer", act: 2, title: "Only the confirmed group trains on the next batch",
   steps: [
-    "Start from one committed step and verify the replacement has the matching training state.",
-    "Assign each draw once. Activate the group and its data routes at the same boundary.",
-    "Verify the next update before trusting the change. The next batch goes to one confirmed group with one split, never a mix of old and new."
+    "So start from one committed step, and check that the replacement holds the training state from that step.",
+    "Give each draw to exactly one replica, and switch the group and its data routes at the same step.",
+    "Then check the next update before you trust the change. The next batch belongs to one confirmed group with one split, and never to a mix of the old and the new."
   ],
   svg() {
     return ["Install the committed state","Confirm the group and routes","Verify the next update"].map((t,i)=>{

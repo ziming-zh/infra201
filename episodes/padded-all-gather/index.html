@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -587,7 +694,7 @@ function startFrame() {
   const btn=B(80,465,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
     '<path d="M104 482v24l20-12z" class="c-paper"/>';
   return T(78,192,["Why can smaller shards", "save zero bytes", "in an all-gather?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
-    T(82,411,"Infra 201 · Parallelism and communication",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
+    T(82,411,"Infra 201 · parallelism and communication",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
     G(btn,{s:0,d:.52,act:"play",c:"cta"});
 }
 
@@ -717,11 +824,11 @@ scene({
 });
 
 scene({
-  id: "raw", act: 0, title: "Count one receiver’s result",
+  id: "raw", act: 0, title: "Each GPU's result holds all three shards",
   steps: [
-    "The shards are slices of one layer's weights, one on each of three GPUs. Each holds only 256 bytes, few enough to count by hand.",
-    "An all-gather gives each GPU all three shards, including its own. That makes 768 bytes per result.",
-    "We’ll count the bytes in that result. Traffic on the links depends on how the collective runs."
+    "Here each of three GPUs holds a slice of one layer's weights, and each slice is only 256 bytes, small enough to count by hand.",
+    "The all-gather gives every GPU all three shards, its own included, so each GPU ends up with a result of 768 bytes.",
+    "So count the bytes in that result. The traffic on the links depends on how the collective runs, but every way of running it has to produce the same result."
   ],
   svg() { return rawFrame(); }
 });
@@ -729,8 +836,8 @@ scene({
 scene({
   cont: true, id: "encode", act: 0, title: "The encoded data adds up to 416 bytes",
   steps: [
-    "To send fewer bytes, encode the same three shards. Including headers, they take 80, 112 and 224 bytes.",
-    "The encoded data totals 416 bytes. Can we pack it that tightly into our result?"
+    "To send fewer bytes, each GPU encodes its shard first. With their headers, the three come to 80, 112 and 224 bytes.",
+    "Together that's 416 bytes. But can the result hold them packed that tightly?"
   ],
   svg() { return encodeFrame(); }
 });
@@ -738,8 +845,8 @@ scene({
 scene({
   cont: true, id: "slots", act: 1, title: "One slot width has to fit all three",
   steps: [
-    "In this example, our all-gather uses equal send sizes. Even the shortest shard needs a slot as wide as the longest.",
-    "We also choose to align each slot to a multiple of 32 bytes. The longest shard, at 224, fits exactly."
+    "Not with this all-gather, because it expects every GPU to send the same size. So even the shortest shard gets a slot as wide as the longest.",
+    "Each slot is also rounded up to a multiple of 32 bytes, a choice made for this example, and the longest shard, at 224, fits exactly."
   ],
   svg() { return slotsFrame(); }
 });
@@ -747,8 +854,8 @@ scene({
 scene({
   cont: true, id: "padding", act: 1, title: "The gaps travel with the data",
   steps: [
-    "Fill the gaps up to that boundary. Those gaps alone take 256 bytes.",
-    "Three slots of 224 bytes give us 672 bytes in all. We save 96 against the original."
+    "The shorter shards are padded up to that boundary, and the padding alone takes 256 bytes.",
+    "Three slots of 224 bytes make 672 bytes in all, which still saves 96 against the original."
   ],
   svg() { return paddingFrame(); }
 });
@@ -756,8 +863,8 @@ scene({
 scene({
   cont: true, id: "one", act: 1, title: "A single byte crosses the boundary",
   steps: [
-    "Keep the first two sizes fixed and let the longest shard grow by just one byte, to 225.",
-    "It is still smaller than the original, but the old slot is too short. The next multiple of 32 is 256."
+    "Now keep the first two sizes and let the longest shard grow by a single byte, to 225.",
+    "It's still smaller than the original shard, but it no longer fits the old slot, and the next multiple of 32 is 256."
   ],
   svg() { return oneFrame(); }
 });
@@ -765,17 +872,17 @@ scene({
 scene({
   cont: true, id: "gather", act: 2, title: "All three slots grow together",
   steps: [
-    "That wider slot applies to every GPU. Each slot grows by 32 bytes.",
-    "Three such increases eat up all 96 bytes of savings. Each result is back to 768 bytes."
+    "Since every GPU sends the same size, all three slots widen, each by 32 bytes.",
+    "Those three increases eat up all 96 bytes of savings, so each result is back to 768 bytes."
   ],
   svg() { return gatherFrame(); }
 });
 
 scene({
-  id: "answer", act: 2, title: "Compare the padded results",
+  id: "answer", act: 2, title: "The widest shard sets every slot",
   steps: [
-    "The widest shard sets the aligned slot size. Multiply that size by the number of shards to see what the receiver gets.",
-    "Here the two paths tie, so sending the raw data would avoid decoding. Compression saves bytes only if the widest shard fits a smaller slot; shrinking the others changes nothing."
+    "So the widest shard sets the slot for every GPU, and what each receiver gets is that slot times the number of shards.",
+    "Here the compressed result ties with the raw one, so sending the raw data would at least skip the decoding. Compression saves bytes only when the widest shard fits a smaller slot, and shrinking the others changes nothing."
   ],
   svg() { return answerFrame(); }
 });
@@ -830,7 +937,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB ON MANY GPUS", "back": [["sync", "gather", "next step"]], "nodes": [{"id": "init", "label": ["Initialize", "weights"]}, {"id": "gather", "label": ["Gather", "weights"]}, {"id": "attn", "label": ["Attention"]}, {"id": "moe", "label": ["Expert", "layer"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Sync", "gradients"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Before a layer runs, an all-gather collects every GPU's shard. To make it cheaper, each GPU can compress its shard first.", "Yet with every shard smaller, the gathered result can come out as large as before."],
+  steps: ["The same all-gather runs before every layer, and to make it cheaper, each GPU can compress its shard first.", "But even when every shard gets smaller, the gathered result can come out as large as before."],
   svg() { return jobMap(WHERE_JOB, ["gather"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -838,8 +945,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["When a collective pads shards to equal slots, the widest shard sets the size of all of them."],
-  svg() { return jobMap(WHERE_JOB, ["gather"], "take", ["When a collective pads shards to equal slots, the", "widest shard sets the size of all of them."], "TAKEAWAY"); }
+  steps: ["If your collective pads every shard to one slot size, shrink the widest shard first, because it sets the size of every slot."],
+  svg() { return jobMap(WHERE_JOB, ["gather"], "take", ["If your collective pads every shard to one slot", "size, shrink the widest shard first, because it sets", "the size of every slot."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

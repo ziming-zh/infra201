@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>When does graph replay pay for changing input lengths? · Infra 201</title>
+<title>When does graph replay pay off for inputs of different lengths? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Replay three lengths in a loop to compare padding, one graph per shape and eager execution, including setup time and memory.">
-<meta property="og:title" content="When does graph replay pay for changing input lengths?">
-<meta property="og:description" content="Replay three lengths in a loop to compare padding, one graph per shape and eager execution, including setup time and memory.">
+<meta name="description" content="With three input lengths arriving round after round, see when one padded graph or one graph per length beats eager execution, once setup time and memory are counted.">
+<meta property="og:title" content="When does graph replay pay off for inputs of different lengths?">
+<meta property="og:description" content="With three input lengths arriving round after round, see when one padded graph or one graph per length beats eager execution, once setup time and memory are counted.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -396,7 +503,7 @@ function infra201Music(own) {
   <span class="meta"><span class="date">December 13, 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
 </header>
 <main>
-  <section class="player" id="player" aria-label="When does graph replay pay for changing input lengths? An animated story">
+  <section class="player" id="player" aria-label="When does graph replay pay off for inputs of different lengths? An animated story">
     <nav class="rail" id="rail" aria-label="Scenes"></nav>
     <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
       <div class="tick" id="tick"></div>
@@ -648,24 +755,24 @@ function pick(o={}){
 }
 
 scene({
-  id: "start", act: 0, title: "When does graph replay pay for changing input lengths?",
+  id: "start", act: 0, title: "When does graph replay pay off for inputs of different lengths?",
   steps: [
-    "When does graph replay pay for changing input lengths?"
+    "When does graph replay pay off for inputs of different lengths?"
   ],
   svg() {
-    return T(78,214,["When does graph replay pay","for changing input lengths?"],{f:'disp',size:64,w:750,lh:1.17,s:0,fx:'rise'})+
-      T(82,386,"Infra 201 · graph execution",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
+    return T(78,214,["When does graph replay pay off","for inputs of different lengths?"],{f:'disp',size:64,w:750,lh:1.17,s:0,fx:'rise'})+
+      T(82,386,"Infra 201 · kernels and numerics",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         '<path d="M104 474v24l20-12z" class="c-paper"/>',{s:0,d:.5,act:"play",c:"cta"});
   }
 });
 
 scene({
-  id: "inputs", act: 0, title: "Keep the same three batches in every round",
+  id: "inputs", act: 0, title: "Every round runs the same three batches",
   steps: [
-    "A model server often sees its batches in a few sequence lengths, over and over. To keep every sum checkable by hand, take just three lengths, 64, 96 and 128 tokens, each run once per round.",
-    "First, eager execution, launching kernel by kernel. In a made-up timing model that keeps the sums simple, it spends 4 milliseconds per batch dispatching work, plus 1 millisecond of computation per 32 tokens of sequence length.",
-    "The batches take 6, 7 and 8 milliseconds. With no overlap that's 21 milliseconds per round."
+    "A model server tends to see the same few sequence lengths over and over. So that every sum can be checked by hand, take three lengths, 64, 96 and 128 tokens, and run each of them once per round.",
+    "Start with eager execution, which launches one kernel at a time. In a made-up timing model that keeps the sums simple, each batch spends 4 milliseconds dispatching work, plus 1 millisecond of computation for every 32 tokens.",
+    "So the three batches take 6, 7 and 8 milliseconds, and since nothing overlaps, a round takes 21 milliseconds."
   ],
   svg() {
     let s="";
@@ -682,9 +789,9 @@ scene({
 scene({
   cont: true, id: "replay", act: 0, title: "Replay reuses a captured sequence of GPU operations",
   steps: [
-    "Take the first batch from that round. The CPU submits a sequence of operations to the GPU. The dispatch cost adds up across those launches.",
-    "Capture the sequence as a graph. On later calls, copy new data into the same input buffer and launch the graph as a unit. Here each graph expects a fixed shape.",
-    "Suppose staging and dispatch together now cost 2 milliseconds. The first batch falls from 6 to 4 milliseconds before setup costs."
+    "Look at the first batch. The CPU sends the GPU a sequence of operations, one launch at a time, and the dispatch cost adds up over all those launches.",
+    "If you capture that sequence as a graph, later calls only copy new data into the same input buffer and launch the whole graph at once. But each graph works only for the one shape it was captured with.",
+    "Say copying the data in and launching the graph now cost 2 milliseconds together. Then the first batch drops from 6 milliseconds to 4, not yet counting what the graph cost to set up."
   ],
   svg() {
     let s=dataRow(0,177);
@@ -708,9 +815,9 @@ scene({
 scene({
   cont: true, id: "buckets", act: 0, title: "One padded graph does extra work every round",
   steps: [
-    "How do we replay the other lengths? Give each shape its own graph. At 4, 5 and 6 milliseconds per batch, a round costs 15 milliseconds.",
-    "Or pad every batch to 128 tokens and mask the extra positions. All batches can now use a single graph.",
-    "In this dense computation, masked positions still take time. Padding adds 3 milliseconds per round, bringing replay to 18."
+    "The other lengths need graphs too. One way is to give each length its own graph. The batches then take 4, 5 and 6 milliseconds, so a round costs 15.",
+    "The other way is to pad every batch to 128 tokens and mask the extra positions, so that all of them can share a single graph.",
+    "But in a dense computation, masked positions still cost time. Padding adds 3 milliseconds per round, which brings replay up to 18."
   ],
   svg() {
     let s=callBar({m:0,my:-404,md:.25});
@@ -725,11 +832,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "setup", act: 1, title: "Each distinct graph has a startup bill",
+  cont: true, id: "setup", act: 1, title: "Every distinct graph takes time to prepare",
   steps: [
-    "Padding costs more per round, but it prepares fewer graphs. Suppose each distinct shape takes 6 milliseconds to compile, 9 to warm up and 3 to capture.",
-    "That gives the padded plan a startup cost of 18 milliseconds. Preparing separate graphs costs 54 milliseconds.",
-    "Assume the prepared graphs stay in memory. A new shape that needs recompilation or another capture would add to this bill."
+    "So padding costs more per round, but it needs fewer graphs, and every graph takes time to prepare. Say each distinct shape takes 6 milliseconds to compile, 9 to warm up and 3 to capture.",
+    "The padded plan prepares one graph, in 18 milliseconds, while the separate graphs take 54 milliseconds to prepare.",
+    "That assumes the prepared graphs stay in memory. Any new shape that needs another compile or capture would add to this setup time."
   ],
   svg() {
     let s=runCosts({m:0,my:-358,md:.2});
@@ -749,11 +856,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "ties", act: 1, title: "Divide startup time by the saving per round",
+  cont: true, id: "ties", act: 1, title: "Divide setup time by the saving per round",
   steps: [
-    "To earn back that startup cost, compare each plan with the 21 milliseconds we spent on eager execution per round.",
-    "Padding saves 3 milliseconds each round. It catches up in 6 rounds and starts saving time in round 7.",
-    "Separate graphs save 6 milliseconds per round. The larger startup bill takes 9 rounds to recover. Which graph plan wins after that?"
+    "Each graph plan earns back its setup a little every round, by beating the 21 milliseconds that eager execution takes.",
+    "Padding saves 3 milliseconds a round, so it catches up after 6 rounds and comes out ahead from round 7.",
+    "Separate graphs save 6 milliseconds a round, but their larger setup takes 9 rounds to win back. So which of the two graph plans wins after that?"
   ],
   svg() {
     let s=formulas({m:0,my:-257,md:.2})+baseline({s:0,d:.8,fx:'rise'});
@@ -770,10 +877,10 @@ scene({
 scene({
   cont: true, id: "crossover", act: 1, title: "Separate graphs overtake padding after twelve rounds",
   steps: [
-    "Plot total time above or below eager execution. At 6 rounds, padding ties eager execution. The padded graph starts saving time next round.",
-    "Separate graphs catch eager execution at 9 rounds, when padding is already ahead.",
-    "Comparing the graph plans directly, separate graphs cost 36 milliseconds more to prepare but save 3 each round. They tie at 12 rounds.",
-    "At 15 rounds, separate graphs finish in 279 milliseconds and padding takes 288. Now check whether the faster plan fits."
+    "Plot how much more or less time each plan has taken than eager execution. Padding ties eager at 6 rounds and saves time from the next round on.",
+    "Separate graphs catch up with eager at 9 rounds, by which time padding is already ahead.",
+    "Against padding, separate graphs cost 36 milliseconds more to prepare but save 3 every round, so the two tie at 12 rounds.",
+    "By 15 rounds, separate graphs have taken 279 milliseconds and padding 288. But the faster plan only counts if it fits in memory."
   ],
   svg() {
     // Plot net time vs eager. A negative ordinate means time saved over the whole job.
@@ -808,9 +915,9 @@ scene({
 scene({
   cont: true, id: "memory", act: 2, title: "A memory limit can rule out the faster plan",
   steps: [
-    "At that same run length, suppose each graph reserves its own extra buffer, at 1 mebibyte per token of capacity.",
-    "The separate buffers add up to 288 mebibytes. With only 192 available beyond the model's needs, they won't fit.",
-    "The padded graph needs just 128 mebibytes. It fits and still beats eager execution by 27 milliseconds."
+    "So say each graph reserves its own extra buffer, 1 mebibyte for every token it can hold.",
+    "The separate graphs' buffers add up to 288 mebibytes, but only 192 are free beyond what the model itself needs, so they won't fit.",
+    "The padded graph needs only 128 mebibytes, so it fits, and it still finishes 27 milliseconds ahead of eager execution."
   ],
   svg() {
     let s=sampleTotal({m:0,my:-408,md:.25});
@@ -837,8 +944,8 @@ scene({
 scene({
   cont: true, id: "verify", act: 2, title: "Check valid outputs and random state before switching",
   steps: [
-    "Even if the padded graph fits, test the shortest batch. Mask the padding and compare the outputs at real positions with an eager reference, within a chosen tolerance.",
-    "If the graph uses randomness, control it for the comparison. Then check that successive replays advance the generator as intended."
+    "Fitting isn't enough, though. Run the shortest batch, which carries the most padding, mask that padding, and compare the outputs at the real positions with an eager reference, within a tolerance you choose.",
+    "If the graph uses randomness, fix the random state for that comparison. Then check that successive replays move the generator forward as intended."
   ],
   svg() {
     let s=pick({m:0,my:-392,md:.25});
@@ -856,11 +963,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Replay pays only when enough valid work reuses the graphs",
+  id: "answer", act: 2, title: "Replay pays off once enough rounds reuse it",
   steps: [
-    "With this workload, eager execution is fastest on short runs. Padding pulls ahead after 6 rounds.",
-    "Separate graphs pull ahead after 12 rounds, provided there's enough memory.",
-    "For a real decision, replay the actual length mix. Include fresh compilations, memory limits and correctness checks before choosing a plan."
+    "So for this workload, eager execution is fastest on short runs, and padding pulls ahead after 6 rounds.",
+    "Separate graphs overtake padding after 12 rounds, but only if there's memory for them.",
+    "Before you choose for your own server, run the mix of lengths it sees, and count every new compile, the memory each graph holds and whether the outputs still match."
   ],
   svg() {
     const facts=[
@@ -941,7 +1048,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE KERNEL IN A MODEL STEP", "back": [["output", "launch", "next kernel"]], "nodes": [{"id": "format", "label": ["Number", "format"]}, {"id": "launch", "label": ["Kernel", "launch"]}, {"id": "memory", "label": ["Memory", "traffic"]}, {"id": "tiles", "label": ["Tiles and", "threads"]}, {"id": "combine", "label": ["Combine", "partials"]}, {"id": "output", "label": ["Write", "output"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Instead of launching kernels one by one, the host can capture them as a graph and replay it in one launch.", "But a graph has fixed shapes, and input lengths change. When does replay pay for its setup?"],
+  steps: ["Instead of launching kernels one by one, the host can capture them as a graph and replay it in one launch.", "But a graph has fixed shapes, and input lengths change. When does replay pay off?"],
   svg() { return jobMap(WHERE_JOB, ["launch"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -949,8 +1056,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Replay pays once enough rounds cover its setup; count padding and memory too."],
-  svg() { return jobMap(WHERE_JOB, ["launch"], "take", ["Replay pays once enough rounds cover its setup;", "count padding and memory too."], "TAKEAWAY"); }
+  steps: ["Capture graphs only when enough rounds reuse them to cover their setup, and count the padding and memory too."],
+  svg() { return jobMap(WHERE_JOB, ["launch"], "take", ["Capture graphs only when enough rounds reuse them to", "cover their setup, and count the padding and memory", "too."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

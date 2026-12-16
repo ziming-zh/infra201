@@ -2,41 +2,97 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Why roll back a model with a higher average score? · Infra 201</title>
+<title>Why roll back a model with a higher average score? · On-call console · Infra 201</title>
+<meta name="description" content="A new model scores higher on average and still fails its release gate, because long documents got much worse while the far more numerous short ones got a little better.">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 14px}
+.where{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 18px;font-size:12.5px;color:var(--ink-3)}
+.where span{border:1px solid var(--line-2);border-radius:999px;padding:2px 10px;background:var(--paper)}
+.where span.here{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-ink);font-weight:650}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.pick{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pick button,.tool button{cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:7px 14px}
+.pick button:hover,.tool button:hover{border-color:var(--blue)}.pick .skip{color:var(--ink-3)}
+.said{display:inline-block;margin-left:6px;font-size:13px;color:var(--ink-3)}
+.console{border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+.tool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.tool .sp{display:flex;border:1px solid var(--line-2);border-radius:20px;overflow:hidden}
+.tool .sp label{padding:6px 11px;font:600 13px ui-monospace,Menlo,monospace;cursor:pointer;border-right:1px solid var(--line-2)}.tool .sp label:last-child{border-right:0}
+.tool .sp input{position:absolute;opacity:0;pointer-events:none}.tool .sp label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+#clock{margin-left:auto;font:600 12.5px ui-monospace,Menlo,monospace;color:var(--ink-3)}
+.grid{display:grid;grid-template-columns:270px 1fr}
+form{padding:16px 18px;background:var(--panel);border-right:1px solid var(--line);display:grid;gap:13px;align-content:start}
+.grp{font:650 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--ink-3);margin-top:4px}
+.field label,.field .lbl{display:flex;justify-content:space-between;gap:8px;font-weight:620;font-size:14px}
+.field output{font:600 13px ui-monospace,Menlo,monospace;color:var(--blue-ink);text-align:right}
+select{display:block;width:100%;margin-top:6px;padding:8px;border-radius:9px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:inherit}
+input[type=range]{width:100%;margin:8px 0 0;accent-color:var(--blue)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:4px;font-weight:500}
+.view{padding:14px 18px 18px;min-width:0}
+#result{margin-bottom:8px}
+#rhead{font:750 clamp(19px,2vw,25px)/1.2 system-ui,sans-serif;letter-spacing:-.02em;display:block}
+#rtext{color:var(--ink-2);font-size:14.5px;display:block;margin-top:3px;max-width:900px}
+.good{color:var(--green-ink)}.warn{color:var(--amber-ink)}.bad{color:var(--red-ink)}
+#banner{display:none;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--amber);background:var(--amber-soft);border-radius:12px;padding:9px 12px;margin:8px 0;font-size:14px}
+#banner.on{display:flex}#banner span{flex:1;min-width:220px}
+#banner button{cursor:pointer;font:600 13px Inter,system-ui,sans-serif;border:1px solid var(--line-2);border-radius:18px;padding:6px 12px;background:var(--paper);color:var(--ink)}
+canvas{display:block;width:100%}
+.cap{font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3);margin:12px 0 5px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.cap button{all:unset;cursor:pointer;font:600 12.5px Inter,system-ui,sans-serif;color:var(--blue-ink);letter-spacing:0}
+.cap button:hover{text-decoration:underline}
+#followcap{min-height:20px;font-size:13.5px;color:var(--ink-2);margin-top:4px}
+.alerts{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}
+.al{border:1px solid var(--line);border-radius:12px;padding:8px 11px;display:grid;grid-template-columns:auto 1fr auto;gap:2px 9px;align-items:center;font-size:13px}
+.al b{font:700 13px ui-monospace,Menlo,monospace}.al code{grid-column:2/4;font:500 12px ui-monospace,Menlo,monospace;color:var(--ink-3)}
+.al .st{font:700 11px ui-monospace,Menlo,monospace;letter-spacing:.06em;border-radius:999px;padding:2px 8px;background:var(--fill);color:var(--ink-3)}
+.al.pending{border-color:var(--amber)}.al.pending .st{background:var(--amber-soft);color:var(--amber-ink)}
+.al.firing{border-color:var(--red);background:var(--red-soft)}.al.firing .st{background:var(--red);color:var(--paper)}
+.al .val{font:600 12.5px ui-monospace,Menlo,monospace;color:var(--ink-2)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ink-3)}.pending .dot{background:var(--amber)}.firing .dot{background:var(--red)}
+.panel{margin-top:6px}.panel .ph{display:flex;justify-content:space-between;gap:10px;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.05em;color:var(--ink-3)}
+.panel .ph b{color:var(--ink);font-weight:700;letter-spacing:0}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin-top:2px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:3px;width:16px;vertical-align:3px}.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+#marks{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--ink-2)}
+#marks li i{font:700 10.5px/17px ui-monospace,Menlo,monospace;font-style:normal;display:inline-block;width:17px;height:17px;border-radius:50%;text-align:center;color:var(--paper);background:var(--ink);margin-right:5px}
+#marks li.fire i{background:var(--red)}#marks li.resolve i{background:var(--green)}#marks li time{font:600 11.5px ui-monospace,Menlo,monospace;color:var(--ink-3);margin-right:5px}
+#marks:empty::before{content:"Nothing marked yet. Change a setting and it shows up on the curve.";color:var(--ink-3)}
+.lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:baseline}
+td.lv{font:700 11px ui-monospace,Menlo,monospace;width:52px}td.lv.WARN{color:var(--amber-ink)}td.lv.ERROR{color:var(--red-ink)}td.lv.INFO{color:var(--ink-3)}
+td.n{font:700 13px ui-monospace,Menlo,monospace;text-align:right;white-space:nowrap;width:56px}
+td.msg{font:500 12.5px/1.45 ui-monospace,Menlo,monospace;color:var(--ink)}td.msg small{display:block;color:var(--ink-3);font-family:Inter,system-ui,sans-serif}
+.empty{color:var(--ink-3);font-size:13px;padding:6px 0}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.view{order:-1;border-bottom:1px solid var(--line)}form{border-right:0;grid-template-columns:1fr 1fr}.grp{grid-column:1/-1}.qs{grid-template-columns:1fr}.lower{grid-template-columns:1fr}}
+@media(max-width:560px){form{grid-template-columns:1fr}.view{padding:12px 10px}#clock{margin-left:0;width:100%}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,60 +137,1011 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
+<body>
+<nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
 <main>
-<div class="head"><div><div class="kicker">EXPERIMENT　 /　Simulated case</div><h1>Why roll back a model with a higher average score?</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　Reset example</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">ON-CALL CONSOLE　/　EVALUATION AND RELEASE</div>
+<h1>Why roll back a model with a higher average score?</h1>
+<p class="lede" id="lede"></p>
+<div class="where" id="where"></div>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="console" id="console">
+ <div class="tool">
+  <button type="button" id="pause"></button>
+  <button type="button" id="step">Next window ▸</button>
+  <button type="button" id="restart">↺ Restart</button>
+  <span class="sp" id="speeds"></span>
+  <span id="clock"></span>
+ </div>
+ <div class="grid">
+  <form id="form" autocomplete="off"><div id="controls" style="display:contents"></div></form>
+  <div class="view">
+   <div id="result" aria-live="polite"><span id="rhead"></span><span id="rtext"></span></div>
+   <div id="banner" role="status"><span id="btext"></span><button type="button" id="bgo">Continue ▸</button></div>
+   <div class="cap"><span id="mapcap"></span><button type="button" id="follow">Follow one request ▸</button></div>
+   <canvas id="map" data-h="230"></canvas>
+   <div id="followcap" aria-live="polite"></div>
+   <div class="cap"><span>ALERTS</span><span id="alertnote"></span></div>
+   <div class="alerts" id="alerts"></div>
+   <div class="cap"><span id="panelcap"></span><span>ONE POINT PER WINDOW · YOUR CHANGES AND ALERTS ARE MARKED</span></div>
+   <div id="panels"></div>
+   <div id="extra"></div>
+   <ol id="marks"></ol>
+   <div class="lower">
+    <div><div class="cap"><span id="logcap"></span></div><table id="logs"></table></div>
+    <div><div class="cap"><span id="tracecap"></span></div><canvas id="traces" data-h="210"></canvas><div class="legend" id="tracelegend"></div></div>
+   </div>
+  </div>
+ </div>
 </section>
-<p class="fine">All data and thresholds are invented. Each case is a simplified, simulated decision.</p>
+<h2>How it works, from start to finish</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#gate">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../episodes/artifact-bundle/interactive.html">Next experiment →</a></footer>
+<footer><a href="index.html#gate">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = false;
+const MAP = [{"id": "train", "label": "Train a candidate"}, {"id": "eval", "label": "Held-out evaluation"}, {"id": "bundle", "label": "Release bundle"}, {"id": "canary", "label": "Canary traffic"}, {"id": "gate", "label": "Release gate"}, {"id": "full", "label": "Full traffic"}], HERE = ["canary", "gate"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
+  }
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='Evaluate both versions on the same short and long documents. A scores 90% and 80%. B scores 94% on short documents. The release rule allows no drop overall and at most 2 percentage points of loss on long documents.';
-slider('n','Long documents out of 1,000',100,900,100,'',100);
-slider('rate','B · long document pass rate',40,100,60,'%');
-slider('traffic','Traffic sent to B',0,100,5,'%');
-check('rollback','Route traffic back to A');
-check('verify','Live probes confirm only A');
-function run(){
- const n=read('n'),s=1000-n,x=read('rate'),a=(90*s+80*n)/1000,b=(94*s+x*n)/1000,ok=b>=a&&x>=78,share=read('rollback')?0:read('traffic'),verified=share===0&&read('verify');
- $('verify').disabled=share!==0;
- status(b.toFixed(1)+'%',ok?'Both gates pass':'Stop rollout',ok);
- function pct(title,v,color){return bar(title,v.toFixed(1)+'%',[[v,'',color],[100-v,'','']])}
- show(pct('A · overall',a,'blue')+pct('B · overall',b,b>=a?'green':'red')+
- steps([['B · short documents',s*94/100+' / '+s,'blue'],['B · long documents',n*x/100+' / '+n,x>=78?'green':'red'],['Traffic · A / B',(100-share)+'% / '+share+'%',share&&!ok?'orange':'blue']])+
- '<div class="rule"></div>'+cap(share?'B still serves live traffic':verified?'Only A observed in live probes':'Check which version actually served recent requests'),
- 'Long documents must reach 78%. Their share of the test set is '+(n/10)+'%. Canary traffic changes exposure, while the evaluation mix determines the average. Inspect paired changes and uncertainty before release.');
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
+
+/* ---------- this episode's console: sources/canary-quality/console.js ---------- */
+/* canary-quality · console-kit.js
+   The paired report belongs to the release, not the current traffic weight.
+   story.js supplies the margins and the long pairs. lab.js supplies the fleet. */
+const RATE = 1000, REPLICAS = 20, PER = RATE / REPLICAS, WEIGHT = 100 / REPLICAS;
+const SHORT = 900, LONG = 100, TOTAL = SHORT + LONG, SHORT_A = 810, SHORT_B = 846;
+const BOTH = 55, BROKEN = 25, FIXED = 5, ALLOW = 2;
+const BATCH = 100, WINDOWS = TOTAL / BATCH, HOLD = 3, KEEP = 2, HISTORY = 90;
+const DRAWS = 10000, CONF = 95, SEED = 201;
+const pc = v => `${+v.toFixed(1)}%`;
+const signed = v => (v < 0 ? "−" : v > 0 ? "+" : "") + Math.abs(+v.toFixed(1));
+const delta = v => L(`${signed(v)} points`, `${signed(v)} 个百分点`);
+const band = s => L(`${signed(s.lo)} to ${signed(s.hi)} points`, `${signed(s.lo)} 到 ${signed(s.hi)} 个百分点`);
+function scores(n, a, b) {
+  return { n, a, b, pa: 100 * a / n, pb: 100 * b / n, net: b - a, gap: 100 * (b - a) / n };
 }
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
+// A document contributes -1, +1 or 0 to the paired difference. Resample whole
+// documents, once for this immutable test, never once per traffic window.
+function interval(s) {
+  const random = makeRng(SEED), changes = [];
+  for (let i = 0; i < DRAWS; i++) {
+    let d = 0;
+    for (let j = 0; j < s.n; j++) {
+      const k = Math.floor(random() * s.n);
+      d += k < s.broken ? -1 : k < s.broken + s.fixed ? 1 : 0;
+    }
+    changes.push(100 * d / s.n);
+  }
+  const tail = (100 - CONF) / 200;
+  return { lo: pct(changes, tail), hi: pct(changes, 1 - tail) };
 }
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+
+// Deterministic, balanced batches. Only the long slice has a published
+// cross-tabulation, so only that slice gets a paired confidence interval.
+function report(k) {
+  const count = n => Math.round(n * k / WINDOWS);
+  const short = scores(count(SHORT), count(SHORT_A), count(SHORT_B));
+  const both = count(BOTH), broken = Math.floor(BROKEN * k / WINDOWS), fixed = count(FIXED);
+  const long = scores(count(LONG), both + broken, both + fixed);
+  Object.assign(long, { both, broken, fixed, neither: long.n - both - broken - fixed });
+  const all = scores(short.n + long.n, short.a + long.a, short.b + long.b);
+  const done = all.n === TOTAL, floor = long.pa - ALLOW;
+  if (done) Object.assign(long, interval(long));
+  return { all, short, long, done, floor, meanOK: all.net >= 0, bothOK: all.net >= 0 && long.pb >= floor };
+}
+const REPORTS = Array.from({ length: WINDOWS }, (_, i) => report(i + 1));
+const TEST = REPORTS[WINDOWS - 1], LONG_LIMIT = 100 - TEST.floor;
+const LIVE_LONG = RATE * LONG / TOTAL, LONG_PER = LIVE_LONG / REPLICAS;
+
+// A fixed workload replays once a second. Version tags, grouped errors, edge
+// rates and traces come from the same requests. No RNG redraws on restart.
+function traffic(reps) {
+  const a = { n: 0, misses: 0, long: 0, wrong: 0 }, b = { ...a };
+  const requests = [];
+  for (let r = 0; r < REPLICAS; r++) {
+    const isB = r < reps, v = isB ? b : a;
+    const slot = isB ? r : r - reps;
+    for (let j = 0; j < PER; j++) {
+      const long = j < LONG_PER, s = long ? TEST.long : TEST.short;
+      const per = long ? LONG_PER : PER - LONG_PER, expected = per * (isB ? s.b : s.a) / s.n;
+      const passes = Math.round((slot + 1) * expected) - Math.round(slot * expected);
+      const wrong = (long ? j : j - LONG_PER) >= passes;
+      v.n++; v.misses += +wrong;
+      if (long) { v.long++; v.wrong += +wrong; }
+      requests.push({ id: requests.length + 1, replica: r + 1, version: isB ? "B" : "A", long, wrong });
+    }
+  }
+  const first = requests.find(x => x.long && x.wrong);
+  const other = requests.find(x => x.long && !x.wrong && x.version !== first.version)
+    || requests.find(x => x.long && !x.wrong);
+  const typical = requests.find(x => !x.long && !x.wrong);
+  return { a, b, n: requests.length, errors: a.misses + b.misses, wrong: a.wrong + b.wrong,
+    samples: [first, other, typical] };
+}
+const BASE = traffic(0), BASE_LONG = 100 * BASE.wrong / LIVE_LONG;
+
+function makeSim(initial) {
+  let p = initial, t = 0, step = 0, clean = 0, live, replicas = -1, retest = null;
+  let previousWeight, stageWindows = 0;
+  return {
+    get t() { return t; },
+    advance(sec) { t += sec; },
+    set(next) { p = next; },  // routing changes take effect at the next scrape
+    scrape() {
+      const { weight, protect, stale } = p;
+      stageWindows = previousWeight === weight ? stageWindows + 1 : 1;
+      previousWeight = weight;
+      const wanted = RATE * weight / 100, routes = weight ? weight / WEIGHT : +stale;
+      if (routes !== replicas) { replicas = routes; live = traffic(routes); }
+      const test = REPORTS[Math.min(++step, WINDOWS) - 1];
+      const blocked = test.done && !(protect ? test.bothOK : test.meanOK);
+      clean = !weight && !live.b.n ? clean + 1 : 0;
+      // Allow one window for earlier requests, then replay the long references
+      // against the restored bundle (both-correct plus A-only correct).
+      if (!clean) retest = null;
+      if (clean === 2) retest = BOTH + BROKEN;
+      const verified = clean > KEEP && retest === TEST.long.a && live.errors === BASE.errors;
+      return { ...live, weight, wanted, protect, stale, test, blocked, stageWindows, retest, verified,
+        leak: live.b.n > wanted, longError: 100 * live.wrong / LIVE_LONG, error: 100 * live.errors / live.n };
+    }
+  };
+}
+
+function result(w) {
+  const { all, long, floor } = w.test;
+  if (w.leak) return { cls: "bad", head: L("A route still sends requests to B", "还有一条路由指向 B"),
+    text: L(`setWeight asks for ${pc(w.weight)}, but replica ${w.samples[0].replica} served ${w.b.n} requests on B this second. Follow a request to see its version tag.`,
+      `setWeight 已调到 ${pc(w.weight)}，但这一秒副本 ${w.samples[0].replica} 还用 B 回答了 ${w.b.n} 条请求。跟踪一条请求就能看到版本标记。`) };
+  if (!w.weight) return w.verified
+    ? { cls: "good", head: L("Rollback verified", "已确认回滚成功"),
+        text: L(`A served all ${w.n} requests, passed ${w.retest} of ${LONG} long questions again and returned to its usual ${pc(w.error)} live error rate.`,
+          `${w.n} 条请求全由 A 回答，长文档复测又答对了 ${w.retest}/${LONG}，线上答错率回到平时的 ${pc(w.error)}。`) }
+    : { cls: "warn", head: L("Checking the restored A bundle", "正在核对恢复后的 A 版本"),
+        text: L(`B served ${w.b.n} of ${w.n} new requests. After earlier requests drain, the console checks A on the same ${LONG} long questions and compares live errors with its baseline.`,
+          `新来的 ${w.n} 条请求里有 ${w.b.n} 条落到 B。等旧请求结束，再用原来 ${LONG} 道长文档题复测 A，核对线上答错率。`) };
+  if (!w.test.done) return { head: L("Both models are taking the same test", "两个版本在答同一套题"),
+    text: L(`The grader has checked ${all.n} of ${TOTAL} pairs, including ${long.n} long documents. B served ${w.b.n} live requests this second.`,
+      `已对照评分 ${all.n}/${TOTAL} 对回答，其中 ${long.n} 对来自长文档。这一秒 B 接了 ${w.b.n} 条线上请求。`) };
+  const head = w.blocked ? L("Stop the rollout and send traffic back to A", "停止放量，把流量切回 A")
+    : L("The average alone lets B through", "只看平均分，B 就过关了");
+  return { head, cls: w.blocked ? "bad" : "warn",
+    text: L(`B beats A overall, ${pc(all.pb)} against ${pc(all.pa)}, but passes only ${pc(long.pb)} of long questions against a floor of ${pc(floor)}. B still serves ${w.b.n} requests a second.`,
+      `B 的整体通过率是 ${pc(all.pb)}，高于 A 的 ${pc(all.pa)}，但长文档只过了 ${pc(long.pb)}，低于 ${pc(floor)} 的底线。B 每秒仍接 ${w.b.n} 条请求。`) };
+}
+
+function trace(r, i, w) {
+  const { version, replica, long, wrong } = r, color = version === "A" ? "blue" : "orange";
+  const id = (w.i || 0) * RATE + r.id, end = long ? 180 : 60;
+  const rule = i === 0 ? L("Long · wrong", "长文档 · 答错") : long ? L("Long · right", "长文档 · 答对") : L("Short · right", "短文档 · 答对");
+  const tag = L(`${version} · rep ${replica}`, `${version} · 副本 ${replica}`);
+  return { id, rule, end, rows: [{ label: tag, color }],
+    spans: [{ row: 0, at: version, kind: "run", t0: 0, t1: end, label: long ? L("long", "长文档") : L("short", "短文档") }],
+    marks: wrong ? [{ t: end, color: "red" }] : [],
+    say: [
+      { t: 0, text: L(`The router sent request #${id} to replica ${replica} with a target of ${pc(w.weight)} for B.`,
+        `目标是让 B 接 ${pc(w.weight)} 的流量。路由把请求 #${id} 发到副本 ${replica}。`) },
+      { t: end / 2, text: L(`Replica ${replica} is running the model, tokenizer and configuration from ${version}.`,
+        `副本 ${replica} 用的是 ${version} 的模型、tokenizer 和配置。`) },
+      { t: end, text: w.leak && version === "B"
+        ? L(`The reply carries version ${version} even though B's target is ${pc(w.weight)}. Refresh the route to replica ${replica}.`,
+          `目标是 ${pc(w.weight)}，回答却标着 ${version}。更新副本 ${replica} 的路由。`)
+        : wrong ? L(`${version} got this long question wrong. Its version tag tells you which release served it.`, `这道长文档题答错了。版本标记显示是 ${version} 回答的。`)
+          : L(`${version} answered correctly.`, `${version} 答对了。`) }
+    ] };
+}
+
+const pairedLoss = a => a.test.long.n === 100 && a.test.long.gap === -20 && CONF === 95 &&
+  a.test.long.lo === -30 && a.test.long.hi === -10 && ALLOW === 2 && a.test.long.hi < -ALLOW;
+const recovered = {
+  when: a => a.verified && a.alerts.gate === "inactive" && a.alerts.route === "inactive",
+  say: a => L(`All ${a.a.n} new requests reached A and ${a.b.n} reached B. A passed ${a.retest} of ${LONG} long questions again, and live errors are back at ${pc(a.error)}.`,
+    `新来的 ${a.a.n} 条请求都到了 A，B 收到 ${a.b.n} 条。A 的长文档复测答对 ${a.retest}/${LONG}，线上答错率回到 ${pc(a.error)}。`)
+};
+const rollbackCheck = {
+  set: { weight: 0 }, run: KEEP + 1,
+  expect: a => a.verified && a.weight === 0 && a.a.n === 1000 && !a.b.n && a.samples.every(r => r.version === "A") &&
+    a.retest === 80 && LONG === 100 && a.error === 11 && a.longError === 20 &&
+    a.alerts.gate === "inactive" && a.alerts.route === "inactive",
+  says: L("A serves all 1000/s, passes 80/100 on retest, errors return to 11% and alerts resolve", "A 接回每秒 1000 条，复测 80/100，答错率回到 11%，告警恢复")
+};
+
+// console-kit has a zero origin. Plot log2(error / 5%) on both panels,
+// reversing the transform on the ticks. All batches lie within 5%–80%.
+const LOG_BASE = 5, logError = pass => Math.log2((100 - pass) / LOG_BASE);
+function slicePanel(key, title) {
+  return { id: key, title, max: 4, fmt: v => pc(LOG_BASE * 2 ** v),
+    series: [
+      { key: key + "A", color: "blue", label: L("A · current", "A · 旧版") },
+      { key: key + "B", color: "orange", label: L("B · candidate", "B · 新版") }
+    ],
+    lines: key === "long" ? () => [{ v: logError(TEST.floor), color: "ink-3", label: L(`limit ${pc(LONG_LIMIT)}`, `上限 ${pc(LONG_LIMIT)}`) }] : undefined,
+    head(w) { const s = w.test[key]; return L(`A ${pc(100 - s.pa)} · B ${pc(100 - s.pb)}`, `A ${pc(100 - s.pa)} · B ${pc(100 - s.pb)}`); }
+  };
+}
+
+// One responsive report. Keep the signed gap linear so zero and the allowed
+// loss stay distinct. Reuse the same table once the fixed test has finished.
+function extra(el, { W, P }) {
+  const still = !W && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const t = W ? W.test : still ? TEST : null;
+  const protect = W ? W.protect : P.protect;
+  if (el.lastTest === t && el.lastGate === protect) return;
+  el.lastTest = t;
+  el.lastGate = protect;
+  if (!t) { el.textContent = ""; return; }
+  const { all, short, long, done } = t;
+  const row = (label, s) => `<tr><th scope="row" style="text-align:left">${label}<br><small>n = ${s.n}</small></th>
+    <td style="color:var(--blue-ink)">${pc(s.pa)}<br><small>${s.a}</small></td>
+    <td style="color:var(--orange-ink)">${pc(s.pb)}<br><small>${s.b}</small></td>
+    <td style="color:var(--${s.net < 0 ? "red-ink" : "ink"})"><b>${signed(s.gap)}</b><br><small>${signed(s.net)}</small></td></tr>`;
+  const title = still ? L("FINAL TEST · STILL VIEW", "评测终态 · 静态预览") : L("PAIRED TEST · PASS RATE", "配对评测 · 通过率");
+  let html = `<div class="cap">${title}<span>${all.n} / ${TOTAL}</span></div>
+    <div class="hint">${L("Each rate sits above its count of correct answers. B − A gives the change in percentage points and in answers.",
+      "上行是通过率，下行是答对的题数。B − A 分别列出相差多少个百分点、多少题。")}</div>
+    <table style="table-layout:fixed;text-align:right;font-variant-numeric:tabular-nums;margin:6px 0">
+      <thead><tr><th style="text-align:left">${L("Set", "分组")}</th><th style="color:var(--blue-ink)">A</th><th style="color:var(--orange-ink)">B</th><th>B − A</th></tr></thead>
+      <tbody>${row(L("All", "整体"), all)}${row(L("Short", "短文档"), short)}${row(L("Long", "长文档"), long)}</tbody></table>`;
+  if (done) {
+    const x = v => (v + 40) * 2;
+    const ci = L(`Long documents · B − A is ${delta(long.gap)}. The ${CONF}% paired bootstrap interval runs from ${band(long)}.`,
+      `长文档通过率相差 ${delta(long.gap)}，配对 bootstrap 的 ${CONF}% 置信区间是 ${band(long)}。`);
+    const pairs = L(`Of the long questions, ${long.both} were right on both versions and ${long.neither} were wrong on both. B fixed ${long.fixed} answers but broke ${long.broken} that A got right.`,
+      `长文档里，两版都答对的有 ${long.both} 题，都答错的有 ${long.neither} 题。B 改对了 ${long.fixed} 题，却把 A 原本答对的 ${long.broken} 题答错了。`);
+    const decision = (label, active, ok, score, threshold) => `<div style="padding:8px;border:1px solid var(--${active ? "ink" : "line"});border-radius:9px">
+      ${label}${active ? L(" · selected", " · 已选") : ""}<br>
+      <b class="${ok ? "good" : "bad"}">${ok ? L("Pass", "通过") : L("Stop", "拦截")}</b>
+      <span style="white-space:nowrap">${pc(score)} ${score >= threshold ? "≥" : "&lt;"} ${pc(threshold)}</span></div>`;
+    const limit = L(`limit ${signed(-ALLOW)}`, `底线 ${signed(-ALLOW)}`);
+    html += `<div style="font-size:13px;color:var(--ink-2)">${pairs}</div>
+      <div class="cap">${L(`LONG · B − A · ${CONF}% CI (points)`, `长文档 · B − A · ${CONF}% 置信区间（百分点）`)}</div>
+      <div role="img" aria-label="${ci}" style="position:relative;margin:0 18px;height:64px;font:600 12px ui-monospace,monospace">
+        <div style="position:absolute;top:32px;width:100%;border-top:1px solid var(--line-2)"></div>
+        ${[-40, -30, -20, -10, 0, 10].map(d => `<span style="position:absolute;top:37px;left:${x(d)}%;transform:translateX(-50%);color:var(--ink-3)">${signed(d)}</span>`).join("")}
+        <div style="position:absolute;top:29px;left:${x(long.lo)}%;width:${x(long.hi) - x(long.lo)}%;height:7px;border-radius:5px;background:var(--red)"></div>
+        <div style="position:absolute;top:26px;left:${x(long.gap)}%;transform:translateX(-50%);width:13px;height:13px;border:2px solid var(--paper);border-radius:50%;background:var(--ink)"></div>
+        <span style="position:absolute;left:${x(-ALLOW)}%;transform:translateX(-50%);white-space:nowrap">${limit}</span>
+        <div style="position:absolute;left:${x(-ALLOW)}%;top:16px;height:21px;border-left:2px solid var(--ink)"></div>
+      </div>
+      <div style="font-size:13px">${ci}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;font-size:13px">
+        ${decision(L("Average", "只看整体"), !protect, t.meanOK, all.pb, all.pa)}
+        ${decision(L("Both rules", "两项都查"), protect, t.bothOK, long.pb, t.floor)}
+      </div>`;
+  }
+  el.innerHTML = html;
+}
+
+const CONSOLE = {
+  makeSim, result, extra, summary: windows => ({ ...windows[windows.length - 1] }),
+  window: 1, recent: 1, span: HISTORY, speeds: [1, 2], speed: 1, slow: 50,
+  lede: L(`You're on call for a document assistant. Should you give B more traffic or switch back to A? You set the release rules, route traffic and check that every replica switches back. Whatever the traffic split, both versions take the same separate test of ${TOTAL} questions.`,
+    `你负责文档问答服务的值班。该给 B 继续放量，还是切回 A？你来定发布门槛、分配流量，回滚时还要核对每个副本。无论线上怎么分流，两版都要另答同一套 ${TOTAL} 道题。`),
+  start: L(`<b>B starts at ${pc(WEIGHT)}.</b> The gate tells you whether to proceed. You control the switch. Each question starts a fresh run after your prediction.`,
+    `<b>B 从 ${pc(WEIGHT)} 开始灰度。</b>门槛决定能否放量，流量由你切换。选一道题，先预测，再从头跑一遍。`),
+  mapTitle: L("LIVE REQUESTS · LAST SECOND", "线上请求 · 最近一秒"),
+  panelTitle: L(`DASHBOARD · LAST ${HISTORY} s`, `监控面板 · 最近 ${HISTORY} 秒`),
+  controls: [
+    { id: "protect", type: "seg", value: true, label: L("Release gate", "发布门槛"), node: "router",
+      options: [ [false, L("Average", "只看整体")], [true, L("Both rules", "两项都查")] ],
+      hint: () => L(`The average must hold. The second rule lets B lose at most ${ALLOW} points on long documents.`,
+        `整体通过率不能降。第二条要求长文档通过率最多降 ${ALLOW} 个百分点。`),
+      annot: v => v ? L("Check both rules", "两项都查") : L("Check the average alone", "只看整体") },
+    { id: "weight", type: "seg", value: WEIGHT, label: L("B traffic · setWeight", "B 流量 · setWeight"), node: "router",
+      options: [0, WEIGHT, 25].map(v => [v, pc(v)]),
+      hint: p => L(`Target ${RATE * p.weight / 100} requests/s. Set ${pc(0)} to restore A's model, tokenizer and configuration.`,
+        `目标每秒 ${RATE * p.weight / 100} 条。调到 ${pc(0)} 就切回 A 的模型、tokenizer 和配置。`),
+      annot: v => v ? L(`setWeight ${pc(v)} · pause`, `setWeight ${pc(v)} · 暂停放量`)
+        : L(`rollback · setWeight ${pc(v)}`, `回滚 · setWeight ${pc(v)}`) },
+    { id: "stale", type: "seg", value: false, label: L("Routes after rollback", "回滚后的路由"), node: "router",
+      options: [ [true, L("One stale", "漏一个")], [false, L("All updated", "全部更新")] ],
+      hint: () => L("This takes effect at rollback. A stale route keeps sending new requests to B.", "回滚时生效。漏更新的路由还会把新请求发给 B。"),
+      annot: v => v ? L("One route misses rollback", "回滚漏掉一条路由") : L("Refresh all routes", "更新所有路由") }
+  ],
+  map: {
+    nodes: [
+      { id: "router", label: L("Router", "路由"), x: .15, y: .5 },
+      { id: "A", label: L("A", "A"), color: "blue", x: .84, y: .25 },
+      { id: "B", label: L("B", "B"), color: "orange", x: .84, y: .75 }
+    ],
+    edges: [{ id: "toA", from: "router", to: "A", color: "blue" }, { id: "toB", from: "router", to: "B", color: "orange" }]
+  },
+  mapText(a, w) {
+    const tag = v => v.n ? L(`${pc(v.n * 100 / w.n)}\n${v.misses} err`, `${pc(v.n * 100 / w.n)}\n错 ${v.misses} 条`) : L("idle", "空闲");
+    return { router: L(`${w.n}/s\nB → ${pc(w.weight)}`, `${w.n}/s\nB → ${pc(w.weight)}`), A: tag(w.a), B: tag(w.b),
+      toA: `${w.a.n}/s`, toB: `${w.b.n}/s` };
+  },
+  panels: [
+    { id: "served", title: L("LIVE · REQUESTS TO B / s", "线上 · 每秒到 B 的请求数"), max: RATE * .3,
+      series: [
+        { key: "served", label: L("Served by B", "B 实际接到"), color: "orange" },
+        { key: "wanted", label: L("setWeight target", "setWeight 目标"), color: "ink-3", dash: true }
+      ], head: w => L(`${w.b.n}/s · target ${w.wanted}`, `${w.b.n}/s · 目标 ${w.wanted}`) },
+    { id: "live", title: L("LIVE · WRONG ANSWERS", "线上 · 答错率"), max: 30, fmt: pc,
+      series: [
+        { key: "error", label: L("All documents", "整体"), color: "ink-3" },
+        { key: "longError", label: L("Long documents", "长文档"), color: "ink" }
+      ],
+      lines: () => [{ v: BASE_LONG, label: L(`A alone · long ${pc(BASE_LONG)}`, `全走 A · 长文档 ${pc(BASE_LONG)}`), color: "blue" }],
+      head: w => L(`all ${pc(w.error)} · long ${pc(w.longError)}`, `整体 ${pc(w.error)} · 长文档 ${pc(w.longError)}`) },
+    slicePanel("short", L("TEST · SHORT · WRONG ANSWERS (log)", "评测 · 短文档答错率（对数轴）")),
+    slicePanel("long", L("TEST · LONG · WRONG ANSWERS (log)", "评测 · 长文档答错率（对数轴）"))
+  ],
+  sample(w) {
+    const { short, long } = w.test;
+    return { served: w.b.n, wanted: w.wanted, error: w.error, longError: w.longError,
+      shortA: logError(short.pa), shortB: logError(short.pb), longA: logError(long.pa), longB: logError(long.pb) };
+  },
+  alerts: [
+    { id: "gate", name: L("LongDrop", "长文档退步"), for: HOLD, keep: KEEP,
+      expr: L(`B live, both rules, long pass < ${pc(TEST.floor)}`, `B 在线，两项都查，长文档通过率 < ${pc(TEST.floor)}`),
+      test: w => w.b.n > 0 && w.protect && w.test.done && w.test.long.pb < w.test.floor,
+      value: w => w.test.done ? pc(w.test.long.pb) : L("grading", "评分中") },
+    { id: "route", name: L("RouteDrift", "路由偏差"), for: HOLD, keep: KEEP,
+      expr: L("B served more than its target", "B 实际接到的请求数超过目标"),
+      test: w => w.leak, value: w => L(`${w.b.n} vs ${w.wanted}`, `实际 ${w.b.n}，目标 ${w.wanted}`) }
+  ],
+  logs(w) {
+    const out = [];
+    if (w.leak) out.push({ lvl: "ERROR", text: L(`replica ${w.samples[0].replica} still serves B`, `副本 ${w.samples[0].replica} 仍在用 B`), n: w.b.n - w.wanted });
+    for (const name of ["B", "A"]) {
+      const v = name === "A" ? w.a : w.b;
+      if (!v.n) continue;
+      out.push({ lvl: "WARN", text: L(`${name} · long answer wrong`, `${name} · 长文档答错`), n: v.wrong,
+        note: L(`out of ${v.long} long requests`, `共 ${v.long} 条长文档请求`) });
+      out.push({ lvl: "INFO", text: L(`${name} · short answer wrong`, `${name} · 短文档答错`), n: v.misses - v.wrong });
+    }
+    return out;
+  },
+  traces: w => w.samples.map((r, i) => trace(r, i, w)),
+  traceLegend: [
+    ["blue", L("A", "A")], ["orange", L("B", "B")], ["red", L("Wrong answer", "答错")]
+  ],
+
+  questions: [
+    { k: L("THE GATE", "发布门槛"), q: L("Would the average alone let B ship?", "只看平均分，B 能过关吗？"),
+      set: { weight: WEIGHT, protect: false, stale: false },
+      predict: { ask: L(`B handles ${pc(WEIGHT)} of traffic. Once both models finish the same test, which rules will B pass?`,
+        `B 接了 ${pc(WEIGHT)} 的流量。两版答完同一套题，B 能过哪几关？`),
+        options: [L("Both rules", "两项都过"), L("Only the average", "只过整体"), L("Neither rule", "两项都没过")], answer: 1 },
+      try: L("The grader counts the same questions for A and B. At the first pause, compare the gains and losses in the table, then select Both rules and continue.",
+        "评分器对照同一批问题给 A 和 B 打分。第一次暂停时，先对照表里的得失，再选“两项都查”，点继续。"),
+      pauses: [
+        { when: a => a.test.done && !a.protect && a.weight === WEIGHT,
+          say: ({ test: { short, long, all } }) => L(`B gained ${short.net} correct answers on short documents and lost ${-long.net} on long ones. That's ${all.net} more overall, so the average passes. Select Both rules and continue.`,
+            `短文档多答对 ${short.net} 题，长文档少答对 ${-long.net} 题，合起来多答对 ${all.net} 题，整体就过关了。选“两项都查”，点继续。`) },
+        { when: a => a.blocked && a.weight === WEIGHT && a.alerts.gate === "pending",
+          say: ({ test: { long, floor } }) => L(`A passed ${pc(long.pa)} on long documents, so the floor is ${pc(floor)}. B's ${pc(long.pb)} blocks expansion now. The alert needs ${HOLD} consecutive breaches. Continue to see it fire.`,
+            `A 的长文档通过率是 ${pc(long.pa)}，底线就是 ${pc(floor)}。B 只有 ${pc(long.pb)}，已经不能放量。告警要等条件连续成立 ${HOLD} 个窗口，点继续看它触发。`) },
+        { when: a => a.blocked && a.weight === WEIGHT && a.alerts.gate === "firing",
+          say: a => L(`LongDrop is firing. Blocking expansion still leaves ${a.b.n} requests a second on B. Set B to ${pc(0)} and continue.`,
+            `长文档退步告警已触发。停止放量后，B 每秒还在接 ${a.b.n} 条请求。把 B 调到 ${pc(0)}，点继续。`) },
+        recovered
+      ],
+      ans: () => L(`The ${SHORT} short documents outnumber the ${LONG} long ones. B gains ${TEST.short.net} correct answers on the short ones and loses ${-TEST.long.net} on the long ones. That takes the total from ${TEST.all.a} to ${TEST.all.b}, or ${pc(TEST.all.pa)} to ${pc(TEST.all.pb)}. But B passes only ${pc(TEST.long.pb)} of long questions, below the ${pc(TEST.floor)} floor. Requiring both rules stops the rollout, so send traffic back to A.`,
+        `${SHORT} 份短文档、${LONG} 份长文档，短文档多答对 ${TEST.short.net} 题，盖过了长文档少答对的 ${-TEST.long.net} 题。总数从 ${TEST.all.a} 题涨到 ${TEST.all.b} 题，通过率从 ${pc(TEST.all.pa)} 涨到 ${pc(TEST.all.pb)}。可 B 的长文档通过率只有 ${pc(TEST.long.pb)}，没达到 ${pc(TEST.floor)} 的底线。两项都得过，所以要停下灰度，切回 A。`),
+      checks: [
+        { run: WINDOWS, expect: a => a.test.done && !a.blocked && a.test.meanOK && !a.test.bothOK &&
+            a.test.short.n === 900 && a.test.short.net === 36 && a.test.long.n === 100 && a.test.long.net === -20 &&
+            a.test.all.a === 890 && a.test.all.b === 906 && a.test.all.net === 16 && a.test.all.pa === 89 && a.test.all.pb === 90.6 &&
+            a.weight === 5 && a.alerts.gate === "inactive",
+          says: L("36 gains outweigh 20 losses, so 890 → 906 passes the average", "短文档多对 36 题盖过长文档少对 20 题，890 → 906，整体过关"),
+          then: { set: { protect: true }, run: 1, expect: a => a.blocked && a.test.long.pa === 80 && a.test.floor === 78 &&
+              a.test.long.pb === 60 && a.alerts.gate === "pending",
+            says: L("60% misses the 78% floor immediately, alert pending", "60% 低于 78% 底线，告警待定"),
+            then: { run: HOLD - 1, expect: a => HOLD === 3 && a.b.n === 50 && a.alerts.gate === "firing",
+              says: L("the third breach fires while 50/s still reach B", "连续 3 个窗口后触发，B 每秒仍接 50 条"),
+              then: rollbackCheck } } }
+      ] },
+    { k: L("EXPOSURE", "影响范围"), q: L("What changes with a smaller canary?", "缩小灰度，哪些数字会变？"),
+      set: { weight: 25, protect: true, stale: false },
+      predict: { ask: L(`You cut B's share from ${pc(25)} to ${pc(WEIGHT)}. What improves on long documents?`,
+        `把 B 的流量从 ${pc(25)} 降到 ${pc(WEIGHT)}，长文档的哪项表现会好转？`),
+        options: [L("Only the paired score", "只有配对评测分数"), L("Both scores", "两项都好转"), L("Only live accuracy", "只有线上正确率")], answer: 2 },
+      try: L(`The live panel mixes both releases. The test panels keep them separate. Once the alert fires, reduce B to ${pc(WEIGHT)} and continue.`,
+        `线上面板把两版合在一起算，评测面板按版本分开看。等告警触发，把 B 降到 ${pc(WEIGHT)}，点继续。`),
+      pauses: [
+        { when: a => a.weight === 25 && a.protect && a.alerts.gate === "firing",
+          say: a => L(`Users got ${a.wrong} wrong answers on ${LIVE_LONG} long documents this second. In the separate test B broke ${a.test.long.broken} answers and fixed ${a.test.long.fixed}. Cut B to ${pc(WEIGHT)} and continue.`,
+            `这一秒线上 ${LIVE_LONG} 道长文档题错了 ${a.wrong} 道。另看配对评测，B 改错了 ${a.test.long.broken} 题，改对了 ${a.test.long.fixed} 题。把 B 降到 ${pc(WEIGHT)}，点继续。`) },
+        { when: a => a.weight === WEIGHT && a.stageWindows >= HOLD && a.protect && a.alerts.gate === "firing",
+          say: a => L(`Live long errors fell to ${a.wrong}/s, but B still trails A by ${-a.test.long.gap} points. Even the upper end of the interval is ${signed(a.test.long.hi)}, below ${signed(-ALLOW)}. Set B to ${pc(0)} and continue.`,
+            `线上长文档每秒错题数降到 ${a.wrong}，但评测里 B 仍落后 ${-a.test.long.gap} 个百分点。区间上端也只有 ${signed(a.test.long.hi)}，低于 ${signed(-ALLOW)}。把 B 调到 ${pc(0)}，点继续。`) },
+        recovered
+      ],
+      ans: () => {
+        const large = traffic(25 / WEIGHT), small = traffic(1), s = TEST.long;
+        return L(`B gets ${large.b.long} long requests a second at ${pc(25)} and ${small.b.long} at ${pc(WEIGHT)}, so live long errors fall from ${large.wrong} to ${small.wrong} per second. The same ${s.n} test documents still give ${s.both} right on both and ${s.neither} wrong on both. B's ${s.fixed} fixes and ${s.broken} regressions give ${delta(s.gap)}, with a ${CONF}% interval of ${band(s)}. Changing the traffic leaves that gap intact.`,
+          `灰度从 ${pc(25)} 降到 ${pc(WEIGHT)}，B 每秒接到的长文档从 ${large.b.long} 条降到 ${small.b.long} 条，线上每秒错题数就从 ${large.wrong} 降到 ${small.wrong}。评测还是那 ${s.n} 份长文档，两版都对 ${s.both} 题，都错 ${s.neither} 题。B 改对 ${s.fixed} 题，改错 ${s.broken} 题，差值仍为 ${delta(s.gap)}，${CONF}% 置信区间为 ${band(s)}。`);
+      },
+      checks: [
+        { run: WINDOWS + HOLD - 1, expect: a => a.weight === 25 && a.b.long === 25 && a.wrong === 25 && a.a.long + a.b.long === 100 &&
+            a.test.long.both === 55 && a.test.long.neither === 15 && a.test.long.broken === 25 && a.test.long.fixed === 5 &&
+            pairedLoss(a) && a.alerts.gate === "firing",
+          says: L("25 live long misses/s, 25 regressions and 5 fixes in the separate test", "线上长文档每秒错 25 道，另做的评测改错 25 道、改对 5 道"),
+          then: { set: { weight: WEIGHT }, run: HOLD, expect: a => a.weight === 5 && a.b.long === 5 && a.wrong === 21 &&
+              pairedLoss(a) && a.alerts.gate === "firing",
+            says: L("21 live long misses/s, paired gap still −20 with interval [−30, −10]", "线上长文档每秒错 21 道，配对差值仍为 −20，区间 [−30, −10]"),
+            then: rollbackCheck } }
+      ] },
+    { k: L("VERIFY ROLLBACK", "验证回滚"), q: L("Did every route switch back to A?", "所有路由都切回 A 了吗？"),
+      set: { weight: 25, protect: true, stale: true },
+      predict: { ask: L(`${REPLICAS} routes split ${RATE} requests a second evenly. If one route misses the switch to ${pc(0)}, how many requests still reach B each second?`,
+        `${REPLICAS} 条路由均分每秒 ${RATE} 条请求。把 B 调到 ${pc(0)} 时，假如漏更新一条路由，每秒还有多少请求落到 B？`),
+        options: [0, PER, RATE * .25].map(n => L(`${n} requests`, `${n} 条`)), answer: 1 },
+      try: L(`When the gate blocks B, set B to ${pc(0)} and continue. If the two routing lines separate, follow a request to find the replica that missed the change.`,
+        `门槛拦住 B 时，把 B 调到 ${pc(0)}，点继续。要是实际流量和目标分开了，就跟踪一条请求，找出漏掉的副本。`),
+      pauses: [
+        { when: a => a.stale && a.weight === 25 && a.alerts.gate === "firing",
+          say: a => L(`B still serves ${a.b.n} of ${a.n} requests a second. Set B to ${pc(0)} and continue, then compare the target with the version tags.`,
+            `每秒 ${a.n} 条请求中，B 还在接 ${a.b.n} 条。把 B 调到 ${pc(0)}，点继续，对照目标和请求上的版本标记。`) },
+        { when: a => a.leak && a.alerts.route === "firing",
+          say: a => L(`The target is ${a.wanted}/s, yet ${a.b.n} replies carry B's tag. Follow the first wrong answer to replica ${a.samples[0].replica}. Back in the console, choose All updated and continue.`,
+            `目标是每秒 ${a.wanted} 条，却有 ${a.b.n} 条回答标着 B。跟踪第一条长文档错题就能找到副本 ${a.samples[0].replica}。回到值班台，选“全部更新”，点继续。`) },
+        recovered
+      ],
+      ans: () => L(`A target of ${pc(0)} still left one route on B, serving ${RATE} ÷ ${REPLICAS} = ${PER} requests a second. After the route refreshed, all ${RATE} new requests carried A's tag. With A's model, tokenizer and configuration back together, A passed ${TEST.long.a} of ${LONG} long questions again and live errors returned to ${pc(100 * BASE.errors / RATE)}.`,
+        `目标虽然是 ${pc(0)}，还有一条路由指向 B，每秒接 ${RATE} ÷ ${REPLICAS} = ${PER} 条。更新后，新来的 ${RATE} 条请求都标着 A。恢复 A 的模型、tokenizer 和配置后，长文档复测又答对了 ${TEST.long.a}/${LONG}，线上答错率回到 ${pc(100 * BASE.errors / RATE)}。`),
+      checks: [
+        { run: WINDOWS + HOLD - 1, expect: a => a.blocked && a.b.n === 250 && a.n === 1000 && REPLICAS === 20 &&
+            a.alerts.gate === "firing" && a.alerts.route === "inactive",
+          says: L("250/s reach B before rollback", "回滚前每秒 250 条走 B"),
+          then: { set: { weight: 0 }, run: 1, expect: a => a.wanted === 0 && a.b.n === 50 && a.alerts.route === "pending" && !a.verified,
+            says: L("a zero target leaves 50/s on B and a pending alert", "目标归零，B 还接 50 条，告警待定"),
+            then: { run: HOLD - 1, expect: a => a.leak && a.alerts.route === "firing" && a.b.n === 50 && a.wanted === 0 &&
+                a.samples[0].replica === 1 && a.samples[0].version === "B" && a.samples[0].wrong && a.samples[0].long,
+              says: L("replica 1 still serves B when RouteDrift fires", "路由告警触发时副本 1 仍在用 B"),
+              then: { set: { stale: false }, run: KEEP, expect: a => a.b.n === 0 && a.retest === 80 && !a.verified && a.alerts.route === "firing",
+                says: L("A passes 80 again while the alert holds", "A 又答对 80 题，告警仍在保持期"),
+                then: { ...rollbackCheck, set: {}, run: 1 } } } } }
+      ] }
+  ],
+
+  how: [
+    [L("Who gets B?", "谁会用到 B？"),
+      L(`Each of ${REPLICAS} routes handles ${PER} requests a second. At ${pc(WEIGHT)}, one route goes to B. The solid line counts replies tagged B, while the dashed line shows how many you asked for.`,
+        `${REPLICAS} 条路由每条每秒接 ${PER} 条请求。灰度到 ${pc(WEIGHT)} 时有一条指向 B。实线按回答上的 B 标记计数，虚线是你设定的目标。`)],
+    [L("How do the scores compare?", "怎么比两版的分数？"),
+      L(`A and B answer the same ${SHORT} short and ${LONG} long questions. The grader checks ${BATCH} pairs per second against the same references. Both test panels show cumulative error rates on matching log scales, so equal distances mean equal ratios. The final test stays on screen through rollback.`,
+        `两版答同样的 ${SHORT} 道短文档题和 ${LONG} 道长文档题，每秒对照同一份参考答案评 ${BATCH} 对。两个评测面板都画累计答错率，用同样的对数轴，相同距离代表相同比例。回滚后保留最终评测结果。`)],
+    [L("How certain is the loss?", "差值有多大把握？"),
+      L(`The interval comes from ${DRAWS} samples of ${LONG} long documents drawn with replacement. Each draw keeps both answers together. The gate uses the observed scores. The interval shows how much the gap could vary across samples.`,
+        `从长文档里有放回地抽 ${LONG} 份，每份都带着两版回答，一共重复 ${DRAWS} 次。区间反映换一批样本时差值可能有多大变化。发布门槛按实测分数判断。`)],
+    [L("When does the alert fire?", "告警何时触发？"),
+      L(`The gate decides as soon as grading finishes. An alert goes pending first and fires after ${HOLD} consecutive breaches. It stays on for ${KEEP} more windows after the condition clears. You control the traffic switch separately.`,
+        `评分一结束就能判断是否放量。告警先进入待定，连续 ${HOLD} 个窗口越线才触发，条件消失后再保持 ${KEEP} 个窗口。线上流量由你另行切换。`)],
+    [L("Which request should you follow?", "该跟踪哪条请求？"),
+      L("The logs count repeated messages. Each second the console keeps the first wrong long answer, a correct long answer from the other version if possible, and a correct short answer. Follow the first one to check the replica and version.",
+        "日志把相同消息合并计数。每秒留三条追踪，先取第一条答错的长文档请求，再尽量从另一版取一条答对的长文档请求，最后取一条答对的短文档请求。跟踪第一条就能核对副本和版本。")],
+    [L("Is the rollback complete?", "回滚完成了吗？"),
+      L(`After every route points to A, allow a window for earlier requests to finish. Then repeat the long test on A's full bundle and compare live errors with the ${pc(100 * BASE.errors / RATE)} baseline. A wrong answer counts as an error even when the server replied successfully.`,
+        `所有路由切回 A 后，留一个窗口等旧请求结束。再用 A 的完整版本复测长文档，对照 ${pc(100 * BASE.errors / RATE)} 的线上答错率基线。服务正常返回但答错了，也算错。`)]
+  ],
+  fine: L(`Simulated case. The questions, scores and ${ALLOW}-point allowance come from the episode. Its original lab supplies ${RATE} requests/s and ${REPLICAS} replicas. Here the bundles are ready to serve, live traffic repeats the test mix with counts rounded per release, and the grader knows every reference. Trace times, grading speed and alert holds are illustrative. One second per scrape compresses the wait for feedback. The release comparison follows the Google SRE Workbook, “Canarying Releases”, with Argo Rollouts steps and Prometheus alert states.`,
+    `模拟案例。题数、分数和允许下降的 ${ALLOW} 个百分点沿用讲解，每秒 ${RATE} 条请求和 ${REPLICAS} 个副本沿用原实验。假设两版都已加载，线上长短文档比例与测试集相同，按版本把题数取整，评分器能准确判断对错。追踪耗时、评分速度和告警等待时间为示例。这里每秒采集一次，线上通常要等更久才有反馈。版本对照参考 Google SRE Workbook 的 Canarying Releases，放量步骤参考 Argo Rollouts，告警状态参考 Prometheus。`)
+};
+
+/* ---------- /console ---------- */
+/* Optional CONSOLE.extra(el, ctx): the page's own figure for what the kit can't draw. The kit calls it after each redraw with #extra (an empty div inside the view) and the current state; build a canvas or table in el once and redraw it. Use the theme colors from getComputedStyle, size the canvas with devicePixelRatio, and keep it to one figure. */
+/* ---------- console runtime: templates/console-kit.js ----------
+   An on-call console: what an engineer watches while a service runs. Time moves in scrape windows (one point per
+   window on every panel), alerts go pending before they fire, logs arrive grouped with counts, and a few traces
+   per window are sampled by a stated rule. The reader's changes and the alerts' transitions are annotations across
+   every panel. One request can be followed on the service map at a slowed-down pace (the console waits meanwhile).
+
+   The episode's console.js supplies CONSOLE (no DOM in it; scripts/console_check.py runs it headless):
+     lede, start, mapTitle, panelTitle      text (HTML allowed in lede and start)
+     window (simulated s per window), speeds ([windows per wall second]), span (windows on the panels), recent
+       (windows the result sentence and the checks summarise)
+     controls  [{id, type: range|seg|select, label, short, value, steps|options, fmt, hint(p), group, node, annot(v, p)}]
+               node: the map node that flashes when it changes; annot: the annotation text (else "You set …")
+     makeSim(p) -> {advance(sec), set(p, id), scrape() -> W (the window just ended; W.n requests), t}
+     summary(Ws, p) -> A                     what the last `recent` windows add up to
+     result(A, p) -> {head, cls, text}       the live sentence, recomputed once per window
+     map {nodes: [{id, label, x, y, color}], edges: [{id, from, to, bend, dash}]}, mapText(A, W, p) -> {id: "a\nb"}
+     panels [{id, title, series: [{key, label, color, dash, stack}], lines(p) -> [{v, label, color}], max, min, fmt, head(W, p)}]
+     sample(W, p) -> {key: number}           one point per window
+     alerts [{id, name, expr, for, keep, test(W, p), value(W, p)}]
+     logs(W, p) -> [{lvl: INFO|WARN|ERROR, text, n, note}]
+     traces(W, p) -> [{rule, id, end, rows: [{label, color}], spans: [{row, at, kind: queue|run|orphan|cancel, t0, t1, label}],
+                       marks: [{t, row, label, color}], say: [{t, text}]}]   times in ms from the request's arrival
+     traceLines(p) -> [{t, label, color}], traceLegend
+     questions [{k, q, set, speed, predict: {ask, options, answer}, try, ans(p, A), pauses: [{when(A, W, p), say}], checks}]
+     how [[title, text]], fine */
+(function () {
+  const $ = id => document.getElementById(id);
+  const CO = CONSOLE, CTL = CO.controls, SPEEDS = CO.speeds || [1, 4], WIN = CO.window || 1, SPAN = CO.span || 90, RECENT = CO.recent || 10;
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches, SLOW = CO.slow || 25;   // following a request: 1 ms takes SLOW ms on screen
+  let P = {}, SIM = null, Ws = [], SM = [], A = null, W = null, wi = 0, acc = 0, paused = false, visible = true, C = {};
+  let AL = {}, M = [], Q = null, said = null, fired = new Set(), ymax = {}, TR = [], LOGS = [], flash = null, FOLLOW = null, dirty = true;
+
+  /* ---------- controls ---------- */
+  const values = c => c.type === "range" ? c.steps : c.type === "check" ? [false, true] : c.options.map(o => o[0]);
+  function idx(c, v) {
+    const a = values(c); let k = a.findIndex(x => x === v);
+    if (k < 0 && typeof v === "number") { k = 0; a.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(a[k] - v)) k = i; }); }
+    return Math.max(0, k);
+  }
+  function html(c, i) {
+    const hint = `<div class="hint" id="h-${c.id}"></div>`, g = c.group && (i === 0 || CTL[i - 1].group !== c.group) ? `<div class="grp">${c.group}</div>` : "";
+    if (c.type === "select") return g + `<div class="field"><label for="c-${c.id}">${c.label}</label><select id="c-${c.id}">${c.options.map((o, i) => `<option value="${i}">${o[1]}</option>`).join("")}</select>${hint}</div>`;
+    if (c.type === "seg") return g + `<div class="field"><span class="lbl">${c.label}</span><div class="seg">${c.options.map((o, i) => `<label><input type="radio" name="c-${c.id}" value="${i}">${o[1]}</label>`).join("")}</div>${hint}</div>`;
+    if (c.type === "range") return g + `<div class="field"><label for="c-${c.id}">${c.label}<output id="o-${c.id}"></output></label><input type="range" id="c-${c.id}" min="0" max="${c.steps.length - 1}" step="1">${hint}</div>`;
+    throw new Error("control type " + c.type);
+  }
+  function write(c, v) {
+    const i = idx(c, v);
+    if (c.type === "seg") document.querySelector(`input[name="c-${c.id}"][value="${i}"]`).checked = true;
+    else $("c-" + c.id).value = i;
+  }
+  function read(c) {
+    const i = c.type === "seg" ? +document.querySelector(`input[name="c-${c.id}"]:checked`).value : +$("c-" + c.id).value;
+    return values(c)[i];
+  }
+  function shown(c, v) {
+    if (c.type === "range") return c.fmt ? c.fmt(v) : String(v);
+    const o = c.options.find(o => o[0] === v); return o ? o[1] : String(v);
+  }
+  function labels() {
+    for (const c of CTL) {
+      if (c.type === "range") $("o-" + c.id).textContent = shown(c, read(c));
+      $("h-" + c.id).textContent = c.hint ? c.hint(P) : "";
+    }
+  }
+  function setAll(set) { for (const c of CTL) { const v = set && c.id in set ? set[c.id] : c.value; write(c, v); P[c.id] = values(c)[idx(c, v)]; } }
+  function setSpeed(s) { P.speed = s; const k = Math.max(0, SPEEDS.indexOf(s)); document.querySelector(`input[name=speed][value="${k}"]`).checked = true; }
+
+  /* ---------- runs, windows, annotations ---------- */
+  function restart() {
+    P.seed = (Math.random() * 2 ** 31) | 0;
+    SIM = CO.makeSim(Object.assign({}, P));
+    Ws = []; SM = []; A = null; W = null; wi = 0; acc = 0; AL = {}; M = []; fired = new Set(); ymax = {}; TR = []; LOGS = []; FOLLOW = null;
+    banner(null); labels(); render();
+  }
+  function change(c) {
+    const v = read(c); if (v === P[c.id]) return;
+    P[c.id] = v; SIM.set(Object.assign({}, P), c.id);
+    const what = c.short || c.label;
+    mark("you", c.annot ? c.annot(v, P) : L("You set " + what + " to ", "你把" + (/^[A-Za-z0-9]/.test(what) ? " " : "") + what + "改成 ") + shown(c, v));
+    if (c.node) flash = { id: c.node, until: performance.now() + 1400 };
+    labels(); dirty = true;
+  }
+  function mark(kind, text) {   // one annotation per window and kind: a second change in the same window joins the first
+    const last = M[M.length - 1];
+    if (last && last.w === wi && last.kind === kind) last.text += " · " + text;
+    else M.push({ kind, text, w: wi, t: SIM ? SIM.t : 0, n: M.length + 1 });
+    marks();
+  }
+  function marks() {
+    $("marks").innerHTML = M.map(m => `<li class="${m.kind}"><i>${m.n}</i><time>${fmtClock(m.w * WIN)}</time>${m.text}</li>`).join("");
+  }
+  function tick(sec, force) {   // advance simulated time, scraping at every window boundary
+    while (sec > 1e-9) {
+      const d = Math.min(sec, WIN - acc); SIM.advance(d); acc += d; sec -= d;
+      if (acc >= WIN - 1e-9) { acc = 0; scrape(); if (paused && !force) break; }
+    }
+  }
+  function scrape() {
+    W = SIM.scrape(); W.i = wi; Ws.push(W); if (Ws.length > RECENT) Ws.shift();
+    SM.push({ i: wi, v: CO.sample(W, P) }); if (SM.length > SPAN + 1) SM.shift();
+    wi++;
+    A = CO.summary(Ws, P); A.alerts = {};
+    for (const r of CO.alerts) {
+      const [st, tr] = alertStep(AL[r.id], !!r.test(W, P), r); AL[r.id] = st; A.alerts[r.id] = st.state;
+      if (tr) mark(tr, r.name + (tr === "fire" ? L(" firing", " 触发") : L(" resolved", " 恢复")));
+    }
+    TR = CO.traces(W, P) || []; LOGS = CO.logs(W, P) || [];
+    if (Q && Q.pauses) for (let k = 0; k < Q.pauses.length; k++) {   // the run stops itself at the states the question is about
+      if (fired.has(k) || !Q.pauses[k].when(A, W, P)) continue;
+      fired.add(k); paused = true; banner(typeof Q.pauses[k].say === "function" ? Q.pauses[k].say(A, W, P) : Q.pauses[k].say); break;
+    }
+    dirty = true;
+  }
+  function banner(text) { $("banner").classList.toggle("on", !!text); $("btext").textContent = text || ""; pauseText(); }
+
+  /* ---------- reading the state ---------- */
+  function render() {
+    const r = A ? CO.result(A, P) : { head: L("Waiting for the first window", "在等第一个窗口"), cls: "", text: L(`Each window is ${WIN} simulated second${WIN === 1 ? "" : "s"}. The panels get one point per window.`, `每个窗口是 ${WIN} 秒模拟时间，面板每个窗口多一个点。`) };
+    $("rhead").textContent = r.head; $("rhead").className = r.cls || ""; $("rtext").textContent = r.text || "";
+    $("alerts").innerHTML = CO.alerts.map(a => {
+      const st = (AL[a.id] || {}).state || "inactive", name = { inactive: L("OK", "正常"), pending: L("PENDING", "待定"), firing: L("FIRING", "触发") }[st];
+      return `<div class="al ${st}"><span class="dot"></span><b>${a.name}</b><span class="st">${name}</span><code>${a.expr} · ${L("for", "持续")} ${a.for} · ${L("now", "当前")} ${W ? a.value(W, P) : "—"}</code></div>`;
+    }).join("");
+    $("logcap").textContent = W ? L(`LOGS · WINDOW ${fmtClock(W.i * WIN)} · GROUPED BY MESSAGE`, `日志 · 窗口 ${fmtClock(W.i * WIN)} · 按消息合并`) : L("LOGS · GROUPED BY MESSAGE", "日志 · 按消息合并");
+    $("logs").innerHTML = LOGS.length ? LOGS.map(l => `<tr><td class="lv ${l.lvl}">${l.lvl}</td><td class="msg">${l.text}${l.note ? `<small>${l.note}</small>` : ""}</td><td class="n">×${fmtN(l.n)}</td></tr>`).join("")
+      : `<tr><td class="empty">${W ? L("Nothing above INFO in this window.", "这个窗口没有 INFO 以上的日志。") : L("No window yet.", "还没有窗口。")}</td></tr>`;
+    $("tracecap").textContent = W ? L(`SAMPLED TRACES · ${TR.length} OF ${fmtN(W.n)} REQUESTS IN THIS WINDOW`, `抽样追踪 · 这个窗口 ${fmtN(W.n)} 条请求里抽了 ${TR.length} 条`) : L("SAMPLED TRACES", "抽样追踪");
+    $("follow").disabled = !TR.length; $("follow").style.opacity = TR.length ? 1 : .45;
+    if (CO.extra) CO.extra($("extra"), { A, W, P, Ws, C, wi });   // a page's own figure, redrawn each window
+    clock();
+  }
+  function clock() {
+    $("clock").textContent = L(`window ${fmtClock(wi * WIN)} · 1 window = ${WIN} s`, `窗口 ${fmtClock(wi * WIN)} · 每窗口 ${WIN} 秒`) + (FOLLOW ? L(" · following one request", " · 正在跟踪一条请求") : paused ? L(" · paused", " · 已暂停") : !visible ? L(" · off screen", " · 不在屏幕上") : "");
+  }
+
+  /* ---------- drawing ---------- */
+  function colors() {
+    const s = getComputedStyle(document.documentElement), g = n => s.getPropertyValue("--" + n).trim(), was = C.ink;
+    for (const n of ["ink", "ink-2", "ink-3", "line", "line-2", "fill", "paper", "panel", "grid", "blue", "blue-soft", "blue-ink", "orange", "orange-soft", "green", "green-soft", "red", "red-soft", "amber", "amber-soft"]) C[n.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = g(n);
+    if (was !== C.ink) dirty = true;
+  }
+  const col = n => C[(n || "ink-3").replace(/-(\w)/g, (_, a) => a.toUpperCase())] || n;
+  function fit(cv, h) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; h = h || +cv.dataset.h;   // the height is fixed, so the canvas never grows itself
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(h * d); cv.style.height = h + "px"; }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, h); return [g, r.width, h];
+  }
+  function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+  function clip(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; }
+  const MONO = "ui-monospace,Menlo,monospace", SANS = "Inter,system-ui,sans-serif";
+
+  function boxes(w, h) {
+    const small = w < 560, bw = clamp(w * (small ? .2 : .17), small ? 60 : 78, 172), bh = small ? 56 : 62, out = {};
+    for (const n of CO.map.nodes) out[n.id] = { x: clamp(n.x * w - bw / 2, 2, w - bw - 2), y: clamp(n.y * h - bh / 2, 2, h - bh - 2), w: bw, h: bh, n };
+    return out;
+  }
+  const mid = b => [b.x + b.w / 2, b.y + b.h / 2];
+  function edgePt(b, tx, ty) {   // where the line from the box's centre toward (tx, ty) leaves the box
+    const [cx, cy] = mid(b), dx = tx - cx, dy = ty - cy, s = Math.min(Math.abs((b.w / 2) / (dx || 1e-9)), Math.abs((b.h / 2) / (dy || 1e-9)));
+    return [cx + dx * s, cy + dy * s];
+  }
+  function drawMap(now) {
+    const [g, w, h] = fit($("map")), B = boxes(w, h), T = A ? CO.mapText(A, W, P) : {}, small = w < 560;
+    for (const e of CO.map.edges) {
+      const a = B[e.from], b = B[e.to], [ax0, ay0] = mid(a), [bx0, by0] = mid(b), bend = e.bend || 0;
+      const qx = (ax0 + bx0) / 2 - (by0 - ay0) * bend, qy = (ay0 + by0) / 2 + (bx0 - ax0) * bend;
+      const [ax, ay] = edgePt(a, bend ? qx : bx0, bend ? qy : by0), [bx, by] = edgePt(b, bend ? qx : ax0, bend ? qy : ay0);
+      g.strokeStyle = col(e.color || "line-2"); g.lineWidth = 1.6; g.setLineDash(e.dash ? [5, 4] : []);
+      g.beginPath(); g.moveTo(ax, ay); bend ? g.quadraticCurveTo(qx, qy, bx, by) : g.lineTo(bx, by); g.stroke(); g.setLineDash([]);
+      const ang = bend ? Math.atan2(by - qy, bx - qx) : Math.atan2(by - ay, bx - ax);
+      g.fillStyle = col(e.color || "line-2"); g.beginPath(); g.moveTo(bx, by); g.lineTo(bx - 8 * Math.cos(ang - .4), by - 8 * Math.sin(ang - .4)); g.lineTo(bx - 8 * Math.cos(ang + .4), by - 8 * Math.sin(ang + .4)); g.fill();
+      if (T[e.id]) {
+        const lx = bend ? .25 * ax + .5 * qx + .25 * bx : (ax + bx) / 2, ly = bend ? .25 * ay + .5 * qy + .25 * by : (ay + by) / 2;
+        g.font = `600 ${small ? 10 : 11}px ${MONO}`; const t = String(T[e.id]), tw = g.measureText(t).width;
+        g.fillStyle = C.paper; g.fillRect(lx - tw / 2 - 4, ly - 9, tw + 8, 16); g.fillStyle = C.ink2; g.textAlign = "center"; g.fillText(t, lx, ly + 3);
+      }
+    }
+    for (const id in B) {
+      const b = B[id], on = flash && flash.id === id && now < flash.until;
+      g.fillStyle = C.paper; g.strokeStyle = on ? C.blue : col(b.n.color || "line-2"); g.lineWidth = on ? 3 : b.n.color ? 2 : 1.2;
+      round(g, b.x, b.y, b.w, b.h, 10); g.fill(); g.stroke();
+      g.fillStyle = C.ink; g.font = `700 ${small ? 11 : 12.5}px ${SANS}`; g.textAlign = "center"; g.fillText(clip(g, b.n.label, b.w - 10), b.x + b.w / 2, b.y + 17);
+      if (T[id]) { g.fillStyle = C.ink2; g.font = `600 ${small ? 10 : 11.5}px ${MONO}`; String(T[id]).split("\n").slice(0, 2).forEach((t, k) => g.fillText(clip(g, t, b.w - 8), b.x + b.w / 2, b.y + 34 + k * 14)); }
+    }
+    if (flash && now >= flash.until) flash = null;
+    if (FOLLOW) drawFollow(g, B, now, small);
+  }
+
+  /* following one request: its spans replayed on the map, SLOW times slower than real time */
+  function follow() {
+    if (FOLLOW) { FOLLOW = null; paused = FOLLOW_WAS; $("follow").textContent = L("Follow one request ▸", "跟踪一条请求 ▸"); $("followcap").textContent = ""; clock(); return; }
+    const tr = TR.find(t => t.rows.length > 1) || TR[0]; if (!tr) return;
+    FOLLOW_WAS = paused; paused = true;
+    FOLLOW = { tr, start: performance.now(), end: tr.end };
+    $("follow").textContent = L("Back to the console ▸", "回到值班台 ▸"); clock();
+  }
+  let FOLLOW_WAS = false;
+  function drawFollow(g, B, now, small) {
+    const F = FOLLOW, hop = 400 / SLOW, tt = RM ? F.end + hop : Math.min(F.end + hop, (now - F.start) / SLOW), home = CO.map.nodes[0].id;
+    F.tr.rows.forEach((row, r) => {
+      const sp = F.tr.spans.filter(s => s.row === r); if (!sp.length || tt < sp[0].t0) return;
+      let k = sp.findIndex(s => tt >= s.t0 && tt < s.t1); const done = k < 0; if (done) k = sp.length - 1;
+      const s = sp[k], prevAt = k ? sp[k - 1].at : home, [px, py] = mid(B[prevAt]), [nx, ny] = mid(B[s.at]);
+      let f = clamp((tt - s.t0) / hop, 0, 1); if (prevAt === s.at) f = 1;
+      const off = (B[s.at].h / 2 + 9) * (r ? 1 : -1);   // first attempt above the box, a retry below it, so no dot covers a label
+      let x = px + (nx - px) * f, y = py + (ny - py) * f + off * f;
+      const c = col(row.color), back = done && s.kind === "run";
+      if (back) { const [hx, hy] = mid(B[home]), fb = clamp((tt - s.t1) / hop, 0, 1), ho = (B[home].h / 2 + 9) * (r ? 1 : -1); x += (hx - x) * fb; y += (hy + ho - y) * fb; }
+      g.lineWidth = 2.4; g.setLineDash(s.kind === "orphan" ? [3, 2] : []);
+      g.beginPath(); g.arc(x, y, small ? 6 : 7.5, 0, 7);
+      if (s.kind === "run") { g.fillStyle = c; g.fill(); } else if (s.kind === "cancel") { g.fillStyle = C.red; g.fill(); } else { g.fillStyle = C.paper; g.fill(); g.strokeStyle = s.kind === "queue" ? C.ink3 : c; g.stroke(); }
+      g.setLineDash([]);
+      if (done && s.kind === "orphan") { g.fillStyle = C.ink3; g.font = `600 11px ${MONO}`; g.textAlign = "center"; g.textAlign = "left"; g.fillText(L("thrown away", "丢掉"), x + 12, y + 4); }
+    });
+    const say = F.tr.say.filter(s => s.t <= tt).pop();
+    $("followcap").textContent = L(`t = ${Math.round(Math.min(tt, F.end))} ms of ${Math.round(F.end)} · shown ${SLOW}× slower · `, `t = ${Math.round(Math.min(tt, F.end))} ms / ${Math.round(F.end)} ms · 放慢 ${SLOW} 倍 · `) + (say ? say.text : "");
+  }
+
+  function drawPanels() {
+    const host = $("panels");
+    if (host.children.length !== CO.panels.length) host.innerHTML = CO.panels.map((p, k) => `<div class="panel"><div class="ph"><span>${p.title}</span><b id="ph-${p.id}"></b></div><canvas id="pc-${p.id}" data-h="${k ? 92 : 112}"></canvas><div class="legend">${p.series.map(s => `<span>${sw(s)}${s.label}</span>`).join("")}${(p.lines ? p.lines(P) : []).map(l => `<span>${sw({ color: l.color, dash: true })}${l.label}</span>`).join("")}</div></div>`).join("");
+    const lo = Math.max(0, wi - SPAN), hi = Math.max(lo + Math.min(30, SPAN), wi), x0 = (w, L0) => i => L0 + (w - L0 - 8) * (i - lo) / (hi - lo);   // the first 30 windows fill the width, then the range grows to SPAN and scrolls
+    CO.panels.forEach((p, k) => {
+      const [g, w, h] = fit($("pc-" + p.id)), small = w < 560, L0 = small ? 38 : 48, T0 = k ? 8 : 28, B0 = k === CO.panels.length - 1 ? 16 : 6, x = x0(w, L0), Hh = h - T0 - B0;
+      const lines = p.lines ? p.lines(P) : [], stack = p.series.filter(s => s.stack);
+      let need = 0;
+      for (const s of SM) { let acc = 0; for (const se of p.series) { const v = s.v[se.key]; if (!isFinite(v)) continue; if (se.stack) acc += v; else need = Math.max(need, v); } need = Math.max(need, acc); }
+      for (const l of lines) need = Math.max(need, l.v);
+      const fixed = typeof p.max === "function" ? p.max(P) : p.max;
+      const top = fixed || Math.max(ymax[p.id] || 0, 4 * niceStep(Math.max(need * 1.08, p.min || 1) / 4)); if (!fixed) ymax[p.id] = top;   // grows in steps, never shrinks during a run
+      const y = v => T0 + Hh * (1 - clamp(v / top, 0, 1.02));
+      g.font = `500 ${small ? 9.5 : 10.5}px ${MONO}`; g.lineWidth = 1;
+      for (let j = 0; j <= 2; j++) {
+        const v = top * j / 2, yy = y(v); g.strokeStyle = C.line; g.beginPath(); g.moveTo(L0, yy); g.lineTo(w - 8, yy); g.stroke();
+        g.fillStyle = C.ink3; g.textAlign = "right"; g.fillText(p.fmt ? p.fmt(v) : fmtN(v), L0 - 5, yy + 3.5);
+      }
+      if (k === CO.panels.length - 1) { g.textAlign = "center"; g.fillStyle = C.ink3; for (const i of [lo, (lo + hi) / 2, hi]) g.fillText(fmtClock(i * WIN), clamp(x(i), L0 + 14, w - 22), h - 3); }
+      if (stack.length) {   // stacked areas, bottom series first
+        let base = SM.map(() => 0);
+        for (const se of stack) {
+          const topv = SM.map((s, j) => base[j] + (isFinite(s.v[se.key]) ? s.v[se.key] : 0));
+          if (SM.length) {
+            g.beginPath(); SM.forEach((s, j) => { const X = x(s.i), Y = y(topv[j]); j ? g.lineTo(X, Y) : g.moveTo(X, Y); });
+            for (let j = SM.length - 1; j >= 0; j--) g.lineTo(x(SM[j].i), y(base[j]));
+            g.closePath(); g.globalAlpha = .55; g.fillStyle = col(se.color); g.fill(); g.globalAlpha = 1;
+          }
+          base = topv;
+        }
+      }
+      for (const se of p.series) if (!se.stack) {
+        g.strokeStyle = col(se.color); g.lineWidth = se.dash ? 1.5 : 2; g.setLineDash(se.dash ? [5, 4] : []); g.beginPath(); let on = false;
+        for (const s of SM) { const v = s.v[se.key]; if (!isFinite(v)) { on = false; continue; } on ? g.lineTo(x(s.i), y(v)) : g.moveTo(x(s.i), y(v)); on = true; }
+        g.stroke(); g.setLineDash([]);
+      }
+      for (const l of lines) {
+        g.strokeStyle = col(l.color); g.lineWidth = 1.3; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(L0, y(l.v)); g.lineTo(w - 8, y(l.v)); g.stroke(); g.setLineDash([]);
+        g.fillStyle = col(l.color); g.textAlign = "right"; g.font = `600 ${small ? 9.5 : 10.5}px ${MONO}`; g.fillText(l.label, w - 10, y(l.v) - 4);
+      }
+      let last = -Infinity;
+      for (const m of M) {
+        if (m.w < lo) continue;
+        const X = x(m.w), c = m.kind === "fire" ? C.red : m.kind === "resolve" ? C.green : C.ink;
+        g.strokeStyle = c; g.lineWidth = m.kind === "you" ? 1.5 : 1.1; g.setLineDash(m.kind === "you" ? [] : [3, 3]);
+        g.beginPath(); g.moveTo(X, T0); g.lineTo(X, T0 + Hh); g.stroke(); g.setLineDash([]);
+        if (!k) {   // numbered on the top panel only; a circle that would overlap the last one moves right, with a leader
+          const cx = Math.min(w - 16, Math.max(X, last + 18)); last = cx;
+          if (cx !== X) { g.beginPath(); g.moveTo(X, T0); g.lineTo(cx, T0 - 4); g.stroke(); }
+          g.fillStyle = c; g.beginPath(); g.arc(cx, T0 - 12, 8, 0, 7); g.fill();
+          g.fillStyle = C.paper; g.font = `700 10px ${MONO}`; g.textAlign = "center"; g.fillText(m.n, cx, T0 - 8.5);
+        }
+      }
+      const last1 = SM.length ? SM[SM.length - 1].v : null;
+      $("ph-" + p.id).textContent = W && p.head ? p.head(W, P) : last1 && isFinite(last1[p.series[0].key]) ? (p.fmt || fmtN)(last1[p.series[0].key]) : "—";
+    });
+  }
+  function sw(s) { return `<i class="line${s.dash ? " dash" : ""}" style="${s.dash ? `color:var(--${s.color})` : `background:var(--${s.color})`}${s.stack ? ";height:11px;width:11px;opacity:.7;vertical-align:-1px" : ""}"></i>`; }
+
+  function drawTraces() {
+    const rowsH = TR.reduce((a, t) => a + 22 + t.rows.length * 17 + 8, 0), H = Math.max(70, rowsH + 20);
+    const [g, w, h] = fit($("traces"), H), small = w < 480, L0 = small ? 74 : 96;
+    if (!TR.length) { g.fillStyle = C.ink3; g.font = `500 12px ${SANS}`; g.textAlign = "center"; g.fillText(L("No window yet.", "还没有窗口。"), w / 2, h / 2); return; }
+    const lines = CO.traceLines ? CO.traceLines(P) : [];
+    const end = Math.max(...TR.map(t => t.end), ...lines.map(l => l.t)), span = 4 * niceStep(end * 1.06 / 4), x = t => L0 + (w - L0 - 10) * t / span;
+    let y = 4;
+    for (const t of TR) {
+      g.fillStyle = C.ink2; g.font = `650 ${small ? 10.5 : 11.5}px ${SANS}`; g.textAlign = "left";
+      g.fillText(clip(g, `${t.rule} · #${t.id} · ${Math.round(t.end)} ms`, w - 8), 2, y + 13);
+      const y0 = y + 20;
+      t.rows.forEach((r, k) => { g.fillStyle = col(r.color); g.font = `600 ${small ? 9.5 : 10.5}px ${MONO}`; g.fillText(clip(g, r.label, L0 - 8), 4, y0 + k * 17 + 11); });
+      for (const s of t.spans) {
+        const yy = y0 + s.row * 17 + 2, x0 = x(s.t0), x1 = Math.max(x0 + 2, x(s.t1)), c = col(t.rows[s.row].color);
+        if (s.kind === "queue") { g.fillStyle = C.fill; g.fillRect(x0, yy, x1 - x0, 11); g.strokeStyle = C.line2; g.lineWidth = 1; g.strokeRect(x0 + .5, yy + .5, x1 - x0 - 1, 10); }
+        else if (s.kind === "run") { g.fillStyle = c; g.fillRect(x0, yy, x1 - x0, 11); }
+        else if (s.kind === "orphan") { g.strokeStyle = c; g.lineWidth = 1.6; g.setLineDash([3, 2]); g.strokeRect(x0 + .8, yy + .8, x1 - x0 - 1.6, 9.4); g.setLineDash([]); }
+        else if (s.kind === "cancel") { g.fillStyle = C.red; g.fillRect(x0, yy, Math.max(3, x1 - x0), 11); }
+        if (s.label && x1 - x0 > 40) { g.fillStyle = s.kind === "run" ? C.paper : C.ink2; g.font = `600 ${small ? 9 : 10}px ${SANS}`; g.textAlign = "left"; g.fillText(clip(g, s.label, x1 - x0 - 6), x0 + 4, yy + 9); }
+        else if (s.label && s.kind === "orphan") { g.fillStyle = C.ink2; g.font = `600 ${small ? 9 : 10}px ${SANS}`; g.textAlign = "left"; g.fillText(clip(g, s.label, w - x1 - 6), x1 + 4, yy + 9); }
+      }
+      for (const m of t.marks || []) {
+        const X = x(m.t), r0 = m.row == null ? 0 : m.row, r1 = m.row == null ? t.rows.length : m.row + 1;
+        g.strokeStyle = col(m.color || "ink"); g.lineWidth = 1.5; g.beginPath(); g.moveTo(X, y0 + r0 * 17 - 1); g.lineTo(X, y0 + r1 * 17 - 3); g.stroke();
+      }
+      for (const l of lines) { const X = x(l.t); g.strokeStyle = col(l.color); g.lineWidth = 1.2; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X, y0 - 3); g.lineTo(X, y0 + t.rows.length * 17); g.stroke(); g.setLineDash([]); }
+      y = y0 + t.rows.length * 17 + 8;
+    }
+    g.fillStyle = C.ink3; g.font = `500 ${small ? 9.5 : 10.5}px ${MONO}`; g.textAlign = "center";
+    for (let k = 0; k <= 4; k++) g.fillText(Math.round(span * k / 4) + (k === 4 ? " ms" : ""), clamp(x(span * k / 4), L0 + 10, w - 20), h - 3);
+  }
+
+  /* ---------- the loop ---------- */
+  let prev = performance.now(), themeAt = 0;
+  function frame(now) {
+    const dt = Math.min(.25, (now - prev) / 1000); prev = now;
+    if (now - themeAt > 800) { colors(); themeAt = now; }
+    if (!paused && !FOLLOW && visible && !document.hidden) tick(dt * P.speed * WIN);
+    if (dirty) { render(); drawPanels(); drawTraces(); }
+    if (dirty || FOLLOW || flash) drawMap(now);
+    dirty = false;
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- page ---------- */
+  $("lede").innerHTML = CO.lede;
+  $("where").innerHTML = MAP.map(m => `<span class="${HERE.includes(m.id) ? "here" : ""}">${m.label}</span>`).join("→");
+  $("how").innerHTML = CO.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  $("fine").textContent = CO.fine;
+  $("mapcap").textContent = CO.mapTitle; $("panelcap").textContent = CO.panelTitle;
+  $("alertnote").textContent = L("pending until the condition holds for its window count, then firing", "条件持续够窗口数之前是待定，之后才触发");
+  $("tracelegend").innerHTML = (CO.traceLegend || []).map(([c, t, kind]) => `<span><i style="${kind === "hollow" ? `border:1.5px dashed var(--${c})` : kind === "queue" ? "background:var(--fill);border:1px solid var(--line-2)" : `background:var(--${c})`}"></i>${t}</span>`).join("");
+  $("controls").innerHTML = CTL.map(html).join("");
+  $("speeds").innerHTML = SPEEDS.map((s, i) => `<label title="${L("windows a second", "每秒几个窗口")}"><input type="radio" name="speed" value="${i}">${s}×</label>`).join("");
+  $("qs").innerHTML = CO.questions.map((x, i) => `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${x.k}</small>${x.q}</button>`).join("");
+  function choose(i) {
+    Q = CO.questions[i]; said = null;
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed", +b.dataset.i === i));
+    setAll(Q.set); setSpeed(Q.speed || CO.speed || SPEEDS[0]); restart(); paused = true; pauseText();
+    $("scenario").innerHTML = `<b>${Q.q}</b> ${Q.predict.ask}<div class="pick">${Q.predict.options.map((o, k) => `<button type="button" data-k="${k}">${o}</button>`).join("")}<button type="button" class="skip" data-k="-1">${L("Skip, just run it", "跳过，直接运行")}</button></div>`;
+    $("scenario").querySelector(".pick").onclick = e => { const b = e.target.closest("button"); if (b) begin(+b.dataset.k); };
+  }
+  function begin(k) {
+    said = k >= 0 ? k : null;
+    $("scenario").innerHTML = `<b>${Q.q}</b>${said != null ? `<span class="said">${L("You predicted: ", "你的预测：")}${Q.predict.options[said]}</span>` : ""} ${Q.try}<details><summary>${L("Show the answer", "看答案")}</summary><p></p></details>`;
+    $("scenario").querySelector("details").ontoggle = e => {
+      const p = e.target.querySelector("p"), ok = said == null ? "" : said === Q.predict.answer ? L("Your prediction was right. ", "你的预测对了。") : L(`The answer was “${Q.predict.options[Q.predict.answer]}”. `, `答案是“${Q.predict.options[Q.predict.answer]}”。`);
+      p.textContent = ok + Q.ans(P, A || {});
+    };
+    paused = RM; pauseText();
+  }
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("form").addEventListener("input", e => { const c = CTL.find(c => "c-" + c.id === e.target.id); if (c && c.type === "range") $("o-" + c.id).textContent = shown(c, read(c)); });
+  $("form").addEventListener("change", e => { const c = CTL.find(c => "c-" + c.id === e.target.id || "c-" + c.id === e.target.name); if (c) change(c); });
+  document.querySelector(".tool").addEventListener("change", e => { if (e.target.name === "speed") P.speed = SPEEDS[+e.target.value]; });
+  function pauseText() { $("pause").textContent = paused ? "▶ " + L("Play", "继续") : "❚❚ " + L("Pause", "暂停"); clock(); }
+  function play() { if (FOLLOW) follow(); paused = !paused; banner(null); }
+  $("pause").onclick = play;
+  $("bgo").onclick = () => { paused = false; banner(null); };
+  $("step").onclick = () => { if (FOLLOW) follow(); paused = true; banner(null); tick(WIN - acc, true); pauseText(); };
+  $("restart").onclick = () => { restart(); if (Q) choose(CO.questions.indexOf(Q)); };
+  $("follow").onclick = follow;
+  document.addEventListener("keydown", e => {
+    if (e.code !== "Space" || e.target.closest("input,select,textarea,button,summary,a")) return;
+    e.preventDefault(); play();
+  });
+  new IntersectionObserver(es => { visible = es[0].isIntersecting; clock(); }, { threshold: .15 }).observe($("console"));
+  addEventListener("resize", () => { dirty = true; });
+  document.addEventListener("visibilitychange", () => { prev = performance.now(); });
+  window.__seek = n => { paused = true; tick(n * WIN, true); pauseText(); dirty = true; };   // run n windows at once, for review stills
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && CO.questions[+rq]) choose(+rq);
+  else { setAll(null); setSpeed(CO.speed || SPEEDS[0]); $("scenario").innerHTML = CO.start; restart(); paused = RM; if (RM) banner(L("Reduced motion is on, so the console waits: press Play, or step one window at a time.", "系统开启了减少动态效果，值班台先停着：点继续，或者一次走一个窗口。")); }
+  requestAnimationFrame(frame);
+})();
+/* ---------- /console runtime ---------- */
+
 </script></body></html>

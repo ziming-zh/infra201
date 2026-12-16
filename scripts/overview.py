@@ -7,10 +7,12 @@ SRC=ROOT/'sources/overview'
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(SRC))
 from art import draw,teaser
+sys.path.insert(0,str(ROOT/'scripts'))
+from lab import kind as labkind
 def entry(zh):
     href='../overview/zh/' if zh else 'overview/'
     name='AI Infra 都在做什么？' if zh else 'What does AI infrastructure work involve?'
-    sub='用一个模拟改动，看清从数据、训练到上线，每个环节由谁负责、该查什么。' if zh else 'One simulated change, from data and training to serving: who owns each step and what to check.'
+    sub='用一个模拟改动，看清从数据、训练到上线，每个环节由谁负责、该查什么。' if zh else 'Follow one made-up change from the data to the users, and see which team handles each step and what they check.'
     action='打开全景图' if zh else 'Explore the map'
     return f'''<a class="atlas-entry" href="{href}"><div><span class="kicker">{'全站导览' if zh else 'FIELD GUIDE'}　 /　 INFRA 201</span><h2>{name}</h2><p>{sub}</p><b>{action} ↗</b></div>{teaser()}</a>'''
 def read(name):
@@ -73,14 +75,15 @@ def build(zh):
             rows=[]
             for i,c in enumerate(spec['chapters'],1):
                 slug=c['slug']
-                if not (ROOT/'sources'/slug/'experiment.js').exists():continue
+                lab=labkind(slug)   # the format of its interactive page (scripts/lab.py KINDS), or None
+                if not lab and not (ROOT/'sources'/slug/'experiment.js').exists():continue
                 assert slug in seen and slug not in experiments
                 experiments.add(slug)
                 folder=prefix+'episodes/'+slug+'/'+t('','zh/')
                 assert (ROOT/'episodes'/slug/t('','zh')/'interactive.html').exists()
                 name=html.escape(cat[slug][t('title','title_zh')])
                 mark=f' data-recent="q{i}"' if slug in recent else ''
-                rows.append(f'<li{mark}><a href="{folder}index.html">{name}</a><a class="try" href="{folder}interactive.html" aria-label="{t("Experiment","推演")} · {name}">{t("Try","推演")} ↗</a></li>')
+                rows.append(f'<li{mark}><a href="{folder}index.html">{name}</a><a class="try" href="{folder}interactive.html" aria-label="{t("Experiment","推演")} · {name}">{t(*lab[4]) if lab else t("Try","推演")} ↗</a></li>')
             if not rows:continue
             title=html.escape(spec[t('title','title_zh')])
             cards.append(f'<div class="course" id="{key}"><a class="listen" href="{base}index.html"><div><span>{t("Play chapter overview","播放章节速览")} ▶</span><h3>{title}</h3></div><picture><source media="(prefers-color-scheme:dark)" srcset="{base}poster-dark.png"><img loading="lazy" src="{base}poster.png" alt="" width="1200" height="675"></picture></a><ol>{"".join(rows)}</ol></div>')

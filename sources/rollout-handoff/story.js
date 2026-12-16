@@ -62,18 +62,18 @@ scene({
   ],
   svg() {
     return T(78,212,["Can rollout continue while", "one weight shard is missing?"],{f:'disp',size:62,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · post-training  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
 });
 
 scene({
-  id: "probe", act: 0, title: "Test a complete policy with a simple input",
+  id: "probe", act: 0, title: "A simple test shows which weights ran",
   steps: [
-    "A sampler's answers rarely show which weights made them, so use a toy policy whose numbers do. It has 4 shards, and the sampler needs all of them to produce a token.",
-    "For a tiny test, add one contribution from each shard. The old policy scores 10 on this input.",
-    "The trainer publishes a new policy. Every contribution doubles, so the same test now gives 20."
+    "You can rarely tell from a sampler's answers which weights produced them, so take a toy policy whose numbers make it obvious. It's split into 4 shards, and the sampler needs every one of them to produce a token.",
+    "As a quick test, feed it one fixed input and add up what each shard contributes. The old policy scores 10.",
+    "Then the trainer publishes a new policy that doubles every contribution, so the same test should now give 20."
   ],
   svg() {
     return label("One input · add the shard scores",{s:0})+
@@ -85,8 +85,8 @@ scene({
 scene({
   cont: true, id: "transfer", act: 0, title: "A shard can arrive late",
   steps: [
-    "Both scores assume a complete set. Now send the new shards to the sampler. Imagine the first 3 arrive together.",
-    "The last shard is still in transit. What happens if each arriving piece directly replaces the live weights?"
+    "Both of those scores assume a complete set of shards. Now the new shards travel to the sampler, and say the first 3 arrive together.",
+    "The last one is still on its way. What happens if each shard overwrites the live weights as soon as it lands?"
   ],
   svg() {
     return live()+G(full()+total(195,old,blue)+total(372,fresh,green),{x:0,xd:.35,m:0,my:-17})+
@@ -98,11 +98,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "mixed", act: 1, title: "Overwriting the live copy creates a third result",
+  cont: true, id: "mixed", act: 1, title: "Overwriting in place creates a third policy",
   steps: [
-    "After those 3 writes, the sampler still has something in every slot. But the last slot holds its old value.",
-    "Run the same test now. The mixed set scores 16. Neither policy produced that result.",
-    "A real input might hide the difference. Check every shard against a single version manifest before using the set."
+    "After those 3 writes, every slot in the sampler still holds a shard, so nothing looks missing. But the last slot still holds the old one.",
+    "Run the same test, and the mixed set scores 16, a result that neither policy would ever give.",
+    "On real inputs the mix might not show up so clearly. So before using the set, check every shard against one manifest that lists the version each shard should have."
   ],
   svg() {
     return G(live(),{x:0,xd:.7})+
@@ -115,11 +115,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "separate", act: 1, title: "Keep incoming weights separate from the active set",
+  cont: true, id: "separate", act: 1, title: "Keep incoming weights apart from the live ones",
   steps: [
-    "Undo the overwrite. Keep the complete old policy in the active buffer. An answer already in progress keeps reading it.",
-    "Write incoming shards into a second buffer. It has only 3 pieces, so keep its destination closed to readers.",
-    "Check the last piece when it arrives. Only a fully verified buffer is ready for the entire sampling group."
+    "So don't overwrite. Keep the complete old policy in the active buffer, where any answer already in progress goes on reading it.",
+    "Incoming shards go into a second buffer. That buffer holds only 3 of them so far, so it stays closed to readers.",
+    "When the last shard arrives, check it too. Only once the whole buffer checks out is it ready for every sampler in the group."
   ],
   svg() {
     return G(flagged()+total(195,mixed,red),{x:0,xd:.18,m:0,my:-12})+
@@ -132,11 +132,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "handoff", act: 1, title: "Switch new requests together and pin existing ones",
+  cont: true, id: "handoff", act: 1, title: "Switch new requests together, let old ones finish",
   steps: [
-    "Both versions are now complete. Request X began on the old version. Our rule keeps one version for its entire answer.",
-    "Change the group's active version for new work. Request Y starts on the new policy while X finishes on the old one.",
-    "Release the old buffer only after its last reader finishes. Record the actual policy on each answer."
+    "Now both versions are complete. Request X started on the old one, and the rule here is that an answer uses one version from start to finish.",
+    "So switch the whole group to the new version for new work. Request Y starts on the new policy, while X finishes on the old one.",
+    "Free the old buffer only once its last reader is done, and record on each answer which policy produced it."
   ],
   svg() {
     return G(dual(),{x:0,xd:.22})+G(roster(),{s:0,d:.39})+
@@ -150,11 +150,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "space", act: 2, title: "Two full copies require spare memory",
+  cont: true, id: "space", act: 2, title: "Two full copies need twice the memory",
   steps: [
-    "Those two buffers overlap in time. Suppose each shard occupies 1 memory unit. The old set alone uses 4 units.",
-    "Keeping both sets takes 8 units just for weights. Reserve space for generation separately.",
-    "With room for one set, stop admitting work, finish old answers, and replace all the weights before reopening. A failed transfer keeps the gate closed."
+    "This scheme keeps both buffers at the same time, and that takes memory. If each shard takes 1 unit, the old set alone uses 4.",
+    "Both sets together take 8 units for the weights alone, and generation needs its own memory on top of that.",
+    "If there's room for only one set, stop taking new work, let the old answers finish, and replace all the weights before reopening. If the transfer fails, the sampler stays closed until it succeeds."
   ],
   svg() {
     return G(roster(),{x:0,xd:.28,m:0,my:-23})+label("Memory reserved for weights",{s:0,d:.45})+
@@ -167,9 +167,9 @@ scene({
 scene({
   cont: true, id: "lag", act: 2, title: "An intact policy can still be too old",
   steps: [
-    "Enough memory lets an old answer finish. The learner still has to decide if that answer can train the next policy.",
-    "Suppose the learner accepts a policy at most 1 update behind. X starts on version 6. When the learner reaches version 7, X still qualifies.",
-    "At version 8 the gap is 2. X is now too old, even though its weights were consistent."
+    "With enough memory, the old answer gets to finish. But the learner still has to decide whether that answer is fresh enough to train on.",
+    "Say the learner accepts answers from a policy at most 1 update behind. X started on version 6, so while the learner is at version 7, X still qualifies.",
+    "Once the learner reaches version 8, the gap is 2, and X is too old, even though every shard it used came from the same version."
   ],
   svg() {
     return G(tag(oldName,195,blue)+cells(195,blue)+tag(newName,372,green)+cells(372,green)+meter(2),{x:0,xd:.27,m:0,my:-21})+
@@ -182,22 +182,22 @@ scene({
 scene({
   cont: true, id: "useful", act: 2, title: "Count the answers the learner can use",
   steps: [
-    "In that same window, Y used version 7. At learner version 8 it still passes the age check.",
-    "We finished 2 answers. Only 1 passes both consistency and age checks. Compare strategies over equal time and memory budgets."
+    "Y, meanwhile, ran on version 7, so with the learner at version 8 it still passes the age check.",
+    "So of the 2 answers finished, only 1 is consistent and recent enough to train on. When you compare ways of switching weights, compare them on the same time and the same memory."
   ],
   svg() {
     return tick()+job(0,true)+G(job(1,true),{s:0,d:.38,fx:'rise'})+
-     label("Check the policy at consumption",{s:0})+
-     note("Eligible answers · "+usable+' / '+jobs.length,{s:1,size:34,col:'green-ink',fx:'rise'});
+     label("Check the age when training takes it",{s:0})+
+     note("Usable answers · "+usable+' / '+jobs.length,{s:1,size:34,col:'green-ink',fx:'rise'});
   }
 });
 
 scene({
-  id: "answer", act: 3, title: "Keep generating only on a complete, eligible policy",
+  id: "answer", act: 3, title: "Generate only on a complete, recent policy",
   steps: [
-    "If a shard is missing, serve from a complete eligible version and keep the partial one hidden.",
-    "Switch new readers together. Keep old readers pinned until they finish. If memory is tight, drain before replacing the weights.",
-    "Finally, check the policy age where training consumes the answer. Keep only answers made by one complete policy that is still recent enough."
+    "Yes, the samplers can keep going while a shard is missing, as long as they serve from a complete version and keep the partial one hidden.",
+    "Switch all new requests to the new version together, and let requests already running finish on the old one. If memory is tight, drain the old work before replacing the weights.",
+    "And check the policy's age where training takes the answer, keeping only answers that one complete policy produced and that are still recent enough."
   ],
   svg() {
     return label("Can the sampler keep going?",{s:0})+

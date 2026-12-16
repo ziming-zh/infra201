@@ -66,6 +66,15 @@ def symbol(k):
     return s
 def route(d,groupid):
     return f'<g class="track" data-edge="{groupid}">'+stroke(d,'var(--line-2)',5)+stroke(d,'var(--paper)',2)+stroke(d,'var(--blue)',3,extra='class="dash"')+f'<circle r="5" fill="var(--orange)" class="travel"><animateMotion dur="2.8s" path="{d}" repeatCount="indefinite"/></circle></g>'
+def tag(n,size,room):
+    """A station's name tag: one line, 190 wide or as wide as the name needs up to the room in its row; a name that
+    still doesn't fit goes on two lines, split at the space nearest the middle. Widths are estimated from the font."""
+    est=lambda t:sum(size*(1.0 if ord(ch)>0x2e80 else .5) for ch in t)
+    w=max(190,est(n)+26)
+    if w<=room or ' ' not in n: return [n],min(w,room)
+    cut=min((i for i,ch in enumerate(n) if ch==' '),key=lambda i:abs(i-len(n)/2))
+    lines=[n[:cut],n[cut+1:]]
+    return lines,min(room,max(190,max(est(l) for l in lines)+26))
 def draw(nodes,z):
     svg='<svg class="plant" viewBox="0 0 900 573" xmlns="http://www.w3.org/2000/svg" aria-label="'+('AI 基础设施分工图' if z else 'AI infrastructure map')+'">'
     svg+='<defs><pattern id="paperdots" width="18" height="18" patternUnits="userSpaceOnUse"><circle r="1.15" cx="9" cy="9" fill="var(--grid)"/></pattern></defs><rect width="900" height="573" fill="url(#paperdots)"/>'
@@ -82,7 +91,9 @@ def draw(nodes,z):
         k=nodes[i]['id'];n=nodes[i]['name'];c=['blue','blue','orange','orange','green','green','blue','blue','orange','green'][i]
         yy=71 if i<6 else 64
         content=rect(-99,-72,198,yy+97,'transparent','none',14)+f'<g class="machine">{group(symbol(k),0,0,1 if i<6 else .80)}</g>'
-        content+=f'<g class="tag">'+rect(-95,yy-24,190,36,paper,'var(--line)',18,1.6)+text(0,yy+1,n,21 if z else 20,ink)+'</g>'
+        size=21 if z else 20; lines,w=tag(n,size,290 if i<6 else 207)   # the room between neighbours in each row
+        if len(lines)==1: content+=f'<g class="tag">'+rect(-w/2,yy-24,w,36,paper,'var(--line)',18,1.6)+text(0,yy+1,n,size,ink)+'</g>'
+        else: content+=f'<g class="tag">'+rect(-w/2,yy-34,w,56,paper,'var(--line)',18,1.6)+text(0,yy-9,lines[0],size,ink)+text(0,yy+13,lines[1],size,ink)+'</g>'   # same centre as one line
         svg+=f'<g class="node {c}" data-node="{k}" role="button" tabindex="0" aria-label="{html.escape(n)}" aria-pressed="false" transform="translate({x} {y})">{content}</g>'
     return svg+'</svg>'
 def teaser():

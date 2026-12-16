@@ -1,7 +1,7 @@
 {
   "title": "Serving",
   "title_zh": "在线推理",
-  "lede": "Size prefill and decode, budget and reuse the KV cache, quantize without losing answers, trace an incorrect answer and follow an agent from its first tool call to a verified action.",
+  "lede": "Follow one request from prompt to reply, and see where its time and memory go, when quantizing is worth it, and how to check what an answer or an agent's action was based on.",
   "lede_zh": "估算推理容量，算清 KV cache 的显存与复用，量化后守住回答质量，追查回答错误，再看 Agent 怎样选择工具、核对记忆和执行权限。",
   "poster": 1,
   "map": {
@@ -59,8 +59,8 @@
           "decode"
         ],
         "steps": [
-          "Each request runs in two phases: prefill reads the whole prompt at once, then decode writes the answer one token at a time.",
-          "With a GPU pool for each phase, over how many GPUs should each pool split the model?"
+          "Every request runs in two phases. Prefill reads the whole prompt at once, then decode writes the answer one token at a time.",
+          "With a GPU pool for each phase, how many GPUs should each pool split the model across?"
         ],
         "steps_zh": [
           "每条请求分两段跑：prefill 一次读完整个 prompt，decode 再一个 token 一个 token 地写出回答。",
@@ -88,14 +88,14 @@
         1
       ],
       "steps": [
-        "So prefill uses the fewest GPUs that get the first token out in time: 2. Decode needs a big batch, so it uses 8, leaving memory for 500 sequences.",
-        "More traffic adds copies: at 50 requests a second, about 23 GPUs of prefill and 26 of decode."
+        "So prefill uses 2 GPUs, the fewest that get the first token out in time. Decode needs a big batch, so it uses 8, leaving memory for 500 sequences.",
+        "More traffic adds copies, about 23 GPUs of prefill and 26 of decode at 50 requests a second."
       ],
       "steps_zh": [
         "所以 prefill 用能按时给出首 token 的最少 GPU：2 块。decode 要大 batch，就用 8 块，给 500 个序列留出显存。",
         "流量再大，就多开几份：每秒 50 个请求，prefill 约 23 块 GPU，decode 约 26 块。"
       ],
-      "takeaway": "Size each pool from its own bottleneck: compute for prefill, memory for decode.",
+      "takeaway": "Size each pool for what its phase waits on, compute for prefill, memory for decode.",
       "takeaway_zh": "每组按自己的瓶颈定规模：prefill 看算力，decode 看显存。"
     },
     {
@@ -107,8 +107,8 @@
           "out"
         ],
         "steps": [
-          "The user sees the reply stream back token by token, and judges it twice: the wait for the first token, and the gaps after it.",
-          "A service can finish every request yet keep many users waiting too long. How many replies did the money really buy?"
+          "The reply streams back token by token, so the user waits twice, once for the first token and then between the rest.",
+          "A service can finish every request yet keep many users waiting too long. How many good replies did the money buy?"
         ],
         "steps_zh": [
           "回答一个 token 一个 token 地流回用户那里。用户要等两回：等第一个 token，再等之后每个 token 的间隔。",
@@ -118,8 +118,8 @@
       "setup": {
         "scene": "later",
         "steps": [
-          "Here 20 replies cost 8 credits in 10 seconds. Each must show its first token within 500 milliseconds and average at most 50 per later token.",
-          "Reply 5 starts in 400 milliseconds, but its later tokens average 65. It misses."
+          "Here 20 replies cost 8 credits over 10 seconds. Each must show its first token within 500 milliseconds, then average at most 50 per token.",
+          "Reply 5 starts in 400 milliseconds, but its later tokens average 65, so it misses."
         ],
         "steps_zh": [
           "这里 10 秒内完成 20 条回答，花了 8 个计费单位。每条都要在 500 毫秒内出首个 token，之后平均每个 token 不超过 50 毫秒。",
@@ -128,16 +128,16 @@
       },
       "scene": "intersection",
       "steps": [
-        "Line up all 20 by request. 11 show the first token in time.",
-        "16 keep the later tokens fast enough.",
-        "Only 9 pass both. The 8 credits bought 9 good replies, not 20."
+        "Line up all 20 replies by request, and 11 show their first token in time.",
+        "On the second test, 16 keep their later tokens fast enough.",
+        "But only 9 pass both, so the 8 credits bought 9 good replies, though all 20 finished."
       ],
       "steps_zh": [
         "按请求编号把 20 条排开。首个 token 按时到的有 11 条。",
         "后续 token 够快的有 16 条。",
         "两关都过的只有 9 条。8 个计费单位买到的是 9 条合格回答，不是 20 条。"
       ],
-      "takeaway": "Count only the requests that meet every latency target, and divide the whole bill by them.",
+      "takeaway": "Divide the whole bill by the requests that met every latency target.",
       "takeaway_zh": "只数每项延迟目标都达标的请求，再用整笔账单去除。"
     },
     {
@@ -150,8 +150,8 @@
           "prefill"
         ],
         "steps": [
-          "Before the first token, a request queues, then prefill runs GPU kernels on the prompt while the CPU readies the response.",
-          "One of those GPU kernels is made twice as fast. How much sooner does the first token arrive?"
+          "Before the first token, a request queues, then prefill runs GPU kernels while the CPU readies the response.",
+          "Say one of those kernels gets twice as fast. How much sooner does the first token arrive?"
         ],
         "steps_zh": [
           "首个 token 出来之前，请求先排队，再由 prefill 在 GPU 上跑 kernel 处理 prompt，CPU 同时准备响应。",
@@ -162,7 +162,7 @@
         "scene": "timeline",
         "steps": [
           "Here a slow request queues for 30 milliseconds, then does 50 of other serial work.",
-          "Then a GPU kernel runs for 20 while the CPU prepares the response for 12. The first token leaves at 100."
+          "Then a GPU kernel runs for 20 while the CPU prepares the response for 12, and the first token leaves at 100."
         ],
         "steps_zh": [
           "这里看一条慢请求：排队 30 毫秒，其他串行工作 50 毫秒。",
@@ -175,16 +175,16 @@
       },
       "scene": "join",
       "steps": [
-        "Before the change, the GPU branch finishes last, at 100 milliseconds.",
+        "Before the change, the GPU finishes last, at 100 milliseconds.",
         "The new kernel takes 10. But the CPU still needs 12, so the first token now leaves at 92.",
-        "The kernel saved 10 milliseconds; the user gains only 8. The last 2 hide behind the CPU."
+        "So the kernel saved 10 milliseconds, but the user gains only 8, because the last 2 hide behind the CPU."
       ],
       "steps_zh": [
         "改动之前，GPU 这条分支最后结束，在第 100 毫秒。",
         "新 kernel 只要 10 毫秒。可 CPU 还要 12 毫秒，首个 token 现在在第 92 毫秒发出。",
         "kernel 省了 10 毫秒，用户只少等 8 毫秒。最后 2 毫秒被 CPU 盖住了。"
       ],
-      "takeaway": "Speeding up one branch helps only until another branch becomes the one that finishes last.",
+      "takeaway": "Speeding up one branch helps only until another one finishes last, so time the whole request.",
       "takeaway_zh": "提速一条分支，只能提到另一条分支变成最后结束的那条为止。"
     },
     {
@@ -196,7 +196,7 @@
           "sched"
         ],
         "steps": [
-          "Requests wait in a queue until the scheduler batches them, choosing how many tokens of each run in every round.",
+          "Requests wait in a queue until the scheduler batches them, deciding how many tokens of each run in every round.",
           "A new prompt arrives while another reply is still being written. Start the prompt sooner, or keep the running reply smooth?"
         ],
         "steps_zh": [
@@ -207,7 +207,7 @@
       "setup": {
         "scene": "budget",
         "steps": [
-          "Here A is decoding when B arrives with a six-token prompt. Each round runs four tokens: A's next one and three of B's prompt.",
+          "Here A is decoding when B arrives with a six-token prompt. Each round runs four tokens, A's next one plus three of B's.",
           "So B's prompt takes two rounds, and A keeps writing in both."
         ],
         "steps_zh": [
@@ -225,14 +225,14 @@
         2
       ],
       "steps": [
-        "Targets: a first token within 12 milliseconds, and later gaps averaging at most 6. With four per round, both requests pass.",
-        "With seven, B's prompt runs at once, but A's gaps average 6.5, so A fails. Good requests drop from about 91 a second to 50."
+        "Say a first token must come within 12 milliseconds and later gaps average at most 6. With four tokens per round, both requests pass.",
+        "With seven, B's prompt runs at once, but A's gaps average 6.5, so A fails, and good requests drop from about 91 a second to 50."
       ],
       "steps_zh": [
         "目标是：首个 token 在 12 毫秒内，之后的间隔平均不超过 6 毫秒。每轮四个 token 时，两条请求都达标。",
         "调到每轮七个，B 的 prompt 一轮跑完，可 A 的平均间隔变成 6.5 毫秒，没达标。每秒达标的请求从约 91 条降到 50 条。"
       ],
-      "takeaway": "Batching makes each round cheaper; judge the scheduler by how many requests meet both latency targets.",
+      "takeaway": "Judge a scheduler by how many requests a second meet both latency targets.",
       "takeaway_zh": "组批让每一轮更划算；调度好不好，要看有多少请求同时达到两项延迟目标。"
     },
     {
@@ -244,8 +244,8 @@
           "kv"
         ],
         "steps": [
-          "Prefill leaves a key and a value for every token at every layer: the KV cache. Decode reads all of it for each new token.",
-          "That cache stays in GPU memory until the request ends, and it grows with every token. How much does one request need?"
+          "Prefill leaves a key and a value for every token at every layer, which together make the KV cache. Decode reads all of it for each new token.",
+          "That cache stays in GPU memory until the request ends, and grows with every token. How much does one request need?"
         ],
         "steps_zh": [
           "prefill 在每一层给每个 token 留下一个 key 和一个 value，这就是 KV cache。decode 每生成一个新 token，都要把它全读一遍。",
@@ -255,8 +255,8 @@
       "setup": {
         "scene": "layer",
         "steps": [
-          "Here, at each layer, a token stores 8 keys and 8 values, each 128 numbers of 2 bytes.",
-          "That is 4,096 bytes per token in one layer."
+          "Here each token stores 8 keys and 8 values at every layer, each 128 numbers of 2 bytes.",
+          "That makes 4,096 bytes per token in one layer."
         ],
         "steps_zh": [
           "这里每个 token 在每一层存 8 个 key 和 8 个 value，每个向量 128 个数，每个数 2 字节。",
@@ -265,16 +265,16 @@
       },
       "scene": "capacity",
       "steps": [
-        "The model has 32 layers, so each token costs 128 kibibytes. 4,096 cached tokens take half a gibibyte.",
-        "At 8,192 tokens, one request needs 1 gibibyte, across the whole model.",
-        "So size it per token, then multiply by the tokens kept."
+        "The model has 32 layers, so each token takes 128 kibibytes, and 4,096 cached tokens take half a gibibyte.",
+        "At 8,192 tokens, one request needs 1 gibibyte across the whole model.",
+        "So work out the size per token, then multiply by the tokens kept."
       ],
       "steps_zh": [
         "模型有 32 层，每个 token 合计 128 KiB。存 4096 个 token，就是半个 GiB。",
         "存到 8192 个 token，一条请求就要 1 GiB，这是整个模型的总量。",
         "所以先按 token 算，再乘上要留的 token 数。"
       ],
-      "takeaway": "Size the KV cache per token from layers, KV heads, head width and bytes, then multiply by the tokens kept.",
+      "takeaway": "Size the KV cache from the model's shape and number format, then multiply by the tokens each request keeps.",
       "takeaway_zh": "先按层数、KV 头数、头宽和字节数算出每个 token 的 KV cache，再乘上要留的 token 数。"
     },
     {
@@ -286,7 +286,7 @@
           "kv"
         ],
         "steps": [
-          "Running requests share one pool of GPU memory for their KV caches. As they come and go, free space scatters.",
+          "Running requests keep their KV caches in one shared pool of GPU memory, and as they come and go, free space scatters.",
           "A new request needs more room than any free stretch, though enough is free in total. Can it start?"
         ],
         "steps_zh": [
@@ -297,8 +297,8 @@
       "setup": {
         "scene": "holes",
         "steps": [
-          "Here GPU memory holds keys and values in blocks of 4 tokens. Request A needs room for 7, and 8 slots are free.",
-          "But they sit in two blocks with other requests between, so no free run is longer than 4."
+          "Here memory holds keys and values in blocks of 4 tokens. Request A needs room for 7, and 8 slots are free.",
+          "But they sit in two blocks with other requests between, so no free stretch is longer than 4."
         ],
         "steps_zh": [
           "这里显存按块存 key 和 value，每块 4 个 token。请求 A 要存 7 个，空位一共 8 个。",
@@ -312,7 +312,7 @@
       "scene": "map",
       "steps": [
         "So split A's 7 tokens into two logical blocks, of 4 and 3.",
-        "Take blocks 2 and 5 from the free list, and record them in order in A's block table.",
+        "Blocks 2 and 5 come off the free list and go, in order, into A's block table.",
         "Attention follows the table, so A starts now and nothing moves."
       ],
       "steps_zh": [
@@ -333,7 +333,7 @@
           "kv"
         ],
         "steps": [
-          "Prefill stores each prompt's keys and values. A prefix cache keeps them, so a later prompt with the same start can skip that part.",
+          "Prefill stores each prompt's keys and values, and a prefix cache keeps them, so a later prompt with the same start can skip that part.",
           "Many requests share long instructions. After a hit, what attention work does prefill still have to do?"
         ],
         "steps_zh": [
@@ -358,16 +358,16 @@
       },
       "scene": "hit",
       "steps": [
-        "With the hit, the first 6 queries are skipped: 21 pairs fewer.",
+        "With the hit, the first 6 queries are skipped, saving 21 pairs.",
         "But query 7 still scores all 6 cached keys plus its own.",
-        "With query 8, prefill still computes 15 pairs, and 12 of them use cached keys."
+        "With query 8, prefill computes 15 pairs, and 12 use cached keys."
       ],
       "steps_zh": [
         "命中之后，前 6 个 query 不用算了，少了 21 对。",
         "可第 7 个 query 仍要和缓存里的 6 个 key 算分，再加上自己的。",
         "加上第 8 个 query，prefill 还要算 15 对，其中 12 对用的是缓存里的 key。"
       ],
-      "takeaway": "A prefix hit skips the cached tokens' own queries, but every new token still attends to the whole prefix.",
+      "takeaway": "Expect a hit to skip only the cached tokens' own queries, since every new token still attends to the whole prefix.",
       "takeaway_zh": "前缀命中省掉的，是缓存那部分自己的 query；每个新 token 仍要看完整个前缀。"
     },
     {
@@ -379,8 +379,8 @@
           "kv"
         ],
         "steps": [
-          "Between prefill and decode, each attention layer keeps the past: full attention keeps a key and a value for every token.",
-          "Linear attention layers keep a summary of fixed size instead. What exactly must prefill hand to decode?"
+          "Between prefill and decode, each attention layer keeps the past, and full attention keeps a key and a value for every token.",
+          "Linear attention keeps a fixed-size summary instead. What must prefill hand to decode?"
         ],
         "steps_zh": [
           "从 prefill 到 decode，每个 attention 层都要留住历史：全注意力层给每个 token 存一个 key 和一个 value。",
@@ -404,21 +404,21 @@
       },
       "scene": "stream",
       "steps": [
-        "Prefill runs the four tokens in chunks, passing the state across, and ends at 10.",
-        "Decode adds the next value, 5: the state becomes 15, and the query reads 15.",
-        "The linear layer keeps one state; a full attention layer beside it now keeps five key and value pairs."
+        "Prefill runs the four tokens in chunks, passing the state along, and ends at 10.",
+        "Decode adds the next value, 5, so the state becomes 15, and the query reads 15.",
+        "The linear layer keeps one state, while a full attention layer beside it now holds five key and value pairs."
       ],
       "steps_zh": [
         "prefill 把四个 token 分块跑，块与块之间传递状态，最后停在 10。",
         "decode 加入下一个 value 5：状态变成 15，query 读到的也是 15。",
         "线性层始终只留一份状态；同一个模型里的全注意力层，这时已经存了五对 key 和 value。"
       ],
-      "takeaway": "A linear attention layer hands decode one fixed-size state; full attention layers still keep a growing cache.",
+      "takeaway": "Hand decode one fixed-size state per linear layer, and budget a growing cache for the full attention layers.",
       "takeaway_zh": "线性注意力层交给 decode 的，是一份大小固定的状态；全注意力层的 cache 还是越存越多。"
     },
     {
       "slug": "inference-quantization",
-      "label": "Inference quantization",
+      "label": "What to quantize",
       "label_zh": "推理量化",
       "where": {
         "nodes": [
@@ -426,7 +426,7 @@
         ],
         "steps": [
           "Each decode step reads the model's weights and the KV cache from GPU memory to make one token per request.",
-          "Quantization stores numbers in fewer bits, so there is less to read, but they must be unpacked before use. Which part is worth it?"
+          "Quantization stores numbers in fewer bits, so there's less to read, but they must be unpacked before use. Which part is worth it?"
         ],
         "steps_zh": [
           "decode 每走一步，都要从显存读一遍模型权重和 KV cache，给每条请求生成一个 token。",
@@ -436,8 +436,8 @@
       "setup": {
         "scene": "time",
         "steps": [
-          "Here, in a simulation, a decode step reads 16-bit weights for 8 time units, then multiplies for 2.",
-          "With 4-bit weights, the read takes 3 units, unpacking adds 2, and the step takes 7."
+          "In a simulation, a decode step spends 8 time units reading 16-bit weights, then 2 multiplying.",
+          "With 4-bit weights, the read takes 3 units and unpacking adds 2, so the step takes 7."
         ],
         "steps_zh": [
           "这里是一个模拟：decode 的一步，读 16 bit 权重要 8 格时间，乘法要 2 格。",
@@ -446,16 +446,16 @@
       },
       "scene": "cost",
       "steps": [
-        "The packed read saves 5 units. If unpacking took 5, both paths would take 10.",
-        "At 6, the smaller weights finish later.",
-        "So quantize what limits the step, here weight reads, and only while unpacking costs less than the 5 units saved."
+        "The packed read saves 5 units. So if unpacking took 5, both paths would take 10.",
+        "At 6, the smaller weights would finish later.",
+        "So quantize what limits the step, here weight reads, and only while unpacking costs less than the 5 units it saves."
       ],
       "steps_zh": [
         "打包后读取省了 5 格。如果解包正好花 5 格，两条路径都是 10 格。",
         "解包花到 6 格，更小的权重反而更晚结束。",
         "所以要量化卡住这一步的那部分，这里是读权重，而且解包的开销得少于省下的 5 格。"
       ],
-      "takeaway": "Quantize the data that limits the step, and only while the time it saves beats the unpacking it adds.",
+      "takeaway": "Quantize the data that limits your step, and time it, because unpacking can eat the whole saving.",
       "takeaway_zh": "量化卡住这一步的数据，而且省下的时间要大于多出来的解包时间。"
     },
     {
@@ -469,7 +469,7 @@
         ],
         "steps": [
           "Prefill runs the whole prompt through the model and writes each token's keys and values into the KV cache.",
-          "Storing that cache in FP8 uses one byte per number instead of two. Does prefill then run twice as fast?"
+          "Storing that cache in FP8 takes one byte per number instead of two. Does prefill then run twice as fast?"
         ],
         "steps_zh": [
           "prefill 把整个 prompt 过一遍模型，把每个 token 的 key 和 value 写进 KV cache。",
@@ -479,8 +479,8 @@
       "setup": {
         "scene": "base",
         "steps": [
-          "Here FP8 halves one prompt's cache to 512 mebibytes. The whole prefill takes 100 milliseconds.",
-          "Only 20 of those go to attention and writing the cache. The other 80 are projections, feed-forward layers and other work."
+          "Here FP8 halves one prompt's cache to 512 mebibytes, and the whole prefill takes 100 milliseconds.",
+          "But only 20 of those go to attention and writing the cache. The other 80 go to projections, feed-forward layers and other work."
         ],
         "steps_zh": [
           "这里 FP8 把一条 prompt 的 cache 减半，降到 512 MiB。整次 prefill 用 100 毫秒。",
@@ -489,21 +489,21 @@
       },
       "scene": "timing",
       "steps": [
-        "FP8 can only change those 20 milliseconds.",
-        "If storing FP8 just adds 2 milliseconds of conversion, prefill takes 102.",
-        "If attention also runs in FP8 and drops to 10, the total is 92: 8 percent faster, not twice."
+        "So FP8 can only change those 20 milliseconds.",
+        "If FP8 only changes storage, converting adds 2 milliseconds and prefill takes 102.",
+        "If attention also runs in FP8 and drops to 10, the total is 92, only 8 percent faster."
       ],
       "steps_zh": [
         "FP8 能动的，只有那 20 毫秒。",
         "如果只是换成 FP8 存，多出 2 毫秒转换，prefill 就要 102 毫秒。",
         "如果 attention 也用 FP8 算、降到 10 毫秒，合计 92 毫秒：快了百分之八，不是一倍。"
       ],
-      "takeaway": "A smaller format speeds up only the part of the time it touches; measure the whole phase.",
+      "takeaway": "Measure how much of the phase a smaller format touches, because the rest of the time stays the same.",
       "takeaway_zh": "格式变小，只能加速它碰到的那部分时间；要量整个阶段。"
     },
     {
       "slug": "quantization-regression",
-      "label": "Quantization accuracy",
+      "label": "Accuracy after quantizing",
       "label_zh": "量化精度回归",
       "where": {
         "nodes": [
@@ -511,8 +511,8 @@
           "out"
         ],
         "steps": [
-          "The model, now quantized, picks each token of the reply from its scores.",
-          "Now a question the full-precision model answered yes gets no. Where did the error start, and how do we fix it?"
+          "The quantized model still picks each token of the reply from its scores.",
+          "But a question the full-precision model answered yes now gets no. Where did the error start, and how do you fix it?"
         ],
         "steps_zh": [
           "量化后的模型，照样根据得分挑出回答里的每个 token。",
@@ -522,7 +522,7 @@
       "setup": {
         "scene": "clip",
         "steps": [
-          "Restoring only the activations fixes it. Here yes needs an activation in group B above 4, and it is 5.6.",
+          "Restoring only the activations fixes it. Here yes needs an activation in group B above 4, and it's 5.6.",
           "But the quantizer's four levels stop at 3, so 5.6 is clipped to 3, and the answer flips to no."
         ],
         "steps_zh": [
@@ -532,7 +532,7 @@
       },
       "scene": "split",
       "steps": [
-        "Widen the range to 6 and yes returns. But another question breaks: its 0.9, in group A, rounds to zero.",
+        "Widening the range to 6 brings yes back, but another question's 0.9, in group A, now rounds to zero.",
         "Group A only reaches 3, so give each group its own scale. Then 0.9 rounds to 1, and both answers are right.",
         "Then confirm on fresh prompts."
       ],
@@ -541,12 +541,12 @@
         "A 组最大只到 3，那就给两组各设一个 scale。0.9 取成 1，两道题都答对了。",
         "最后拿新题再验一遍。"
       ],
-      "takeaway": "Find where the error starts, give those numbers a range that fits, and confirm on fresh prompts.",
+      "takeaway": "Fix the range where the error starts, then confirm on fresh prompts, because one fix can break another answer.",
       "takeaway_zh": "找到误差开始的那组数，给它合适的量化范围，再拿新题验证。"
     },
     {
       "slug": "answer-lineage",
-      "label": "Answer lineage",
+      "label": "Tracing a wrong answer",
       "label_zh": "回答溯源",
       "where": {
         "nodes": [
@@ -554,7 +554,7 @@
         ],
         "steps": [
           "Before the model answers, the service fills the prompt with passages it finds by searching an index of documents.",
-          "An assistant says 13 boxes of paper are left; the scanned page says 18. Which change caused that?"
+          "An assistant says 13 boxes of paper are left, but the scan says 18. Which change caused that?"
         ],
         "steps_zh": [
           "模型回答之前，服务先去文档索引里检索，把找到的段落填进 prompt。",
@@ -565,7 +565,7 @@
         "scene": "snapshot",
         "steps": [
           "The trace shows the passage the model was given. It came from the index and already says 13.",
-          "This index was built with a new parser, B, which turns scans into text. The old one used parser A."
+          "That index was built with a new parser, B, which turns scans into text. The old one used A."
         ],
         "steps_zh": [
           "从这条请求的记录里，能查到交给模型的段落。它来自索引，写的已经是 13。",
@@ -579,8 +579,8 @@
       "scene": "replay",
       "steps": [
         "Replay the scan in a test copy, changing nothing else. Parser B reads 18 as 13, and every later step repeats it.",
-        "Switch only to parser A and rebuild: the text and the answer both say 18.",
-        "So the first difference, and the cause, is the parser."
+        "Rebuild with only parser A swapped in, and the text and the answer both say 18.",
+        "So the parser is the first difference and the cause."
       ],
       "steps_zh": [
         "在测试环境里重放这张扫描件，别的都不变。解析器 B 把 18 读成 13，后面每一步都照搬。",
@@ -611,7 +611,7 @@
         "scene": "batch",
         "steps": [
           "Here a function averages losses 4, 8, 0 and 0, but a mask counts only the first two.",
-          "The test expects 6 and gets 3."
+          "So the test expects 6, but gets 3."
         ],
         "steps_zh": [
           "这里有个函数要对 4、8、0、0 四个损失求平均，可掩码只算前两个。",
@@ -620,16 +620,16 @@
       },
       "scene": "cycle",
       "steps": [
-        "Given the failed result, the model asks to read the code that divides. The runtime checks the request and runs the tool.",
-        "The tool finds a divisor of 4, and that observation joins the next model input.",
-        "So the model now proposes counting only valid positions. Each result shapes the next call."
+        "Given the failure, the model asks to read the code that divides, and the runtime checks the request and runs the tool.",
+        "The tool finds that the code divides by 4, and that result goes into the model's next input.",
+        "So the model now proposes counting only the valid positions. Each result shapes the call after it."
       ],
       "steps_zh": [
         "看到这条失败结果，模型要求读算分母的那段代码。运行时检查请求，再执行工具。",
         "工具读到分母是 4，这条观察进入模型的下一轮输入。",
         "于是模型提出只数有效位置。每次的结果，决定下一次调用。"
       ],
-      "takeaway": "Each tool result goes back to the model and shapes its next call, until a check passes.",
+      "takeaway": "Let each tool result pick the agent's next call, and stop only when a check passes.",
       "takeaway_zh": "每次工具结果都回到模型，决定下一次调用，直到检查通过。"
     },
     {
@@ -641,7 +641,7 @@
           "out"
         ],
         "steps": [
-          "Some tool calls change things beyond the model: they write files or submit code for review.",
+          "Some tool calls change things outside the model, like writing files or submitting code for review.",
           "The agent has a working submit tool. Is that enough to let it submit a patch?"
         ],
         "steps_zh": [
@@ -663,9 +663,9 @@
       "scene": "gate",
       "steps": [
         "The harness, the software around the model, checks trusted records first.",
-        "The record says A, not B, so it holds the call and tells the model why.",
-        "B is tested and passes, but no one has approved B yet.",
-        "Once a reviewer approves B, the call goes through, and the service returns a receipt."
+        "The record says A, but the call is for B, so it holds the call and says why.",
+        "B is tested and passes, but nobody has approved it yet.",
+        "Once a reviewer approves B, the call goes through and the service returns a receipt."
       ],
       "steps_zh": [
         "Harness，也就是模型外面那层程序，先去查可信的记录。",
@@ -673,7 +673,7 @@
         "B 重新测试通过了，可还没人确认 B。",
         "评审人确认 B 之后，调用才发出去，服务端返回回执。"
       ],
-      "takeaway": "Before a tool call writes, check that its test and approval cover exactly what it writes.",
+      "takeaway": "A tool call should write only what its passing test and its approval both cover.",
       "takeaway_zh": "工具调用写入之前，先核对测试和确认，是不是正好针对要写的这一版。"
     },
     {
@@ -696,8 +696,8 @@
       "setup": {
         "scene": "old",
         "steps": [
-          "Here an earlier batch had losses 4, 8, 0 and 0, and a mask counting only the first two.",
-          "The agent dropped the zeros and got the right mean, 6. That success went into memory."
+          "Here an earlier batch had losses 4, 8, 0 and 0, with a mask counting only the first two.",
+          "The agent dropped the zeros and got the right mean, 6, and that success went into memory."
         ],
         "steps_zh": [
           "这里上一批数据的损失是 4、8、0、0，掩码只算前两个。",
@@ -706,9 +706,9 @@
       },
       "scene": "compare",
       "steps": [
-        "A new batch has the same numbers. Repeating the shortcut, dropping every zero, still gives 6.",
+        "A new batch has the same numbers, and dropping every zero again still gives 6.",
         "But today's mask counts the first zero as a real loss.",
-        "So the mean is 12 over 3, which is 4. Reuse the procedure, reading today's mask, not the old answer."
+        "So the mean is 12 over 3, which is 4. The habit of reading today's mask carries over, but the answer must be worked out again."
       ],
       "steps_zh": [
         "新一批的数值一模一样。照搬上次的做法，去掉所有的零，还是得 6。",

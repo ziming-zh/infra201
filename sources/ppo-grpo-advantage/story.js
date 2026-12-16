@@ -171,8 +171,8 @@ scene({
 scene({
   id: "reward", act: 0, title: "A score needs a baseline",
   steps: [
-    "In the loss, a positive advantage makes a token likelier and a negative one less likely. To follow both methods by hand, take one question answered four times. Only the last answer is right, so the scores are 0, 0, 0 and 1.",
-    "Follow the correct answer. All its tokens share one score, and the baseline decides how much of that credit each one gets."
+    "Credit matters because the loss makes a token with a positive advantage more likely, and one with a negative advantage less likely. To work both methods out by hand, take one question answered four times. Only the last answer, D, is right, so the scores are 0, 0, 0 and 1.",
+    "Now follow the correct answer, and in particular its last two tokens. They share the answer's single score, so it's the baseline that decides how much credit each of them gets."
   ],
   svg() { return rewardFrame(); }
 });
@@ -180,17 +180,17 @@ scene({
 scene({
   cont: true, id: "critic", act: 0, title: "A critic predicts the return at each prefix",
   steps: [
-    "Take the last two tokens of that answer. A common PPO setup trains a critic to predict the remaining return before each token.",
-    "Suppose the predictions are 0.2 and 0.7. Only the final token earns a reward, and nothing remains after it."
+    "A common PPO setup trains a second network, the critic, to predict before each token how much reward is still to come.",
+    "Say it predicts 0.2 before the earlier token and 0.7 before the final one. Only the final token earns a reward, and after it nothing is left to predict."
   ],
   svg() { return criticFrame(); }
 });
 
 scene({
-  cont: true, id: "residual", act: 0, title: "A TD error measures the change in the prediction",
+  cont: true, id: "residual", act: 0, title: "A TD error measures how the prediction changed",
   steps: [
-    "Compare each prediction with the immediate reward plus the next prediction. Here the discount is 1. The first TD error is 0.5.",
-    "At the end, the reward replaces the forecast. The last error is 1 minus 0.7, or 0.3."
+    "A TD error checks each prediction against what came right after it, the reward plus the next prediction. With a discount of 1, the first error is 0.5, because the prediction rose by that much and no reward came in between.",
+    "At the end there's nothing left to predict, so the reward itself takes the place of the next prediction. The last error is 1 minus 0.7, or 0.3."
   ],
   svg() { return residualFrame(); }
 });
@@ -198,8 +198,8 @@ scene({
 scene({
   cont: true, id: "gae", act: 0, title: "GAE carries later errors back to earlier tokens",
   steps: [
-    "GAE adds up these errors with decaying weights. At the last token there is just its own error, 0.3.",
-    "Set lambda to 0.5. The earlier token gets its own error plus half the last one, giving 0.65. PPO can use other advantage estimators too."
+    "GAE turns these errors into advantages by adding each token's own error to the later ones, with weights that shrink the further away they are. The last token has no later errors, so its advantage is its own error, 0.3.",
+    "With lambda set to 0.5, the earlier token gets its own error plus half of the last one, which comes to 0.65."
   ],
   svg() { return gaeFrame(); }
 });
@@ -207,8 +207,8 @@ scene({
 scene({
   cont: true, id: "group", act: 1, title: "GRPO takes its baseline from the same prompt",
   steps: [
-    "Can we skip training that critic? With outcome rewards, GRPO compares the whole answer with the other attempts at the same question.",
-    "Include the correct answer itself. The group mean is 0.25. Subtract it from every score and the winner is ahead by 0.75."
+    "GRPO does without the critic. When the reward only scores the outcome, it compares each whole answer with the other answers to the same question.",
+    "The group's mean, counting the correct answer itself, is 0.25. Subtract it from every score, and the correct answer comes out 0.75 ahead."
   ],
   svg() { return groupFrame(); }
 });
@@ -216,36 +216,36 @@ scene({
 scene({
   cont: true, id: "scale", act: 1, title: "The spread sets the size of the advantage",
   steps: [
-    "To scale those differences, take their root mean square. We divide by 4 here, using the population standard deviation. It comes to about 0.433.",
-    "Divide each difference by that spread plus a small epsilon. Here we add one millionth to keep the denominator positive.",
-    "Each miss gets about minus 0.58. Both tokens we followed in the correct answer get the same advantage, about 1.73."
+    "Next GRPO scales those differences by the group's standard deviation. Averaging the squared differences over all 4 answers and taking the square root, we get about 0.433.",
+    "Each difference is divided by that spread plus a tiny epsilon, one millionth here, so the denominator can never be zero.",
+    "Each miss ends up at about minus 0.58. The correct answer gets about 1.73, and every one of its tokens shares it, so the earlier token and the final one get the same credit."
   ],
   svg() { return scaleFrame(); }
 });
 
 scene({
-  cont: true, id: "ties", act: 2, title: "A tied group gives no relative reward signal",
+  cont: true, id: "ties", act: 2, title: "A tied group gives every token zero",
   steps: [
-    "What if the last answer also misses? All the scores match the mean, so the standard deviation is zero.",
-    "Epsilon keeps the division defined. Every advantage is zero. Other terms in the training objective can still contribute a gradient."
+    "What if the last answer misses as well? Then every score equals the mean, and the standard deviation is zero.",
+    "Epsilon keeps the division from blowing up, but zero divided by anything is still zero, so every advantage is zero. Only other terms in the objective, such as a KL penalty, can still move the weights."
   ],
   svg() { return tiesFrame(); }
 });
 
 scene({
-  cont: true, id: "spread", act: 2, title: "A smaller spread gives each raw gap more weight",
+  cont: true, id: "spread", act: 2, title: "A tiny spread blows up a tiny gap",
   steps: [
-    "Now give the last answer just 0.01 for partial credit. The scores barely differ, but that answer still gets an advantage near 1.73.",
-    "The gap and the spread shrank together. Dividing by each group’s own spread reweights the groups and can magnify scoring noise."
+    "Now give the last answer only 0.01 as partial credit. The scores barely differ, yet that answer still gets an advantage of about 1.73.",
+    "That's because the gap and the spread shrank together. Dividing by each group's own spread makes a near tie push as hard as a clear win, so a little scoring noise can turn into a full-sized advantage."
   ],
   svg() { return spreadFrame(); }
 });
 
 scene({
-  id: "answer", act: 2, title: "The baseline determines what counts as better",
+  id: "answer", act: 2, title: "The baseline decides what counts as better",
   steps: [
-    "With a critic and GAE, PPO can give different credit to different tokens in the same successful answer.",
-    "Outcome-based GRPO compares answers to the same question. It saves the critic, but relies on sampling several answers and getting meaningful differences in their scores."
+    "So PPO, with a critic and GAE, can give each token in the same successful answer its own share of the credit.",
+    "GRPO, scoring only outcomes, gives every token in an answer the same credit. It saves you the critic, but it needs several answers per question, and their scores have to differ."
   ],
   svg() { return answerFrame(); }
 });

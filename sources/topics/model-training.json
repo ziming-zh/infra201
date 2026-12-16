@@ -1,7 +1,7 @@
 {
   "title": "Model training",
   "title_zh": "模型训练",
-  "lede": "Check the targets and gradients behind an update, including the path through a frozen language model.",
+  "lede": "Follow one training step from the batch to the optimizer update, and see what changes the gradient, what slows the step and what fills the memory.",
   "lede_zh": "沿着损失核对标签和更新方向，看多卡分工和冻结语言模型怎样影响反向计算。",
   "poster": 4,
   "map": {
@@ -51,7 +51,7 @@
   "chapters": [
     {
       "slug": "loss-all-reduce",
-      "label": "Loss reduction",
+      "label": "Reducing the loss twice",
       "label_zh": "重复归约",
       "where": {
         "nodes": [
@@ -59,8 +59,8 @@
           "bwd"
         ],
         "steps": [
-          "Each GPU computes a loss on its share of the batch, and backward turns that loss into the gradients for the update.",
-          "The loss is also all-reduced for the logs. If the code reduces it a second time, does the update change?"
+          "Each GPU computes a loss on its share of the batch, and backward turns it into gradients for the update.",
+          "The loss is also all-reduced for the log. If the code does that twice, does the update change, or only the log?"
         ],
         "steps_zh": [
           "每张卡对自己那份 batch 算出 loss，反向传播再把这个 loss 变成梯度，拿去更新参数。",
@@ -74,7 +74,7 @@
           2
         ],
         "steps": [
-          "Here GPU workers A and B have losses of two and six. A detached copy for the logs is summed to eight, then divided by two: four.",
+          "Here workers A and B have losses of two and six. For the log, a detached copy is summed to eight and divided by two, giving four.",
           "Backward uses the losses themselves, and the averaged gradient is two."
         ],
         "steps_zh": [
@@ -84,14 +84,14 @@
       },
       "scene": "answer",
       "steps": [
-        "Summing that copy again gives sixteen, so the log reads eight, twice the true mean. The gradient stays two: the copy never reaches backward.",
-        "Divide the training loss by two before backward, though, and the gradient drops to one."
+        "Sum that copy again and the log reads eight, twice the true mean. The gradient stays two, because the copy never reaches backward.",
+        "But divide the loss behind backward by two, and the gradient drops to one."
       ],
       "steps_zh": [
         "副本再求和一次，两边得 16，日志报出 8，是真实均值的两倍。梯度还是 2：副本根本到不了反向传播。",
         "可要是反传之前给训练用的 loss 多除一次 2，梯度就降到 1。"
       ],
-      "takeaway": "A reduction on a logged copy changes the metric; only the loss behind backward changes the update.",
+      "takeaway": "An extra reduction on a logged copy only spoils the log, so when an update looks wrong, trace the loss behind backward.",
       "takeaway_zh": "日志副本多归约一次，只改日志；反向用的 loss 变了，更新才变。"
     },
     {
@@ -104,8 +104,8 @@
           "fwd"
         ],
         "steps": [
-          "Before any loss, the batch is split across the GPUs, and each runs the forward pass on its share. The slowest GPU sets the pace.",
-          "Cut a batch of images into patches and give every GPU the same number of them. One GPU still waits for the other. Why?"
+          "Before any loss, the batch is split across the GPUs and each runs the forward pass on its share, so the slowest GPU sets the pace.",
+          "Say you cut the images into patches and give every GPU the same number. One GPU still waits for the other. Why?"
         ],
         "steps_zh": [
           "算 loss 之前，batch 先分到各张卡上，每张卡对自己那份做前向计算。最慢的那张卡决定整步的快慢。",
@@ -115,8 +115,8 @@
       "setup": {
         "scene": "split",
         "steps": [
-          "Here GPUs A and B get 8 patches each.",
-          "On A, 7 patches come from one image, and 1 from another.",
+          "Here GPUs A and B each get 8 patches.",
+          "On A, 7 come from one image and 1 from another.",
           "B holds two images of 4 patches each."
         ],
         "steps_zh": [
@@ -127,14 +127,14 @@
       },
       "scene": "compare",
       "steps": [
-        "Attention pairs every patch with every patch of its own image: 7 times 7 is 49 pairs, so A has 50.",
+        "Attention pairs each patch with every patch of its own image, so A's big image makes 7 times 7, or 49 pairs, and A has 50.",
         "B's images make 16 pairs each, 32 in all. So B finishes first and waits for A."
       ],
       "steps_zh": [
         "注意力让每个图块和本图的每个图块各配一对：7 乘 7 是 49 对，A 卡一共 50 对。",
         "B 卡每张图 16 对，一共 32 对。所以 B 卡先算完，只能等 A 卡。"
       ],
-      "takeaway": "Balance GPUs by the work each input costs, not by how many inputs they hold.",
+      "takeaway": "When you split images across GPUs, add up the square of each image's patch count, because that's how attention work grows.",
       "takeaway_zh": "给各卡分活，要按每份输入的计算量来分，不能只数输入的个数。"
     },
     {
@@ -146,8 +146,8 @@
           "sync"
         ],
         "steps": [
-          "After backward, the GPUs all-reduce their gradients, so every GPU steps with the gradient of the whole batch.",
-          "Each GPU averages the loss over its own tokens, and the all-reduce averages those means. Is that right when token counts differ?"
+          "After backward, the GPUs all-reduce their gradients so that every GPU steps with the whole batch's gradient.",
+          "Each GPU averages its loss over its own tokens, and the all-reduce averages those means. Is that right when counts differ?"
         ],
         "steps_zh": [
           "反向传播之后，各卡对梯度做 all-reduce，让每张卡都按整个 batch 的梯度走同一步。",
@@ -161,8 +161,8 @@
           1
         ],
         "steps": [
-          "Here six tokens add 9, 5, 4, 3, 2 and 1 to one gradient entry, so the batch mean is 4. GPU A gets just the first token.",
-          "A's mean is then 9, and B's five tokens average 3."
+          "Here six tokens add 9, 5, 4, 3, 2 and 1 to one gradient entry, a mean of 4. GPU A gets only the first.",
+          "So A's mean is 9, and B's five average 3."
         ],
         "steps_zh": [
           "这里六个 token 给梯度的同一项分别贡献 9、5、4、3、2、1，整个 batch 的均值是 4。A 卡只分到第一个 token。",
@@ -171,16 +171,16 @@
       },
       "scene": "combine",
       "steps": [
-        "Averaging those means gives 6, because the lone token gets half the weight. Instead, add the sums: 9 and 15.",
-        "Add the token counts too: 1 and 5.",
-        "Then divide once: 24 over 6 is 4, the batch mean, however the tokens are split."
+        "Averaging those means gives 6, because the lone token gets half the weight. So add up the sums instead, 9 and 15.",
+        "Add the token counts too, 1 and 5.",
+        "Then divide once. 24 over 6 is 4, the batch mean, however the tokens are split."
       ],
       "steps_zh": [
         "两个均值再平均得 6：落单的那个 token 占了一半权重。应该把和相加：9 和 15。",
         "token 个数也相加：1 和 5。",
         "最后只除一次：24 除以 6 是 4，正是 batch 均值，怎么切都一样。"
       ],
-      "takeaway": "To average across GPUs, add the sums and the counts separately, then divide once.",
+      "takeaway": "When token counts differ across GPUs, all-reduce the sums and the counts, then divide once, so each token weighs the same.",
       "takeaway_zh": "跨卡求平均，要把和与个数分别加起来，最后只除一次。"
     },
     {
@@ -192,8 +192,8 @@
           "loss"
         ],
         "steps": [
-          "The loss scores each prediction against the next token, and a mask picks which targets count: in fine-tuning, the answers.",
-          "A new training loop matches the reference loop's loss exactly. Can its first update still differ?"
+          "The loss scores each prediction against the next token, and in fine-tuning a mask counts only the answers.",
+          "A new training loop matches the old one's loss exactly. Can its first update still differ?"
         ],
         "steps_zh": [
           "loss 拿每个预测去对下一个 token 打分，再用掩码挑出哪些目标算数：微调时只算回答。",
@@ -203,7 +203,7 @@
       "setup": {
         "scene": "loss",
         "steps": [
-          "Here each answer is token 1, but the new loop's mask, one position early, picks prompt token 0. A one-weight model gives each token one half.",
+          "Here each answer is token 1, but the new mask, one position early, picks the prompt's token 0. Both tokens start equally likely.",
           "Either way, each target costs about 0.693.",
           "So both loops report the same loss."
         ],
@@ -215,16 +215,16 @@
       },
       "scene": "update",
       "steps": [
-        "But the gradient is the probability minus the target: minus 0.5 for the answers, plus 0.5 for the prompts.",
-        "At a learning rate of 0.2, the reference loop's weight moves from 0 up to 0.1.",
-        "The new loop's moves down to minus 0.1: the same loss, the opposite update."
+        "But the gradient is probability minus target, minus 0.5 for the answers and plus 0.5 for the prompts.",
+        "At a learning rate of 0.2, the reference weight moves from 0 up to 0.1.",
+        "The new loop's weight moves down to minus 0.1, the opposite way."
       ],
       "steps_zh": [
         "可梯度是概率减去目标：选回答是负 0.5，选提示是正 0.5。",
         "学习率 0.2，原实现一步把权重从 0 推到 0.1。",
         "新实现却把它拉到负 0.1：loss 一样，更新方向相反。"
       ],
-      "takeaway": "A matching loss is not enough: compare the scored targets and the first update.",
+      "takeaway": "After a port, compare the scored targets and the first update, since the loss can match while the step goes the wrong way.",
       "takeaway_zh": "loss 对上了还不够：还要核对算分的目标和首次更新。"
     },
     {
@@ -236,8 +236,8 @@
           "bwd"
         ],
         "steps": [
-          "From the loss, backward carries the gradient back through every layer to the weights that will be updated.",
-          "In a vision-language model, only a small adapter trains; the language model after it is frozen. Why backpropagate through it?"
+          "From the loss, backward carries the gradient through every layer to the weights being trained.",
+          "In a vision-language model, only a small adapter trains, and the language model after it is frozen. Why backpropagate through it?"
         ],
         "steps_zh": [
           "反向传播从 loss 出发，把梯度一层层往回传，送到要更新的权重上。",
@@ -251,8 +251,8 @@
           2
         ],
         "steps": [
-          "Here in miniature, the image encoder gives a feature of 2, the adapter's weight is 1, and the frozen model multiplies by 3. It predicts 6, against a target of 4.",
-          "Its slope there, 2, is the gradient sent back."
+          "In miniature, the encoder gives a feature of 2, the adapter's weight is 1, and the frozen model multiplies by 3, predicting 6 against a target of 4.",
+          "The loss's slope there, 2, is the gradient sent back."
         ],
         "steps_zh": [
           "缩成一个小算例：视觉编码器给出特征 2，适配器的权重是 1，冻结的语言模型就是乘以 3。预测是 6，目标是 4。",
@@ -261,7 +261,7 @@
       },
       "scene": "chain",
       "steps": [
-        "That 2 crosses the frozen model, which multiplies it by 3: 6 arrives at the adapter's output.",
+        "That 2 crosses the frozen model, which multiplies it by 3, so 6 arrives at the adapter's output.",
         "The adapter multiplied its weight by the feature, 2.",
         "So its weight gets 6 times 2, a gradient of 12. Cut the frozen model's path, and it gets none."
       ],
@@ -270,7 +270,7 @@
         "适配器的权重乘的是特征 2。",
         "所以权重的梯度是 6 乘 2，等于 12。切断穿过冻结模型的路径，它就一点梯度也拿不到。"
       ],
-      "takeaway": "Freezing a model stops its weights from changing, not the gradients that pass through it.",
+      "takeaway": "When you freeze part of a network, keep its operations recorded, because the layers before it learn through it.",
       "takeaway_zh": "冻结只是让权重不变，梯度照样要从它中间穿过去。"
     },
     {
@@ -283,8 +283,8 @@
           "opt"
         ],
         "steps": [
-          "Backward needs the activations that forward saved, and the optimizer step after it needs scratch memory of its own.",
-          "Recomputing activations instead of saving them cuts what backward holds, yet the step's peak memory barely drops. Why?"
+          "Backward reads the activations forward saved, and the optimizer step after it needs scratch memory of its own.",
+          "Recomputing activations instead of saving them shrinks what backward holds, yet the step's peak barely drops. Why?"
         ],
         "steps_zh": [
           "反向传播要用前向存下的激活值；之后的优化器更新，也要占一块自己的临时显存。",
@@ -294,9 +294,9 @@
       "setup": {
         "scene": "peak",
         "steps": [
-          "Here weights, gradients and Adam state hold 16 gibibytes all step. With saved activations, forward ends at 18.",
+          "Here the weights, gradients and Adam state hold 16 gibibytes all step, and with saved activations, forward ends at 18.",
           "Backward starts at 19, with temporary buffers on top.",
-          "The Adam update frees the activations but takes 2.5 of scratch space: 18.5."
+          "The Adam update frees the activations but takes 2.5 of scratch space, so it reaches 18.5."
         ],
         "steps_zh": [
           "这里权重、梯度和 Adam 状态整步常驻 16 GiB；加上保存的激活值，前向结束时到 18。",
@@ -307,15 +307,15 @@
       "scene": "shift",
       "steps": [
         "Recomputing activations saves 1.5 gibibytes, so backward now peaks at 17.5.",
-        "But the Adam update still needs 18.5, and that is now the step's peak.",
-        "So the peak falls from 19 to 18.5: saving 1.5 gibibytes bought only 0.5."
+        "But the Adam update still needs 18.5, so it becomes the peak.",
+        "So the peak falls from 19 to 18.5, and saving 1.5 gibibytes bought back only 0.5."
       ],
       "steps_zh": [
         "改成重算激活值，少存 1.5 GiB，反向的峰值降到 17.5。",
         "可 Adam 更新还要 18.5，现在它成了整步的峰值。",
         "所以峰值只从 19 降到 18.5：少存 1.5 GiB，只换来 0.5 GiB。"
       ],
-      "takeaway": "Peak memory is the highest point of the whole step: lower one stage, and the next highest sets the peak.",
+      "takeaway": "Measure the whole step, update included, because lowering one stage only helps until the next highest one sets the peak.",
       "takeaway_zh": "显存峰值要看整个训练步：压低一个阶段，次高的阶段就成了新峰值。"
     },
     {
@@ -327,8 +327,8 @@
           "bwd"
         ],
         "steps": [
-          "In backward, activations, gradients and scratch buffers are live at once, served by PyTorch's caching allocator from memory it keeps reserved.",
-          "Then a 3 gibibyte request fails with 4 gibibytes free in the cache. How?"
+          "During backward, activations, gradients and scratch buffers are live at once, served by PyTorch's caching allocator from memory it keeps.",
+          "Then a request for 3 gibibytes fails with 4 free in the cache. How?"
         ],
         "steps_zh": [
           "反向传播时，保存的激活值、梯度和临时缓冲区同时占着显存。PyTorch 的缓存分配器从自己预留的显存里给它们分块。",
@@ -338,8 +338,8 @@
       "setup": {
         "scene": "split",
         "steps": [
-          "Here 16 gibibytes are in use and the driver has nothing left. The allocator holds one more segment of 6.",
-          "Inside it, a live prefetch buffer of 2 sits between two free blocks of 2: 4 free in all."
+          "Here 16 gibibytes are in use, the driver has nothing left, and the allocator holds one more segment of 6.",
+          "Inside it, a live prefetch buffer of 2 sits between two free blocks of 2, 4 free in all."
         ],
         "steps_zh": [
           "这里 16 GiB 正在使用，驱动已经没有空闲显存。分配器手里还有一段 6 GiB。",
@@ -348,16 +348,16 @@
       },
       "scene": "fit",
       "steps": [
-        "The request needs 3 gibibytes in one block. The largest free block holds 2, so it fails.",
-        "Run again with another allocation order: the free blocks sit side by side, merge into 4, and the request fits.",
-        "The free total was 4 both times; only the layout changed."
+        "The request needs 3 gibibytes in one block, but the largest free block holds 2, so it fails.",
+        "With another allocation order, the free blocks sit side by side, merge into 4, and the request fits.",
+        "Both times 4 were free. Only the layout changed."
       ],
       "steps_zh": [
         "这次要一整块 3 GiB。最大的空闲块只有 2 GiB，所以失败。",
         "换个分配顺序重跑，两块空闲挨在一起，合成 4 GiB，同样的申请就成功了。",
         "两次的空闲总量都是 4 GiB，变的只是布局。"
       ],
-      "takeaway": "A request needs one block big enough: watch the largest free block, not the free total.",
+      "takeaway": "When memory runs out with space to spare, check the largest free block, since a request must fit in one piece.",
       "takeaway_zh": "一次申请要一整块够大的显存：要看最大的空闲块，不是空闲总量。"
     }
   ]

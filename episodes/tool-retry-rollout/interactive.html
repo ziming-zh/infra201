@@ -2,41 +2,97 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Can a rollout survive a tool timeout? · Infra 201</title>
+<title>Can a rollout survive a tool timeout? · Step through the run · Infra 201</title>
+<meta name="description" content="When a tool call times out, a keyed retry recovers the receipt, and the rollout trains only if its outcome is verified and recent enough.">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 14px}
+.where{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 18px;font-size:12.5px;color:var(--ink-3)}
+.where span{border:1px solid var(--line-2);border-radius:999px;padding:2px 10px;background:var(--paper)}
+.where span.here{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-ink);font-weight:650}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+.pick{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pick button,.tool button{cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:7px 14px}
+.pick button:hover,.tool button:hover{border-color:var(--blue)}.pick .skip{color:var(--ink-3)}
+.console{border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+.tool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+#clock{margin-left:auto;font:600 12.5px ui-monospace,Menlo,monospace;color:var(--ink-3)}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+#controls{display:flex;gap:10px 22px;flex-wrap:wrap;padding:12px 16px;background:var(--panel)}
+fieldset{flex:1;min-width:190px;border:0;margin:0;padding:0;display:flex;gap:3px}
+legend{font-size:13px;font-weight:650;padding:0 0 4px}
+fieldset label{flex:1;text-align:center;cursor:pointer;background:var(--paper);border:1px solid var(--line-2);border-radius:8px;font-size:13px;font-weight:600;padding:6px 4px}
+fieldset input{position:absolute;opacity:0;pointer-events:none}
+fieldset label:has(:checked){background:var(--blue);border-color:var(--blue);color:var(--on-blue)}
+fieldset label:has(:focus-visible){outline:2px solid var(--ink);outline-offset:1px}
+.tool{border-top:1px solid var(--line)}
+.tool button:disabled{opacity:.5;cursor:default}
+#step:enabled{color:var(--on-blue);background:var(--blue);border-color:var(--blue)}
+#ask,#feedback,#claim{margin:12px 16px;font-size:14px}
+#feedback,#claim{color:var(--ink-2)}
+#ask:empty,#feedback:empty,#claim:empty,#cards:empty,#trace:empty{display:none}
+#cards,#trace{display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+#cards.pair,#trace.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+#cards{gap:14px;padding:0 16px 12px}
+.lane{--color:var(--blue);--txt:var(--blue-ink);--soft:var(--blue-soft);min-width:0}
+.lane.b{--color:var(--orange);--txt:var(--orange-ink);--soft:var(--orange-soft)}
+.name{color:var(--txt);font-weight:700;font-size:14px;margin:10px 0 5px}
+.terminal{font:550 13px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0;padding:10px 12px;border:1px solid var(--line-2);border-top:3px solid var(--color);border-radius:10px;background:var(--panel);min-height:6.5em}
+.art{display:block;font:600 13px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;background:var(--soft);color:var(--txt);padding:7px 12px;border-radius:8px;margin:5px 0}
+.art:empty{display:none}
+.result{font-size:14px;line-height:1.5;color:var(--ink-2);margin-top:7px}
+#trace{border-top:1px solid var(--line-2)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr);align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line);font-size:13px}
+.row.b{border-left:1px solid var(--line-2)}
+.head{background:var(--panel);font-size:12px;font-weight:650;color:var(--ink-2)}
+.row.current{box-shadow:inset 3px 0 var(--color)}
+.row.past{opacity:.72}
+.row.past:hover{opacity:1}
+.model{font-weight:600}
+.model b{color:var(--txt);display:block;font:650 12px/1.5 ui-monospace,Menlo,monospace}
+.row summary{cursor:pointer;text-decoration:underline dotted var(--line-2);text-underline-offset:3px}
+.row details[open] .art{font-size:12px;padding:5px}
+.row.past:focus-within,.row.past:has(details[open]){opacity:1}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chips span{padding:2px 7px;background:var(--fill);border-radius:10px;color:var(--ink-2);font-size:12px}
+.spans{min-width:0;font:550 11.5px/1.4 ui-monospace,Menlo,monospace;color:var(--ink-2)}
+.spans canvas{width:100%;display:block}
+.fail{color:var(--red-ink)}
+.hint{font-size:12.5px;color:var(--ink-2);margin:9px 16px}
+@media(max-width:900px){
+ .qs{grid-template-columns:1fr;gap:5px}.q{padding:9px 12px}.q small{display:inline;margin-right:10px}
+ .pair .row{grid-template-columns:minmax(0,1fr);align-content:start;gap:5px}
+ .pair .head{display:block}.pair .head span+span::before{content:" / "}
+}
+@media(max-width:620px){
+ #controls{padding:10px;gap:6px}fieldset{min-width:100%}
+ legend{padding:0 0 2px}
+ .tool{padding:8px;gap:6px}.tool button,.pick button{padding:8px 10px}
+ #clock{width:100%;margin:0}
+ #cards{padding:0 8px 8px;gap:8px}
+ .terminal,.art{font-size:12px;padding:7px}
+ .row{padding:8px;grid-template-columns:minmax(0,1fr);gap:5px}
+ .head{display:block}.head span+span::before{content:" / "}
+ .result,.name{font-size:13px}.how{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){.q{transition:none}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,61 +137,750 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
+<body>
+<nav><a href="../../index.html">← Infra 201</a><a class="right" href="index.html">▶ Watch the talk</a><a href="zh/interactive.html">中文</a></nav>
 <main>
-<div class="head"><div><div class="kicker">EXPERIMENT　 /　Simulated case</div><h1>Can a rollout survive a tool timeout?</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　Reset example</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">STEP THROUGH THE RUN　/　POST-TRAINING</div>
+<h1>Can a rollout survive a tool timeout?</h1>
+<p class="lede" id="lede"></p>
+<div class="where" id="where"></div>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="console" id="console">
+ <div id="controls"></div>
+ <div class="tool">
+  <button type="button" id="step">Continue ▸</button>
+  <button type="button" id="pause" aria-keyshortcuts="Space">Pause</button>
+  <button type="button" id="restart">↺ Restart</button>
+  <button type="button" id="skip">Show full run</button>
+  <span id="clock"></span>
+ </div>
+ <div id="ask" aria-live="polite"></div>
+ <div id="feedback" role="status"></div>
+ <div id="cards"></div>
+ <div id="claim"></div>
+ <div class="hint">Each row is one turn. The clock starts with the first prompt. A jagged bar marks a failed call and a timer shows the wait before a retry. Open an earlier row to see its evidence.</div>
+ <div id="trace"></div>
+ <div id="extra"></div>
 </section>
-<p class="fine">All data and thresholds are invented. Each case is a simplified, simulated decision.</p>
+<h2>How it works, from start to finish</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#retry">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../episodes/rollout-handoff/interactive.html">Next experiment →</a></footer>
+<footer><a href="index.html#retry">▶ Replay the key scene</a><a href="../../overview/index.html#cases">Field guide ↗</a><a href="../../index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = false;
+const MAP = [{"id": "prompts", "label": "Prompts"}, {"id": "rollout", "label": "Rollout"}, {"id": "tools", "label": "Tools"}, {"id": "reward", "label": "Reward"}, {"id": "adv", "label": "Advantage"}, {"id": "loss", "label": "Loss"}, {"id": "update", "label": "Policy update"}], HERE = ["tools", "reward"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
+  }
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
 }
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-$('intro').textContent='Four rollouts make six tool calls in ten seconds. A retries the same reservation. B succeeds once. C changes its payload under the same key. D has a valid receipt from an older policy.';
-slider('version','Learner version',10,13,10);
-slider('lag','Maximum allowed lag',0,6,2);
-check('receipt','A recovers its original receipt',true);
-function run(){
- const learner=read('version'),limit=read('lag'),ids=['A','B','C','D'],versions=[8,9,8,7],receipts=[read('receipt'),true,false,true],calls=[2,1,2,1];
- let ok=0;
- const rows=versions.map((v,i)=>{
-   const gap=learner-v,valid=receipts[i]&&gap<=limit;
-   if(valid)ok++;
-   return [ids[i]+' · v'+v+' → v'+learner+'　 Δ '+gap,valid?'Use':i===2?'Conflict':!receipts[i]?'Unverified':'Too old',valid?'green':!receipts[i]?'red':'orange'];
- });
- status((ok/10).toFixed(1)+' rollouts/s',ok+' / 4 usable',ok>0);
- show(cap('ATTEMPTS · repeated letters are retries')+
- grid(6,ids.flatMap((v,i)=>Array.from({length:calls[i]},(_,k)=>[v+(k?' ↻':''),i===2?'red':'blue'])))+
- steps(rows),'Each action earns at most one reward. Count one rollout only if its outcome is verified and its age is within the limit. A keeps version 8 even when retried. C stays quarantined regardless of the lag rule.');
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
+
+/* ---------- this episode's trajectory: sources/tool-retry-rollout/trajectory.js ---------- */
+/* story.js rollouts A–D, identified here by action key K–N to keep them
+   distinct from the viewer's comparison lanes A/B. Only K changes on retry.
+   The worker clock follows K. The review window includes all four workers. */
+const TRAJECTORY = (() => {
+  const learner = 10, limit = 2, seconds = 10, hit = 1, miss = 0;
+  const timeout = 2, latency = .5, generation = .8, pWindow = .6;
+  // Nominal output count for each of the two abbreviated model replies.
+  const seed = 201, tokensPerReply = 200, rule = 1;
+  const windowSeat = "window", aisle = "aisle";
+  const seatName = s => s === windowSeat ? L("window", "靠窗") : L("aisle", "靠过道");
+  const logP = Math.log(pWindow).toFixed(3);
+  const controls = [
+    { id: "retry", label: L("Retry under K", "用 K 重试"), options: [
+      ["saved", L("Resend exactly", "原样重发")], ["changed", L("Ask for aisle", "改订过道座")]] },
+    { id: "version", label: L("Learner at selection", "选取样本时的训练端版本"), options: [
+      learner, learner + 1
+    ].map(v => [v, L(`v${v}`, `v${v}`)]) },
+    { id: "limit", label: L("Maximum lag", "允许落后几个版本"), options: [
+      limit, limit + 1
+    ].map(n => [n, L(`${n} updates`, `${n} 个版本`)]) }
+  ];
+
+  // One account per rollout. A commit creates both the seat and its receipt.
+  // The worker sees only the last reply when the first one is lost.
+  function booking(key, version, retrySeat) {
+    const ledger = new Map(), requests = [];
+    function send(id, seat) {
+      requests.push(seat);
+      if (!ledger.has(id)) ledger.set(id, { key: id, seat });
+      const saved = ledger.get(id);
+      return saved.seat === seat ? saved : null;
+    }
+    const stored = send(key, windowSeat), initial = ledger.size;
+    const receipt = retrySeat ? send(key, retrySeat) : stored;
+    const reward = receipt ? (receipt.seat === windowSeat ? hit : miss) : null;
+    return { key, version, requests, stored, initial, booked: ledger.size, receipt, reward };
+  }
+  function review(p) {
+    const rows = [
+      booking("K", 8, p.retry === "saved" ? windowSeat : aisle),
+      booking("L", 9), booking("M", 8, aisle), booking("N", 7)
+    ].map(r => {
+      const lag = p.version - r.version;
+      const outcome = !r.receipt ? "conflict" : lag < 0 || lag > p.limit ? "old" : "keep";
+      return { ...r, lag, outcome };
+    });
+    const calls = rows.reduce((n, r) => n + r.requests.length, 0);
+    const kept = rows.filter(r => r.outcome === "keep").map(r => r.key);
+    return { rows, calls, kept, rate: kept.length / seconds };
+  }
+  const baseline = { retry: "saved", version: learner, limit };
+  const batch = review(baseline), later = review({ ...baseline, version: learner + 1 });
+  const wider = review({ ...baseline, limit: limit + 1 }), original = batch.rows[0];
+  const attempts = original.requests.length, seats = original.booked;
+  const points = n => L(`+${n}`, `+${n}`);
+  const rate = n => L(`${n / seconds} rollouts/s`, `每秒 ${n / seconds} 条`);
+  const command = seat => L(`$ book K ${seat}`, `$ book K ${seat}`);
+
+  const timeoutJudge = {
+    ask: L(`After ${timeout} s with no reply, what reward can the worker record for K?`,
+      `等了 ${timeout} 秒还没收到回执，worker 能给 K 记多少分？`),
+    options: [L(`${miss} for a miss`, `没订到，记 ${miss} 分`), L("Leave it open", "先不打分"),
+      L(`${points(hit)} for a window seat`, `订到靠窗座，记 ${points(hit)} 分`)],
+    answer: 1, resolve: t => [miss, null, hit].indexOf(t.reward)
+  };
+  function retryJudge(seat) {
+    return {
+      ask: L(`Call ${attempts} sends K with “${seat}”. What comes back?`,
+        `第 ${attempts} 次调用，沿用 K 订${seatName(seat)}座。工具会返回什么？`),
+      options: [L(`Saved receipt · ${seats} seat`, `原回执 · ${seats} 个座位`),
+        L(`New receipt · ${attempts} seats`, `新回执 · ${attempts} 个座位`),
+        L(`Key conflict · ${seats} seat`, `编号冲突 · ${seats} 个座位`)],
+      answer: seat === windowSeat ? 0 : 2,
+      resolve: t => t.booked === attempts ? 1 : t.receipt === t.stored ? 0 : t.outcome === "conflict" ? 2 : -1
+    };
+  }
+  function selectionJudge(p) {
+    if (p.version > learner && p.retry === "saved") {
+      const lags = [0, original.lag, later.rows[0].lag];
+      return {
+        ask: L(`At v${p.version}, how far behind is K? The limit is ${p.limit} updates.`,
+          `训练端到了 v${p.version}，最多允许落后 ${p.limit} 个版本。K 落后了多少？`),
+        options: lags.map(n => n <= p.limit ? L(`Lag ${n} · keep`, `落后 ${n} · 接收`) : L(`Lag ${n} · drop`, `落后 ${n} · 丢弃`)),
+        answer: lags.indexOf(p.version - original.version),
+        resolve: t => lags.findIndex(n => n === t.lag && t.outcome === (n <= p.limit ? "keep" : "old"))
+      };
+    }
+    const counts = [1, 2, 3];
+    return {
+      ask: L(`At v${p.version} with lag ≤ ${p.limit}, how many of these ${batch.rows.length} rollouts can train in ${seconds} s?`,
+        `训练端在 v${p.version}，版本差上限为 ${p.limit}。${seconds} 秒内这 ${batch.rows.length} 条 rollout 有几条能训练？`),
+      options: counts.map(n => L(`${n} · ${rate(n)}`, `${n} 条 · ${rate(n)}`)),
+      // L always qualifies, M always conflicts. K needs a match and N needs enough slack.
+      answer: counts.indexOf(1 + Number(p.retry === "saved" && p.version - original.version <= p.limit)
+        + Number(p.version - batch.rows[3].version <= p.limit)),
+      resolve: t => counts.findIndex(n => n === t.review.kept.length && n / seconds === t.review.rate)
+    };
+  }
+
+  function run(p, seed) {
+    const rng = makeRng(seed);
+    const generate = () => Math.round(generation * (.75 + .5 * rng()) * 10) / 10;
+    const group = review(p), k = group.rows[0], ok = !!k.receipt;
+    const [first, retry] = k.requests, calls = k.requests.length, booked = k.booked;
+    const sent = generate(), lost = sent + latency, deadline = sent + timeout;
+    const received = deadline + latency, report = generate(), end = received + report;
+    const saved = L(`v${k.version} · log p ${logP}`, `v${k.version} · log p ${logP}`);
+    const conflict = L("conflict", "冲突"), hold = L("hold", "暂存");
+    const evidence = r => r.receipt ? L("receipt", "有回执") : conflict;
+    const verdict = r => r.outcome === "keep" ? L("keep", "接收") :
+      r.outcome === "old" ? L("too old", "过旧") : conflict;
+    const score = ok ? L(`reward ${points(k.reward)}`, `奖励 ${points(k.reward)}`) : L("unscored", "未打分");
+    const records = Number(ok);
+    const time = L(`${timeout} s`, `${timeout} 秒`);
+    const keep = group.kept.join(" + ");
+    return [
+      {
+        model: L(`Book a window seat · ${fmtT(sent)}`, `订靠窗座 · ${fmtT(sent)}`),
+        lines: [saved, command(first), L(`→ timeout after ${time}`, `→ ${time}后超时`)],
+        artifact: L(`Tool log · K ${first}\n+${fmtT(latency / 2)} booked\n+${fmtT(latency)} reply lost`,
+          `工具日志 · K ${seatName(first)}\n+${fmtT(latency / 2)} 订座成功\n+${fmtT(latency)} 回执丢失`),
+        spans: [
+          { kind: "fail", label: L("book · reply", "订座回执"), t0: sent, t1: lost },
+          { kind: "wait", label: L("to timeout", "等到超时"), t0: lost, t1: deadline }
+        ],
+        chips: [L(`v${k.version}`, `v${k.version}`), L("No receipt", "无回执"), L("Reward ?", "奖励待定")],
+        end: deadline, tokens: tokensPerReply, calls: 1, outcome: "timeout", booked: k.initial, reward: null, receipt: null,
+        note: L(`The tool booked ${k.initial} seat, but after ${time} the worker still has no receipt to score.`,
+          `工具已订好 ${k.initial} 个座位，但 worker 等了 ${time} 还没收到回执，暂时无法打分。`),
+        judge: timeoutJudge
+      },
+      {
+        model: L(`Worker retries K · ${retry}`, `worker 重试 K · ${seatName(retry)}`),
+        lines: [L(`saved   K ${first}`, `原请求  K ${first}`), command(retry),
+          ok ? L("→ receipt K", "→ 回执 K") : L("→ key conflict", "→ 编号冲突")],
+        artifact: ok ? L(`K · ${k.receipt.seat}\noriginal receipt`, `K · ${seatName(k.receipt.seat)}\n原始回执`)
+          : L(`K · ${first} ≠ ${retry}\nrequest refused`, `K · ${seatName(first)} ≠ ${seatName(retry)}\n请求被拒`),
+        spans: [{ kind: ok ? "call" : "fail", label: L("retry K", "重试 K"), t0: deadline, t1: received }],
+        chips: [L(`${calls} calls`, `${calls} 次调用`), L(`${booked} seat`, `${booked} 个座位`), evidence(k)],
+        end: received, tokens: tokensPerReply, calls, outcome: ok ? "recovered" : "conflict",
+        booked, receipt: k.receipt, stored: k.stored, requests: k.requests,
+        note: ok ? L(`The seat matches the request saved under K, so the tool returns the original receipt and leaves ${booked} seat booked.`,
+          `${calls} 次请求都和 K 的记录一致，工具返回原回执，座位仍然只订了 ${booked} 个。`)
+          : L(`K already names a window seat, so the tool refuses the aisle request and leaves ${booked} seat booked.`,
+            `K 绑定的是靠窗座，工具拒绝了过道座请求，已订的座位仍是 ${booked} 个。`),
+        judge: retryJudge(retry)
+      },
+      {
+        model: ok ? L(`Confirm the booking · ${fmtT(report)}`, `确认订座 · ${fmtT(report)}`)
+          : L(`Report uncertainty · ${fmtT(report)}`, `报告无法确认 · ${fmtT(report)}`),
+        lines: [ok ? L("→ Window seat confirmed.", "→ 已确认订到靠窗座。") : L("→ Booking unconfirmed.", "→ 无法确认订座结果。"),
+          saved, ok ? L(`rule v${rule} · K ${points(k.reward)}`, `规则 v${rule} · K ${points(k.reward)}`) : L(`K · ${hold}`, `K · ${hold}`)],
+        artifact: [L(`Calls in ${seconds} s`, `${seconds} 秒内的调用`), ...group.rows.map(r =>
+          L(`${r.key}×${r.requests.length} v${r.version} ${evidence(r)}`, `${r.key}×${r.requests.length} v${r.version} ${evidence(r)}`))].join("\n"),
+        spans: [], chips: [score, L(`${records} scored`, `已打分 ${records} 条`), L(`v${k.version}`, `v${k.version}`)],
+        end, tokens: 2 * tokensPerReply, calls, outcome: ok ? "scored" : "held",
+        version: k.version, records, reward: k.reward, logP, rule,
+        note: ok ? L(`The worker sent ${calls} requests for the same action, so the decision from v${k.version} earns ${points(k.reward)} once.`,
+          `重试没有重新采样。${calls} 次调用对应 v${k.version} 的同一个动作，只记一次 ${points(k.reward)} 分。`)
+          : L(`With no receipt for K, the worker holds it out of training. A score of ${miss} would mean a verified miss.`,
+            `K 没拿到回执，先不送去训练。只有确认没订到靠窗座，才记 ${miss} 分。`)
+      },
+      {
+        model: L(`Learner v${p.version} reviews K`, `训练端 v${p.version} 审核 K`),
+        lines: [L(`$ select --lag ${p.limit}`, `$ select --lag ${p.limit}`),
+          L(`K  ${p.version} − ${k.version} = ${k.lag}`, `K  ${p.version} − ${k.version} = ${k.lag}`),
+          L(`→ ${keep}`, `→ ${keep}`)],
+        artifact: [L("ID lag  verdict", "编号 版本差 结果"), ...group.rows.map(r =>
+          L(`${r.key}   ${r.lag}   ${verdict(r)}`, `${r.key}     ${r.lag}    ${verdict(r)}`))].join("\n"),
+        spans: [], chips: [L(`K · ${verdict(k)}`, `K · ${verdict(k)}`),
+          L(`${group.kept.length}/${group.rows.length} usable`, `可用 ${group.kept.length}/${group.rows.length}`), rate(group.kept.length)],
+        end, tokens: 2 * tokensPerReply, calls, outcome: k.outcome, lag: k.lag, review: group,
+        note: L(`The learner keeps ${keep} from ${group.calls} calls, giving ${group.kept.length} ÷ ${seconds} = ${rate(group.kept.length)}.`,
+          `共 ${group.calls} 次调用，${keep} 符合条件。${seconds} 秒内有 ${group.kept.length} 条可用，平均${rate(group.kept.length)}。`),
+        judge: selectionJudge(p)
+      }
+    ];
+  }
+
+  function checked(ts, outcome, kept, expectedRate) {
+    const [send, retry, report, pick] = ts, g = pick.review;
+    const ok = outcome !== "conflict";
+    return timeout === 2 && latency === .5 && seconds === 10 && limit === 2 && miss === 0 &&
+      send.outcome === "timeout" && send.reward === null && send.booked === 1 &&
+      send.spans[0].kind === "fail" && send.spans[1].kind === "wait" &&
+      send.end === send.spans[0].t0 + timeout && retry.spans[0].t0 === send.end &&
+      send.spans[0].t1 === send.spans[1].t0 && send.spans[1].t1 === send.end &&
+      Math.abs(send.end - send.spans[1].t0 - 1.5) < 1e-9 &&
+      retry.spans[0].kind === (ok ? "call" : "fail") && retry.calls === 2 && retry.booked === 1 &&
+      retry.tokens === send.tokens && retry.receipt === (ok ? retry.stored : null) &&
+      report.version === 8 && report.logP === "-0.511" && report.rule === 1 &&
+      report.records === Number(ok) && report.reward === (ok ? 1 : null) &&
+      pick.outcome === outcome && g.calls === 6 && g.rows.map(r => r.requests.length).join() === "2,1,2,1" &&
+      g.rows.map(r => r.version).join() === "8,9,8,7" &&
+      g.kept.join("") === kept && g.rate === expectedRate && g.rows[2].outcome === "conflict";
+  }
+  const questions = [
+    { k: L("RETRY", "重试"), q: L("Is keeping the same key enough?", "只保留编号 K 就够了吗？"),
+      set: { retry: "changed" }, compare: "retry",
+      claim: L(`Each run ends with ${seats} seat booked. Only the exact retry recovers K’s receipt, so the worker can score those ${attempts} calls once for ${points(hit)}.`,
+        `两边都只订了 ${seats} 个座位。只有原样重发才能拿回 K 的回执，${attempts} 次调用只记一次 ${points(hit)} 分。`),
+      check: (a, b) => checked(a, "keep", "KL", .2) && checked(b, "conflict", "L", .1) &&
+        a[1].requests[1] === windowSeat && b[1].requests[1] === aisle && b[2].outcome === "held" },
+    { k: L("POLICY VERSION", "策略版本"), q: L("Can a verified booking arrive too late?", "有回执也会太晚吗？"),
+      set: { version: learner + 1 }, compare: "version",
+      claim: L(`K keeps v${original.version}. Its lag rises from ${original.lag} to ${later.rows[0].lag} when the learner advances to v${learner + 1}, so K exceeds the limit of ${limit}.`,
+        `K 保留采样版本 v${original.version}。训练端更新到 v${learner + 1}，版本差就从 ${original.lag} 变成 ${later.rows[0].lag}，超过了上限 ${limit}。`),
+      check: (a, b) => checked(a, "keep", "KL", .2) && checked(b, "old", "L", .1) &&
+        a[3].lag === 2 && b[3].lag === 3 && a[1].artifact === b[1].artifact && a[2].logP === b[2].logP },
+    { k: L("USABLE ROLLOUTS", "可用轨迹"), q: L("How many more rollouts pass at a higher limit?", "放宽版本差上限，每秒能多用几条？"),
+      set: { limit: limit + 1 }, compare: "limit",
+      claim: L(`The same ${batch.calls} calls in ${seconds} s give ${rate(batch.kept.length)} at lag ≤ ${limit} and ${rate(wider.kept.length)} at lag ≤ ${limit + 1}. N gets in, but M still has a key conflict.`,
+        `同样是 ${seconds} 秒内 ${batch.calls} 次调用，版本差上限从 ${limit} 放宽到 ${limit + 1}，可用轨迹从${rate(batch.kept.length)}增至${rate(wider.kept.length)}。N 能用了，M 仍有编号冲突。`),
+      check: (a, b) => checked(a, "keep", "KL", .2) && checked(b, "keep", "KLN", .3) &&
+        a[3].review.rows[3].lag === 3 && a[3].review.rows[3].outcome === "old" && b[3].review.rows[3].outcome === "keep" }
+  ];
+  return {
+    seed, controls, questions, run, result: t => t.note,
+    lede: L("Your booking worker timed out. Can you use its rollout for training? Choose what the worker resends, then see how the learner’s version and its limit on lag affect which rollouts it accepts.",
+      "订座的 worker 等到超时，这条 rollout 还能拿来训练吗？你可以决定重试时发什么，再看训练端的版本和允许的版本差怎样影响筛选结果。"),
+    input: L(`“A window seat, please.” Policy v${original.version} chose a window seat under key K. The worker saved the input, action and log probability. It retries from the same account while the tool still remembers K.`,
+      `“请帮我订个靠窗座。”策略 v${original.version} 选了靠窗座，动作编号为 K。worker 保存了输入、动作和对数概率。两种重试都用原账号，工具仍保留着 K 的记录。`),
+    how: [
+      [L("Read both logs", "对照两边的日志"), L(`The tool saves the seat and receipt together. If the reply gets lost after ${fmtT(latency)}, the worker waits another ${fmtT(timeout - latency)} before retrying. A timeout alone leaves the reward open.`,
+        `工具把座位和回执一起写入。${fmtT(latency)} 后回执丢了，worker 还要再等 ${fmtT(timeout - latency)} 才重试。光凭超时还不能打分。`)],
+      [L("Match the request", "核对原请求"), L(`With the same account, key and seat, the tool returns the original receipt without booking again. This makes the call idempotent. Keep the receipt and scoring rule together so a confirmed window seat always scores ${points(hit)}.`,
+        `账号、编号和座位都对得上，工具就交回原回执，不会重复订座。这就是幂等。把回执和打分规则的版本一起保存，以后重算，确认订到靠窗座仍得 ${points(hit)} 分。`)],
+      [L("Check the sampling version", "看采样版本"), L(`The saved log probability belongs to v${original.version}, even after a retry. At v${learner} the lag is ${original.lag}, so a verified K meets the limit of ${limit}. Together with L that gives ${rate(batch.kept.length)}.`,
+        `重试后，对数概率仍属于采样时的 v${original.version}。训练端在 v${learner} 时，版本差为 ${original.lag}，刚好满足上限 ${limit}。K 核实后和 L 一起计入，每秒可用 ${batch.rate} 条。`)]
+    ],
+    fine: L(`The ${seconds} s review window comes from this episode’s story.js. Keys K through N correspond to rollouts A through D. K and M each retry once. The waterfall times K alone, with selection at a fixed learner version. From lab.js we use a ${timeout} s deadline, the median ${fmtT(latency)} tool time and a ${pWindow * 100}% chance of choosing a window seat. Model replies take ${fmtT(generation * .75)} to ${fmtT(generation * 1.25)} with seed ${seed}. These are simulation inputs. We label the scoring rule v${rule} and assume ${tokensPerReply} output tokens per model reply.`,
+      `本集 story.js 的审核窗口长 ${seconds} 秒。编号 K 到 N 对应轨迹 A 到 D，K 和 M 各重试一次。瀑布图只计 K 的用时，筛选时固定训练端版本。沿用 lab.js 的假设，超时为 ${timeout} 秒，工具用时取中位数 ${fmtT(latency)}，模型选靠窗座的概率为 ${pWindow * 100}%。模型每次生成耗时 ${fmtT(generation * .75)} 到 ${fmtT(generation * 1.25)}，随机种子为 ${seed}。这里把打分规则标为 v${rule}，假设模型每次输出 ${tokensPerReply} 个 token。`)
+  };
+})();
+
+/* ---------- /trajectory ---------- */
+/* Optional TRAJECTORY.extra(el, ctx): the page's own figure for what the kit can't draw. The kit calls it after each redraw with #extra (an empty div inside the view) and the current state; build a canvas or table in el once and redraw it. Use the theme colors from getComputedStyle, size the canvas with devicePixelRatio, and keep it to one figure. */
+/* ---------- trajectory runtime: templates/trajectory-kit.js ----------
+   The episode's trajectory.js supplies TRAJECTORY. Keep it DOM-free. All copy is
+   plain text, including terminal output and multiline artifacts.
+     lede, input (starting observation), how [[title, text]], fine (sources), seed
+     controls [{id, label, options: [[value, label], [value, label]]}] first is default
+     questions [{k, q, set, compare, claim, check(a, b)}] preset overrides, control
+       id to compare, conclusion and its predicate on the two runs in option order
+     run(p, seed) -> turns, each {model, lines: [string], artifact, chips: [string],
+       spans: [{kind: "call"|"fail"|"wait", label, t0, t1}], end, tokens, calls,
+       outcome, judge?}. Times are seconds from run start. Counts are cumulative.
+       Only calls and failures consume calls. Include the last model reply as a turn.
+       Add any facts needed by the episode's result, judgments and checks.
+     judge {ask, options: [three strings], answer: zero-based index, resolve(turn, turns)}
+       on the first turn (prediction) and any key turns. resolve independently reads
+       the observed answer index from the trace for scripts/trajectory_check.py.
+     result(turn, turnNumber) -> a sentence giving totals and the outcome so far.
+   __seek(n) shows n completed turns. A fractional part seeks within the next reveal. */
+
+// Each span gets a lane. All rows, including the other policy, share the same origin and scale.
+function drawTrajectory(g, w, h, spans, limit, C, alt) {
+  const left = 8, right = w - 8, x = t => left + (right - left) * t / limit;
+  const ticks = w < 165 ? 1 : w < 280 ? 2 : 4;
+  g.font = "500 10.5px ui-monospace,Menlo,monospace";
+  for (let j = 0; j <= ticks; j++) {
+    const t = limit * j / ticks, xx = x(t);
+    g.strokeStyle = C.line2; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, h - 15); g.stroke();
+    g.fillStyle = C.ink2;
+    g.textAlign = j === 0 ? "left" : j === ticks ? "right" : "center";
+    g.fillText(String(+t.toPrecision(4)) + (j === ticks ? " s" : ""), xx, h - 2);
+  }
+  spans.forEach((s, i) => {
+    const y = i * 18 + 9, a = x(s.t0), b = x(s.t1);
+    if (s.kind === "wait") {
+      const cx = (a + b) / 2;
+      g.fillStyle = C.fill; g.fillRect(a, y - 2, b - a, 4);
+      g.lineWidth = 1.5; g.strokeStyle = C.ink3;
+      g.beginPath(); g.arc(cx, y, 6, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(cx, y - 4); g.lineTo(cx, y); g.lineTo(cx + 3, y + 2); g.stroke();
+    } else if (s.kind === "fail") {
+      g.fillStyle = C.red;
+      g.beginPath(); g.moveTo(a, y - 6);
+      for (let j = 0; j <= 6; j++) g.lineTo(b - (j % 2) * Math.min(4, (b - a) / 2), y - 6 + j * 2);
+      g.lineTo(a, y + 6); g.closePath(); g.fill();
+    } else {
+      g.fillStyle = alt ? C.orange : C.blue;
+      g.fillRect(a, y - 6, Math.max(1, b - a), 12);
+    }
+  });
 }
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+(function () {
+  if (typeof document === "undefined") return;   // headless checks use the same waterfall
+  const T = TRAJECTORY, $ = id => document.getElementById(id);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const defaults = {};
+  const radios = [], buttons = [];
+  let p, preset, compare, lanes, selected, count, n, gate, prediction;
+  let active = null, paused = false, visible = false, last = null, raf = 0;
+  const LINE = 120;
+  function add(parent, tag, cls, text) {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text != null) el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  }
+  function colors() {
+    const s = getComputedStyle(document.documentElement), C = {};
+    for (const key of ["ink-2", "ink-3", "line-2", "fill", "blue", "orange", "red"])
+      C[key.replace(/-(\w)/g, (_, a) => a.toUpperCase())] = s.getPropertyValue("--" + key).trim();
+    return C;
+  }
+  function fit(cv) {
+    const w = cv.getBoundingClientRect().width, d = devicePixelRatio || 1, h = +cv.dataset.h;
+    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) {
+      cv.width = Math.round(w * d); cv.height = Math.round(h * d);
+    }
+    const g = cv.getContext("2d");
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    return [g, w, h];
+  }
+
+  let charts = [], limit = 0;
+  function paint() {
+    if (document.hidden || !charts.length) return;
+    const C = colors();
+    for (const {cv, spans, alt} of charts) drawTrajectory(...fit(cv), spans, limit, C, alt);
+  }
+  function trace() {
+    const host = $("trace");
+    host.replaceChildren(); charts = [];
+    if (!n) return;
+    for (const lane of lanes) {
+      const head = add(host, "div", "head row " + lane.cls);
+      for (const label of [L("Model output", "模型输出"), L("Tool calls · elapsed time", "工具调用 · 累计用时"), L("Environment", "环境状态")])
+        add(head, "span", "", label);
+    }
+    for (let i = 0; i < n; i++) for (const lane of lanes) {
+      const t = lane.turns[i];
+      if (!t) {
+        add(host, "div", "row " + lane.cls, i === lane.turns.length ? L("Run ended", "已结束") : "");
+        continue;
+      }
+      const row = add(host, "div", "row " + lane.cls + (i === n - 1 ? " current" : " past"));
+      const model = add(row, "div", "model");
+      add(model, "b", "", (compare ? lane.letter + " · " : "") + L(`Turn ${i + 1}`, `第 ${i + 1} 轮`));
+      if (i < n - 1) {
+        const evidence = add(model, "details", "");
+        add(evidence, "summary", "", t.model);
+        add(evidence, "code", "art", t.artifact);
+      } else add(model, "span", "", t.model);
+      const sp = add(row, "div", "spans");
+      for (const s of t.spans) {
+        const failed = s.kind === "fail";
+        add(sp, "div", failed ? "fail" : "", s.label + " · " + fmtT(s.t1 - s.t0) + (failed ? L(" failed", " 失败") : ""));
+      }
+      if (!t.spans.length) add(sp, "div", "", L("No tool call", "未调用工具"));
+      const cv = add(sp, "canvas", "");
+      cv.dataset.h = Math.max(1, t.spans.length) * 18 + 16;
+      cv.style.height = cv.dataset.h + "px";
+      cv.setAttribute("role", "img");
+      cv.setAttribute("aria-label", t.spans.map(s => s.label + " " + fmtT(s.t0) + " – " + fmtT(s.t1)).join(", ") || sp.textContent);
+      charts.push({cv, spans: t.spans, alt: lane === lanes[1]});
+      const chips = add(row, "div", "chips");
+      for (const chip of t.chips) add(chips, "span", "", chip);
+      limit = Math.max(limit, 4 * niceStep(t.end / 4));
+    }
+    paint();
+  }
+
+  function toolbar() {
+    $("step").disabled = !!gate || !!active || n === count;
+    $("pause").disabled = !active;
+    $("pause").textContent = paused ? L("▶ Resume", "▶ 恢复") : L("Ⅱ Pause", "Ⅱ 暂停");
+    $("skip").disabled = n === count;
+    $("clock").textContent = n === count ? L("Run complete", "回放结束") :
+      L(`Turn ${active || gate ? n + 1 : n}`, `第 ${active || gate ? n + 1 : n} 轮`) +
+      (paused ? L(" · paused", " · 已暂停") : gate ? L(" · predict first", " · 先预测") : "");
+  }
+  function ask(judge, lane) {
+    gate = judge; prediction = null;
+    const host = $("ask");
+    $("feedback").textContent = "";
+    host.replaceChildren();
+    add(host, "b", "", (compare ? lane.name + " · " : "") + judge.ask);
+    const pick = add(host, "div", "pick");
+    [...judge.options, L("Skip prediction", "跳过预测")].forEach((label, i) => {
+      const b = add(pick, "button", i === 3 ? "skip" : "", label);
+      b.onclick = () => {
+        prediction = { judge, lane, choice: i };
+        gate = null; host.replaceChildren(); begin();
+      };
+    });
+    toolbar();
+  }
+  function currentLane() {
+    return lanes[selected].turns[n] ? lanes[selected] : lanes[1 - selected];
+  }
+  function advance() {
+    if (gate || active || n === count) return;
+    const lane = currentLane();
+    const j = lane.turns[n].judge;
+    if (j) ask(j, lane);
+    else begin();
+  }
+  function card(lane, i) {
+    lane.title.textContent = lane.name + " · " + L(`Turn ${i + 1}`, `第 ${i + 1} 轮`);
+    lane.terminal.textContent = ""; lane.art.textContent = "";
+    lane.art.style.opacity = ""; lane.art.style.transform = "";
+  }
+  function begin() {
+    $("feedback").textContent = "";
+    const lane = currentLane();
+    card(lane, n);
+    const lines = lane.turns[n].lines;
+    active = { lane, lines, ms: 0, shown: 0, duration: LINE * lines.length + 180 };
+    paused = false; last = null;
+    toolbar();
+    if (reduced.matches) finish();
+    else schedule();
+  }
+  function finish() {
+    active = null; paused = false; last = null; n++;
+    completed();
+    if (prediction) {
+      const {judge, lane, choice} = prediction;
+      const prefix = choice === 3 ? "" : choice === judge.answer ? L("You called it. ", "你猜对了。")
+        : L(`You chose “${judge.options[choice]}”. `, `你选了“${judge.options[choice]}”。`);
+      $("feedback").textContent = prefix + (compare ? lane.name + " · " : "") + L("Observed · ", "实际结果 · ") + judge.options[judge.answer];
+      prediction = null;
+    }
+    toolbar();
+  }
+  function completed(seeking = false) {
+    for (const lane of lanes) {
+      const number = seeking ? Math.min(n, lane.turns.length) : n;
+      const t = lane.turns[number - 1];
+      if (!t) continue;   // keep the last report when one policy finishes earlier
+      card(lane, number - 1);
+      lane.terminal.textContent = t.lines.join("\n");
+      lane.art.textContent = t.artifact;
+      const result = T.result(t, number);
+      lane.result.textContent = result;
+      lane.host.setAttribute("aria-label", lane.title.textContent + ". " + result);
+    }
+    trace();
+    $("claim").textContent = n === count && preset ? preset.claim : "";
+    if (T.extra) T.extra($("extra"), { p, lanes, n, count });   // a page's own figure, redrawn after each turn
+  }
+  function type(ms) {
+    const k = Math.min(active.lines.length, Math.floor(ms / LINE) + 1);
+    if (k !== active.shown) {
+      active.lane.terminal.textContent = active.lines.slice(0, k).join("\n");
+      active.shown = k;
+    }
+    const pop = (ms - active.lines.length * LINE) / 180;
+    if (pop >= 0) {
+      const {art, turns} = active.lane;
+      if (!art.textContent) art.textContent = turns[n].artifact;
+      art.style.transform = `translateY(${-6 * (1 - pop) ** 2}px)`;
+      art.style.opacity = String(1 - (1 - pop) ** 2);
+    }
+  }
+  function schedule() {
+    if (!raf && active && !paused && visible && !document.hidden) raf = requestAnimationFrame(frame);
+  }
+  function frame(now) {
+    raf = 0;
+    if (!active || paused || !visible || document.hidden) return;
+    if (last !== null) active.ms += Math.min(120, now - last);
+    last = now;
+    if (active.ms >= active.duration) finish();
+    else { type(active.ms); schedule(); }
+  }
+  function pause() {
+    if (!active) return;
+    paused = !paused; last = null; toolbar(); schedule();
+  }
+
+  function reset() {
+    n = 0; limit = 0; active = gate = prediction = last = null; paused = false;
+    for (const id of ["ask", "feedback", "claim", "cards", "trace"]) $(id).replaceChildren();
+    charts = [];
+    for (const id of ["cards", "trace"]) $(id).classList.toggle("pair", !!compare);
+    for (const [b, q] of buttons) b.setAttribute("aria-pressed", String(preset === q));
+    for (const [input, id, value] of radios) input.checked = p[id] === value;
+    selected = compare ? compare.options.findIndex(o => o[0] === p[compare.id]) : 0;
+    lanes = (compare ? compare.options : [[null, L("Agent", "Agent")]]).map(([value, label], i) => {
+      const settings = compare ? { ...p, [compare.id]: value } : { ...p };
+      const turns = T.run(settings, T.seed), cls = i ? "lane b" : "lane", letter = i ? "B" : "A";
+      const name = compare ? letter + " · " + label : label;
+      const host = add($("cards"), "section", cls), title = add(host, "div", "name", name);
+      const terminal = add(host, "pre", "terminal", L("Waiting for the first turn…", "等待第一轮…"));
+      const art = add(host, "code", "art"), result = add(host, "div", "result");
+      result.setAttribute("aria-live", "polite");
+      return {turns, cls, letter, name, host, title, terminal, art, result};
+    });
+    count = Math.max(...lanes.map(l => l.turns.length));
+  }
+  function restart() { reset(); advance(); }
+  function choose(q) {
+    preset = q;
+    p = Object.assign({}, defaults, q && q.set);
+    compare = q && T.controls.find(c => c.id === q.compare);
+    restart();
+  }
+  function seek(value) {
+    reset();
+    const t = clamp(value, 0, count);
+    n = Math.floor(t);
+    if (n) completed(true);
+    if (t > n) {
+      begin();
+      if (active) { paused = true; active.ms = (t - n) * active.duration; type(active.ms); }
+    }
+    toolbar();
+  }
+  window.__seek = seek;
+  $("lede").textContent = T.lede;
+  $("scenario").textContent = T.input;
+  MAP.forEach((m, i) => {
+    if (i) $("where").append("→");
+    add($("where"), "span", HERE.includes(m.id) ? "here" : "", m.label);
+  });
+  for (const [title, text] of T.how) {
+    const li = add($("how"), "li", "");
+    add(li, "b", "", title); li.append(text);
+  }
+  $("fine").textContent = T.fine;
+  for (const q of T.questions) {
+    const b = add($("qs"), "button", "q");
+    add(b, "small", "", q.k); b.append(q.q);
+    b.onclick = () => choose(q); buttons.push([b, q]);
+  }
+  for (const c of T.controls) {
+    defaults[c.id] = c.options[0][0];
+    const group = add($("controls"), "fieldset", "");
+    add(group, "legend", "", c.label);
+    for (const [value, label] of c.options) {
+      const el = add(group, "label", ""), input = add(el, "input", "");
+      input.type = "radio"; input.name = c.id; el.append(label);
+      radios.push([input, c.id, value]);
+      input.onchange = () => {
+        p[c.id] = value; compare = c; preset = null; restart();
+      };
+    }
+  }
+  $("step").onclick = advance;
+  $("restart").onclick = restart;
+  $("pause").onclick = pause;
+  $("skip").onclick = () => seek(count);
+  document.addEventListener("keydown", e => {
+    if (e.code !== "Space" || e.repeat || e.target.closest("input,button,select,textarea,summary,a")) return;
+    e.preventDefault(); pause();
+  });
+  function wake() { last = null; paint(); schedule(); }
+  new IntersectionObserver(entries => { visible = entries[0].isIntersecting; wake(); }).observe($("cards"));
+  document.addEventListener("visibilitychange", wake);
+  addEventListener("resize", paint);
+  new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
+  reduced.addEventListener("change", () => { if (reduced.matches) seek(count); });
+  const rq = new URLSearchParams(location.search).get("q");
+  choose(rq !== null && T.questions[+rq] || null);
+  if (reduced.matches) seek(count);
+})();
+
 </script></body></html>

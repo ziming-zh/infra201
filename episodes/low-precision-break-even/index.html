@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Why does lower precision help on one GPU and hurt on another? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Time the multiply, scaling and packing separately to find when a faster multiply makes a layer slower.">
+<meta name="description" content="A faster low-precision multiply can still make a layer slower, depending on how long the scaling and packing around it take on each device.">
 <meta property="og:title" content="Why does lower precision help on one GPU and hurt on another?">
-<meta property="og:description" content="Time the multiply, scaling and packing separately to find when a faster multiply makes a layer slower.">
+<meta property="og:description" content="A faster low-precision multiply can still make a layer slower, depending on how long the scaling and packing around it take on each device.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -632,7 +739,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Why does lower precision help", "on one GPU and hurt on another?"],{f:'disp',size:60,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · hardware portability",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · kernels and numerics",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -641,8 +748,8 @@ scene({
 scene({
   id: "baseline", act: 0, title: "Time the same work on each device",
   steps: [
-    "Real GPUs differ in many ways at once, which would blur the cost of scaling and packing. Devices A and B are made up to differ in that extra work alone. Follow one layer on both, with the input shape, output layout and accuracy target fixed.",
-    "Time the original layer on each device. To make the comparison easy, both baselines take 10 time units in this example."
+    "Real GPUs differ in many ways at once, which would blur the cost of scaling and packing. So devices A and B here are made up, and they differ only in that extra work. Follow one layer on both, with its input shape, output layout and accuracy target held fixed.",
+    "Start by timing the original layer on each device. To keep the comparison easy, it takes 10 time units on both."
   ],
   svg() {
     return lineTitle("One layer  ·  same accuracy target")+names()+
@@ -655,8 +762,8 @@ scene({
 scene({
   cont: true, id: "multiply", act: 0, title: "A faster multiply leaves a budget for everything else",
   steps: [
-    "The new low-precision multiply takes 6 units on either device. Stop the timer there and both devices seem to win.",
-    "Subtract that time from the baseline. Only 4 units remain for everything else if the new layer is to break even."
+    "The new low-precision multiply takes 6 units on either device, so if you stop the timer there, both devices seem to win.",
+    "But the multiply isn't the whole layer. Take it away from the baseline and only 4 units are left for everything else, if the new layer is to be no slower than the old one."
   ],
   svg() {
     return axis()+names()+lineTitle("Time the multiply alone")+
@@ -669,8 +776,8 @@ scene({
 scene({
   cont: true, id: "blocks", act: 1, title: "The multiply needs values, scales and a layout",
   steps: [
-    "What is missing from the timer? In our format a block of values shares a scale. The scale lets small stored numbers represent a larger range.",
-    "We have to prepare the scales and arrange the data in the order the multiply expects. Count both costs. In this example none of the work overlaps."
+    "So what did the timer leave out? In this format, each block of values shares one scale, which lets small stored numbers stand for a larger range.",
+    "Before the multiply can start, something has to compute those scales and pack the data in the order the multiply expects. Both take time, and in this example none of that work overlaps, so count all of it."
   ],
   svg() {
     const values=[2,6,4,8],scale=Math.min(...values);
@@ -686,8 +793,8 @@ scene({
 scene({
   cont: true, id: "cost", act: 1, title: "The same format takes two different paths",
   steps: [
-    "On the first device the data is close to the expected layout. Scaling takes 1 unit and packing takes 1 more. Add the multiply and the total is 8.",
-    "On the second device our implementation needs extra instructions and a separate copy. Scaling takes 4 units and packing takes 2. Now the total is 12."
+    "On device A the data is already close to the layout the multiply wants. Scaling takes 1 unit and packing 1 more, so with the multiply the total is 8.",
+    "On device B, the same steps need extra instructions and a separate copy. Scaling takes 4 units and packing 2, so the total comes to 12."
   ],
   svg() {
     return axis()+legend()+names()+stacked(a,0)+stacked(b,1,{},1)+
@@ -698,8 +805,8 @@ scene({
 scene({
   cont: true, id: "compare", act: 1, title: "The overhead crosses the break-even point",
   steps: [
-    "Compare each total with its own baseline. The first layer saves 2 units. The second costs 2 extra, even though the multiply takes exactly the same time.",
-    "The dividing line is 4 units of overhead. Below that line the layer finishes earlier. Exactly on the line, the two versions tie."
+    "Against its own baseline, device A saves 2 units, while device B loses 2, even though the multiply takes exactly the same time on both.",
+    "So the line falls at 4 units of overhead. Below it the layer finishes earlier, above it later, and exactly on it the two versions tie."
   ],
   svg() {
     return axis()+legend()+names()+stacked(a,0)+stacked(b,1)+
@@ -711,8 +818,8 @@ scene({
 scene({
   cont: true, id: "fuse", act: 2, title: "Test a layout change separately",
   steps: [
-    "Keep the second device and the same multiply. Suppose the preceding operation can write the packed layout directly at no extra cost. That removes 2 units.",
-    "The layer now takes 10 units. Removing the copy got us back to a tie. Check the preceding operation in the trace to make sure the cost did not move there."
+    "Can device B be rescued? Keep the same multiply, and suppose the operation before it can write the packed layout directly at no extra cost. That removes the 2 units of packing.",
+    "The layer now takes 10 units, back to a tie. But check the operation before it in the trace, because the cost may have moved there instead."
   ],
   svg() {
     return lineCompare(b,direct,dev(1),"Direct write");
@@ -722,8 +829,8 @@ scene({
 scene({
   cont: true, id: "attribute", act: 2, title: "Measure what changed in the winning version",
   steps: [
-    "With packing already removed, change only the scale implementation. Let its cost fall from 4 units to 3. The total falls to 9.",
-    "The multiply never changed during these last two tests. We can now say what the layout change saved and what the scale change saved."
+    "With packing gone, change only how the scales are computed. If that falls from 4 units to 3, the layer takes 9 and beats the baseline at last.",
+    "Because the multiply stayed the same through these last two tests, each saving belongs to one change, two units to the layout and one to the scaling."
   ],
   svg() {
     return lineCompare(direct,tuned,"Direct write","New scaling");
@@ -733,8 +840,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Measure the full layer on the target device",
   steps: [
-    "Lower precision helps when the time it saves exceeds the extra work on that device. If operations overlap, measure how much of that work actually delays the finish.",
-    "Before changing the default, repeat on representative shapes, keep the accuracy check, and time the full training step. On both devices the multiply got faster; the work around it decided which way the layer went."
+    "So lower precision helps only when the time it saves in the multiply is more than the extra work it adds on that device. And if operations overlap, what counts is how much of that work holds up the finish.",
+    "On both devices the multiply got faster, but the work around it decided which way the layer went. So before you change the default, repeat the test on representative shapes, keep the accuracy check, and time the whole training step."
   ],
   svg() {
     let s=lineTitle("Compare the complete layer");
@@ -800,7 +907,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE KERNEL IN A MODEL STEP", "back": [["output", "launch", "next kernel"]], "nodes": [{"id": "format", "label": ["Number", "format"]}, {"id": "launch", "label": ["Kernel", "launch"]}, {"id": "memory", "label": ["Memory", "traffic"]}, {"id": "tiles", "label": ["Tiles and", "threads"]}, {"id": "combine", "label": ["Combine", "partials"]}, {"id": "output", "label": ["Write", "output"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["To use a low-precision multiply, values must first be scaled into the smaller format and packed in the order the multiply expects.", "On two GPUs the same low-precision multiply is faster, yet the layer speeds up on one and slows down on the other. Why?"],
+  steps: ["Before a low-precision multiply can run, its values are scaled into the smaller format and packed in the order it expects.", "On two GPUs the same multiply gets faster, yet the layer speeds up on one and slows on the other. Why?"],
   svg() { return jobMap(WHERE_JOB, ["format"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -808,8 +915,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 3, title: "Back to the whole job",
-  steps: ["Time the whole layer on the target device, not just the multiply that got faster."],
-  svg() { return jobMap(WHERE_JOB, ["format"], "take", ["Time the whole layer on the target device, not just", "the multiply that got faster."], "TAKEAWAY"); }
+  steps: ["Time the whole layer on your target device, because scaling and packing can eat what the faster multiply saves."],
+  svg() { return jobMap(WHERE_JOB, ["format"], "take", ["Time the whole layer on your target device, because", "scaling and packing can eat what the faster multiply", "saves."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

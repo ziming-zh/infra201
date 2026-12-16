@@ -65,14 +65,14 @@ const kx = kb => 470 + kb * 600 / 128;                         // KB of shared m
 
 /* 0 · the question */
 scene({
-  id: "start", act: 0, title: "Moving a CUDA kernel to an Intel GPU: what do you check first?",
+  id: "start", act: 0, title: "What do you check first when a CUDA kernel moves to an Intel GPU?",
   steps: [
-    "You have a fast CUDA kernel, and it now has to run on an Intel GPU. What do you check first?"
+    "You have a fast CUDA kernel, and now it has to run on an Intel GPU. What do you check first?"
   ],
   svg() {
     let s = "";
-    s += T(80, 200, ["Moving a CUDA kernel", "to an Intel GPU: what", "do you check first?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · hardware portability", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(80, 200, ["What do you check first", "when a CUDA kernel moves", "to an Intel GPU?"], { f: "disp", size: 60, w: 750, lh: 1.12, s: 0, d: 0.1, fx: "rise" });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -84,8 +84,8 @@ scene({
 scene({
   id: "kernel", act: 0, title: "A fast CUDA kernel is written around one GPU's limits",
   steps: [
-    "Take one CUDA kernel: a matrix multiply that also sums each row of its output. It stages tiles of A and B in shared memory, multiplies them on Tensor Cores, and adds up each row with warp shuffles and an atomic add.",
-    "Each of these lines is fast because of a fact about NVIDIA GPUs: how many threads form a warp, how much shared memory a block gets, what shape the tensor instruction has. None of these facts is checked anywhere in the code. They are assumed."
+    "Take a matrix multiply that also adds up each row of its output. It copies tiles of A and B into shared memory, multiplies them on the Tensor Cores, and sums each row with warp shuffles and one atomic add.",
+    "Every one of these lines is fast because of something true about NVIDIA GPUs, like how many threads make up a warp, how much shared memory a block may use, or what shape the tensor instruction takes. The code never checks any of it, because on an NVIDIA GPU it never had to."
   ],
   svg() {
     let s = B(50, 76, 1100, 424, "", { k: "code", r: 16, s: 0, fx: "rise" });
@@ -98,10 +98,10 @@ scene({
 
 /* 2 · the programming model maps */
 scene({
-  cont: true, id: "map", act: 0, title: "The code translates; the hardware facts don't",
+  cont: true, id: "map", act: 0, title: "The code translates, but the hardware facts don't",
   steps: [
-    "Moving it to SYCL, the model Intel's oneAPI compilers implement, the code translates almost word for word: a thread becomes a work-item, a warp a sub-group, a block a work-group, and shared memory becomes local memory, which Intel calls SLM.",
-    "Tools do much of this. SYCLomatic rewrites CUDA source into SYCL, and Triton kernels can run through Intel's Triton backend. Library calls map too: cuBLAS to oneMKL, cuDNN to oneDNN. But the rewritten kernel still makes every assumption on the left, so the first check is whether each one still holds."
+    "To run on an Intel GPU, you rewrite the kernel in SYCL, the programming model of Intel's oneAPI compilers, and most of it carries over word for word. Threads become work-items, a warp becomes a sub-group, and shared memory becomes local memory, which Intel calls SLM.",
+    "You don't even have to do it by hand. SYCLomatic rewrites CUDA source into SYCL, Triton kernels run through Intel's Triton backend, and library calls have their counterparts, oneMKL for cuBLAS and oneDNN for cuDNN. But the rewritten kernel still makes every assumption on the left, so the first thing to check is whether each one still holds."
   ],
   svg() {
     let s = G(tags(770, 154), { m: 0, md: 0.3, mx: DX - 770, my: DY - 154 });
@@ -127,11 +127,11 @@ scene({
 
 /* 3 · warp size → sub-group size */
 scene({
-  cont: true, id: "subgroup", act: 1, title: "A sub-group can be 8, 16 or 32 lanes, not always 32",
+  cont: true, id: "subgroup", act: 1, title: "A sub-group may have 8, 16 or 32 lanes",
   steps: [
-    "First check: the warp size. The row sum adds across 32 lanes with a butterfly of shuffles. Lane 0 reads lane 16, then 8, 4, 2 and 1, and ends with the sum of all 32.",
-    "On an Intel GPU a warp becomes a sub-group, and its size isn't fixed. Some Intel GPUs support 8, 16 and 32 lanes, others 16 and 32, and the compiler picks one unless the kernel asks. With 16, these 32 work-items form two sub-groups, and the first shuffle points outside lane 0's sub-group, where SYCL returns an unspecified value.",
-    "So query the sizes the device supports, require one with the reqd_sub_group_size attribute, and write the reduction for that size, or call reduce_over_group. Each sub-group then sums its own lanes, and the row's atomic add combines the two."
+    "Start with the warp size. The row sum adds across a warp of 32 lanes with a butterfly of shuffles, so lane 0 reads lane 16, then 8, 4, 2 and 1, and ends up holding the sum of all 32.",
+    "A sub-group's size isn't fixed, though. Some Intel GPUs support 8, 16 and 32 lanes, others only 16 and 32, and the compiler picks one unless the kernel asks for a size. If it picks 16, these 32 work-items form two sub-groups. Then the very first shuffle reaches outside lane 0's sub-group, and SYCL gives back an unspecified value.",
+    "To keep the sum right, ask the device which sizes it supports, require one with the reqd_sub_group_size attribute, and write the reduction for that size, or let reduce_over_group do it. Each sub-group then sums its own lanes, and the atomic add for the row combines the two."
   ],
   svg() {
     let s = dock(4, [], 2);
@@ -160,10 +160,10 @@ scene({
 
 /* 4 · shared memory → SLM */
 scene({
-  cont: true, id: "slm", act: 1, title: "Shared memory becomes SLM, with a smaller cap on some GPUs",
+  cont: true, id: "slm", act: 1, title: "Some Intel GPUs give a work-group less SLM",
   steps: [
-    "Next, shared memory. This kernel keeps three stages of A and B tiles in flight, 32 KB per stage, so 96 KB per block, which recent NVIDIA GPUs allow once the kernel opts in.",
-    "On an Intel GPU this becomes SLM, and the cap per work-group depends on the GPU. Intel's optimization guide lists 64 KB for the Arc A-series and 128 KB for the Max series and the Arc B-series. Query local_mem_size: on a 64 KB GPU, this kernel doesn't launch at all."
+    "Next comes shared memory. This kernel holds three stages of A and B tiles at once, 32 KB each, so a block needs 96 KB, which recent NVIDIA GPUs allow once the kernel opts in.",
+    "On an Intel GPU that memory is SLM, and how much a work-group may take depends on the GPU. Intel's optimization guide lists 64 KB for the Arc A-series, and 128 KB for the Max series and the Arc B-series. So query local_mem_size first, because on a 64 KB GPU this kernel won't launch at all."
   ],
   svg() {
     let s = dock(1, [4], 1);
@@ -188,11 +188,11 @@ const trial=[[STAGES,STAGE_KB],[STAGES-1,STAGE_KB],[STAGES,STAGE_KB/2]].map(([s,
 
 
 scene({
-  cont: true, id: "autotune", act: 1, title: "Filter the tuning candidates before timing them",
+  cont: true, id: "autotune", act: 1, title: "Drop the candidates that can't fit before timing",
   steps: [
-    "Use that 64 kilobyte limit to narrow the tuning search. With no extra scratch space, three stages of full tiles need 96 kilobytes. Skip that candidate.",
-    "Keeping two stages takes 64 kilobytes. Or halve both tile widths along the reduction dimension and keep three stages in 48 kilobytes. Both fit this memory test.",
-    "Check the other launch limits and compare both outputs with the reference. Time the valid candidates on this device and shape. Smaller tiles may need more iterations."
+    "That 64 kilobyte limit also narrows the tuning search. With no extra scratch space, three stages of full tiles need 96 kilobytes, so that candidate is out before you time anything.",
+    "Two stages take exactly 64 kilobytes. Or you can keep three stages and halve the tiles along the reduction dimension, which needs 48 kilobytes. Both pass this memory test.",
+    "Fitting in memory is only the first filter. Both candidates still have to meet the other launch limits and match the reference output. Only then is it worth timing them on this device and this shape, because the smaller tiles need more trips through the loop."
   ],
   svg() {
     let s=dock(1,[4],1)+T(471,87,"Candidate memory per work-group",{size:24,w:670});
@@ -212,9 +212,9 @@ scene({
 scene({
   cont: true, id: "async", act: 1, title: "cp.async has no drop-in replacement on Intel GPUs",
   steps: [
-    "Those stages are filled with cp.async, which copies the next tile into shared memory in the background while the Tensor Cores work on the current one.",
-    "SYCL has no drop-in equivalent. A migration tool turns cp.async into an ordinary copy that waits for its data, so the overlap that made the stages worth having is gone.",
-    "Intel GPUs that have 2D block loads, such as the Max series, use a different pattern. Fast matrix kernels prefetch the next tile into cache and load blocks straight into registers, often skipping SLM. So the pipeline is redesigned, not translated."
+    "The kernel fills those stages with cp.async, which copies the next tile into shared memory in the background while the Tensor Cores work on the current one.",
+    "SYCL has nothing that drops in for it. A migration tool turns cp.async into an ordinary copy that waits for its data, which throws away the very overlap that made the stages worth having.",
+    "Intel GPUs with 2D block loads, such as the Max series, get their overlap another way. Fast matrix kernels there prefetch the next tile into cache and load blocks straight into registers, often skipping SLM altogether. So this part of the kernel has to be redesigned rather than translated."
   ],
   svg() {
     let s = dock(2, [4, 1], 2);
@@ -242,11 +242,11 @@ scene({
 
 /* 6 · Tensor Cores → XMX */
 scene({
-  cont: true, id: "xmx", act: 1, title: "XMX tiles have other shapes and types than Tensor Core tiles",
+  cont: true, id: "xmx", act: 1, title: "XMX tiles differ in shape and data type",
   steps: [
-    "The stages feed the Tensor Core instruction, mma.sync m16n8k16. Per warp, it multiplies a 16 by 16 tile of A by a 16 by 8 tile of B, and the kernel's whole tiling is built from that shape.",
-    "Intel's matrix engines, called XMX, are programmed through joint_matrix, with other shapes. On the Max series and Xe2, the basic half-precision tile is up to 8 rows by 16 columns, and 16 deep. On the Arc A-series it's 8 columns wide. Query matrix_combinations: there is no fallback for a shape the GPU doesn't support.",
-    "The data types differ too. Half precision, bfloat16 and int8 are listed on all of these, but tf32 is listed only for the Max series and Xe2."
+    "All those stages feed one Tensor Core instruction, mma.sync m16n8k16. Each warp uses it to multiply a 16 by 16 tile of A by a 16 by 8 tile of B, and the kernel's whole tiling is built up from that shape.",
+    "Intel's matrix engines, called XMX, are programmed through joint_matrix, and their tiles have other shapes. On the Max series and Xe2, the basic half-precision tile is up to 8 rows by 16 columns and 16 deep, while on the Arc A-series it's only 8 columns wide. Query matrix_combinations before you pick a shape, because there's no fallback for one the GPU doesn't support.",
+    "The data types differ too. All of these GPUs list half precision, bfloat16 and int8, but only the Max series and Xe2 list tf32."
   ],
   svg() {
     let s = dock(3, [4, 1, 2], 2);
@@ -268,10 +268,10 @@ scene({
 
 /* 7 · occupancy */
 scene({
-  cont: true, id: "occupancy", act: 1, title: "Occupancy counts hardware threads per Xe-core",
+  cont: true, id: "occupancy", act: 1, title: "SLM fits only one work-group per Xe-core",
   steps: [
-    "Last, the launch shape. On the Max series, an Xe-core has 8 vector engines with 8 hardware threads each, and each sub-group runs as one thread. This work-group of 256 work-items, in sub-groups of 16, takes 16 threads. The threads would allow 4 work-groups per Xe-core, but 96 KB of the core's 128 KB of SLM allows only 1.",
-    "Registers work differently too. Intel GPUs give each thread a fixed register file, in modes: on the Max series, 128 registers per thread with 8 threads per engine, or 256 registers with only 4. A kernel that runs out of registers at 128 can take the large mode, at half the threads."
+    "Last comes the launch shape. On the Max series, an Xe-core has 8 vector engines with 8 hardware threads each, and every sub-group runs as one of those threads. So this work-group of 256 work-items, in sub-groups of 16, takes 16 threads. By threads alone, 4 work-groups would fit on an Xe-core. But each one needs 96 KB of the core's 128 KB of SLM, so only 1 fits.",
+    "Registers work differently too. Each hardware thread gets a fixed register file, and the Max series offers two modes, 128 registers per thread with 8 threads per engine, or 256 registers with only 4. So a kernel that runs out of registers at 128 can switch to the large mode, but it gives up half its threads."
   ],
   svg() {
     let s = dock(0, [4, 1, 2, 3], 1);
@@ -293,11 +293,11 @@ scene({
 
 /* 8 · numerics */
 scene({
-  cont: true, id: "numerics", act: 2, title: "Before speed, check that the numbers still match",
+  cont: true, id: "numerics", act: 2, title: "Check the numbers before the speed",
   steps: [
-    "Once the kernel runs, check its numbers before its speed. A floating-point sum depends on the order of its additions. Here are the same 32 floats, summed by one 32-lane tree and by two 16-lane trees. The results differ in the last bits.",
-    "The atomic adds land in a different order on every run, on any GPU. And atomics differ by GPU: some Intel GPUs emulate float atomics, and some have no native double precision at all, so check the device's aspects.",
-    "Compiler defaults differ as well. Intel's icpx compiles with a fast floating-point model unless told otherwise, which lets it reorder operations and use lower-accuracy math functions. nvcc keeps IEEE division, square root and denormals unless you pass use_fast_math. Even at full accuracy, sin may differ in its last bits: CUDA documents 2 ulp for sinf, and OpenCL allows 4."
+    "Once the kernel runs, it's tempting to time it. Check its numbers first, because a floating-point sum depends on the order of its additions. Here the same 32 floats are summed once by a 32-lane tree and once by two 16-lane trees, and the results differ in the last bits.",
+    "The atomic adds land in a different order on every run, on any GPU. And the atomics themselves differ between GPUs. Some Intel GPUs emulate float atomics, and some have no native double precision at all, so check the device's aspects before you rely on either.",
+    "The compilers' defaults differ as well. Intel's icpx uses a fast floating-point model unless told otherwise, which lets it reorder operations and use less accurate math functions, while nvcc keeps IEEE division, square root and denormals unless you pass use_fast_math. Even at full accuracy, sine can differ in its last bits, since CUDA documents 2 ulp of error for sinf and OpenCL allows 4."
   ],
   svg() {
     let s = dock(5, [4, 1, 2, 3, 0], 2);
@@ -306,9 +306,9 @@ scene({
     s += T(450, 196, `one ${WARP}-lane tree`, { size: 19, s: 0, d: 1 }) + T(800, 196, S32.toPrecision(8), { f: "mono", size: 21, w: 700, s: 0, d: 1.1 });
     s += T(450, 228, `two ${SG}-lane trees`, { size: 19, s: 0, d: 1.5 }) + T(800, 228, S16.toPrecision(8), { f: "mono", size: 21, w: 700, col: "orange-ink", s: 0, d: 1.6 });
     s += B(440, 262, 720, 96, "atomic adds: a different order on every run", { k: "card", size: 19, a: "start", pad: 20,
-      sub: "float atomics emulated on some Intel GPUs; native FP64 not on all", s: 1, fx: "rise" });
+      sub: "some Intel GPUs emulate float atomics, and not all have native FP64", s: 1, fx: "rise" });
     s += B(440, 376, 720, 130, "icpx: fast floating-point model by default", { k: "card", size: 19, a: "start", pad: 20,
-      sub: ["nvcc: IEEE division, sqrt, denormals unless --use_fast_math", "sinf: ≤ 2 ulp in CUDA; OpenCL allows ≤ 4"], s: 2, fx: "rise" });
+      sub: ["nvcc: IEEE division, sqrt, denormals unless --use_fast_math", "sinf error: ≤ 2 ulp in CUDA, ≤ 4 in OpenCL"], s: 2, fx: "rise" });
     return s;
   }
 });
@@ -317,9 +317,9 @@ scene({
 scene({
   cont: true, id: "reference", act: 2, title: "Match a reference first, then tune",
   steps: [
-    "So before tuning anything, compare against a reference. Compute the same output in double precision, and measure how far both the CUDA kernel and the port are from it.",
-    "Decide in advance what counts as a match. Bitwise equality only holds when both sides add in the same order with the same flags, which two different GPUs rarely do. Otherwise, state a tolerance. The two sums above differ by about 3 parts in 10 million: not bitwise equal, but well inside a tolerance of 1 in a million.",
-    "Only then tune for the new limits: sub-group size, tile sizes, pipeline stages and the register mode, checking against the reference after every change. For example, two stages instead of three need 64 KB of SLM, which every GPU in Intel's table allows, and 2 work-groups then fit on a Max series Xe-core."
+    "So before you tune anything, you need something to compare against. Compute the same output in double precision, and measure how far both the CUDA kernel and the port land from it.",
+    "Decide in advance what counts as a match. Two results agree bit for bit only when both add in the same order with the same flags, which two different GPUs rarely do, so state a tolerance instead. The two sums here differ by about 3 parts in 10 million. They aren't bitwise equal, but they're well inside a tolerance of 1 in a million.",
+    "Only then tune for the new limits, and check against the reference after every change. Dropping from three stages to two, for example, needs 64 KB of SLM, which every GPU in Intel's table allows, and then 2 work-groups fit on a Max series Xe-core."
   ],
   svg() {
     let s = dock(null, [4, 1, 2, 3, 0, 5]);
@@ -343,15 +343,15 @@ scene({
 scene({
   id: "takeaways", act: 3, title: "List the assumptions, match a reference, then retune",
   steps: [
-    "So, what do you check first? Not the speed. First list every hardware assumption the kernel makes: the warp size, the shared memory per block, how copies overlap, the tensor-unit shapes and types, the launch shape and registers, and the atomics.",
-    "Then make it correct: check each assumption against the Intel GPU's queries, and compare the output to a reference, with a tolerance you set in advance.",
-    "Only then retune the sub-group size, tiles, stages and register mode for the new limits, or call oneMKL or oneDNN, where that tuning is already done. Speed is the last check, not the first."
+    "So what do you check first? Not the speed. Start by writing down every hardware fact the kernel takes for granted, like the warp size or the shared memory per block, because each one held only on the GPU the kernel was written for.",
+    "Then make it correct. Check each of those facts against what the Intel GPU reports, and compare the output with a reference, using a tolerance you chose in advance.",
+    "Only then retune for the new limits, or call oneMKL or oneDNN, where that tuning is already done. Speed comes last, because a timing means nothing until the kernel computes the right thing on this GPU."
   ],
   svg() {
     let s = "";
     [
       ["First, list every hardware assumption.", "Warp size, shared memory, async copy, tensor tiles, occupancy, atomics.", "orange"],
-      ["Then match a reference.", "Bitwise only with the same order and flags; otherwise a stated tolerance.", "green"],
+      ["Then match a reference.", "Bitwise only if order and flags match. Otherwise, a tolerance set in advance.", "green"],
       ["Then retune for the new limits.", "Sub-group size, tiles, stages, register mode, or call oneMKL and oneDNN.", "blue"]
     ].forEach(([t, sub, col], i) => {
       const y = 70 + i * 160;

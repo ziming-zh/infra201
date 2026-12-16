@@ -48,7 +48,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Same seed, different shards.", "Why did the weights change?"],{f:'disp',size:60,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · hardware portability",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · parallelism and communication",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -57,8 +57,8 @@ scene({
 scene({
   id: "draws", act: 0, title: "The reference run fills one layer in order",
   steps: [
-    "A model too big for one GPU can't be created whole and then cut, so each GPU creates only its own shard. The shards should match what one worker would draw for the whole layer; with a layer of just 8 weights, every draw can be followed.",
-    "A seed sets the starting point of the generator. Label the draws with letters to track their order, even if two values happen to match."
+    "A model too big for one GPU can't be created whole and then cut up, so each GPU creates only its own shard. Together, the shards should match what a single worker would draw for the whole layer, and a layer of 8 weights is small enough to follow every draw.",
+    "The seed sets where the generator starts. Each draw gets a letter here, so you can tell the draws apart by their order even if two values happen to match."
   ],
   svg() {
     let s=lineTitle("One layer",appear());
@@ -71,8 +71,8 @@ scene({
 scene({
   cont: true, id: "split", act: 0, title: "Each worker owns a slice of the same layer",
   steps: [
-    "Now split those weights across two workers. Give the first worker 3 positions and the second worker 5. Each piece is a shard.",
-    "Suppose both workers create a local generator with the original seed. Each starts at the beginning of the same sequence."
+    "Now split the layer between two workers, giving the first 3 positions and the second 5. Each piece is a shard.",
+    "Suppose each worker creates its own generator with the original seed. Then both start at the beginning of the same sequence."
   ],
   svg() {
     return guide()+G(cuts(two,210),appear(0,.2))+
@@ -84,8 +84,8 @@ scene({
 scene({
   cont: true, id: "repeat", act: 1, title: "The second shard repeats the first draws",
   steps: [
-    "The first shard gets the first 3 draws. The second shard starts over and takes the first 5 draws.",
-    "Join the pieces. The very first weight on the second shard should have used draw 4. It got draw 1. The model already differs before the first batch."
+    "The first shard gets the first 3 draws, and the second starts over and takes the first 5.",
+    "Put the pieces back together, and the first weight of the second shard, which should have used draw 4, got draw 1. So the model is already different before it sees its first batch."
   ],
   svg() {
     return aligned(two)+flow(dup)+G(marker(two[0],267,'orange'),{s:1})+
@@ -96,8 +96,8 @@ scene({
 scene({
   cont: true, id: "offset", act: 1, title: "A weight keeps its place in the full tensor",
   steps: [
-    "Keep the cut. For each weight, ask which draw a single worker would have used at its position in the full tensor.",
-    "Here one weight takes one draw. The first shard uses draws 1 through 3, so the second starts with draw 4. It can write just its own slice."
+    "The fix keeps the same cut but changes the question each worker asks. For each weight, it asks which draw a single worker would have used at that weight's position in the full tensor.",
+    "Here each weight takes one draw. The first shard uses draws 1 through 3, so the second starts at draw 4, and each worker still writes only its own slice."
   ],
   svg() {
     return aligned(two)+tape(352,dup,'green',{x:1})+
@@ -109,8 +109,8 @@ scene({
 scene({
   cont: true, id: "repack", act: 1, title: "Moving the cuts preserves the draw order",
   steps: [
-    "Cut the same layer into shards of length 2, 3 and 3. If every worker restarts, the first draw appears 3 times.",
-    "Use the global positions instead. The shards begin at draws 1, 3 and 6. Join them and every weight matches the reference."
+    "Now cut the same layer into shards of 2, 3 and 3 weights. If every worker restarts its generator, the first draw shows up 3 times.",
+    "With global positions, the shards begin at draws 1, 3 and 6, and when you join them, every weight matches the reference."
   ],
   svg() {
     return guide()+G(cuts(three,210,true),appear(1,.04))+G(cuts(three,210),{s:0,x:1})+
@@ -123,8 +123,8 @@ scene({
 scene({
   cont: true, id: "nextlayer", act: 2, title: "The next layer shares the same stream",
   steps: [
-    "The next layer draws from the same stream. If the first worker only counts its own weights, it reuses draw 3.",
-    "The full layer used 8 draws. Advance the shared logical position to draw 9, no matter where the cuts were."
+    "There's one more place this goes wrong, because the next layer draws from the same stream. If the first worker counts only its own weights, it reuses draw 3.",
+    "The full layer used 8 draws, so every worker has to move on to draw 9, no matter where the cuts were."
   ],
   svg() {
     let s=guide()+cuts(three,210,true);
@@ -139,8 +139,8 @@ scene({
 scene({
   cont: true, id: "normal", act: 2, title: "One draw per weight was a simplifying assumption",
   steps: [
-    "A real initializer can generate values in pairs. If a cut splits a pair, the next worker needs the correct member of that pair.",
-    "Follow the reference generator's grouping and arithmetic. Even identical random bits can produce slightly different weights if devices round a transformation differently."
+    "A real initializer may produce its values in pairs. If a cut splits a pair, the next worker has to know which member of the pair is its own.",
+    "So match how the reference generator groups and computes its values, because even identical random bits can give slightly different weights when two devices round a transformation differently."
   ],
   svg() {
     let s=guide();
@@ -155,8 +155,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Check the values and the next draw",
   steps: [
-    "A seed fixes a starting point. Sharding changes which worker asks for each value. Tie the draw to the weight's global position.",
-    "Move the cuts, rebuild the layer and check where the next one starts: with each draw tied to the weight's global position, every cut gives the same weights."
+    "So the seed fixes only where the sequence starts. Sharding changes which worker asks for each value, so tie each draw to the weight's position in the full tensor.",
+    "To check it, move the cuts, rebuild the layer and see where the next layer starts. When each draw follows the weight's global position, every cut gives the same weights."
   ],
   svg() {
     return rowCaption(81,"Single worker")+tape(145,full,'blue',{s:0,fx:'rise'},true)+

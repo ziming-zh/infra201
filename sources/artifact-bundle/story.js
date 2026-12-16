@@ -104,7 +104,7 @@ scene({
   ],
   svg() {
     return T(78,216,["Why can rolling back only","the weights change the answer?"],{f:"disp",size:62,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · evaluation and release  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
@@ -112,9 +112,9 @@ scene({
 scene({
   id: "lookup", act: 0, title: "The tokenizer picks a row in the weights",
   steps: [
-    "In a served model, the tokenizer turns each word into an ID, and that ID picks a row of the weights. The two ship as separate files of the release. To check every row by hand, shrink the model to a tiny classifier: give it cat or dog, and it returns the animal's sound.",
+    "In a served model, the tokenizer turns each word into an ID, and the ID picks a row of the weights. The tokenizer and the weights ship as separate files, so they can come apart. To follow every row by hand, shrink the model to a tiny classifier that takes cat or dog and answers with the animal's sound.",
     "In release A, the tokenizer gives cat the ID 0, so the model reads that row of A's weights.",
-    "The row holds a score of 2. A positive score means meow. Anything else means woof."
+    "That row holds a score of 2, and since a positive score means meow and anything else means woof, the model says meow."
   ],
   svg() {
     return G(headings()+wordAt(ya),{s:0,fx:"rise"})+rowTable('A',350,{s:0,d:0.45,fx:'rise'})+
@@ -126,11 +126,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "swap", act: 0, title: "A new vocabulary can change row assignments",
+  cont: true, id: "swap", act: 0, title: "Release B gives the words new IDs",
   steps: [
-    "Release B swaps the token IDs. Cat now has ID 1, while dog moves to ID 0.",
-    "The new weights follow that change. Row 1 holds a positive score of 3, so cat still gets meow.",
-    "Both weight tables have the same shape. That tells us how many rows we can read, but it says nothing about which animal each row represents."
+    "Release B swaps the IDs around, so cat now has ID 1 and dog has ID 0.",
+    "B's weights were built for that numbering, so row 1 holds cat's score, a positive 3, and cat still gets meow.",
+    "The two weight tables have the same shape. That tells you how many rows there are to read, but not which animal each row belongs to."
   ],
   svg() {
     return headings()+inference(old,ya)+rowTable('B',427,{s:0,fx:'rise'})+
@@ -143,9 +143,9 @@ scene({
 scene({
   cont: true, id: "mismatch", act: 0, title: "A valid row number can select the wrong animal",
   steps: [
-    "Both releases work on their own. Suppose we need to undo a deployment and replace just the weights.",
-    "The tokenizer from B still sends cat to row 1. In the weights from A, that row holds the score for dog, negative 2.",
-    "The lookup succeeds and the classifier says woof. A test that only checks whether the service responds would miss this failure."
+    "Each release works on its own. Now suppose B has to be undone, and only the weights get rolled back to A's.",
+    "B's tokenizer is still in place, so it sends cat to row 1. But in A's weights that row belongs to dog, and its score is negative 2.",
+    "Nothing fails to load and the lookup succeeds, yet the classifier says woof. A health check that only asks whether the service responds would never notice."
   ],
   svg() {
     return correct()+G(inference(mixed,ym,1),{s:0,d:0.45,fx:"rise"})+
@@ -156,11 +156,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "manifest", act: 1, title: "A release manifest binds the tested files together",
+  cont: true, id: "manifest", act: 1, title: "A manifest keeps the tested files together",
   steps: [
-    "To keep that pair together, give each tested release an immutable manifest. It names the tokenizer and weights that passed together.",
-    "Pin the runtime and its configuration too. A different decision threshold could change the answer even with the same score.",
-    "Record a digest of each file. Comparing digests with the trusted manifest detects changed bytes. We still need a test of the assembled model."
+    "To stop that pair from coming apart, give every tested release a manifest that can't be edited, naming the tokenizer and the weights that passed their tests together.",
+    "The runtime and its configuration belong in it too, because a different decision threshold could change the answer even when the score is the same.",
+    "The manifest also records a digest of each file, so if any bytes change, the digests stop matching. That catches a wrong file, but it doesn't prove the assembled model works, so the model still needs its own test."
   ],
   svg() {
     return G(inference(mixed,ym),{x:1,m:0,my:69,md:0.3})+stamp('A',{s:0,d:0.4,fx:"pop"})+
@@ -173,9 +173,9 @@ scene({
 scene({
   cont: true, id: "stage", act: 1, title: "Check the old bundle before routing traffic to it",
   steps: [
-    "Keep B serving requests while we prepare A separately. Our first attempt accidentally picks up the tokenizer from B.",
-    "Its digest differs from the one in the manifest for A. Stop here and fetch the matching file.",
-    "After all the digests match, load A and test both animal names. Only then mark this bundle ready to receive traffic."
+    "B keeps serving while A is prepared on the side, and the first attempt picks up B's tokenizer by mistake.",
+    "Its digest doesn't match the one in A's manifest, so the setup stops there until the right tokenizer is fetched and every digest matches.",
+    "Then A is loaded and tried on both animals. Cat gets meow and dog gets woof, so only now is A marked ready for traffic."
   ],
   svg() {
     return stamp('A',{x:2})+files('A',true)+badgeB({s:0,fx:"rise"})+
@@ -194,9 +194,9 @@ scene({
 scene({
   cont: true, id: "switch", act: 1, title: "New requests follow a single release pointer",
   steps: [
-    "A is ready, but the release pointer still selects B. A request already running has saved that choice for its entire lifetime.",
-    "At this router, switch the pointer to A in a single atomic operation. Each new request takes one complete release from that pointer.",
-    "A new request uses A. The earlier request stays on B until it finishes, so keep B available while it drains."
+    "A is ready, but the release pointer still points at B. A request that's already running took B when it started, and it keeps B until it's done.",
+    "The router then moves the pointer to A in one atomic step, so each new request gets one whole release from it, never a mix of two.",
+    "A new request now goes to A. The earlier one stays on B until it finishes, which is why B has to stay loaded until those requests drain."
   ],
   svg() {
     return header()+routing('B',{s:0,d:0.65,x:1,fx:'pop'})+
@@ -205,11 +205,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "probe", act: 1, title: "The right answer alone cannot confirm the rollback",
+  cont: true, id: "probe", act: 1, title: "A right answer can't confirm the rollback",
   steps: [
-    "Send cat through the live route. Both releases answer meow, so a correct response alone cannot tell us which version handled it.",
-    "Read the loaded release identity from the serving worker and match it to A's manifest. Check each serving pool as the rollback propagates.",
-    "Here the trace also shows row 0 and score 2. We can now confirm that the request followed the old path all the way through."
+    "Now send cat through the live route. Both releases answer meow, so a correct answer can't tell you which one handled the request.",
+    "So ask the serving worker which release it has loaded, and match that against A's manifest. The rollback spreads pool by pool, so check each serving pool as it gets there.",
+    "Here the trace also shows row 0 and a score of 2, so the request took A's path all the way through."
   ],
   svg() {
     return G(ticket('B')+ticket('A'),{x:0})+header()+routing('A',{x:0})+
@@ -224,9 +224,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "Roll back the complete serving bundle",
   steps: [
-    "Rolling back just the weights can give a token a different meaning even when the files load cleanly.",
-    "A correct answer cannot show which release served it. After any switch, check the served version on the live path as well as the result.",
-    "So roll back the complete release: stage it, verify its files, test it, and keep each request on the release it started with."
+    "Rolling back only the weights can give a token a different meaning, and every file still loads cleanly.",
+    "And since a correct answer can't show which release served it, check the version on the live path after every switch, as well as the answer.",
+    "So roll back the whole release that was tested together. Check its files and test it before it takes traffic, and let each request finish on the release it started with."
   ],
   svg() {
     let v='';

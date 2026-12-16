@@ -114,23 +114,23 @@ function startBtn(){
 }
 
 scene({
-  id: "start", act: 0, title: "Can the same loss hide opposite fine-tuning updates?",
+  id: "start", act: 0, title: "Can a matching loss still give the opposite update?",
   steps: [
-    "Can the same loss hide opposite fine-tuning updates?"
+    "Can two fine-tuning loops report the same loss and still move the model in opposite directions?"
   ],
   svg() {
-    return T(78,212,["Can the same loss hide","opposite fine-tuning updates?"],{f:'disp',size:63,w:750,lh:1.2,s:0,fx:'rise'})+
-      T(82,381,"Infra 201 · supervised fine-tuning",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
+    return T(78,212,["Can a matching loss still","give the opposite update?"],{f:'disp',size:63,w:750,lh:1.2,s:0,fx:'rise'})+
+      T(82,381,"Infra 201 · model training",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
       startBtn();
   }
 });
 
 scene({
-  id: "pack", act: 0, title: "Start both implementations on the same tiny batch",
+  id: "pack", act: 0, title: "Both loops get the same tiny batch",
   steps: [
-    "Both loops are fed the same examples, each a prompt and then an answer, the only part scored. Keep them small enough that every probability can be read off.",
-    "Use a tiny vocabulary with just two tokens. Pack examples A and B into one row. Each has a short prompt and a single answer token.",
-    "Freeze this batch for comparison. Check the token IDs, reset positions at the boundary and keep the two examples from attending to each other."
+    "In fine-tuning, each example is a prompt followed by an answer, and only the answer gets scored. Both loops get the same examples here, kept small enough that every probability can be read straight off the screen.",
+    "The vocabulary has only two tokens. Examples A and B are packed into one row, each a short prompt followed by a single answer token.",
+    "For a fair comparison, freeze this batch. Both loops should see the same token IDs, positions that restart at the boundary, and attention that stays inside each example."
   ],
   svg() {
     let s=G(pill(322,257,326,"Prompt","card")+AR(506,257,685,257,{sw:3,col:'ink2',fx:""})+
@@ -152,9 +152,9 @@ scene({
 scene({
   cont: true, id: "shift", act: 0, title: "A prediction is scored against the next token",
   steps: [
-    "In this packed row, each prediction targets the token to its right. Slide a copy of that next token under the position that predicts it.",
-    "At the end of A there is no next token within A. Never score B's first token as a continuation of A. Leave the last position of B empty too.",
-    "Each example now has two targets. The first is still part of the prompt. The second is the answer we want to learn."
+    "Each position in the row predicts the token to its right. So its label is a copy of that next token, written underneath it.",
+    "A's last token has nothing after it inside A, and B's first token doesn't continue A, so that position gets no label. The last position of B gets none either.",
+    "That leaves each example with two targets. The first still belongs to the prompt, and only the second is the answer the model should learn."
   ],
   svg() {
     let s=packed()+T(40,211,"Input",{size:23,col:'ink2',w:650})+
@@ -175,9 +175,9 @@ scene({
 scene({
   cont: true, id: "mask", act: 0, title: "An extra shift selects the last prompt token",
   steps: [
-    "A loss mask marks which targets count. Align it with those shifted targets. The reference selects the answer token, 1, in each example.",
-    "Imagine the new loop shifts that mask left once more. It selects the final prompt token, 0, in each example.",
-    "Count the selected positions. Both loops still select two. A count check alone would miss this bug."
+    "A loss mask marks which of those targets count, so it has to line up with the shifted labels. The reference loop's mask picks the answer token, 1, in each example.",
+    "Now suppose the new loop shifts the mask left one more time. Then it picks the last prompt token, 0, in each example instead.",
+    "Both loops still pick two positions, so a check that only counts them would miss this bug."
   ],
   svg() {
     return targetRow({m:0,my:-258,md:.2})+
@@ -190,9 +190,9 @@ scene({
 scene({
   cont: true, id: "forward", act: 1, title: "The model can still produce identical scores",
   steps: [
-    "To see why this matters, keep those different targets and simplify the model to one trainable bias. Both loops start with w equal to 0.",
-    "At every position, the first token gets a raw score of zero. The second gets w. Both implementations produce the same scores.",
-    "Softmax converts these scores into probabilities. Equal scores give each token a probability of 0.5."
+    "To see why it matters, keep those two sets of targets and shrink the model to one trainable bias, w. Both loops start with w at 0.",
+    "At every position, the first token gets a raw score of zero and the second gets w, so both loops compute exactly the same scores.",
+    "Softmax turns those scores into probabilities, and since the two scores are equal, each token gets 0.5."
   ],
   svg() {
     return pairTag({m:0,my:-400,md:.25})+
@@ -213,9 +213,9 @@ function modInit() {
 scene({
   cont: true, id: "loss", act: 1, title: "Different targets can have exactly the same loss",
   steps: [
-    "With these equal probabilities, look up the probability of each selected target. The reference and the new loop both find 0.5.",
-    "Cross-entropy for one target is the negative natural log of its probability. That gives about 0.693 at every selected position.",
-    "Average over each loop's selected targets. The losses agree exactly. Will the first parameter update agree too?"
+    "Each loop now looks up the probability of its own targets. Because both tokens are equally likely, the reference and the new loop both find 0.5.",
+    "The cross-entropy for one target is minus the natural log of its probability, which comes to about 0.693 at every selected position.",
+    "Averaged over each loop's targets, the two losses agree exactly. But will the first update of the weight agree too?"
   ],
   svg() {
     let s=gauge({m:0,my:-310,md:.22});
@@ -231,9 +231,9 @@ scene({
 scene({
   cont: true, id: "gradient", act: 1, title: "The slope depends on which token was selected",
   steps: [
-    "Equal loss values can have different slopes. Let y be the target and p the probability of token 1. Increasing w raises that probability.",
-    "Write the loss as the log of the softmax denominator minus the target score. Differentiating with respect to w gives p minus y.",
-    "The reference targets are both 1. Their mean gradient is negative 0.5. The misplaced mask picks two zeros, giving positive 0.5."
+    "Not necessarily, because two equal losses can still have different slopes. Call the target y, and call p the probability of token 1, which rises as w grows.",
+    "Written out, the loss is the log of the softmax denominator minus the target's score. Its derivative with respect to w is p minus y.",
+    "The reference's targets are both 1, so its mean gradient is negative 0.5. The shifted mask picks two zeros instead, which gives positive 0.5."
   ],
   svg() {
     return lossPair({m:0,my:-362,md:.2})+
@@ -247,9 +247,9 @@ scene({
 scene({
   cont: true, id: "update", act: 2, title: "The first step moves the same weight in opposite directions",
   steps: [
-    "Apply plain gradient descent to those gradients. Start at 0 and subtract the gradient times a learning rate of 0.2.",
-    "The reference subtracts a negative number. The weight moves right to positive 0.1, making the answer more likely.",
-    "The new loop moves left to negative 0.1. Matching forward scores, counts and losses hid an update in the wrong direction."
+    "Now take one step of plain gradient descent. Each loop starts at 0 and subtracts its gradient times a learning rate of 0.2.",
+    "The reference subtracts a negative number, so its weight moves right to positive 0.1, and the answer becomes more likely.",
+    "The new loop moves left, to negative 0.1. The scores, the counts and the loss all matched, and still its update went the wrong way."
   ],
   svg() {
     let s=gradPair({m:0,my:-342,md:.25})+
@@ -266,11 +266,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "repair", act: 2, title: "Fix the first mismatch and rerun from the same weights",
+  cont: true, id: "repair", act: 2, title: "Fixing the mask makes the updates agree",
   steps: [
-    "Trace that split back to the first mismatch. The token IDs and shifted labels agree. The mask in the new loop starts one position too early.",
-    "Remove the extra shift. Restore the initial weights and optimizer state before repeating the step. Both loops now reach positive 0.1.",
-    "Run the next forward pass. Both now give the answer a probability of about 0.525. Before the repair, the new loop would have given about 0.475."
+    "To find the cause, walk back to the first place where the two loops differ. The token IDs and the shifted labels agree, but the new loop's mask starts one position too early.",
+    "Remove the extra shift, then restore the starting weights and optimizer state, so the step repeats from the same place. This time both loops reach positive 0.1.",
+    "On the next forward pass, both give the answer a probability of about 0.525. Before the fix, the new loop would have given it about 0.475."
   ],
   svg() {
     let s=axis()+marker(ref.weight,0)+marker(port.weight,1,{m:1,mx:wx(fixed.weight)-wx(port.weight),my:-73,md:.82},true)+
@@ -292,15 +292,15 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Compare the update as well as the loss",
+  id: "answer", act: 2, title: "A matching loss doesn't prove a matching update",
   steps: [
-    "For a real port, pin the initial state and randomness. Compare token IDs, boundaries, target positions and scores before checking gradients and the updated weights.",
-    "Agree on numerical tolerances up front, and repeat with different lengths and a short training run before scaling up.",
-    "So yes: at equal starting probabilities, changing which token is scored can reverse the update while leaving the loss unchanged."
+    "When you port a real training loop, fix the starting weights and the randomness first, so that any difference comes from the code. Then compare the inputs, labels and masks, and the scores the model gives them, before moving on to gradients and updated weights.",
+    "Agree up front on how much numerical difference you'll accept. Then repeat the check with other sequence lengths and a short training run before you scale up.",
+    "So yes. When the probabilities start out equal, scoring the wrong token can leave the loss unchanged and still reverse the update."
   ],
   svg() {
     const rows=[
-      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs, boundaries, labels, masks and logits",'blue'],
+      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs and boundaries, labels and masks, then logits",'blue'],
       ["w′ = "+signed(fixed.weight),"Retest before scaling up","More lengths, a short run, agreed tolerances",'green'],
       ["loss ≈ "+round3(ref.loss),"Compare the first update","A shifted mask can reverse the gradient",'orange']
     ];

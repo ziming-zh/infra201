@@ -15,7 +15,7 @@ function sim(b){
  const pass=wait.filter((tt,i)=>tt<=12&&avg[i]<=6).length;
  return {b,t,rounds,times,avg,wait,pass,good:Math.round(1000*pass/t)};
 }
-$('intro').textContent='[[A arrives at 0 ms with two prompt tokens. B arrives at 4 ms with six. Each emits three tokens. Prioritize ongoing decodes, then fill spare slots with prefill chunks. Each round takes 2 ms plus 1 ms per processed token.|A 在 0 毫秒到达，输入两个 token。B 在 4 毫秒到达，输入六个。各输出三个 token。每轮先排解码，再用预填充分块填空。每轮固定 2 毫秒，每处理一个 token 再加 1 毫秒。]]';
+$('intro').textContent='[[How many tokens should each round run? A bigger budget starts a new prompt sooner, but it can stretch the gaps in a reply that’s already running. A arrives at 0 ms with two prompt tokens and B at 4 ms with six, and each wants three output tokens. Every round serves the running decodes first and fills the spare slots with prefill chunks, and it takes 2 ms plus 1 ms per token. Move the token budget and the two latency limits to see how many requests pass both, and what that makes per second.|A 在 0 毫秒到达，输入两个 token。B 在 4 毫秒到达，输入六个。各输出三个 token。每轮先排解码，再用预填充分块填空。每轮固定 2 毫秒，每处理一个 token 再加 1 毫秒。]]';
 slider('budget','[[Token budget per round|每轮 token 预算]]',2,8,4);
 slider('first','[[TTFT limit|首 token 延迟上限]]',6,24,12,' ms');
 slider('mean','[[TPOT limit|平均间隔上限]]',3,10,6,' ms',.5);
@@ -29,5 +29,5 @@ function run(){
  steps(m.times.map((x,i)=>['AB'[i]+'　'+x.join(' → ')+'<br><small>ITL　'+(x[1]-x[0])+' / '+(x[2]-x[1])+'</small>',m.wait[i]+' / '+m.avg[i],ok(i)?'green':'red']))+
  '<div class="rule"></div>'+cap('[[Six output tokens · two completions|六个输出 token · 两条完成请求]]')+
  grid(2,[[rate(6)+'<small>token/s</small>','blue'],[rate(2)+'<small>request/s</small>','orange']]),
- '[[TTFT is the first emission minus arrival. ITL measures successive gaps and TPOT averages them within a request. Goodput counts requests meeting both limits per second. These rates use the entire replay window of |TTFT 是首次输出时刻减到达时刻。ITL 逐次看间隔，TPOT 在单条请求内取这些间隔的均值。Goodput 只算同时达标的请求。所有速率均用整个重放窗口换算，窗口长 ]]'+m.t+' [[ms. A token budget bounds work per round. Wall time also depends on context length and memory traffic.|毫秒。token 预算约束每轮处理量，实际用时还受上下文长度与访存影响。]]');
+ '[[TTFT is the time from arrival to the first token. ITL is each gap between tokens, and TPOT is the average of those gaps within one request. Goodput counts the requests per second that meet both limits. All the rates here are over the whole replay window of |TTFT 是首次输出时刻减到达时刻。ITL 逐次看间隔，TPOT 在单条请求内取这些间隔的均值。Goodput 只算同时达标的请求。所有速率均用整个重放窗口换算，窗口长 ]]'+m.t+' [[ms. The budget limits how much work goes into a round, but on a real GPU a round’s time also depends on context length and memory traffic.|毫秒。token 预算约束每轮处理量，实际用时还受上下文长度与访存影响。]]');
 }

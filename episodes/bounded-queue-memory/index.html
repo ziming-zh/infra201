@@ -372,7 +372,114 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 <script id="infra201-music">
 /* each visit plays one of the study loops in assets/music/, at random, never the one played last */
 function infra201Music(own) {
@@ -633,7 +740,7 @@ scene({
   ],
   svg() {
     return T(78, 216, ["Why can a queue of one", "still run out of memory?"], { f: "disp", size: 62, w: 750, lh: 1.15, s: 0, fx: "rise" }) +
-      T(82, 383, "Infra 201 · training systems", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
+      T(82, 383, "Infra 201 · data pipeline", { f: "mono", size: 18, col: "ink3", ls: 1, s: 0, d: 0.35 }) +
       G(B(80, 457, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
         `<path d="M104 474v24l20-12z" class="c-paper"/>`, { s: 0, d: 0.55, act: "play", c: "cta" });
   }
@@ -642,8 +749,8 @@ scene({
 scene({
   id: "slot", act: 0, title: "One slot holds a file name",
   steps: [
-    "Imagine a training job that converts data files. Its queue holds a single file name at a time.",
-    "The name tells a worker which file to open. The file itself stays on disk until the worker reads it."
+    "Look at that queue up close. It has one slot, which can hold a single file name and nothing else.",
+    "The name only tells a worker which file to open. The file itself stays on disk until the worker reads it."
   ],
   svg() {
     let s = G(slotBox(), { s: 0, fx: "rise" }) + tag(0, 178, 282, { s: 0, d: 0.5, fx: "pop" });
@@ -664,9 +771,9 @@ scene({
 scene({
   cont: true, id: "hold", act: 0, title: "Taking the name frees the slot",
   steps: [
-    "A worker takes the name. The queue is empty again.",
-    "Say the worker reads 64 megabytes into an input buffer and reserves 32 megabytes for the output.",
-    "In this design the worker keeps both buffers until the write finishes. That's 96 megabytes still in use."
+    "When a worker takes the name, the queue is empty again.",
+    "The worker then reads the file, 64 megabytes, into an input buffer, and sets aside 32 megabytes for the output.",
+    "It keeps both buffers until the output is written to disk, so 96 megabytes stay in use long after the queue has emptied."
   ],
   svg() {
     return slotBox() + tag(0, 178, 282, { m: 0, md: 0.4, mx: 260, my: rowY(0) - 282 }) +
@@ -680,11 +787,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "overlap", act: 0, title: "Several writes can still be in progress",
+  cont: true, id: "overlap", act: 0, title: "Several writes are in progress at once",
   steps: [
-    "While that write is pending, the producer puts the next name in the empty slot.",
-    "Another worker takes it and starts a write of its own.",
-    "Repeat that handoff before any write finishes. Now 3 workers each hold a pair of buffers, and the queue is empty."
+    "While that write is still going, the producer that fills the queue sees a free slot and adds the next name.",
+    "A second worker takes it, reads its file and starts a write of its own.",
+    "The same thing happens once more before any write finishes. Now 3 workers each hold a pair of buffers, while the queue sits empty."
   ],
   svg() {
     let s = slotBox() + workerTitle() + writer(0);
@@ -699,8 +806,8 @@ scene({
 scene({
   cont: true, id: "peak", act: 0, title: "The overlapping writes need 288 MB",
   steps: [
-    "Count the buffers that overlap. Those 3 pairs require 288 megabytes at once.",
-    "If only 256 megabytes are available for these buffers, the last pair won't fit. We're short by 32 megabytes."
+    "Add up the buffers that are alive at the same moment. Those 3 pairs need 288 megabytes at once.",
+    "If the machine can spare only 256 megabytes for them, the last pair doesn't fit, and the job is 32 megabytes short."
   ],
   svg() {
     let s = G(required(), { m: 0, my: -442, mx: -157, md: 0.4 });
@@ -723,8 +830,8 @@ scene({
 scene({
   cont: true, id: "chunk", act: 1, title: "A smaller piece needs a smaller pair",
   steps: [
-    "To shrink each pair, suppose the same conversion can run in 4 equal, independent chunks.",
-    "Read a chunk directly into 16 megabytes and write its result from 8. That brings each pair down to 24 megabytes."
+    "One way to shrink the pairs is to convert each file in pieces. Suppose the conversion can run on 4 equal chunks, each independent of the others.",
+    "Then a chunk is read into a 16 megabyte buffer and written out from an 8 megabyte one, so each pair drops to 24 megabytes."
   ],
   svg() {
     let s = G(required(), { m: 0, my: 0, mx: -256, md: 0.35 });
@@ -745,8 +852,8 @@ scene({
 scene({
   cont: true, id: "pool", act: 1, title: "A fixed pool limits how many pairs exist",
   steps: [
-    "Now put 2 of those smaller pairs in a shared pool. A worker must borrow a pair before it can read a chunk.",
-    "The workers handling the first files borrow both pairs. The remaining worker has a name, but it has to wait before reading."
+    "Smaller pairs alone don't cap the total, since more workers could still take more pairs. So keep 2 of them in a shared pool, and make every worker borrow a pair before it reads a chunk.",
+    "The workers on files A and B borrow both pairs. The worker with file C already has its name, but it has to wait for a pair before it can read anything."
   ],
   svg() {
     let s = buffers(460, 433, chunks, { m: 0, md: 0.35, mx: 84 - 460, my: rowY(0) - 433, x: 1, xd: 0.08 });
@@ -758,10 +865,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "reuse", act: 1, title: "A completed write makes room for the next read",
+  cont: true, id: "reuse", act: 1, title: "A finished write makes room for the next read",
   steps: [
-    "The waiting worker can proceed once a chunk finishes writing and its pair returns to the pool.",
-    "It reads into that same memory. That's backpressure. Slow writes hold up new reads, and the pool stays at 48 megabytes."
+    "As soon as one chunk finishes writing, its pair goes back to the pool, and the waiting worker can go on.",
+    "It reads into that same memory. So when writes are slow, new reads wait for them, which is called backpressure, and the buffers never grow past 48 megabytes."
   ],
   svg() {
     return poolBase() + workerTags() + inUse(1) + bound() +
@@ -775,18 +882,18 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "The queue counts waiting names. Workers still hold memory.",
+  id: "answer", act: 2, title: "Workers hold memory after the queue empties",
   steps: [
-    "A queue of one can still run out of memory because workers keep buffers long after they take a name.",
-    "Count each buffer from allocation through its last use. To cap that total, limit both the size and the number of buffers.",
-    "Our 48 megabyte limit covers only the data buffers in the pool. The rest of the training job needs its own memory budget."
+    "So a queue of one can still run out of memory, because workers keep their buffers long after they take a name.",
+    "What counts is how many buffers are alive at the same time, from when each is allocated until its last use. To cap that, limit both how big each buffer is and how many can exist.",
+    "That 48 megabyte cap covers only the data buffers in the pool. The rest of the machine's memory has to be budgeted separately."
   ],
   svg() {
     let s = "";
     const lines = [
-      ["An empty queue can still have busy workers", "File names leave before writes finish."],
-      ["Count overlapping buffer lifetimes", "Limit the size of each pair and how many can be in use."],
-      [mb(poolMB) + " for the data buffers", "Budget separately for the rest of the host."]
+      ["An empty queue can still have busy workers", "Names leave the queue before writes finish."],
+      ["Count the buffers alive at once", "Limit the size of each pair and how many can be in use."],
+      [mb(poolMB) + " for the data buffers", "The rest of the machine needs its own budget."]
     ];
     lines.forEach(([main, sub], i) => {
       const y = 121 + 156 * i;
@@ -869,7 +976,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING JOB", "back": [["ckpt", "loader", "restart"]], "nodes": [{"id": "src", "label": ["Raw", "documents"]}, {"id": "prep", "label": ["Parse and", "convert"]}, {"id": "shards", "label": ["Training", "shards"]}, {"id": "loader", "label": ["Sampler and", "loader"]}, {"id": "step", "label": ["Training", "step"]}, {"id": "ckpt", "label": ["Checkpoint"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Before training, a conversion job turns raw documents into training files. Each worker reads a file, converts it and writes the result.", "Its queue holds a single file name at a time, yet the job still runs out of memory."],
+  steps: ["Before training, the workers of a conversion job read raw documents, convert them and write training files.", "The job's queue holds a single file name, yet it still runs out of memory."],
   svg() { return jobMap(WHERE_JOB, ["prep"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -877,8 +984,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["To cap memory, limit the buffers themselves, not the length of the queue."],
-  svg() { return jobMap(WHERE_JOB, ["prep"], "take", ["To cap memory, limit the buffers themselves, not the", "length of the queue."], "TAKEAWAY"); }
+  steps: ["A queue only counts names, so cap memory by limiting the buffers your workers hold."],
+  svg() { return jobMap(WHERE_JOB, ["prep"], "take", ["A queue only counts names, so cap memory by limiting", "the buffers your workers hold."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Can the same loss hide opposite fine-tuning updates? · Infra 201</title>
+<title>Can a matching loss still give the opposite update? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Two training implementations score the same packed batch. Move the answer mask by one token to see identical losses push a parameter in opposite directions.">
-<meta property="og:title" content="Can the same loss hide opposite fine-tuning updates?">
+<meta property="og:title" content="Can a matching loss still give the opposite update?">
 <meta property="og:description" content="Two training implementations score the same packed batch. Move the answer mask by one token to see identical losses push a parameter in opposite directions.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -396,7 +503,7 @@ function infra201Music(own) {
   <span class="meta"><span class="date">December 14, 2026</span><nav class="lang" aria-label="Language"><a href="./" aria-current="page" lang="en">EN</a><a href="zh/" lang="zh-CN">中文</a></nav></span>
 </header>
 <main>
-  <section class="player" id="player" aria-label="Can the same loss hide opposite fine-tuning updates? An animated story">
+  <section class="player" id="player" aria-label="Can a matching loss still give the opposite update? An animated story">
     <nav class="rail" id="rail" aria-label="Scenes"></nav>
     <div class="stage" id="stage" tabindex="0" role="button" aria-label="Next sentence" aria-describedby="narr">
       <div class="tick" id="tick"></div>
@@ -692,23 +799,23 @@ function startBtn(){
 }
 
 scene({
-  id: "start", act: 0, title: "Can the same loss hide opposite fine-tuning updates?",
+  id: "start", act: 0, title: "Can a matching loss still give the opposite update?",
   steps: [
-    "Can the same loss hide opposite fine-tuning updates?"
+    "Can two fine-tuning loops report the same loss and still move the model in opposite directions?"
   ],
   svg() {
-    return T(78,212,["Can the same loss hide","opposite fine-tuning updates?"],{f:'disp',size:63,w:750,lh:1.2,s:0,fx:'rise'})+
-      T(82,381,"Infra 201 · supervised fine-tuning",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
+    return T(78,212,["Can a matching loss still","give the opposite update?"],{f:'disp',size:63,w:750,lh:1.2,s:0,fx:'rise'})+
+      T(82,381,"Infra 201 · model training",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
       startBtn();
   }
 });
 
 scene({
-  id: "pack", act: 0, title: "Start both implementations on the same tiny batch",
+  id: "pack", act: 0, title: "Both loops get the same tiny batch",
   steps: [
-    "Both loops are fed the same examples, each a prompt and then an answer, the only part scored. Keep them small enough that every probability can be read off.",
-    "Use a tiny vocabulary with just two tokens. Pack examples A and B into one row. Each has a short prompt and a single answer token.",
-    "Freeze this batch for comparison. Check the token IDs, reset positions at the boundary and keep the two examples from attending to each other."
+    "In fine-tuning, each example is a prompt followed by an answer, and only the answer gets scored. Both loops get the same examples here, kept small enough that every probability can be read straight off the screen.",
+    "The vocabulary has only two tokens. Examples A and B are packed into one row, each a short prompt followed by a single answer token.",
+    "For a fair comparison, freeze this batch. Both loops should see the same token IDs, positions that restart at the boundary, and attention that stays inside each example."
   ],
   svg() {
     let s=G(pill(322,257,326,"Prompt","card")+AR(506,257,685,257,{sw:3,col:'ink2',fx:""})+
@@ -730,9 +837,9 @@ scene({
 scene({
   cont: true, id: "shift", act: 0, title: "A prediction is scored against the next token",
   steps: [
-    "In this packed row, each prediction targets the token to its right. Slide a copy of that next token under the position that predicts it.",
-    "At the end of A there is no next token within A. Never score B's first token as a continuation of A. Leave the last position of B empty too.",
-    "Each example now has two targets. The first is still part of the prompt. The second is the answer we want to learn."
+    "Each position in the row predicts the token to its right. So its label is a copy of that next token, written underneath it.",
+    "A's last token has nothing after it inside A, and B's first token doesn't continue A, so that position gets no label. The last position of B gets none either.",
+    "That leaves each example with two targets. The first still belongs to the prompt, and only the second is the answer the model should learn."
   ],
   svg() {
     let s=packed()+T(40,211,"Input",{size:23,col:'ink2',w:650})+
@@ -753,9 +860,9 @@ scene({
 scene({
   cont: true, id: "mask", act: 0, title: "An extra shift selects the last prompt token",
   steps: [
-    "A loss mask marks which targets count. Align it with those shifted targets. The reference selects the answer token, 1, in each example.",
-    "Imagine the new loop shifts that mask left once more. It selects the final prompt token, 0, in each example.",
-    "Count the selected positions. Both loops still select two. A count check alone would miss this bug."
+    "A loss mask marks which of those targets count, so it has to line up with the shifted labels. The reference loop's mask picks the answer token, 1, in each example.",
+    "Now suppose the new loop shifts the mask left one more time. Then it picks the last prompt token, 0, in each example instead.",
+    "Both loops still pick two positions, so a check that only counts them would miss this bug."
   ],
   svg() {
     return targetRow({m:0,my:-258,md:.2})+
@@ -768,9 +875,9 @@ scene({
 scene({
   cont: true, id: "forward", act: 1, title: "The model can still produce identical scores",
   steps: [
-    "To see why this matters, keep those different targets and simplify the model to one trainable bias. Both loops start with w equal to 0.",
-    "At every position, the first token gets a raw score of zero. The second gets w. Both implementations produce the same scores.",
-    "Softmax converts these scores into probabilities. Equal scores give each token a probability of 0.5."
+    "To see why it matters, keep those two sets of targets and shrink the model to one trainable bias, w. Both loops start with w at 0.",
+    "At every position, the first token gets a raw score of zero and the second gets w, so both loops compute exactly the same scores.",
+    "Softmax turns those scores into probabilities, and since the two scores are equal, each token gets 0.5."
   ],
   svg() {
     return pairTag({m:0,my:-400,md:.25})+
@@ -791,9 +898,9 @@ function modInit() {
 scene({
   cont: true, id: "loss", act: 1, title: "Different targets can have exactly the same loss",
   steps: [
-    "With these equal probabilities, look up the probability of each selected target. The reference and the new loop both find 0.5.",
-    "Cross-entropy for one target is the negative natural log of its probability. That gives about 0.693 at every selected position.",
-    "Average over each loop's selected targets. The losses agree exactly. Will the first parameter update agree too?"
+    "Each loop now looks up the probability of its own targets. Because both tokens are equally likely, the reference and the new loop both find 0.5.",
+    "The cross-entropy for one target is minus the natural log of its probability, which comes to about 0.693 at every selected position.",
+    "Averaged over each loop's targets, the two losses agree exactly. But will the first update of the weight agree too?"
   ],
   svg() {
     let s=gauge({m:0,my:-310,md:.22});
@@ -809,9 +916,9 @@ scene({
 scene({
   cont: true, id: "gradient", act: 1, title: "The slope depends on which token was selected",
   steps: [
-    "Equal loss values can have different slopes. Let y be the target and p the probability of token 1. Increasing w raises that probability.",
-    "Write the loss as the log of the softmax denominator minus the target score. Differentiating with respect to w gives p minus y.",
-    "The reference targets are both 1. Their mean gradient is negative 0.5. The misplaced mask picks two zeros, giving positive 0.5."
+    "Not necessarily, because two equal losses can still have different slopes. Call the target y, and call p the probability of token 1, which rises as w grows.",
+    "Written out, the loss is the log of the softmax denominator minus the target's score. Its derivative with respect to w is p minus y.",
+    "The reference's targets are both 1, so its mean gradient is negative 0.5. The shifted mask picks two zeros instead, which gives positive 0.5."
   ],
   svg() {
     return lossPair({m:0,my:-362,md:.2})+
@@ -825,9 +932,9 @@ scene({
 scene({
   cont: true, id: "update", act: 2, title: "The first step moves the same weight in opposite directions",
   steps: [
-    "Apply plain gradient descent to those gradients. Start at 0 and subtract the gradient times a learning rate of 0.2.",
-    "The reference subtracts a negative number. The weight moves right to positive 0.1, making the answer more likely.",
-    "The new loop moves left to negative 0.1. Matching forward scores, counts and losses hid an update in the wrong direction."
+    "Now take one step of plain gradient descent. Each loop starts at 0 and subtracts its gradient times a learning rate of 0.2.",
+    "The reference subtracts a negative number, so its weight moves right to positive 0.1, and the answer becomes more likely.",
+    "The new loop moves left, to negative 0.1. The scores, the counts and the loss all matched, and still its update went the wrong way."
   ],
   svg() {
     let s=gradPair({m:0,my:-342,md:.25})+
@@ -844,11 +951,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "repair", act: 2, title: "Fix the first mismatch and rerun from the same weights",
+  cont: true, id: "repair", act: 2, title: "Fixing the mask makes the updates agree",
   steps: [
-    "Trace that split back to the first mismatch. The token IDs and shifted labels agree. The mask in the new loop starts one position too early.",
-    "Remove the extra shift. Restore the initial weights and optimizer state before repeating the step. Both loops now reach positive 0.1.",
-    "Run the next forward pass. Both now give the answer a probability of about 0.525. Before the repair, the new loop would have given about 0.475."
+    "To find the cause, walk back to the first place where the two loops differ. The token IDs and the shifted labels agree, but the new loop's mask starts one position too early.",
+    "Remove the extra shift, then restore the starting weights and optimizer state, so the step repeats from the same place. This time both loops reach positive 0.1.",
+    "On the next forward pass, both give the answer a probability of about 0.525. Before the fix, the new loop would have given it about 0.475."
   ],
   svg() {
     let s=axis()+marker(ref.weight,0)+marker(port.weight,1,{m:1,mx:wx(fixed.weight)-wx(port.weight),my:-73,md:.82},true)+
@@ -870,15 +977,15 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Compare the update as well as the loss",
+  id: "answer", act: 2, title: "A matching loss doesn't prove a matching update",
   steps: [
-    "For a real port, pin the initial state and randomness. Compare token IDs, boundaries, target positions and scores before checking gradients and the updated weights.",
-    "Agree on numerical tolerances up front, and repeat with different lengths and a short training run before scaling up.",
-    "So yes: at equal starting probabilities, changing which token is scored can reverse the update while leaving the loss unchanged."
+    "When you port a real training loop, fix the starting weights and the randomness first, so that any difference comes from the code. Then compare the inputs, labels and masks, and the scores the model gives them, before moving on to gradients and updated weights.",
+    "Agree up front on how much numerical difference you'll accept. Then repeat the check with other sequence lengths and a short training run before you scale up.",
+    "So yes. When the probabilities start out equal, scoring the wrong token can leave the loss unchanged and still reverse the update."
   ],
   svg() {
     const rows=[
-      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs, boundaries, labels, masks and logits",'blue'],
+      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs and boundaries, labels and masks, then logits",'blue'],
       ["w′ = "+signed(fixed.weight),"Retest before scaling up","More lengths, a short run, agreed tolerances",'green'],
       ["loss ≈ "+round3(ref.loss),"Compare the first update","A shifted mask can reverse the gradient",'orange']
     ];
@@ -956,7 +1063,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["The loss scores each prediction against the next token, and a mask picks which targets count: in fine-tuning, the answers.", "A new training loop matches the reference loop's loss exactly. Can its first update still differ?"],
+  steps: ["The loss scores each prediction against the next token, and in fine-tuning a mask counts only the answers.", "A new training loop matches the old one's loss exactly. Can its first update still differ?"],
   svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -964,8 +1071,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["A matching loss is not enough: compare the scored targets and the first update."],
-  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["A matching loss is not enough: compare the scored", "targets and the first update."], "TAKEAWAY"); }
+  steps: ["After a port, compare the scored targets and the first update, since the loss can match while the step goes the wrong way."],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["After a port, compare the scored targets and the", "first update, since the loss can match while the", "step goes the wrong way."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

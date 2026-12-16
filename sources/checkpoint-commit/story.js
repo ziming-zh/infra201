@@ -83,7 +83,7 @@ scene({
   ],
   svg() {
     return T(78,216,["Can you restart from three","of four checkpoint shards?"],{f:"disp",size:65,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · state and recovery  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
@@ -91,9 +91,9 @@ scene({
 scene({
   id: "split", act: 0, title: "Each writer saves a different range",
   steps: [
-    "Imagine saving a training run after step 40. We need the weights and the optimizer state that will shape their next update.",
-    "Divide them into 4 shards. Each writer saves its own range. In this example no other shard can replace it.",
-    "Save the shared state too, including the data position and the state of the random stream. Everything describes the same completed step."
+    "Say a training run is saved after step 40. The save needs the weights, and also the optimizer state, because that state shapes the next update.",
+    "They're split into 4 shards, and each writer saves its own range. No shard keeps a copy of another here, so a lost shard can't be rebuilt from the rest.",
+    "The shared state is saved too, such as where the data loader is and the state of the random stream, so that everything describes the same finished step."
   ],
   svg() {
     let v=T(62,upper+9,steplabel(earlier),{size:31,w:730,f:"disp",s:0});
@@ -115,11 +115,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "interrupt", act: 0, title: "A newer directory can contain an incomplete step",
+  cont: true, id: "interrupt", act: 0, title: "The newest save can be missing a shard",
   steps: [
-    "Keep the saved files for step 40. After step 41 the writers put a new set in a separate directory.",
-    "The last writer fails. Only 3 new shards finish.",
-    "Borrowing the missing shard from step 40 would mix two different points in training. Some weights could be an update behind."
+    "The files for step 40 stay where they are, and after step 41 the writers save a new set in a separate directory.",
+    "Then the last writer fails, so only 3 of the new shards finish.",
+    "You could borrow the missing shard from step 40, but that would mix two points in training, with some weights one update behind the rest."
   ],
   svg() {
     let v=storedSet()+T(62,lower+9,steplabel(latest),{s:0,size:31,w:730,f:"disp"});
@@ -136,11 +136,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "commit", act: 0, title: "Publish the manifest only after verification",
+  cont: true, id: "commit", act: 0, title: "Publish the manifest only after checking every file",
   steps: [
-    "To prevent that mix, the reader only opens a published manifest. This list identifies the files for a single step and their checksums.",
-    "The writer verifies every shard and the shared state in durable storage. It publishes the list atomically, so a reader sees the whole list or none of it.",
-    "Step 41 never gets a manifest. The newest committed set is still step 40. Verify those files on readback."
+    "To rule out that mix, a restart only reads a set that has a published manifest, a list of one step's files and their checksums.",
+    "The writer publishes that list only after it has checked every shard and the shared state on durable storage. And it publishes in one atomic step, so a reader sees the whole list or nothing.",
+    "Step 41 never gets a manifest, so the newest committed set is still step 40, and its files are checked again as they're read back."
   ],
   svg() {
     return storedSet()+damagedSet()+
@@ -154,11 +154,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "reshard", act: 1, title: "Two readers can reconstruct the four ranges",
+  cont: true, id: "reshard", act: 1, title: "Two readers can load all four ranges",
   steps: [
-    "The chosen set was written by 4 workers. Suppose the runtime can redistribute those ranges, and we restart with 2 workers.",
-    "Read the ranges by their positions in the model. The first reader takes A and B, the other takes C and D.",
-    "Move each weight's optimizer state with it. Changing which worker owns a parameter must preserve its training history."
+    "That set was written by 4 workers, but suppose the restart only has 2, and the runtime can hand the ranges out again.",
+    "Each range is read by where it sits in the model, so the first reader takes A and B and the second takes C and D.",
+    "Each weight's optimizer state has to move with it, because a weight that changes owner still needs its training history."
   ],
   svg() {
     let v=storedSet();
@@ -174,9 +174,9 @@ scene({
 scene({
   cont: true, id: "batch", act: 1, title: "Replay the same global batch and random draws",
   steps: [
-    "Both readers also need to reconstruct the next global batch. The saved data position determines which samples come next.",
-    "This example keys random draws by sample, so each sample gets the same mask after the move. Restoring worker seeds alone might change the masks.",
-    "Keep the batch and loss scaling fixed. Suppose the resulting gradient for a particular weight is 2, just as in the uninterrupted run."
+    "The two readers also have to rebuild the next global batch, and the saved data position tells them which samples come next.",
+    "Here each random draw is tied to its sample, so every sample gets the same mask after the move. If only each worker's seed were restored, the masks could change, because the samples now sit on different workers.",
+    "With the batch and the loss scaling unchanged, say one weight's gradient comes out as 2, the same as in the run that was never interrupted."
   ],
   svg() {
     return G(readers(),{m:0,md:0.35,my:-138,x:2})+stateTag({s:0,d:0.8,fx:"rise"})+
@@ -188,9 +188,9 @@ scene({
 scene({
   cont: true, id: "momentum", act: 1, title: "The next update uses saved momentum",
   steps: [
-    "Take that gradient and a weight of 10. The saved momentum is 4.",
-    "Our optimizer keeps 0.5 times the previous momentum and adds the gradient of 2. The new momentum is 4.",
-    "Subtract 0.25 times that new momentum from the weight. We get 9, exactly what uninterrupted training produced here."
+    "That weight is 10, and its saved momentum is 4.",
+    "The optimizer keeps 0.5 times the old momentum and adds the gradient of 2, so the new momentum is 4.",
+    "Subtracting 0.25 times that momentum from the weight gives 9, exactly what the uninterrupted run got."
   ],
   svg() {
     return replay({m:0,my:80,md:0.25})+law({s:0,d:0.55,fx:"rise"})+
@@ -200,9 +200,9 @@ scene({
 scene({
   cont: true, id: "difference", act: 1, title: "Resetting momentum silently changes the weight",
   steps: [
-    "Run that same update again, but imagine the loader silently reset momentum to 0.",
-    "The new momentum is now just the gradient, 2.",
-    "The weight ends up at 9.5, instead of 9. Both runs loaded the same weight, but their very next updates disagree."
+    "Now run the same update again, but suppose the loader quietly reset the momentum to 0.",
+    "Then the new momentum is only the gradient, 2.",
+    "So the weight ends up at 9.5 where it should be 9. Both runs loaded the same weight, and they already disagree on the very next update."
   ],
   svg() {
     return law()+lane(0)+lane(1,0)+
@@ -210,11 +210,11 @@ scene({
   }
 });
 scene({
-  id: "answer", act: 2, title: "Restart from a complete step and check the next update",
+  id: "answer", act: 2, title: "Restart from a complete step and test it",
   steps: [
-    "Here the missing shard holds state no other file has, so the partial checkpoint cannot be used. Find the last published manifest and verify its files.",
-    "Restore the weights and optimizer together. Match the next samples and the random draws across the new workers.",
-    "Compare the next update with a continuous run. So three of four shards cannot restart the job: load step 40, the last complete, committed checkpoint."
+    "The missing shard held state that no other file has, so the partial checkpoint can't be used. Instead, find the last published manifest and check its files.",
+    "Then restore the weights and the optimizer state together, and make sure the new workers see the same next samples and the same random draws.",
+    "Compare the next update with a run that never stopped. So three of four shards can't restart the job, and it restarts instead from step 40, the last checkpoint that was complete and committed."
   ],
   svg() {
     let v="";

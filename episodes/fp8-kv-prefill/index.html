@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -614,8 +721,8 @@ return T(78,209,["Does FP8 KV cache", "make prefill twice as fast?"],{f:'disp',s
   }
 });
 scene({
-  id: "bytes", act: 0, title: "FP8 halves the bytes in the KV values",
-  steps: ["What FP8 surely changes is the size of what prefill writes. Suppose one prompt's keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
+  id: "bytes", act: 0, title: "FP8 halves the size of the cache",
+  steps: ["One thing FP8 certainly changes is how much prefill writes. Say one prompt's keys and values fill 1 GiB in BF16, which spends 2 bytes on every number.", "FP8 stores each number in a single byte, so the same keys and values take 512 MiB, before you count scales and padding."],
   svg() {
 function stripe(y,size,i){
  const count=16*size/unit;
@@ -627,8 +734,8 @@ return mid(600,68,"Same keys and values",33)+stripe(173,unit,0)+stripe(304,small
   }
 });
 scene({
-  cont: true, id: "setup", act: 0, title: "Set the cache format and check its scales",
-  steps: ["To select that cache format in vLLM, set the KV cache data type to FP8 on a supported setup.", "A scale maps values into the available range. Calibrate with representative prompts, load the calibrated model, then verify that the scales were picked up."],
+  cont: true, id: "setup", act: 0, title: "An FP8 cache needs calibrated scales",
+  steps: ["In vLLM, you pick that format by setting the KV cache data type to FP8, as long as your model and hardware support it.", "FP8 holds only a limited range, so the values need scales that map them into it. You estimate those scales by running prompts like your real traffic, load the calibrated model, and then check that the server picked the scales up."],
   svg() {
 return cache()+reveal(0,setting())+
  reveal(1,tile(211,275,289,96,"Calibration prompts",'blue',25))+
@@ -637,8 +744,8 @@ return cache()+reveal(0,setting())+
   }
 });
 scene({
-  cont: true, id: "paths", act: 1, title: "Cache storage and attention math can differ",
-  steps: ["That flag tells us how to store the cache. One implementation could still compute attention in BF16 and convert only on the way to the cache.", "With the FlashAttention 3 backend in vLLM, FP8 cache can also mean FP8 attention. It quantizes the queries too. Check which kernel actually ran."],
+  cont: true, id: "paths", act: 1, title: "Storing in FP8 doesn't mean computing in FP8",
+  steps: ["But that flag only says how the cache is stored. An implementation could still compute attention in BF16 and convert to FP8 only when it writes the cache.", "With vLLM's FlashAttention 3 backend, an FP8 cache can mean FP8 attention as well, with the queries quantized too. The two paths can run at very different speeds, so check which kernel ran."],
   svg() {
 function branch(x,i){
  return reveal(i,tile(x,234,424,66,i?'vLLM · FlashAttention 3':"Storage only · example",i?'green':'blue',26)+
@@ -649,8 +756,8 @@ return setting()+cache()+branch(341,0)+branch(859,1);
   }
 });
 scene({
-  cont: true, id: "base", act: 1, title: "Time the full prompt pass",
-  steps: ["How much could that change matter? Prefill processes the prompt before generation. Imagine it takes 100 milliseconds, with no prefix reuse.", "Give attention including cache writes 20 milliseconds. The other 80 go to work such as projections and the feedforward network."],
+  cont: true, id: "base", act: 1, title: "Attention is only part of prefill",
+  steps: ["So how much can either path save? Prefill runs the whole prompt through the model before the first token comes out. Say it takes 100 milliseconds, with no cached prefix to reuse.", "Of that, attention and the cache writes take 20 milliseconds. The other 80 go to everything else, like the projections and the feed-forward layers."],
   svg() {
 return G(cache(),{m:0,my:-354,x:1})+
  reveal(0,mid(600,212,"Simulated prefill",31)+tile(600,332,845,87,total+' ms','blue',37),.32,1)+
@@ -661,14 +768,14 @@ return G(cache(),{m:0,my:-354,x:1})+
 });
 scene({
   cont: true, id: "timing", act: 2, title: "The same cache size can give different times",
-  steps: ["Keep the other 80 milliseconds fixed. The baseline attention path takes 20, for a total of 100.", "Suppose conversion adds 2 milliseconds with no other saving. Storing FP8 alone now takes the total to 102.", "Now suppose the faster attention kernel takes 10 milliseconds plus those 2 for conversion. The total falls to 92. Both cases use the same FP8 cache."],
+  steps: ["The other 80 milliseconds stay the same on every path. In BF16, attention takes its 20, and the whole pass takes 100.", "If FP8 only changes how the cache is stored, converting the values adds 2 milliseconds and saves nothing, so the pass now takes 102.", "If attention also runs in FP8 and a faster kernel does it in 10, plus the same 2 for conversion, the pass drops to 92. Both paths store exactly the same cache."],
   svg() {
 return legend()+timing(0,att,0)+reveal(1,timing(1,att,extra),.15)+reveal(2,timing(2,fast,extra),.15)+reveal(2,compare(),.62);
   }
 });
 scene({
   cont: true, id: "gain", act: 2, title: "Eight milliseconds saved on the whole pass",
-  steps: ["Going from 100 to 92 milliseconds cuts latency by 8 percent. The speedup is about 1.09 times in this simulation.", "The answer depends on attention’s share of the original time, its actual speedup and the extra work that remains visible."],
+  steps: ["Going from 100 to 92 milliseconds cuts prefill time by 8 percent, a speedup of about 1.09 times in this simulation.", "How much you gain depends on how much of the time attention took to begin with, how much faster its kernel got, and how much extra work is left over."],
   svg() {
 return G(compare(),{m:0,my:-418})+reveal(0,mid(600,221,"Latency reduction"+'     ('+total+' − '+optimized+') / '+total+' = '+cut+'%',32,'blue-ink')+
  mid(600,317,"Speedup"+'     '+total+' / '+optimized+' ≈ '+factor+'×',32),.44)+
@@ -677,8 +784,8 @@ return G(compare(),{m:0,my:-418})+reveal(0,mid(600,221,"Latency reduction"+'    
   }
 });
 scene({
-  cont: true, id: "measure", act: 2, title: "Benchmark the same prompts on both paths",
-  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Time prefill apart from queueing and decode, and check peak memory and answer quality. FP8 halves the cache, not the prefill: in this simulation the whole pass is only 8 percent faster."],
+  cont: true, id: "measure", act: 2, title: "A fair test runs the same tokens twice",
+  steps: ["To measure this on your own system, send the same batches of tokens through both paths, on the same device and software. Warm both up first, keep prefix reuse the same, and read the kernel trace to see which attention ran.", "Time prefill on its own, without queueing or decode, and check peak memory and answer quality as well. FP8 halved the cache, but here the whole prefill got only 8 percent faster, because attention was the only part it could speed up."],
   svg() {
 return G(tile(600,450,947,84,"Attention share   ·   kernel speed   ·   extra cost",'orange',30),{m:0,my:-364})+
  reveal(0,tile(225,282,269,117,"Same tokens",'blue',28),.34)+
@@ -738,7 +845,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE INFERENCE REQUEST", "back": [["out", "ctx", "tool result"]], "nodes": [{"id": "ctx", "label": ["Prompt and", "context"]}, {"id": "sched", "label": ["Queue and", "batch"]}, {"id": "prefill", "label": ["Prefill"]}, {"id": "kv", "label": ["KV cache"]}, {"id": "decode", "label": ["Decode"]}, {"id": "out", "label": ["Reply or", "tool call"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Prefill runs the whole prompt through the model and writes each token's keys and values into the KV cache.", "Storing that cache in FP8 uses one byte per number instead of two. Does prefill then run twice as fast?"],
+  steps: ["Prefill runs the whole prompt through the model and writes each token's keys and values into the KV cache.", "Storing that cache in FP8 takes one byte per number instead of two. Does prefill then run twice as fast?"],
   svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -746,8 +853,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["A smaller format speeds up only the part of the time it touches; measure the whole phase."],
-  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "take", ["A smaller format speeds up only the part of the time", "it touches; measure the whole phase."], "TAKEAWAY"); }
+  steps: ["Measure how much of the phase a smaller format touches, because the rest of the time stays the same."],
+  svg() { return jobMap(WHERE_JOB, ["prefill", "kv"], "take", ["Measure how much of the phase a smaller format", "touches, because the rest of the time stays the", "same."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

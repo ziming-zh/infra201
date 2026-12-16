@@ -35,7 +35,7 @@ return T(78,209,["How much KV cache", "does one request need?"],{f:'disp',size:5
 });
 scene({
   id: "tokens", act: 0, title: "Each token leaves a key and a value",
-  steps: ["Serving keeps this cache so that each new token does not redo the whole prompt. Three tokens in one layer of a causal decoder are enough to see why.", "Each position produces a key and a value. A later query compares against the keys, then uses those scores to mix the values."],
+  steps: ["Serving keeps this cache so that each new token doesn't have to redo the whole prompt. To see why that works, three tokens in one layer of a causal decoder are enough.", "At each position, the layer produces a key and a value. A later query compares itself against the keys, then uses those scores to mix the values."],
   svg() {
 return mid(600,52,"One layer",25,'ink2')+many(3,i=>reveal(0,tok(i),.17*i)+reveal(1,down(i)+pair(i),.23*i))+
  reveal(1,mid(600,449,"K   Key     ·     V   Value",33,'blue-ink'),.88);
@@ -43,7 +43,7 @@ return mid(600,52,"One layer",25,'ink2')+many(3,i=>reveal(0,tok(i),.17*i)+reveal
 });
 scene({
   cont: true, id: "reuse", act: 0, title: "A new token cannot change the past",
-  steps: ["Append a fourth token. The first three positions cannot look ahead, so their keys and values stay the same.", "We could run the entire sequence again. That would rebuild three pairs we already had."],
+  steps: ["Now append a fourth token. The first three positions can't look ahead, so their keys and values stay exactly as they were.", "We could run the whole sequence again, but that would rebuild three pairs we already had."],
   svg() {
 return past()+reveal(0,tok(3))+
  reveal(0,mid(600,452,"No change at earlier positions",31,'green-ink'),.37,1)+
@@ -54,7 +54,7 @@ return past()+reveal(0,tok(3))+
 });
 scene({
   cont: true, id: "append", act: 0, title: "Cache old pairs and compute one new pair",
-  steps: ["Keep those three pairs in memory. That stored history is the KV cache.", "Compute one new pair. With full causal attention, the new query still uses all four positions."],
+  steps: ["So keep those three pairs in memory instead. That stored history is the KV cache.", "Then only the new pair needs computing, although with full causal attention, the new query still reads all four positions."],
   svg() {
 return batch()+reveal(0,tile(470,414,704,58,'KV cache','green'),.15,1)+
  reveal(1,down(3)+pair(3,'orange'))+
@@ -63,8 +63,8 @@ return batch()+reveal(0,tile(470,414,704,58,'KV cache','green'),.15,1)+
   }
 });
 scene({
-  cont: true, id: "heads", act: 1, title: "Count the stored heads",
-  steps: ["Zoom in on that new pair. In our example, four query heads share one key head and one value head.", "With 32 query heads, that gives 8 groups. We store 8 key vectors and 8 value vectors per layer at this position."],
+  cont: true, id: "heads", act: 1, title: "Four query heads share one stored pair",
+  steps: ["Zoom in on that new pair. In this example, four query heads share one key head and one value head, so there's less to store.", "With 32 query heads, that makes 8 groups. So at this position, each layer stores 8 key vectors and 8 value vectors."],
   svg() {
 return G(pair(3,'orange'),{m:0,mx:-369,my:-201})+
  many(share,i=>reveal(0,tile(363+i*158,232,116,62,'Q₄ · '+(i+1),'blue',29),.42+.1*i,1)+G(arr(363+i*158,196,600,134,0,.7+i*.11),{x:1}))+
@@ -75,7 +75,7 @@ return G(pair(3,'orange'),{m:0,mx:-369,my:-201})+
 });
 scene({
   cont: true, id: "layer", act: 1, title: "One layer stores 4 KiB per token",
-  steps: ["Each of those vectors contains 128 numbers. Each number takes 2 bytes in BF16.", "Count both keys and values across all 8 groups. One layer needs 4,096 bytes per token."],
+  steps: ["Each of those vectors holds 128 numbers, and in BF16 each number takes 2 bytes.", "Counting the keys and the values of all 8 groups, one layer needs 4,096 bytes per token."],
   svg() {
 return groups()+reveal(0,mid(600,76,"One vector   ·   8 values per cell",27,'ink2'))+
  many(16,i=>reveal(0,tile(150+i*60,161,55,60,'','blue'),i*.045))+
@@ -85,7 +85,7 @@ return groups()+reveal(0,mid(600,76,"One vector   ·   8 values per cell",27,'in
 });
 scene({
   cont: true, id: "stack", act: 2, title: "Every layer keeps its own cache",
-  steps: ["That was one layer. Stack 32 identical shapes, with separate keys and values at each layer.", "Across the model, each token adds 128 KiB of KV data."],
+  steps: ["That was one layer. The model has 32 of them, all the same shape, and each one keeps its own keys and values.", "So across the whole model, each token adds 128 KiB to the cache."],
   svg() {
 return G(formula(),{m:0,my:-377})+
  many(layers,i=>reveal(0,tile(160+i%8*126,185+Math.floor(i/8)*57,114,48,'L'+(i+1),'blue',21),i*.032))+
@@ -94,7 +94,7 @@ return G(formula(),{m:0,my:-377})+
 });
 scene({
   cont: true, id: "capacity", act: 2, title: "8,192 stored positions take 1 GiB",
-  steps: ["Start with 4,096 cached tokens. Multiply by the cost per token and the payload reaches half a gibibyte.", "Double the length to 8,192. One request now needs 1 GiB of KV data, summed over the whole model, before it is split across GPUs.", "So size it per token: keys and values, times layers, KV heads, head width and bytes per number. One request needs that times the tokens it keeps."],
+  steps: ["Now multiply by the tokens a request keeps. At 4,096 cached tokens, the cache reaches half a gibibyte.", "Double the length to 8,192, and one request needs 1 GiB. That's the total for the whole model, before it's split across GPUs.", "So work it out per token. In one layer, that's the KV heads times the head width times the bytes per number, counted once for keys and once for values. Multiply that by the layers, and then by the tokens the request keeps."],
   svg() {
 const row=(y,n,s,k)=>reveal(s,mid(202,y+9,n.toLocaleString('en-US')+" tokens",27)+
  tile(339+(n/len)*300,y,(n/len)*600,78,'',k,26,{s,fx:'grow-x',d:.15})+

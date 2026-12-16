@@ -2,41 +2,76 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LLM 推理中，组批和调度分别在优化什么？ · Infra 201</title>
+<title>LLM 推理中，组批和调度分别在优化什么？ · 性能剖析 · Infra 201</title>
+<meta name="description" content="把每轮预算从四个 token 调到七个。两条请求更早跑完，每秒达标的请求却可能变少。">
 <style>
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);max-width:1160px;width:92%;margin:0 auto 30px;font:16px/1.56 Inter,system-ui,"PingFang SC",sans-serif}
-nav,footer,.row,.head,.status,.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-nav,footer{font-weight:650;font-size:14px;padding:19px 0;border-bottom:1px solid var(--line-2)}
-footer{border-top:1px solid var(--line-2);border-bottom:none;margin-top:32px}a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.26em}
-nav a:first-child{font-family:monospace;color:var(--ink)}.right{margin-left:auto}
-.head{margin:40px 0 19px}.kicker,.hint,.cap{font:650 13px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.045em;color:var(--blue-ink)}
-h1{font:760 clamp(30px,3.9vw,51px)/1.15 "Bricolage Grotesque",system-ui,sans-serif;margin:10px 0;letter-spacing:-.035em;text-wrap:balance}
-p{margin:0;color:var(--ink-2)}#intro{max-width:900px;margin:0 0 25px;font-size:17px}
-section{display:grid;grid-template-columns:minmax(310px,35%) 1fr;border:1px solid var(--line-2);border-radius:22px;overflow:hidden;background:var(--paper)}
-form,article{padding:clamp(22px,3vw,38px);min-width:0}form{border-right:1px solid var(--line);background:var(--panel)}
-article{background-image:radial-gradient(var(--grid) .65px,transparent .75px);background-size:18px 18px}
-.field{margin-bottom:22px}.row{font-weight:600;gap:7px}.hint{color:var(--ink-2);letter-spacing:0;margin:9px 0;font-weight:500;font-family:inherit}
-input[type=range]{width:100%;margin:13px 0 0;accent-color:var(--blue);cursor:pointer}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);cursor:pointer;flex-shrink:0}
-input,select,button{font:inherit;color:inherit}output,.mono{font-variant-numeric:tabular-nums;color:var(--blue-ink)}
-select{padding:10px 9px;display:block;width:100%;background:var(--paper);border:1px solid var(--line-2);border-radius:9px;margin-top:9px}
-button{cursor:pointer;font-weight:600;border:1px solid var(--line-2);background:var(--paper);border-radius:24px;padding:8px 16px;font-size:14px}
-button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
-.check{justify-content:flex-start;flex-wrap:nowrap;align-items:flex-start}.status{border-bottom:1px solid var(--line-2);padding-bottom:20px;align-items:baseline}
-#result{font:750 clamp(28px,3.1vw,43px)/1.12 system-ui,sans-serif;color:var(--blue-ink);letter-spacing:-.03em}
-#verdict{font-weight:720;font-size:16px}#figure{margin:22px 0}.row span,.status span{max-width:100%}
-#why{font-size:16px;line-height:1.66}.track,.cells{display:flex;gap:3px;align-items:stretch;margin:8px 0 20px}
-.track{min-height:42px}.cells{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:5px}
-.seg,.tile,.step,.state{background:var(--fill);color:var(--ink-2);border-radius:7px;font-weight:680;text-align:center;display:grid;align-items:center;justify-content:center;min-width:0}
-.seg{font-variant-numeric:tabular-nums;font-size:15px;transition:flex-grow .25s ease;background:var(--c,var(--fill));color:var(--fg,var(--ink));overflow:hidden}
-.tile{padding:11px 0;border:1px solid var(--line);font-size:16px;overflow:hidden}.tile small{font-weight:550;font-size:13px}
-.red,.orange,.green,.blue{color:var(--fg);background:var(--c);border-color:currentColor}
-.red{--fg:var(--red-ink);--c:var(--red-soft)}.orange{--fg:var(--orange-ink);--c:var(--orange-soft)}.green{--fg:var(--green-ink);--c:var(--green-soft)}.blue{--fg:var(--blue-ink);--c:var(--blue-soft)}
-.good{color:var(--green-ink)}.bad{color:var(--red-ink)}.muted{color:var(--ink-2)}.cap{margin:0 0 8px;color:var(--ink-2);letter-spacing:.01em}
-.state{padding:7px 13px;border-radius:19px;display:inline-flex}.steps{display:grid;gap:8px}.step{grid-template-columns:1fr auto;padding:12px 16px;text-align:left;gap:10px}
-.fine{font-size:13px;margin-top:15px}.rule{border-top:1px solid var(--line);margin:17px 0}
-@media(max-width:820px){section{grid-template-columns:1fr}form{border:0;border-bottom:1px solid var(--line)}.head{margin:26px 0 14px}.field{margin-bottom:15px}.tile{font-size:14px}#intro{font-size:16px}.cells{gap:3px}.seg{font-size:12px}.step{padding:10px}.tile small{font-size:11px}.cap{font-size:12px}article,form{padding:19px}.row{font-size:15px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:var(--bg);color:var(--ink);max-width:1240px;width:94%;margin:0 auto 30px;font:15px/1.55 Inter,system-ui,"PingFang SC",sans-serif}
+a{color:var(--blue-ink);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.25em}
+nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line-2)}
+nav a:first-child{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}nav .right{margin-left:auto}
+footer{border-top:1px solid var(--line-2);border-bottom:0;margin-top:28px;justify-content:space-between}
+.kicker{font:650 12.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.07em;color:var(--blue-ink);margin-top:30px}
+h1{font:760 clamp(28px,3.5vw,46px)/1.14 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.03em;margin:8px 0 10px;text-wrap:balance}
+h2{font:720 21px/1.3 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em;margin:30px 0 12px}
+.lede{color:var(--ink-2);max-width:880px;font-size:16.5px;margin:0 0 14px}
+.where{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 18px;font-size:12.5px;color:var(--ink-3)}
+.where span{border:1px solid var(--line-2);border-radius:999px;padding:2px 10px;background:var(--paper)}
+.where span.here{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-ink);font-weight:650}
+.qs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
+.q{all:unset;cursor:pointer;border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;background:var(--paper);font-weight:620;line-height:1.35;transition:border-color .15s,background .15s}
+.q small{display:block;font:600 11.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.q:hover{border-color:var(--blue)}.q[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft)}
+.q:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#scenario{border-left:3px solid var(--blue);padding:4px 0 4px 14px;margin:0 0 18px;color:var(--ink-2);max-width:980px}
+#scenario b{color:var(--ink)}#scenario details{margin-top:6px}#scenario summary{cursor:pointer;color:var(--blue-ink);font-weight:600}
+#scenario details p{margin:6px 0 0;color:var(--ink)}
+.pick{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pick button,.tool button{cursor:pointer;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:20px;padding:7px 14px}
+.pick button:hover,.tool button:hover{border-color:var(--blue)}.pick .skip{color:var(--ink-3)}
+.said{display:inline-block;margin-left:6px;font-size:13px;color:var(--ink-3)}
+.profile{border:1px solid var(--line-2);border-radius:20px;overflow:hidden;background:var(--paper)}
+.tool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+#clock{margin-left:auto;font:600 12.5px ui-monospace,Menlo,monospace;color:var(--ink-3)}
+.seg{display:flex;margin-top:6px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.seg label{flex:1;justify-content:center;text-align:center;padding:7px 4px;font-weight:600;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg label:last-child{border-right:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:var(--on-blue)}
+.seg label:has(input:focus-visible){outline:2px solid var(--orange);outline-offset:-2px}
+.how{counter-reset:h;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.how li{counter-increment:h;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 50px;position:relative;color:var(--ink-2)}
+.how li::before{content:counter(h);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--blue-soft);color:var(--blue-ink);font:700 13px/24px ui-monospace,Menlo,monospace;text-align:center}
+.how b{display:block;color:var(--ink);margin-bottom:3px}
+.fine{font-size:13px;color:var(--ink-3);margin-top:18px;max-width:980px}
+
+[hidden]{display:none!important}
+button:disabled{opacity:.55;cursor:default}
+#controls,#plots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px}
+#controls{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:620;font-size:14px}
+.seg label{display:flex;align-items:center}
+figure{margin:0;padding:14px 18px 18px}
+figure h2{margin:0 0 3px}
+#guide,#read,#inspect,.note{font-size:14px;color:var(--ink-2)}
+#read{margin:4px 0 12px}
+#plots{grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr))}
+.plot{min-width:0}
+.plot h3{margin:2px 0;font-size:16px}
+canvas{display:block;width:100%}
+#trace{cursor:pointer}
+#legend{display:flex;gap:5px 16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin-bottom:10px}
+#legend i{display:inline-block;width:13px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+#inspect{background:var(--panel);padding:9px 12px;border-radius:10px;margin-top:8px}
+#inspect select{max-width:100%;font:600 13px system-ui;color:var(--ink);background:var(--paper);border:1px solid var(--line-2);border-radius:7px;padding:6px;margin-right:10px}
+table{width:100%;border-collapse:collapse;font:550 13px/1.5 ui-monospace,Menlo,monospace}
+th,td{text-align:right;padding:5px 3px;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left}thead{color:var(--ink-2);font-size:12px}
+tr.active{background:var(--fill)}
+.note{margin-top:8px}
+#result{font-size:16px;line-height:1.45;margin-top:13px;font-weight:620}
+#problem{max-width:820px}summary{cursor:pointer;font-weight:600;color:var(--blue-ink)}
+@media(max-width:900px){.qs{grid-template-columns:1fr}}
+@media(max-width:560px){#controls{grid-template-columns:1fr;gap:8px}#controls,figure,.tool{padding:12px 10px}#clock{margin-left:0;width:100%}.tool button{font-size:13px;padding:7px 10px}table{font-size:12px}thead{font-size:11px}nav{gap:10px}}
+@media(prefers-reduced-motion:reduce){.q{transition:none}}
 </style><style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -81,77 +116,774 @@ button:hover{border-color:var(--blue)}:focus-visible{outline:3px solid var(--blu
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
 </head>
-<body><nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
+<body>
+<nav><a href="../../../zh/index.html">← Infra 201</a><a class="right" href="index.html">▶ 播放讲解</a><a href="../interactive.html">English</a></nav>
 <main>
-<div class="head"><div><div class="kicker">动手推演　 /　模拟案例</div><h1>LLM 推理中，组批和调度分别在优化什么？</h1></div></div>
-<p id="intro"></p>
-<section>
-<form><div id="controls"></div><button type="reset">↺　重置算例</button></form>
-<article><div class="status" aria-live="polite"><strong id="result"></strong><span id="verdict"></span></div>
-<div id="figure"></div><p id="why"></p></article>
+<div class="kicker">性能剖析　/　在线推理</div>
+<h1>LLM 推理中，组批和调度分别在优化什么？</h1>
+<p class="lede" id="lede"></p>
+<div class="where" id="where"></div>
+<div class="qs" id="qs"></div>
+<div id="scenario"></div>
+<section class="profile" id="profile">
+ <div id="controls"></div>
+ <div class="tool">
+  <button type="button" id="pause"></button>
+  <button type="button" id="step">单步 ▸</button>
+  <button type="button" id="restart">↺ 重播</button>
+  <button type="button" id="skip">跳到结尾</button>
+  <span id="clock"></span>
+ </div>
+ <figure id="figure" aria-labelledby="head">
+  <h2 id="head"></h2>
+  <div id="guide"></div>
+  <div id="read"></div>
+  <div id="legend"></div>
+  <div id="plots"></div>
+  <div id="inspect" hidden>
+   <select id="box" aria-label="查看时间段"></select>
+   <span id="why" aria-live="polite"></span>
+  </div>
+  <div id="extra"></div>
+  <figcaption id="result" aria-live="polite"></figcaption>
+ </figure>
 </section>
-<p class="fine">数据和门槛均为虚构，每个案例都是简化后的模拟决策。</p>
+<section id="problem" hidden>
+ <h2>算一算</h2>
+ <p id="exercise"></p>
+ <details><summary>展开计算过程</summary><p id="solution"></p></details>
+</section>
+<h2>怎么看这张图</h2>
+<ol class="how" id="how"></ol>
+<p class="fine" id="fine"></p>
 </main>
-<footer><a href="index.html#score">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../episodes/kv-cache-size/zh/interactive.html">下一个推演 →</a></footer>
+<footer><a href="index.html#score">▶ 重看关键场景</a><a href="../../../overview/zh/index.html#cases">全站导览 ↗</a><a href="../../../zh/index.html">Infra 201</a></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const read=id=>$(id).type==='checkbox'?$(id).checked:+$(id).value;
-const add=(id,html)=>$('controls').insertAdjacentHTML('beforeend','<div class="field" data-field="'+id+'">'+html+'</div>');
-function slider(id,label,min,max,val,unit='',step=1){
- add(id,'<label class="row" for="'+id+'">'+label+'<output for="'+id+'" id="out-'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+val+'" data-unit="'+unit+'">');
+const ZH = true;
+const MAP = [{"id": "ctx", "label": "上下文组装"}, {"id": "sched", "label": "排队与组批"}, {"id": "prefill", "label": "Prefill"}, {"id": "kv", "label": "KV cache"}, {"id": "decode", "label": "Decode"}, {"id": "out", "label": "模型输出"}], HERE = ["sched"];
+/* ---------- lab helpers: pure JS, no DOM (scripts/lab_check.py runs these headless) ---------- */
+const L = (e, z) => ZH ? z : e;                       // every string in a lab is L("English", "中文")
+const GB = 1e9, GiB = 1024 ** 3, MiB = 1024 ** 2, KiB = 1024;
+/* seeded random numbers: a sim draws only from its own makeRng(p.seed), so a check can replay it */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
 }
-function pick(id,label,opts,start=0){
- add(id,'<label for="'+id+'"><b>'+label+'</b></label><select id="'+id+'">'+opts.map((s,i)=>'<option value="'+i+'" '+(i===start?'selected':'')+'>'+s+'</option>').join('')+'</select>');
-}
-function check(id,label,on=false){add(id,'<label class="row check"><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>')}
-function status(value,tag,ok){$('result').textContent=value;$('verdict').textContent=tag;$('verdict').className=ok===null?'muted':ok?'good':'bad'}
-const cap=s=>'<div class="cap">'+s+'</div>';
-const grid=(n,items)=>'<div class="cells" style="--n:'+n+'">'+items.map(([txt,c])=>'<div class="tile '+c+'">'+txt+'</div>').join('')+'</div>';
-const steps=items=>'<div class="steps">'+items.map(([a,b,c])=>'<div class="step '+c+'"><span>'+a+'</span><span>'+b+'</span></div>').join('')+'</div>';
-const bar=(name,value,parts)=>'<div class="row"><span>'+name+'</span><span class="mono">'+value+'</span></div><div class="track">'+parts.map(([n,txt,c])=>n>0?'<div class="seg '+c+'" style="flex:'+n+' 1 0%">'+txt+'</div>':'').join('')+'</div>';
-const show=(figure,why)=>{$('figure').innerHTML=figure;$('why').textContent=why};
-const requests=[{t:0,n:2},{t:4,n:6}],goal=3;
-function sim(b){
- let t=0,r=requests.map(({n})=>n),times=[[],[]],rounds=[];
- while(times.some(x=>x.length<goal)){
-  let free=b,step=[0,0];
-  for(let decode of [true,false]) for(let i=0;i<2;i++){
-   if(t<requests[i].t||times[i].length===goal||decode!==(r[i]===0))continue;
-   const d=Math.min(free,r[i]||1);
-   step[i]=d;free-=d;r[i]=Math.max(0,r[i]-d);
+const expo = (R, rate) => -Math.log(1 - R()) / rate;   // Poisson inter-arrival time
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmtB = b => b >= GiB ? (b / GiB).toFixed(b >= 10 * GiB ? 0 : 1) + " GiB" : b >= MiB ? (b / MiB).toFixed(0) + " MiB" : b >= KiB ? (b / KiB).toFixed(0) + " KiB" : Math.round(b) + " B";
+const fmtT = s => !isFinite(s) ? "—" : s < 1e-3 ? Math.round(s * 1e6) + " µs" : s < 1 ? Math.round(s * 1000) + " ms" : s < 60 ? s.toFixed(1) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0") + " s" : (s / 3600).toFixed(1) + " h";
+const fmtN = n => !isFinite(n) ? "—" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1000) + "k" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + "k" : Math.abs(n) >= 100 || Math.abs(n - Math.round(n)) < .05 ? String(Math.round(n)) : n.toFixed(1);   // 12.8 stays 12.8, 450.3 is 450
+const fmtClock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+/* An alert rule as Prometheus runs it: the condition must hold for `for` windows in a row before the alert fires
+   (pending until then), and once firing it stays firing for `keep` windows after the condition clears (keep_firing_for).
+   st is {state: "inactive" | "pending" | "firing", n, k}; returns the next st and "fire", "resolve" or null. */
+function alertStep(st, ok, rule) {
+  const s = Object.assign({ state: "inactive", n: 0, k: 0 }, st);
+  if (ok) {
+    s.n++; s.k = 0;
+    if (s.state === "firing") return [s, null];
+    if (s.n >= (rule.for || 1)) { s.state = "firing"; return [s, "fire"]; }
+    s.state = "pending"; return [s, null];
   }
-  t+=2+b-free;rounds.push({step,t});
-  step.forEach((n,i)=>{if(n&&r[i]===0)times[i].push(t)});
- }
- const wait=times.map((x,i)=>x[0]-requests[i].t),avg=times.map(x=>(x[2]-x[0])/2);
- const pass=wait.filter((tt,i)=>tt<=12&&avg[i]<=6).length;
- return {b,t,rounds,times,avg,wait,pass,good:Math.round(1000*pass/t)};
+  s.n = 0;
+  if (s.state === "firing") { s.k++; if (s.k > (rule.keep || 0)) { s.state = "inactive"; s.k = 0; return [s, "resolve"]; } return [s, null]; }
+  s.state = "inactive"; return [s, null];
 }
-$('intro').textContent='A 在 0 毫秒到达，输入两个 token。B 在 4 毫秒到达，输入六个。各输出三个 token。每轮先排解码，再用预填充分块填空。每轮固定 2 毫秒，每处理一个 token 再加 1 毫秒。';
-slider('budget','每轮 token 预算',2,8,4);
-slider('first','首 token 延迟上限',6,24,12,' ms');
-slider('mean','平均间隔上限',3,10,6,' ms',.5);
-function run(){
- const b=read('budget'),m=sim(b),ok=i=>m.wait[i]<=read('first')&&m.avg[i]<=read('mean'),count=Number(ok(0))+Number(ok(1));
- const rate=n=>+(1000*n/m.t).toFixed(1);
- status(rate(count)+' req/s','Goodput · '+count+' / 2',count===2);
- const seq=m.rounds.map(({step,t},j)=>[('R'+(j+1)+'　'+['A','B'].map((id,i)=>step[i]?id+' × '+step[i]:'').filter(Boolean).join(' + ')),t+' ms',step[0]&&step[1]?'green':step[0]?'blue':'orange']);
- show(cap('连续组批 · 每轮工作量与结束时刻')+steps(seq)+
- '<div class="rule"></div>'+cap('输出时刻 · 逐次间隔 ITL · TTFT / TPOT，单位毫秒')+
- steps(m.times.map((x,i)=>['AB'[i]+'　'+x.join(' → ')+'<br><small>ITL　'+(x[1]-x[0])+' / '+(x[2]-x[1])+'</small>',m.wait[i]+' / '+m.avg[i],ok(i)?'green':'red']))+
- '<div class="rule"></div>'+cap('六个输出 token · 两条完成请求')+
- grid(2,[[rate(6)+'<small>token/s</small>','blue'],[rate(2)+'<small>request/s</small>','orange']]),
- 'TTFT 是首次输出时刻减到达时刻。ITL 逐次看间隔，TPOT 在单条请求内取这些间隔的均值。Goodput 只算同时达标的请求。所有速率均用整个重放窗口换算，窗口长 '+m.t+' 毫秒。token 预算约束每轮处理量，实际用时还受上下文长度与访存影响。');
-}
+const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x || 1)), f = x / e; return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => f <= k) * e; };   // a round step, so every tick is a round number
+/* ---------- /lab helpers ---------- */
 
-function draw(){
- for(const el of document.querySelectorAll('input[type=range]'))$('out-'+el.id).textContent=el.value+el.dataset.unit;
- run();
-}
-document.querySelector('form').oninput=draw;
-document.querySelector('form').onreset=()=>requestAnimationFrame(draw);
-draw();
+/* ---------- this episode's profile: sources/batch-token-budget/profile.js ---------- */
+/* Replay story.js's fixed arrivals, step costs and latency targets. As in lab.js,
+   decode gets first claim on each batch and the last prefill chunk emits token 1. */
+const PROFILE = (() => {
+  const requests = [
+    {id:L("A","A"), color:"blue", arrival:0, prompt:2},
+    {id:L("B","B"), color:"orange", arrival:4, prompt:6}
+  ];
+  const outputs = 3, budgets = [4,7], overhead = 2, perToken = 1;
+  const firstLimit = 12, meanLimit = 6, cost = n => overhead + n * perToken;
+  const ms = n => L(`${n} ms`, `${n} ms`);
+  const labels = {
+    large:budgets.map(n => L(`${n} slots`, `${n} 个位置`)),
+    join:[L("B waits","B 等待"), L("B joins A","B 加入 A")]
+  };
+
+  function replay(budget, join) {
+    const seq = requests.map(r => ({...r, left:r.prompt, times:[]}));
+    const steps = [];
+    let end = 0;
+    while (seq.some(r => r.times.length < outputs)) {
+      const t0 = end, work = [];
+      let free = budget;
+      for (const decode of [true,false]) {
+        for (const [i,r] of seq.entries()) {
+          if (!free || r.arrival > t0 || r.times.length === outputs || decode !== (r.left === 0)) continue;
+          if (!join && i && seq[0].times.length < outputs) continue;
+          const n = decode ? 1 : Math.min(r.left,free);
+          free -= n;
+          if (!decode) r.left -= n;
+          work.push({i,n,decode,left:r.left});
+        }
+      }
+      const used = budget - free;
+      end += cost(used);
+      for (const w of work) {
+        if (!w.left) seq[w.i].times.push(end);
+        w.out = seq[w.i].times.length;
+      }
+      steps.push({t0,t1:end,used,work});
+    }
+    for (const r of seq) {
+      r.ttft = r.times[0] - r.arrival;
+      r.gaps = r.times.slice(1).map((t,i) => t - r.times[i]);
+      r.mean = (r.times[outputs-1] - r.times[0]) / r.gaps.length;
+      r.pass = r.ttft <= firstLimit && r.mean <= meanLimit;
+    }
+    const pass = seq.filter(r => r.pass).length;
+    const rate = n => Math.round(n * 1000 / end);
+    return {budget,join,steps,seq,end,pass,good:rate(pass),raw:rate(seq.length),
+      tokens:rate(seq.length * outputs)};
+  }
+
+  function lanes(run) {
+    const rows = run.seq.map(r => ({label:r.id, boxes:[]}));
+    for (const {t0,t1,used,work} of run.steps) {
+      // Follow the serialized passes to the final output, through B once it joins.
+      for (const {i,n,decode,left,out} of work) {
+        const r = run.seq[i], boxes = rows[i].boxes;
+        if (!boxes.length && t0 > r.arrival) boxes.push({
+          t0:r.arrival,t1:t0,color:"idle",name:L("B queued","B 排队"),
+          why:L(`B arrives at ${r.arrival} ms but waits ${t0-r.arrival} ms for A to finish. That wait counts toward B’s first token.`,
+            `B 在 ${r.arrival} ms 到达，还得等 ${t0-r.arrival} ms，A 才生成完。这段排队时间也算进 B 的首 token 延迟。`)
+        });
+        const done = r.prompt-left;
+        const name = decode ? L(`${r.id} decode #${out}`, `${r.id} decode #${out}`)
+          : L(`${r.id} prefill ${done-n+1}–${done}`, `${r.id} prefill ${done-n+1}–${done}`);
+        const detail = decode
+          ? L(`${r.id} gets token ${out} at ${t1} ms, ${t1-t0} ms after its previous token.`,
+              `${r.id} 在 ${t1} ms 拿到第 ${out} 个 token，距上一个 ${t1-t0} ms。`)
+          : left ? L(`${r.id} processes ${n} prompt tokens but still needs ${left} more before it can reply.`,
+              `${r.id} 这一轮处理了 ${n} 个 prompt token，还剩 ${left} 个，暂时没有输出。`)
+          : L(`${r.id} finishes prefill and emits its first token at ${t1} ms. Its first wait is ${t1} − ${r.arrival} = ${r.ttft} ms.`,
+              `${r.id} 在 ${t1} ms 跑完 prefill，输出首个 token。首 token 延迟为 ${t1} − ${r.arrival} = ${r.ttft} ms。`);
+        const extra = !i && decode ? (used-n)*perToken : 0;
+        boxes.push({t0,t1,name,color:r.color,critical:i === work[work.length-1].i,
+          highlight:extra ? [t1-extra,t1] : null,
+          why:detail + L(` The batch takes ${overhead} + ${used} × ${perToken} = ${t1-t0} ms.`,
+            `整个 batch 用时 ${overhead} + ${used} × ${perToken} = ${t1-t0} ms。`) +
+            (extra ? L(` Sharing with B adds ${extra} ms to A’s gap.`, `和 B 同批让 A 多等了 ${extra} ms。`) : "")});
+      }
+    }
+    return rows;
+  }
+
+  const runs = budgets.flatMap(b => [false,true].map(join => replay(b,join)));
+  const tick = cost(requests[0].prompt);
+  const span = Math.ceil(Math.max(...runs.map(r => r.end))/tick)*tick;
+  function model(p, compare) {
+    const active = +p[compare], traces = [false,true].map((value,i) => {
+      const state = {...p,[compare]:value};
+      const run = runs.find(r => r.join === state.join && r.budget === budgets[+state.large]);
+      return {...run, label:labels[compare][i], rows:lanes(run)};
+    });
+    const [a,b] = traces, focus = traces[active], other = traces[1-active];
+    const stops = [0,...focus.steps.map(s => s.t1),...other.steps.filter(s => s.t1 > focus.end).map(s => s.t1)];
+    let guide, result;
+    if (compare === "join") {
+      guide = L("When B joins A, both requests share the cost of starting a forward pass.",
+        "B 加入 A 的 batch 后，同一轮只付一次前向计算的固定开销。");
+      result = L(`Letting B join cuts the run from ${a.steps.length} steps to ${b.steps.length}, saving ${a.end-b.end} ms and bringing B’s first wait down from ${a.seq[1].ttft} to ${b.seq[1].ttft} ms.`,
+        `让 B 加入后，总轮数从 ${a.steps.length} 轮降到 ${b.steps.length} 轮，省下 ${a.end-b.end} ms，B 的首 token 延迟也从 ${a.seq[1].ttft} ms 降到 ${b.seq[1].ttft} ms。`);
+    } else if (p.join) {
+      guide = L("Fitting B’s whole prompt into one step gets B an earlier answer, but A waits for that whole step.",
+        "B 的 prompt 一轮就能跑完，首个 token 来得更早，可 A 也得等这一整轮。");
+      result = L(`With ${b.budget} slots the run ends ${a.end-b.end} ms sooner, but A’s average gap rises from ${a.seq[0].mean} to ${b.seq[0].mean} ms, so goodput falls from about ${a.good} to ${b.good} requests/s.`,
+        `预算调到 ${b.budget} 后，整批提前 ${a.end-b.end} ms 跑完，可 A 的平均间隔从 ${a.seq[0].mean} ms 升到 ${b.seq[0].mean} ms，每秒达标的请求从约 ${a.good} 条降到 ${b.good} 条。`);
+    } else {
+      guide = L("A runs alone, so a higher budget can only shorten B’s prefill after A finishes.",
+        "A 独占 batch，调大预算只能缩短 A 结束后 B 的 prefill 时间。");
+      result = L(`B’s first wait drops from ${a.seq[1].ttft} to ${b.seq[1].ttft} ms, so even with ${b.budget} slots it still misses the ${firstLimit} ms target.`,
+        `B 的首 token 延迟从 ${a.seq[1].ttft} ms 降到 ${b.seq[1].ttft} ms，即使用上 ${b.budget} 个位置，还是超过了 ${firstLimit} ms 的目标。`);
+    }
+    return {traces,active,stops,guide,result};
+  }
+
+  // The kit's stacked bands measure bytes. This strip uses equal-height token
+  // slots instead, sharing the lane plot's time scale and responsive margins.
+  let rendered, narrow;
+  function extra(el,{m}) {
+    const small = el.getBoundingClientRect().width < 520;
+    if (rendered === m && narrow === small) return;
+    rendered = m;
+    narrow = small;
+    const note = L("Column height shows the token budget. Grey is unused. Each step ends at the time below it (ms).",
+      "列高代表每轮的 token 预算，灰色是空位。列下方标出这一轮的结束时刻（ms）。");
+    const slot = 15;
+    el.innerHTML = `<div class="note">${note}</div>` + m.traces.map((a,i) => {
+      const columns = a.steps.map(s => {
+        const cells = s.work.map(w => {
+          const {id,color} = a.seq[w.i], h = w.n*slot;
+          const name = w.n === 1 ? id : L(`${id}×${w.n}`, `${id}×${w.n}`);
+          return `<div style="height:${h}px;line-height:${h}px;background:var(--${color}-soft);color:var(--${color}-ink);box-shadow:inset 0 1px var(--${color})">${name}</div>`;
+        });
+        return `<div style="width:${(s.t1-s.t0)*100/span}%;padding-right:2px">
+          <div style="height:${a.budget*slot}px;background:var(--fill);display:flex;flex-direction:column-reverse">${cells.join("")}</div>
+          <div style="line-height:18px">${s.t1}</div></div>`;
+      }).join("");
+      const [A,B] = a.seq;
+      const stats = L(`A’s mean gap ${A.mean} ms · B’s first wait ${B.ttft} ms · ${a.pass}/${a.seq.length} pass`,
+        `A 平均间隔 ${A.mean} ms · B 首 token 延迟 ${B.ttft} ms · ${a.pass}/${a.seq.length} 条达标`);
+      return `<div class="note" style="margin:10px 0 5px"><b>${i === m.active ? "●" : "○"} ${a.label}</b> · ${stats}</div>
+        <div style="display:flex;margin:0 19px 0 ${small ? 62 : 100}px;text-align:center;font:600 11px ui-monospace,Menlo,monospace">${columns}</div>`;
+    }).join("");
+  }
+
+  const [wait,small,,large] = runs;
+  const [A,B] = requests, [slowA,fastB] = large.seq;
+  const stamp = times => times.join(" → ");
+  const rate = n => L(`${n} req/s`, `${n} 条/秒`);
+  return {
+    view:"lanes", total:L("Both done","两条都完成"), model, extra, unit:L("ms","ms"), span, ticks:span / tick,
+    lede:L(`A is streaming a reply when B arrives. Should you let B into the batch right away? Choose when B joins and how many tokens fit in a step. A reply passes if its first token takes at most ${firstLimit} ms and later gaps average at most ${meanLimit} ms.`,
+      `A 正在逐个输出 token，B 来了。要让 B 马上加入 batch 吗？选好 B 加入的时机和每轮的 token 预算，看看哪些请求能达标。首 token 延迟要在 ${firstLimit} ms 以内，后续平均间隔不能超过 ${meanLimit} ms。`),
+    head:L("How long does each reply wait for its next token?","两条回答各要等多久才能拿到下一个 token？"),
+    read:L("The two runs differ only in the last setting you changed. Step follows ●, then finishes the other run. The underline leads to the last output. Solid blue shows A’s extra wait for B. Pick a block for the timing.",
+      "上下两组只差你刚改的那一项。点单步先沿 ● 逐轮走，再走完另一组。下划线标出通往最后一个输出的关键路径，蓝色实心段是 A 因为和 B 同批而多等的时间。点方块看计时。"),
+    controls:[
+      {id:"large",label:L("Token budget per step","每轮 token 预算"),value:false,options:labels.large},
+      {id:"join",label:L("When can B join?","B 什么时候加入？"),value:true,
+        options:[L("After A finishes","等 A 完成"),L("At the next step","下一轮就加入")]}
+    ],
+    questions:[
+      {k:L("01 / BATCHING","01 / 组批"),
+        q:L("How much time does sharing a batch save?","让 B 和 A 同批跑，能省多久？"),
+        set:{large:false,join:true},compare:"join",
+        predict:{ask:L(`With ${small.budget} slots, A can share its last ${outputs-1} steps with B’s prefill. Each step costs ${overhead} ms plus ${perToken} ms per token. How much sooner does the run end if B joins A?`,
+          `每轮有 ${small.budget} 个位置，A 的最后 ${outputs-1} 轮可以同时跑 B 的 prefill。每轮固定花 ${overhead} ms，每个 token 再花 ${perToken} ms。比起让 B 排队，两条请求全部完成能提前多久？`),
+          options:[overhead,wait.end-small.end,small.seq[0].mean].map(ms),answer:1},
+        says:L(`A takes one slot in each shared step, leaving ${small.budget-1} for B. That cuts ${wait.steps.length} steps to ${small.steps.length}. At ${overhead} ms of overhead per step, the run drops from ${wait.end} to ${small.end} ms, saving ${wait.end-small.end} ms.`,
+          `每轮 A 占一个位置，给 B 留下 ${small.budget-1} 个。合批后从 ${wait.steps.length} 轮减到 ${small.steps.length} 轮，每少跑一轮就省 ${overhead} ms，总用时从 ${wait.end} ms 降到 ${small.end} ms，省了 ${wait.end-small.end} ms。`),
+        check:({traces:[a,b],stops}) => overhead === 2 && perToken === 1 && a.steps.length === 7 && b.steps.length === 5 &&
+          a.end === 26 && b.end === 22 && a.end-b.end === 4 && a.seq[1].ttft === 16 &&
+          b.seq[1].ttft === 12 && a.rows[1].boxes[0].color === "idle" &&
+          b.steps.slice(1,3).every(s => s.used === 4 && s.work[0].decode && s.work[0].n === 1 &&
+            !s.work[1].decode && s.work[1].n === 3) &&
+          [a,b].every(r => r.steps.reduce((sum,s) => sum+s.used,0) === 12) &&
+          stops.join() === "0,4,10,16,19,22,23,26"},
+      {k:L("02 / TOKEN GAPS","02 / 输出间隔"),
+        q:L("What happens to A when B’s whole prompt fits?","B 的 prompt 一轮跑完，A 会怎样？"),
+        set:{large:true,join:true},compare:"large",
+        predict:{ask:L(`With ${large.budget} slots, A shares a step with ${B.prompt} prompt tokens, then a step with B’s next decode. At ${overhead} ms per step plus ${perToken} ms per token, what’s A’s average gap?`,
+          `预算为 ${large.budget} 时，A 先和 B 的 ${B.prompt} 个 prompt token 同批跑，下一轮两条请求一起 decode。每轮固定花 ${overhead} ms，每个 token 再花 ${perToken} ms。A 的平均输出间隔是多少？`),
+          options:[small.seq[0].mean,slowA.gaps[0],slowA.mean].map(ms),answer:2},
+        says:L(`B’s first wait drops from ${small.seq[1].ttft} to ${fastB.ttft} ms. A emits at ${stamp(slowA.times)} ms, so its gaps average (${slowA.gaps.join(" + ")}) ÷ ${slowA.gaps.length} = ${slowA.mean} ms.`,
+          `B 的首 token 延迟从 ${small.seq[1].ttft} ms 降到 ${fastB.ttft} ms。A 的输出时刻是 ${stamp(slowA.times)} ms，平均间隔为 (${slowA.gaps.join(" + ")}) ÷ ${slowA.gaps.length} = ${slowA.mean} ms。`),
+        check:({traces:[a,b],stops}) => a.seq[0].times.join() === "4,10,16" && a.seq[0].mean === 6 &&
+          a.seq[1].times.join() === "16,19,22" && a.seq[1].ttft === 12 &&
+          b.seq[0].times.join() === "4,13,17" && b.seq[0].gaps.join() === "9,4" && b.seq[0].mean === 6.5 &&
+          b.seq[1].times.join() === "13,17,20" && b.seq[1].ttft === 9 &&
+          b.steps[1].work[1].n === 6 && b.rows[0].boxes[1].highlight.join() === "7,13" &&
+          stops.join() === "0,4,13,17,20,22"},
+      {k:L("03 / GOODPUT","03 / 达标请求数"),
+        q:L("How many requests per second meet both targets?","每秒有多少条请求两项都达标？"),
+        set:{large:true,join:true},compare:"large",
+        predict:{ask:L(`With ${large.budget} slots, ${requests.length} requests finish in ${large.end} ms. Both first tokens arrive within ${firstLimit} ms. A’s gaps average ${slowA.mean} ms and B’s average ${fastB.mean} ms. What’s goodput if the mean must be at most ${meanLimit} ms?`,
+          `预算为 ${large.budget} 时，${requests.length} 条请求共用 ${large.end} ms，都在 ${firstLimit} ms 内拿到首个 token。A 的平均间隔是 ${slowA.mean} ms，B 是 ${fastB.mean} ms。如果要求平均间隔不超过 ${meanLimit} ms，每秒有多少条达标？`),
+          options:[large.good,small.good,large.raw].map(rate),answer:0},
+        says:L(`With ${large.budget} slots you get ${large.tokens} output tokens/s and ${large.raw} requests/s, but only B passes, giving ${large.good} good requests/s. With ${small.budget} slots both pass in ${small.end} ms, or about ${small.good} good requests/s.`,
+          `预算为 ${large.budget} 时，每秒输出 ${large.tokens} 个 token，完成 ${large.raw} 条请求。只有 B 达标，折合每秒 ${large.good} 条。预算为 ${small.budget} 时，两条都达标，共用 ${small.end} ms，折合每秒约 ${small.good} 条。`),
+        check:({traces:[a,b],stops}) => firstLimit === 12 && meanLimit === 6 &&
+          a.end === 22 && a.pass === 2 && a.good === 91 && b.end === 20 && b.raw === 100 &&
+          b.tokens === 300 && b.pass === 1 && b.good === 50 &&
+          b.seq.every(r => r.ttft <= firstLimit) && !b.seq[0].pass && b.seq[0].mean === 6.5 &&
+          b.seq[1].pass && b.seq[1].mean === 3.5 && stops.join() === "0,4,13,17,20,22"}
+    ],
+    how:[
+      [L("Who gets a slot?","位置怎么分？"),
+        L(`A arrives at ${A.arrival} ms with ${A.prompt} prompt tokens and B at ${B.arrival} ms with ${B.prompt}. Each wants ${outputs} output tokens. The scheduler gives each running decode one slot, then fills the rest with as much prefill as fits.`,
+          `A 在 ${A.arrival} ms 到达，带着 ${A.prompt} 个 prompt token。B 在 ${B.arrival} ms 到达，带着 ${B.prompt} 个。两条请求各要输出 ${outputs} 个 token。调度器先给每条正在 decode 的请求留一个位置，剩下的分给 prefill。`)],
+      [L("When does a token appear?","什么时候出 token？"),
+        L(`Each batch shares a forward pass that takes ${overhead} ms plus ${perToken} ms per occupied slot. The last prefill chunk produces the first output. Each decode produces another at the end of the step.`,
+          `同一批请求共用一次前向计算，固定花 ${overhead} ms，每用一个位置再花 ${perToken} ms。最后一块 prefill 跑完才出首个 token，之后每轮 decode 结束时再出一个。`)],
+      [L("Which replies count?","哪些请求算达标？"),
+        L(`The first wait (TTFT) starts at arrival and must stay within ${firstLimit} ms. Later gaps must average at most ${meanLimit} ms per reply (TPOT). Goodput divides the number passing both tests by the full replay time in seconds.`,
+          `从到达到首个 token 的时间（TTFT）不能超过 ${firstLimit} ms。每条回答后续 token 的平均间隔（TPOT）不能超过 ${meanLimit} ms。两项都达标的请求数除以整段回放的秒数，就是 goodput。`)]
+    ],
+    fine:L("The arrivals, costs and targets come from the episode’s simulated example. The scheduler follows the earlier lab’s model of vLLM’s decode-first chunked prefill. Making B wait for A gives a baseline with the same work. Rates are rounded over this short replay. GPU timings also depend on context length and memory traffic.",
+      "到达时刻、用时和目标取自本集的模拟示例。调度沿用原实验对 vLLM 分块 prefill 的简化，优先安排 decode。让 B 等 A 完成再跑，作为工作量相同的对照。速率按整段回放折算并取整。实际 GPU 用时还受上下文长度和访存量影响。")
+  };
+})();
+
+/* ---------- /profile ---------- */
+/* Optional PROFILE.extra(el, ctx): the page's own figure for what the kit can't draw. The kit calls it after each redraw with #extra (an empty div inside the view) and the current state; build a canvas or table in el once and redraw it. Use the theme colors from getComputedStyle, size the canvas with devicePixelRatio, and keep it to one figure. */
+/* ---------- Profiler view · PROFILE contract (sources/<slug>/profile.js) ----------
+   The source is DOM-free. All reader-facing text uses L(en, zh).
+   lede, head, read, how:[[title, text]], fine, optional problem:{ask, answer}.
+   controls:[{id,label,value:boolean,options:[offLabel,onLabel]}]. Order is false then true.
+   questions:[{k,q,set,compare?,predict:{ask,options:[a,b,c],answer:zeroBasedIndex},
+               says,check(model)->boolean}]. set overrides defaults, compare names the choice to isolate.
+   model(p,compare) is deterministic (p.seed fixed). Return {guide,result,active:0|1,...}:
+   - view:"lanes", unit, span, ticks. Fixed shared time range [0,span], ticks intervals.
+     traces:[{label,end,total?,rows:[{label,boxes:[{t0,t1,name,why,color,dashed?,critical?,highlight?}]}]}].
+     total (or model.total, or PROFILE.total) names the number at the right of each trace header; the default is "Step" / "整步".
+     Compare false/true for the last changed control, holding others fixed. active marks the selected trace.
+     Times use unit. color is a site palette name or "idle". critical underlines the dependency chain,
+     highlight:[start,end] fills its exposed portion. Rows can represent any stream, rank or host.
+     For a memory row, give the row a fixed capacity in bytes and each consecutive interval a
+     bands:[{name,color,bytes}] array instead of color. The inspector lists the allocation sizes.
+     Optional model.stops specifies the time boundaries for stepping through a dense trace.
+   - view:"roofline", format (control id), x,y:[min,max] fixed positive log domains.
+     panels:[{name,bandwidth (TB/s),peaks:[TFLOP/s,TFLOP/s],note,
+              points:[{label,intensity (FLOP/B),rate (TFLOP/s),time (layer units)}, ...]}].
+     One pair per workload in format order. active selects the format. Only one point travels at once.
+   window.__seek(t) pauses at wall time t in seconds from the start of the sweep.
+   scripts/profile_check.py exercises both the model and this renderer without a browser. */
+(function () {
+  const $ = id => document.getElementById(id), F = PROFILE, lanes = F.view === "lanes";
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const mono = "ui-monospace,Menlo,monospace", sans = "Inter,system-ui,sans-serif";
+  const C = {}, defaults = {seed:11};
+  for (const c of F.controls) defaults[c.id] = c.value;
+  let p, m, stops, duration, t, paused, visible = false, frameID = 0, last = null;
+  let hits = [], selected = -1, question = null, offsets = [];
+  const beat = lanes ? .8 : .6;
+
+  function colors() {
+    const css = getComputedStyle(document.documentElement);
+    for (const key of ["ink","ink-2","ink-3","paper","line","line-2","fill"]) C[key] = css.getPropertyValue("--" + key).trim();
+    for (const key of ["blue","orange","green","amber","red"]) {
+      C[key] = css.getPropertyValue("--" + key).trim();
+      for (const suffix of ["-soft","-ink"]) C[key + suffix] = css.getPropertyValue("--" + key + suffix).trim();
+    }
+  }
+  function fit(cv, h) {
+    const w = cv.getBoundingClientRect().width, d = devicePixelRatio || 1;
+    cv.style.height = h + "px";  // never measure height from the canvas itself
+    if (cv.width !== Math.round(w*d) || cv.height !== Math.round(h*d)) {
+      cv.width = Math.round(w*d); cv.height = Math.round(h*d);
+    }
+    const g = cv.getContext("2d");
+    g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,w,h);
+    return [g,w,h];
+  }
+  function line(g, x, y, u, v, color, width = 1, dash = []) {
+    g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
+    g.beginPath(); g.moveTo(x,y); g.lineTo(u,v); g.stroke(); g.setLineDash([]);
+  }
+  function text(g, s, x, y, align = "left", color = C["ink-2"], font = "500 11px " + mono) {
+    g.textAlign = align; g.font = font; g.fillStyle = color; g.fillText(s,x,y);
+  }
+  const time = n => +n.toFixed(2) + " " + F.unit;
+  function playhead() {
+    const pos = t / beat, i = Math.min(stops.length-2, Math.floor(pos));
+    return stops[i] + (stops[i+1]-stops[i]) * (pos-i);
+  }
+
+  /* Lane geometry is shared by hit testing, the keyboard inspector and drawing. */
+  const rowHeight = row => row.capacity ? 98 : 42;
+  function drawLanes() {
+    const height = 34 + m.traces.reduce((h,a) => h + 44 + a.rows.reduce((s,r) => s + rowHeight(r),0),0);
+    const [g,w,h] = fit($("trace"), height), small = w < 520;
+    const left = small ? 62 : 100, right = w - 19, x = v => left + (right-left)*v/F.span;
+    const cursor = x(playhead()), font = "600 " + (small ? 11 : 13) + "px " + sans;
+    hits = [];
+    text(g, F.unit, 3, 16);
+    for (let i=0; i<=F.ticks; i++) {
+      const v = F.span*i/F.ticks;
+      line(g,x(v),24,x(v),h-8,C.line);
+      text(g,fmtN(v),x(v),16,"center");
+    }
+    // Draw behind the trace headers so the cursor never obscures their text.
+    line(g,cursor,26,cursor,h-6,C.ink,1.4);
+    let top = 32;
+    m.traces.forEach((a,j) => {
+      const on = j === m.active, y0 = top+31;
+      let y = y0;
+      g.fillStyle = C.paper; g.fillRect(0,top,w,24);
+      text(g,(on ? "●  " : "○  ") + a.label,3,top+16,"left",on ? C["blue-ink"] : C.ink,"700 14px " + sans);
+      text(g,(a.total || m.total || F.total || L("Step","整步")) + " " + time(a.end),w-3,top+16,"right",C.ink,"700 13px " + mono);   // a trace or the model may name its total (TTFT, both done...)
+      for (const row of a.rows) {
+        const bh = rowHeight(row)-12;
+        text(g,row.label,left-8,y+19,"right",C["ink-2"],font);
+        if (row.capacity) text(g,fmtB(row.capacity),left-8,y+36,"right");
+        for (const b of row.boxes) {
+          const u = x(b.t0), v = x(b.t1), width = v-u, idle = b.color === "idle";
+          if (selected === hits.length) {
+            g.strokeStyle = C.ink; g.lineWidth = 2; g.strokeRect(u-2,y-2,width+4,bh+4);
+          }
+          hits.push({u,v,y,bh});
+          if (row.capacity) {
+            let bottom = y+bh;
+            for (const band of b.bands) {
+              const size = band.bytes/row.capacity*bh;
+              bottom -= size;
+              g.fillStyle = C[band.color]; g.fillRect(u,bottom,width,size);
+            }
+            continue;
+          }
+          const ink = idle ? C["ink-2"] : C[b.color+"-ink"];
+          g.fillStyle = idle ? C.fill : C[b.color+"-soft"]; g.fillRect(u,y,width,30);
+          if (b.highlight) {
+            const [s,e] = b.highlight;
+            g.fillStyle = C[b.color]; g.fillRect(x(s),y,x(e)-x(s),30);
+          }
+          if (!idle) {
+            g.strokeStyle = ink; g.lineWidth = 1.5; g.setLineDash(b.dashed ? [5,3] : []);
+            g.strokeRect(u+.75,y+.75,Math.max(0,width-1.5),28.5); g.setLineDash([]);
+          }
+          if (b.critical) line(g,u,y+34,v,y+34,ink,3);
+          const d = time(b.t1-b.t0);
+          g.font = font;
+          const s = [b.name+" · "+d,d,fmtN(b.t1-b.t0)].find(label => g.measureText(label).width <= width-6);
+          if (s) {
+            const mid = (u+v)/2, size = g.measureText(s).width;
+            if (b.highlight) { g.fillStyle = C.paper; g.fillRect(mid-size/2-2,y+5,size+4,20); }
+            text(g,s,mid,y+19,"center",ink,font);
+          }
+        }
+        y += rowHeight(row);
+      }
+      line(g,cursor,y0,cursor,y-8,C.ink,1.4);
+      line(g,x(a.end),y0-5,x(a.end),y-4,C.ink,1.7);
+      top = y+13;
+    });
+    // One cursor spans both traces, with a triangular handle above the first row.
+    g.fillStyle = C.ink; g.beginPath(); g.moveTo(cursor-5,22); g.lineTo(cursor+5,22); g.lineTo(cursor,30); g.fill();
+  }
+  function inspect(i) {
+    selected = i; $("box").selectedIndex = i+1;
+    const b = m.traces.flatMap(a => a.rows.flatMap(r => r.boxes))[i];
+    $("why").textContent = b ? [b.why,...(b.bands || []).map(s => s.name+" "+fmtB(s.bytes))].join(" · ") : "";
+    if (i >= 0) paused = true;
+    render();
+  }
+  function laneLayout() {
+    const opts = [], times = new Set([0]);
+    for (const a of m.traces) {
+      times.add(a.end);
+      for (const r of a.rows) for (const b of r.boxes) {
+        times.add(b.t0); times.add(b.t1);
+        opts.push(`<option>${a.label} · ${b.name} · ${time(b.t1-b.t0)}</option>`);
+      }
+    }
+    stops = m.stops || [...times].sort((a,b) => a-b);
+    $("plots").innerHTML = '<canvas id="trace"></canvas>';
+    $("trace").setAttribute("aria-label",m.result);
+    $("trace").onclick = e => {
+      const r = $("trace").getBoundingClientRect(), x = e.clientX-r.left, y = e.clientY-r.top;
+      inspect(hits.findIndex(b => x>=b.u && x<=b.v && y>=b.y && y<=b.y+b.bh));
+    };
+    $("inspect").hidden = false;
+    $("box").innerHTML = "<option>" + L("Inspect a box","查看方块") + "</option>" + opts.join("");
+    $("box").onchange = () => inspect($("box").selectedIndex-1);
+    $("why").textContent = ""; selected = -1;
+  }
+
+  /* Both formats share the bandwidth line up to the lower ridge. Only the
+     selected format determines the shading. Log interpolation is linear on screen. */
+  const symbols = ["●","◆"], inks = ["blue-ink","orange-ink"];
+  function roofLayout() {
+    stops = [0]; offsets = [];
+    $("legend").innerHTML = [["red",L("Memory-bound","受显存带宽限制")],["amber",L("Near the ridge","接近拐点")],["green",L("Compute-bound","受算力限制")]]
+      .map(([c,s]) => `<span><i style="background:var(--${c}-soft);border:1px solid var(--${c})"></i>${s}</span>`).join("");
+    $("plots").innerHTML = m.panels.map((d,j) => {
+      offsets.push(stops.length-1);
+      const rows = d.points.map((pt,i) => {
+        if (i%2) stops.push(stops.length);
+        return `<tr class="${i%2 === m.active ? "active" : ""}"><th style="color:var(--${inks[i%2]})">${symbols[i%2]} ${pt.label}</th><td>${Math.round(pt.intensity)}</td><td>${Math.round(pt.rate)}</td><td>${pt.time}</td></tr>`;
+      }).join("");
+      const ridge = Math.round(d.peaks[m.active]/d.bandwidth);
+      return `<div class="plot"><h3>${d.name}</h3><div class="note">${d.bandwidth} TB/s · ${d.points[m.active].label} ${L("ridge","拐点")} ≈ ${ridge} FLOP/B</div>
+        <canvas id="roof-${j}"></canvas>
+        <table><thead><tr><th>${L("Format","精度")}</th><th>FLOP/B</th><th>TFLOP/s</th><th>${L("Units","时间单位")}</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="note">${d.note}</div></div>`;
+    }).join("");
+    m.panels.forEach((d,i) => $("roof-"+i).setAttribute("aria-label", d.name + " · " + m.result));
+  }
+  function drawRoof(d,j) {
+    const [g,w,h] = fit($("roof-"+j), 274), left = 40, right = w-18, top = 27, bottom = h-45;
+    const log = (v,[a,b]) => Math.log(v/a)/Math.log(b/a);
+    const x = v => left + log(v,F.x)*(right-left), y = v => bottom - log(v,F.y)*(bottom-top);
+    const ridge = d.peaks[m.active]/d.bandwidth;
+    const cuts = [left,clamp(x(.8*ridge),left,right),clamp(x(1.25*ridge),left,right),right];
+    ["red","amber","green"].forEach((c,i) => {
+      g.fillStyle = C[c+"-soft"]; g.fillRect(cuts[i],top,cuts[i+1]-cuts[i],bottom-top);
+      g.fillStyle = C[c]; g.fillRect(cuts[i],top,cuts[i+1]-cuts[i],3);
+    });
+    text(g,L("Achieved TFLOP/s","实际吞吐量 TFLOP/s"),left,16);
+    text(g,L("Arithmetic intensity · FLOP/B","算术强度 · FLOP/B"),(left+right)/2,h-6,"center");
+    for (let v=F.x[0]; v<=F.x[1]; v*=2) {
+      line(g,x(v),top+3,x(v),bottom,C["line-2"]);
+      text(g,String(v),x(v),bottom+16,"center");
+    }
+    for (let v=F.y[0]; v<=F.y[1]; v*=2) {
+      line(g,left,y(v),right,y(v),C["line-2"]);
+      text(g,String(v),left-6,y(v)+4,"right");
+    }
+    const high = Math.max(...d.peaks), knee = high/d.bandwidth;
+    line(g,left,y(F.x[0]*d.bandwidth),x(knee),y(high),C.ink,2);
+    d.peaks.forEach((peak,i) => {
+      const k = x(peak/d.bandwidth), c = C[inks[i]];
+      line(g,k,y(peak),right,y(peak),c,2.2,i ? [6,3] : []);
+      text(g,d.points[i].label+" "+peak,right-3,y(peak)-6,"right",c,"650 11px "+mono);
+      g.fillStyle = c; g.fillRect(k-2.5,y(peak)-2.5,5,5);
+    });
+    for (let i=0; i<d.points.length; i+=2) {
+      const pair = d.points.slice(i,i+2), a = pair[1-m.active], b = pair[m.active];
+      const f = clamp(t/beat-offsets[j]-i/2,0,1), u = f*f*(3-2*f);
+      const xx = x(a.intensity)*(1-u)+x(b.intensity)*u, yy = y(a.rate)*(1-u)+y(b.rate)*u;
+      line(g,x(a.intensity),y(a.rate),x(b.intensity),y(b.rate),C["ink-2"],1,[2,2]);
+      pair.forEach((pt,k) => {
+        const px = x(pt.intensity), py = y(pt.rate);
+        g.strokeStyle = C[inks[k]]; g.lineWidth = 2; g.beginPath();
+        if (k) { g.moveTo(px,py-5); g.lineTo(px+5,py); g.lineTo(px,py+5); g.lineTo(px-5,py); }
+        else g.arc(px,py,4,0,2*Math.PI);
+        g.closePath(); g.stroke();
+      });
+      g.fillStyle = C.ink; g.beginPath(); g.arc(xx,yy,3,0,2*Math.PI); g.fill();
+      g.strokeStyle = C.ink; g.lineWidth = 1.6; g.beginPath(); g.arc(xx,yy,7,0,2*Math.PI); g.stroke();
+    }
+  }
+
+  /* A single wall clock. No callbacks while paused, hidden, off screen or done. */
+  let observer, canvases = [], inView = new Set();
+  function schedule() {
+    const i = lanes ? 0 : offsets.reduce((k,start,j) => start <= t/beat ? j : k,0);
+    visible = inView.has(canvases[i]);
+    if (paused || !visible || document.hidden || $("profile").hidden || t >= duration) {
+      if (frameID) cancelAnimationFrame(frameID);
+      frameID = 0; last = null;
+    } else if (!frameID) frameID = requestAnimationFrame(frame);
+  }
+  function render() {
+    if (!m || $("profile").hidden) return;
+    if (lanes) drawLanes(); else m.panels.forEach(drawRoof);
+    if (F.extra) F.extra($("extra"), { p, m, t, duration, C });   // a page's own figure, redrawn with the profile
+    const done = t >= duration;
+    $("clock").textContent = (lanes ? time(playhead()) : L("Format change","切换精度")) +
+      (done ? L(" · complete"," · 已结束") : paused ? L(" · paused"," · 已暂停") : "");
+    $("pause").textContent = paused && !done ? L("▶ Play","▶ 继续") : L("Ⅱ Pause","Ⅱ 暂停");
+    $("pause").disabled = $("skip").disabled = done;
+    schedule();
+  }
+  function frame(now) {
+    frameID = 0;
+    if (last !== null) t = Math.min(duration,t+(now-last)/1000);
+    last = now; render();
+  }
+  function seek(seconds, hold = true) {
+    t = clamp(seconds,0,duration); last = null; paused = hold; render();
+  }
+  function replay() { seek(motion.matches ? duration : 0, motion.matches); }
+  function pause() { if (m && t < duration) seek(t,!paused); }
+  window.__seek = seek;
+  $("pause").onclick = pause;
+  $("step").onclick = () => seek(t >= duration ? beat : (Math.floor(t/beat+1e-8)+1)*beat);
+  $("restart").onclick = replay;
+  $("skip").onclick = () => seek(duration);
+  document.addEventListener("keydown",e => {
+    if (e.code !== "Space" || e.repeat || $("profile").hidden || e.target.closest("input,select,textarea,button,summary,a")) return;
+    e.preventDefault(); pause();
+  });
+  document.addEventListener("visibilitychange",() => { if (m) schedule(); });
+  motion.addEventListener("change",() => { if (m && motion.matches) seek(duration); });
+  function refresh() { colors(); render(); }
+  addEventListener("resize",refresh);
+  new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change",refresh);
+
+  function update(compare, animate) {
+    m = F.model(p,compare);
+    $("guide").textContent = m.guide;
+    $("result").textContent = m.result;
+    $("figure").setAttribute("aria-label",m.result);
+    if (lanes) laneLayout(); else roofLayout();
+    duration = (stops.length-1)*beat;
+    if (observer) observer.disconnect();
+    inView.clear();
+    canvases = lanes ? [$("trace")] : m.panels.map((_,j) => $("roof-"+j));
+    observer = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.isIntersecting && e.intersectionRatio >= .3) inView.add(e.target);
+        else inView.delete(e.target);
+      }
+      schedule();
+    },{threshold:.3});
+    canvases.forEach(cv => observer.observe(cv));
+    if (animate) replay(); else seek(duration);
+  }
+
+  /* A default example plays without interaction. Presets never render their answer
+     until a prediction (or an explicit skip). Keep the explanation tied to that run. */
+  $("lede").textContent = F.lede;
+  $("where").innerHTML = MAP.map(n => `<span class="${HERE.includes(n.id) ? "here" : ""}">${n.label}</span>`).join("→");
+  for (const key of ["head","read","fine"]) $(key).textContent = F[key];
+  $("how").innerHTML = F.how.map(([a,b]) => `<li><b>${a}</b>${b}</li>`).join("");
+  if (F.problem) {
+    $("exercise").textContent = F.problem.ask;
+    $("solution").textContent = F.problem.answer;
+  }
+  $("qs").innerHTML = F.questions.map((q,i) =>
+    `<button type="button" class="q" data-i="${i}" aria-pressed="false"><small>${q.k}</small>${q.q}</button>`).join("");
+  $("controls").innerHTML = F.controls.map(c =>
+    `<div role="group" aria-labelledby="label-${c.id}"><span id="label-${c.id}">${c.label}</span><div class="seg">${c.options.map((label,i) =>
+      `<label><input type="radio" name="${c.id}" value="${i}">${label}</label>`).join("")}</div></div>`).join("");
+  function run(q) {
+    p = Object.assign({},defaults,q && q.set);
+    for (const c of F.controls) document.querySelector(`input[name="${c.id}"][value="${+p[c.id]}"]`).checked = true;
+    $("profile").hidden = false; $("problem").hidden = !F.problem;
+    update(q && q.compare || F.controls[0].id, true);
+  }
+  function mark(i) {
+    document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-pressed",+b.dataset.i === i));
+  }
+  function intro() {
+    question = null; mark(-1);
+    $("scenario").textContent = L("Pick a question to predict the outcome, or explore the example below.","选一道题先猜结果，也可以直接试试下方的例子。");
+  }
+  $("controls").onchange = e => {
+    const id = e.target.name;
+    if (question) intro();
+    p[id] = !!+e.target.value;
+    update(id,lanes || id === F.format);
+  };
+  function choose(i) {
+    question = F.questions[i]; mark(i);
+    $("profile").hidden = $("problem").hidden = true;
+    if (m) schedule();
+    const {q,predict} = question;
+    $("scenario").innerHTML = `<b>${q}</b> ${predict.ask}<div class="pick">${predict.options.map((o,k) =>
+      `<button type="button" data-k="${k}">${o}</button>`).join("")}<button class="skip" type="button" data-k="-1">${L("Skip and reveal","跳过，直接看")}</button></div>`;
+  }
+  $("qs").onclick = e => { const b = e.target.closest(".q"); if (b) choose(+b.dataset.i); };
+  $("scenario").onclick = e => {
+    const b = e.target.closest("button");
+    if (!b || !question) return;
+    const {q,predict,says} = question, k = +b.dataset.k;
+    const said = k < 0 ? "" : L("You chose ","你选了") + predict.options[k];
+    const answer = k === predict.answer ? L("You got it. ","猜对了。") : L("The answer is ","答案是") + predict.options[predict.answer] + L(". ","。");
+    $("scenario").innerHTML = `<b>${q}</b><span class="said">${said}</span><details><summary>${L("Show the answer","看答案")}</summary><p>${answer}${says}</p></details>`;
+    run(question);
+  };
+  colors();
+  const rq = new URLSearchParams(location.search).get("q");
+  if (rq !== null && F.questions[+rq]) choose(+rq);
+  else { intro(); run(null); }
+})();
+
 </script></body></html>

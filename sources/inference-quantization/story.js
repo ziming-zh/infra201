@@ -46,7 +46,7 @@ return T(78,209,["Which part of inference", "should you quantize?"],{f:'disp',si
 });
 scene({
   id: "flow", act: 0, title: "One layer handles three kinds of data",
-  steps: ["Follow one decode step. A linear layer multiplies the current token’s activations by weights that stay fixed across requests.", "Attention also needs the keys and values saved for this sequence. That cache grows as the answer gets longer."],
+  steps: ["Take one decode step. Each linear layer multiplies the current token's activations by its weights, and those weights are the same for every request.", "Attention needs one more thing, the keys and values this sequence has saved so far. That cache keeps growing as the answer gets longer."],
   svg() {
 return many(3,i=>reveal(i===2?1:0,headAt(i)+glyph(i,cx(i),263),.1*i))+
  reveal(0,mid(415,456,"Fixed weights × current input",31,'blue-ink'),.34)+
@@ -54,8 +54,8 @@ return many(3,i=>reveal(i===2?1:0,headAt(i)+glyph(i,cx(i),263),.1*i))+
   }
 });
 scene({
-  cont: true, id: "formats", act: 0, title: "Quantization changes different costs",
-  steps: ["Store weights in fewer bits and the model takes less space. A kernel that reads them packed can move fewer bytes.", "Narrower activations can shrink temporary buffers. With compatible weights and hardware, they can also enable low precision matrix multiplication.", "Narrower keys and values fit more history into the same space. They can reduce cache traffic during long decodes."],
+  cont: true, id: "formats", act: 0, title: "Quantizing each one saves something different",
+  steps: ["Store the weights in fewer bits and the model takes less memory. A kernel that reads them still packed also moves fewer bytes on every step.", "Smaller activations make the temporary buffers smaller. And if the weights and the hardware support it, the matrix multiply itself can run at low precision.", "Smaller keys and values let the same memory hold a longer history, so a long decode can read less cache on each step."],
   svg() {
 return strips()+many(3,i=>reveal(i,
  many(8,j=>tile(cx(i)-122+35*j,402,28,16,'',j<4?colors[i]:'card',19,{dash:j>=4,s:i,fx:'pop',d:.06*j}))+
@@ -64,7 +64,7 @@ return strips()+many(3,i=>reveal(i,
 });
 scene({
   cont: true, id: "packed", act: 1, title: "A scale adds bytes to each group",
-  steps: ["Suppose weight reads dominate. Take a group of 128 weights. At 16 bits each, the group takes 256 bytes.", "Pack each weight into 4 bits. The codes take 64 bytes. Add a 2 byte scale for the group.", "That makes 66 bytes to read, assuming no padding or zero point."],
+  steps: ["Say reading the weights is what holds the step back. Take a group of 128 weights. At 16 bits each, that group is 256 bytes.", "Packed into 4 bits each, the same weights take 64 bytes. But the group also needs a 2 byte scale to turn those codes back into values.", "So each group means 66 bytes to read, as long as there's no padding and no zero point to store."],
   svg() {
 return G(headAt(0),{m:0,mx:372,my:-25})+
  reveal(0,mid(221,208,n+' × FP16',27)+many(16,i=>tile(385+i*37,199,34,65,'','blue',22,{s:0,d:.03*i,fx:'pop'}))+mid(1060,210,full+' B',30,'blue-ink'),.42)+
@@ -74,8 +74,8 @@ return G(headAt(0),{m:0,mx:372,my:-25})+
   }
 });
 scene({
-  cont: true, id: "fuse", act: 1, title: "Unpack where the multiply runs",
-  steps: ["Those codes still need to become numbers the multiplier can use. A separate pass could write an entire expanded copy back to memory.", "A fused kernel unpacks a tile on chip and applies its scale. The multiply consumes it before any expanded weights go back to device memory."],
+  cont: true, id: "fuse", act: 1, title: "A fused kernel unpacks the weights on chip",
+  steps: ["The multiplier can't work on packed codes, so something has to turn them back into numbers first. A separate pass would do that by writing a whole expanded copy of the weights back to device memory.", "A fused kernel unpacks one tile at a time on chip and applies its scale there. The multiply uses the tile right away, so the expanded weights never go back to device memory."],
   svg() {
 const io=(x,y,t,k)=>tile(x,y,234,68,t,k,26);
 return G(groupBytes(),{m:0,my:-401})+reveal(0,chip(),.4)+
@@ -88,8 +88,8 @@ return G(groupBytes(),{m:0,my:-401})+reveal(0,chip(),.4)+
   }
 });
 scene({
-  cont: true, id: "time", act: 2, title: "Only exposed time changes the result",
-  steps: ["Compare the two paths in a simulation. The original weight reads take 8 time units, followed by 2 for the multiply.", "Suppose packed reads take 3 units and conversion adds 2 more. The same multiply brings the total to 7."],
+  cont: true, id: "time", act: 2, title: "Packing shortens the read but adds unpacking",
+  steps: ["Now time both paths in a simulation, where each part waits for the one before it. Reading the original weights takes 8 time units, and the multiply adds 2 after that.", "Say the packed weights take 3 units to read and unpacking them adds 2. With the same multiply, the step comes to 7."],
   svg() {
 return reveal(0,base())+reveal(1,path(320,true,convert),.1)+
  reveal(0,mid(600,480,"Simulated serial time",26,'ink2'),.3,1)+
@@ -97,17 +97,17 @@ return reveal(0,base())+reveal(1,path(320,true,convert),.1)+
   }
 });
 scene({
-  cont: true, id: "cost", act: 2, title: "Five units of conversion erase the saving",
-  steps: ["The read saved 5 units. If unpacking adds exactly 5, both paths take 10.", "Raise that extra cost to 6 and the smaller weights finish later.", "Compare exposed conversion time with the time saved on the actual bottleneck. A larger batch can reuse the same weights and change that balance."],
+  cont: true, id: "cost", act: 2, title: "Five units of unpacking cancel the saving",
+  steps: ["The smaller read saved 5 units. So if unpacking costs exactly 5, the saving is gone, and both paths take 10.", "Push the unpacking to 6, and the smaller weights now finish later than the originals.", "So packing pays off only while the unpacking you can't hide behind other work costs less than the read saves. In a larger batch, every weight you read serves more requests, and that shifts the balance."],
   svg() {
 return base()+reveal(0,path(320,true,saved),.12)+reveal(1,path(420,true,saved+1),.12)+
  reveal(0,mid(600,515,"Read time saved"+'   '+oldRead+' − '+newRead+' = '+saved,29,'blue-ink'),.38,2)+
- reveal(2,mid(600,514,"Compare the time saved with the extra conversion time",29,'orange-ink'));
+ reveal(2,mid(600,514,"Unpacking must cost less than the read saves",29,'orange-ink'));
   }
 });
 scene({
-  cont: true, id: "choose", act: 2, title: "Choose the format after measuring the bottleneck",
-  steps: ["If weight reads dominate, time the fused path. If matrix work dominates, test a supported weight and activation format together.", "If long histories fill the device, test the KV cache first, then recheck latency and answer quality on the same requests. Each time, quantize whatever limits the step: weight reads, matrix math or cache space."],
+  cont: true, id: "choose", act: 2, title: "The bottleneck decides what to quantize",
+  steps: ["So start from whatever limits your step. If it's reading the weights, time packed weights with a fused kernel. If it's the matrix math, quantize the weights and activations together, in a format your hardware supports.", "And if long histories are filling GPU memory, start with the KV cache. Whichever part limits you, quantize that one, then run the same requests again to check that the step got faster and the answers held up."],
   svg() {
 return G(legend(),{m:0,my:-8,x:1})+many(3,i=>reveal(i===2?1:0,
  tile(289,175+i*119,360,78,rows[i],colors[i],31)+arr(485,175+i*119,571,175+i*119,i===2?1:0,.15)+

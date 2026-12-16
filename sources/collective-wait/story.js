@@ -78,18 +78,18 @@ scene({
   ],
   svg() {
     return T(78,202,["Which GPU held up", "the collective?"],{f:'disp',size:61,w:760,lh:1.2,s:0,fx:'rise'})+
-      T(81,361,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.3})+
+      T(81,361,"Infra 201 · operations  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.3})+
       G(B(80,443,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 464v24l20-12z" class="c-paper"/>',{s:0,d:.5,act:'play',c:'cta'});
   }
 });
 
 scene({
-  id: "trace", act: 0, title: "A long interval on one GPU",
+  id: "trace", act: 0, title: "GPU A spends a long time in the all-reduce",
   steps: [
-    "An all-reduce leaves every GPU holding the same gradient sum, so none can finish before all of them have sent their part. Four GPUs and round milliseconds keep every interval easy to add up.",
-    "A's own trace shows its time in the all-reduce as one block: 10 milliseconds from entering the operation to finishing it.",
-    "The step ends at 12 milliseconds. How much of that interval did A spend waiting for another GPU?"
+    "An all-reduce leaves every GPU holding the same sum of gradients, so none of them can finish until all of them have sent their part. With four GPUs and round numbers of milliseconds, every interval is easy to add up.",
+    "GPU A's own trace shows its time in the all-reduce as a single block, 10 milliseconds from the moment it enters to the moment it finishes.",
+    "The step ends at 12 milliseconds. So how much of A's block was spent waiting for another GPU, and how much exchanging data?"
   ],
   svg() {
     return ids.map((id,i)=>{
@@ -108,9 +108,9 @@ scene({
 scene({
   cont: true, id: "arrival", act: 0, title: "Line up all the clocks",
   steps: [
-    "To see who A waited for, align the GPU clocks to a common start. A, B and C enter at 2 milliseconds.",
-    "D enters at 10 milliseconds. It still has work to finish after the others arrive.",
-    "For this example, the exchange starts when everyone arrives. All GPUs finish together."
+    "A's trace alone can't show who it waited for, so line up all four GPU clocks from a common start. A, B and C enter at 2 milliseconds.",
+    "D enters only at 10 milliseconds, because it still has work to finish after the others have arrived.",
+    "In this example, the exchange starts once everyone has arrived, so all the GPUs finish together."
   ],
   svg() {
     return track(0)+axis()+G(row(lag,0),{x:1})+
@@ -127,11 +127,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "split", act: 1, title: "Separate waiting from the exchange",
+  cont: true, id: "split", act: 1, title: "Most of A's time is spent waiting",
   steps: [
-    "The last GPU arrives at 10 milliseconds. Exchanging the gradients takes 2 more milliseconds.",
-    "A entered early. It spends 8 milliseconds waiting, then joins the same exchange as D.",
-    "D spends just 2 milliseconds inside the operation. Its late arrival holds up every other GPU."
+    "The last GPU arrives at 10 milliseconds, and exchanging the gradients takes 2 milliseconds more.",
+    "Because A entered early, it spends 8 milliseconds waiting before it joins the same exchange as D.",
+    "D spends only 2 milliseconds inside the operation, the least of any GPU, but its late arrival holds up all the others."
   ],
   svg() {
     return frame()+arrivals(lag)+
@@ -146,11 +146,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "before", act: 1, title: "Look immediately before the last arrival",
+  cont: true, id: "before", act: 1, title: "Look at what D did before it arrived",
   steps: [
-    "Follow D back from its arrival. Each GPU prepares data for 1 millisecond and computes for 1 more.",
-    "Only D writes a diagnostic record before entering. In this example the write blocks D for 8 milliseconds.",
-    "Move that write off the critical path in a test. Keep the input, message size and GPU placement fixed."
+    "So follow D back from its arrival. Every GPU prepares data for 1 millisecond and computes for 1 more.",
+    "But D alone writes a diagnostic record before it enters, and here that write blocks it for 8 milliseconds.",
+    "To check that the write is the cause, a test moves it off the critical path and changes nothing else, with the same input, message size and GPU placement."
   ],
   svg() {
     return frame()+arrivals(lag)+allAfter(lag)+allWait()+
@@ -163,11 +163,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "intervene", act: 1, title: "Test the effect of removing the delay",
+  cont: true, id: "intervene", act: 1, title: "Without the blocking write, D arrives on time",
   steps: [
-    "With the write out of the way, D arrives alongside A at 2 milliseconds.",
-    "The exchange still takes 2 milliseconds. Now the step finishes at 4 milliseconds.",
-    "We saved 8 milliseconds by changing the work before the exchange. Check that the records still reach their destination."
+    "With the write out of the way, D arrives together with A, at 2 milliseconds.",
+    "The exchange still takes 2 milliseconds, so now the step finishes at 4.",
+    "Changing only the work before the exchange saved 8 milliseconds. The records still matter, though, so check that they reach their destination."
   ],
   svg() {
     return frame()+allBefore()+early(clean)+
@@ -184,9 +184,9 @@ scene({
 scene({
   cont: true, id: "twin", act: 2, title: "The same total can hide a different delay",
   steps: [
-    "Start from those aligned arrivals. Suppose another run has the same input size, but the exchange takes 10 milliseconds.",
-    "That brings the step back to 12 milliseconds. This time all four GPUs enter together and spend the same time inside.",
-    "There is no late GPU here. Compare an isolated exchange using the same message size, group and placement."
+    "But a long block doesn't always mean a GPU was late. Starting from those aligned arrivals, suppose another run with the same input size has an exchange that takes 10 milliseconds.",
+    "That brings the step back to 12 milliseconds, but this time all four GPUs enter together and spend the same time inside.",
+    "Here no GPU is late, so the exchange itself is slow. To test that, time the exchange on its own, with the same message size, group of GPUs and placement."
   ],
   svg() {
     return frame()+allBefore()+arrivals(clean)+
@@ -199,11 +199,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "compare", act: 2, title: "Compare two traces that finish together",
+  cont: true, id: "compare", act: 2, title: "Two runs finish together for different reasons",
   steps: [
-    "Both runs finish at 12 milliseconds. In the first run, A waits for D before a short exchange.",
-    "In the other run, A exchanges data the whole time. Its total inside the operation is identical.",
-    "Real collectives can start moving data before the last arrival. Use the timeline to form a hypothesis, then test one change at a time."
+    "Both runs finish at 12 milliseconds. In run X, A waits for D and then does a short exchange.",
+    "In run Y, A spends the whole time exchanging data, yet its total time inside the operation is the same.",
+    "Real collectives can start moving data before the last GPU arrives, so treat the timeline as a first guess, and test it by changing one thing at a time."
   ],
   svg() {
     return topKeys()+axis()+
@@ -216,11 +216,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "The longest interval can belong to an early arrival",
+  id: "answer", act: 3, title: "The last GPU to arrive held it up",
   steps: [
-    "In the first run, D held everyone up. The long interval on A included time waiting for D.",
-    "If all GPUs arrive together, the time inside is the exchange itself: test it alone, and confirm the effect on the full step.",
-    "Otherwise, look first at the last arrival, and at the data preparation, computation and logging that came before it."
+    "So in run X, D held everyone up, and most of A's long block was time spent waiting for D.",
+    "If all the GPUs arrive together, the time inside is the exchange itself. Then test the exchange on its own, and check what a fix does to the whole step.",
+    "Otherwise, start with the GPU that arrived last, and look at the work it did right before, such as preparing data, computing or writing logs."
   ],
   svg() {
     return conclusion([

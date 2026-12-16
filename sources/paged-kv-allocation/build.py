@@ -9,12 +9,12 @@ s=open(T, encoding="utf-8").read()
 a=s.index("/* ---------- the story ---------- */"); b=s.index("/* ---------- the player ---------- */")
 s=s[:a]+story+s[b:]
 s=s.replace('<footer class="foot">', '<footer class="foot">\n      <a href="interactive.html" style="color:var(--blue-ink);font-weight:650">Try the experiment →</a>', 1)
-TITLE="Can scattered KV blocks fit one request?"
+TITLE="Can a new request start when the free KV blocks are scattered?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Map seven tokens to two scattered blocks, then watch a ninth token wait for a shared block to become safe to reuse."'),
- ('content="ONE SENTENCE: what the talk shows."','content="Map seven tokens to two scattered blocks, then watch a ninth token wait for a shared block to become safe to reuse."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="Seven tokens fit in two scattered blocks once a table records where each block is, and a ninth token waits until a shared block is safe to reuse."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="Seven tokens fit in two scattered blocks once a table records where each block is, and a ninth token waits until a shared block is safe to reuse."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 14, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

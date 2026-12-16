@@ -13,7 +13,7 @@ const hint=(text,s,d=.25,col='blue-ink',o={})=>tx(600,515,text,30,col,{...entry(
 const stamp=(x,y,k,s,d)=>badge(x,y,22,k,{...entry(s,d,'pop')});
 function cover(lines){
  return T(78,202,lines,{size:58,lh:1.23,w:760,f:'disp',...entry()})+
-  T(82,373,"Infra 201 · Agent Infra",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
+  T(82,373,"Infra 201 · serving",{f:'mono',size:22,col:'ink3',s:0,d:.31})+
   G(B(80,438,260,72,"Play the story",{k:'solid-blue',r:36,size:23,a:'start',pad:67})+
    '<path d="M110 462v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
 }
@@ -53,8 +53,8 @@ scene({
 scene({
   id: "batch", act: 0, title: "The test expects a mean of 6",
   steps: [
-    "An agent is a model that keeps calling tools until its task is done. Give it a bug in an average of four numbers, small enough that every call can be checked: a training test checks the mean loss, where the first two positions hold 4 and 8 and the last two are padding.",
-    "Only two positions count, so the test expects 6. The function divides by all four positions and returns 3."
+    "An agent is a model that keeps calling tools until its task is done. To check every call by hand, give it a small bug. A training test checks the mean loss over four positions, where the first two hold 4 and 8 and the last two are only padding.",
+    "Only the first two count, so the test expects a mean of 6. But the function divides by all four positions and returns 3."
   ],
   svg() {
     return numbers(0,2.5)+G(marks(maskA,0),entry(0,3.08))+
@@ -65,11 +65,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "decision", act: 0, title: "A test reports the mismatch. The next call depends on it.",
+  cont: true, id: "decision", act: 0, title: "The test result decides the next call",
   steps: [
-    "The test tool returns that mismatch. Running the same test again on the same code gives us the same clue.",
-    "Give a model the goal, the tool descriptions and this result. Seeing half the expected value, it asks to read the code that counts positions.",
-    "If the function had already passed every required check, the model could have stopped here. A fixed workflow can encode either branch when we know the rule in advance."
+    "The test tool reports that mismatch, and running the same test on the same code would only report it again.",
+    "So the model gets the goal, a description of each tool and this result. The function returned half of what the test expected, so it asks to read the code that counts the positions.",
+    "Had the function already passed every required check, the model could have stopped here. When you know a rule like that in advance, a fixed workflow can encode either branch."
   ],
   svg() {
     return report()+G(cycle(242,215,54,'red'),{...entry(0,.26),x:1})+
@@ -87,9 +87,9 @@ scene({
 scene({
   cont: true, id: "cycle", act: 1, title: "Each tool result changes the next decision",
   steps: [
-    "The request to read the code is a proposal. The runtime checks the arguments and runs the permitted tool.",
-    "The tool finds a count of 4. The runtime adds that observation to the task state and builds the next model input.",
-    "Now the model can propose a patch that counts only valid positions. This cycle of deciding, acting and observing is the agent loop."
+    "The model's request to read the code is only a proposal. The runtime checks its arguments, and because the tool is allowed, it runs it.",
+    "The tool finds that the code divides by 4. The runtime adds that to the task state, so it becomes part of the model's next input.",
+    "Now the model can propose a patch that counts only the valid positions. Deciding, acting and observing the result, again and again, is the agent loop."
   ],
   svg() {
     return model()+AR(756,140,839,140,{sw:4,col:'blue',hs:15})+node(980,141,254,"Read code",'blue',"Check divisor")+
@@ -106,9 +106,9 @@ scene({
 scene({
   cont: true, id: "verify", act: 1, title: "An edit needs a fresh test result",
   steps: [
-    "An edit tool confirms that it saved the patch. The model still needs evidence that the new code works.",
-    "The model calls the test again. This time 12 divided by 2 gives 6. The required check passes on the new patch, so the agent can report the fix.",
-    "If the call budget runs out first, the runtime stops the loop and reports what remains unverified."
+    "The edit tool confirms that it saved the patch. But a saved patch isn't evidence that the new code works.",
+    "So the model calls the test again, and this time 12 divided by 2 gives 6. The required check passes on the new patch, so the agent can report the fix.",
+    "If the agent runs out of calls before that retest, the runtime stops the loop and reports what's still unverified."
   ],
   svg() {
     return edit({m:0,my:-140,md:.35})+stamp(774,107,'ok',0,.94)+
@@ -124,9 +124,9 @@ scene({
 scene({
   id: "graph", act: 2, title: "LangChain builds the loop on LangGraph",
   steps: [
-    "In Python, LangChain provides a ready-made agent loop. Supply the model and tools, and the model can select a different call on each pass.",
-    "That agent runs on LangGraph. Its graph connects the model and the tool runner, and carries state between them.",
-    "To require a test after every edit, wire that route explicitly in LangGraph. The model still picks every other tool the same way: from the result of the last call."
+    "You don't have to write this loop yourself. In Python, LangChain gives you a ready-made agent loop, so you supply the model and the tools, and the model can choose a different call on every pass.",
+    "Underneath, that agent runs on LangGraph, whose graph connects the model to the tool runner and carries the state between them.",
+    "If every edit must be followed by a test, wire that route into the graph yourself. The model still picks every other tool the same way, from the result of its last call."
   ],
   svg() {
     return node(600,115,515,'LangChain','blue','create_agent(model, tools)',{...entry(),sf:'mono'})+

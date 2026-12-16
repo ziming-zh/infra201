@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -634,7 +741,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Why can the same checkpoint", "give a different first update?"],{f:'disp',size:60,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · hardware portability",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · state and recovery",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -643,8 +750,8 @@ scene({
 scene({
   id: "restore", act: 0, title: "The saved state matches in both runs",
   steps: [
-    "Resume a training run twice. Keep the original machines for one run and move the other run to a different set. Compare just the first update.",
-    "Inspect the state right after loading. The model weights, optimizer state and random state match. Both runs read the same batch with the same masks."
+    "Resume the same run twice, once on the original machines and once on a new set, and look only at the first update each one computes.",
+    "Right after loading, the two runs agree on everything. The weights, the optimizer state and the random state match, and both read the same batch with the same masks."
   ],
   svg() {
     return lineTitle("One checkpoint",appear())+
@@ -655,10 +762,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "local", act: 0, title: "Compare contributions before communication",
+  cont: true, id: "local", act: 0, title: "Each worker's gradient matches before communication",
   steps: [
-    "Pick one weight. For this weight, each of 4 workers computes a contribution to the gradient. Compare each contribution with its counterpart before any communication.",
-    "All four match. To make a rounding effect easy to see, use a large positive number, a small positive number, the opposite large number and zero."
+    "Now pick one weight. Each of 4 workers computes its own piece of that weight's gradient, so compare each piece with its counterpart in the other run before anything is sent between workers.",
+    "All four match. And to make rounding easy to see, the pieces are two large numbers that cancel, a small one and a zero."
   ],
   svg() {
     return titlePair()+G(leaves(0,false)+leaves(1,false),appear())+
@@ -670,8 +777,8 @@ scene({
 scene({
   cont: true, id: "trees", act: 1, title: "The same values can meet in a different order",
   steps: [
-    "Our example sums the contributions in pairs. On the first run the large positive number meets the small one first.",
-    "A communication library can choose a different reduction tree when the connections change. In our second tree the large numbers meet first. What can pairing change?"
+    "The pieces are summed in pairs. In the original run, the large positive number is added to the small one first.",
+    "On new machines with different connections, the communication library can pick a different reduction tree, and in this one the two large numbers meet first. Can the pairing alone change the sum?"
   ],
   svg() {
     return titlePair()+tree(0)+tree(1)+
@@ -684,8 +791,8 @@ scene({
 scene({
   cont: true, id: "round", act: 1, title: "The halfway value rounds to the even neighbor",
   steps: [
-    "Call the large number M. It is 2 to the power of 24. In single precision the next larger representable number is M plus 2.",
-    "Adding 1 lands exactly halfway. We round to the nearest value, breaking ties toward an even last bit. Here that selects M, so the small contribution disappears."
+    "Call the large number M, which is 2 to the power of 24. At that size, the next number single precision can hold above M is M plus 2.",
+    "So M plus 1 lands exactly halfway between them. Rounding goes to the nearest value, and a tie goes to the one whose last bit is even, which is M, so the small piece disappears."
   ],
   svg() {
     const pitch=Math.fround(M+2)-M;
@@ -703,10 +810,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "order", act: 1, title: "One tree loses the unit and the other keeps it",
+  cont: true, id: "order", act: 1, title: "Only one tree keeps the small piece",
   steps: [
-    "Now finish the first tree. The rounded value M cancels with negative M. The sum is 0.",
-    "In the other tree the large numbers cancel before the small number enters. The sum is 1. Every addition used the same rounding rule."
+    "Now finish the first tree. The rounded M cancels against negative M, and the sum comes out as 0.",
+    "In the other tree, the large numbers cancel before the small one comes in, so the sum is 1, even though every addition followed the same rounding rule."
   ],
   svg() {
     return titlePair()+tree(0,true)+tree(1,true)+note("Same local values, different sums",appear(1,1.7));
@@ -716,8 +823,8 @@ scene({
 scene({
   cont: true, id: "update", act: 2, title: "The first difference reaches a weight",
   steps: [
-    "Follow that sum into a simple update. Start the weight at 5 and subtract the sum times a learning rate of 0.25.",
-    "One run leaves the weight at 5. The other gives 4.75. The first difference was in the reduction, after loading had already succeeded."
+    "Now follow that sum into a plain gradient step. The weight starts at 5, and the step subtracts the sum times a learning rate of 0.25.",
+    "One run leaves the weight at 5 and the other moves it to 4.75. So the runs first parted in the reduction, well after loading had succeeded."
   ],
   svg() {
     return titlePair()+routes.map((r,i)=>{
@@ -731,8 +838,8 @@ scene({
 scene({
   cont: true, id: "isolate", act: 2, title: "Replay the first operation that disagrees",
   steps: [
-    "Save the local contributions. Replay both orders using the same arithmetic. If the discrepancy follows the order, you have isolated a cause for this example.",
-    "On a real job, check the actual communication plan. If local gradients already differ, look earlier at inputs, random draws and kernels."
+    "To prove the order is the cause, save the local pieces and replay both orders with the same arithmetic. If the difference follows the order, you've found the cause in this example.",
+    "On a real job, read the reduction plan the communication library chose. And if the local gradients already differ, the cause is earlier, in the inputs, the random draws or the kernels."
   ],
   svg() {
     const tests=["State","Inputs","Local gradients","Sum","Update"];
@@ -749,10 +856,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "Matching a checkpoint and matching an update are separate tests",
+  id: "answer", act: 3, title: "The checkpoint matched, but the sum didn't",
   steps: [
-    "Both runs loaded identical state. The first disagreement was the sum: 0 on the original machines, 1 on the new ones.",
-    "A checkpoint restores the state, not the order of the arithmetic. The new machines added the same values in another order, and rounding after each addition changed the update."
+    "Both runs loaded identical state, and the first place they disagreed was the sum, 0 on the original machines and 1 on the new ones.",
+    "That's because a checkpoint restores the state but says nothing about the order of the arithmetic. The new machines added the same values in another order, and rounding after each addition changed the update."
   ],
   svg() {
     return lineTitle("One checkpoint  ·  two sums",appear())+
@@ -814,7 +921,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE LONG-RUNNING JOB", "back": [["resume", "run", "keep running"]], "nodes": [{"id": "run", "label": ["Run steps"]}, {"id": "copy", "label": ["Copy the", "state"]}, {"id": "commit", "label": ["Commit", "checkpoint"]}, {"id": "fail", "label": ["Failure"]}, {"id": "restore", "label": ["Restore", "state"]}, {"id": "resume", "label": ["Regroup and", "resume"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["After a failure, the job loads the last committed checkpoint, often on other machines, and runs its first update.", "The state loads exactly, yet the new machines compute a different first update."],
+  steps: ["After a failure, the job loads its last committed checkpoint, often on other machines, and runs its first update.", "The state loads exactly, and yet the new machines compute a different first update."],
   svg() { return jobMap(WHERE_JOB, ["restore", "resume"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -822,8 +929,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 3, title: "Back to the whole job",
-  steps: ["After a restore, check the first update too: summing in another order can change it."],
-  svg() { return jobMap(WHERE_JOB, ["restore", "resume"], "take", ["After a restore, check the first update too: summing", "in another order can change it."], "TAKEAWAY"); }
+  steps: ["After a restore, check the first update too, because new machines may add the same gradients in another order."],
+  svg() { return jobMap(WHERE_JOB, ["restore", "resume"], "take", ["After a restore, check the first update too, because", "new machines may add the same gradients in another", "order."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

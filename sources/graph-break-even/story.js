@@ -70,24 +70,24 @@ function pick(o={}){
 }
 
 scene({
-  id: "start", act: 0, title: "When does graph replay pay for changing input lengths?",
+  id: "start", act: 0, title: "When does graph replay pay off for inputs of different lengths?",
   steps: [
-    "When does graph replay pay for changing input lengths?"
+    "When does graph replay pay off for inputs of different lengths?"
   ],
   svg() {
-    return T(78,214,["When does graph replay pay","for changing input lengths?"],{f:'disp',size:64,w:750,lh:1.17,s:0,fx:'rise'})+
-      T(82,386,"Infra 201 · graph execution",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
+    return T(78,214,["When does graph replay pay off","for inputs of different lengths?"],{f:'disp',size:64,w:750,lh:1.17,s:0,fx:'rise'})+
+      T(82,386,"Infra 201 · kernels and numerics",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         '<path d="M104 474v24l20-12z" class="c-paper"/>',{s:0,d:.5,act:"play",c:"cta"});
   }
 });
 
 scene({
-  id: "inputs", act: 0, title: "Keep the same three batches in every round",
+  id: "inputs", act: 0, title: "Every round runs the same three batches",
   steps: [
-    "A model server often sees its batches in a few sequence lengths, over and over. To keep every sum checkable by hand, take just three lengths, 64, 96 and 128 tokens, each run once per round.",
-    "First, eager execution, launching kernel by kernel. In a made-up timing model that keeps the sums simple, it spends 4 milliseconds per batch dispatching work, plus 1 millisecond of computation per 32 tokens of sequence length.",
-    "The batches take 6, 7 and 8 milliseconds. With no overlap that's 21 milliseconds per round."
+    "A model server tends to see the same few sequence lengths over and over. So that every sum can be checked by hand, take three lengths, 64, 96 and 128 tokens, and run each of them once per round.",
+    "Start with eager execution, which launches one kernel at a time. In a made-up timing model that keeps the sums simple, each batch spends 4 milliseconds dispatching work, plus 1 millisecond of computation for every 32 tokens.",
+    "So the three batches take 6, 7 and 8 milliseconds, and since nothing overlaps, a round takes 21 milliseconds."
   ],
   svg() {
     let s="";
@@ -104,9 +104,9 @@ scene({
 scene({
   cont: true, id: "replay", act: 0, title: "Replay reuses a captured sequence of GPU operations",
   steps: [
-    "Take the first batch from that round. The CPU submits a sequence of operations to the GPU. The dispatch cost adds up across those launches.",
-    "Capture the sequence as a graph. On later calls, copy new data into the same input buffer and launch the graph as a unit. Here each graph expects a fixed shape.",
-    "Suppose staging and dispatch together now cost 2 milliseconds. The first batch falls from 6 to 4 milliseconds before setup costs."
+    "Look at the first batch. The CPU sends the GPU a sequence of operations, one launch at a time, and the dispatch cost adds up over all those launches.",
+    "If you capture that sequence as a graph, later calls only copy new data into the same input buffer and launch the whole graph at once. But each graph works only for the one shape it was captured with.",
+    "Say copying the data in and launching the graph now cost 2 milliseconds together. Then the first batch drops from 6 milliseconds to 4, not yet counting what the graph cost to set up."
   ],
   svg() {
     let s=dataRow(0,177);
@@ -130,9 +130,9 @@ scene({
 scene({
   cont: true, id: "buckets", act: 0, title: "One padded graph does extra work every round",
   steps: [
-    "How do we replay the other lengths? Give each shape its own graph. At 4, 5 and 6 milliseconds per batch, a round costs 15 milliseconds.",
-    "Or pad every batch to 128 tokens and mask the extra positions. All batches can now use a single graph.",
-    "In this dense computation, masked positions still take time. Padding adds 3 milliseconds per round, bringing replay to 18."
+    "The other lengths need graphs too. One way is to give each length its own graph. The batches then take 4, 5 and 6 milliseconds, so a round costs 15.",
+    "The other way is to pad every batch to 128 tokens and mask the extra positions, so that all of them can share a single graph.",
+    "But in a dense computation, masked positions still cost time. Padding adds 3 milliseconds per round, which brings replay up to 18."
   ],
   svg() {
     let s=callBar({m:0,my:-404,md:.25});
@@ -147,11 +147,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "setup", act: 1, title: "Each distinct graph has a startup bill",
+  cont: true, id: "setup", act: 1, title: "Every distinct graph takes time to prepare",
   steps: [
-    "Padding costs more per round, but it prepares fewer graphs. Suppose each distinct shape takes 6 milliseconds to compile, 9 to warm up and 3 to capture.",
-    "That gives the padded plan a startup cost of 18 milliseconds. Preparing separate graphs costs 54 milliseconds.",
-    "Assume the prepared graphs stay in memory. A new shape that needs recompilation or another capture would add to this bill."
+    "So padding costs more per round, but it needs fewer graphs, and every graph takes time to prepare. Say each distinct shape takes 6 milliseconds to compile, 9 to warm up and 3 to capture.",
+    "The padded plan prepares one graph, in 18 milliseconds, while the separate graphs take 54 milliseconds to prepare.",
+    "That assumes the prepared graphs stay in memory. Any new shape that needs another compile or capture would add to this setup time."
   ],
   svg() {
     let s=runCosts({m:0,my:-358,md:.2});
@@ -171,11 +171,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "ties", act: 1, title: "Divide startup time by the saving per round",
+  cont: true, id: "ties", act: 1, title: "Divide setup time by the saving per round",
   steps: [
-    "To earn back that startup cost, compare each plan with the 21 milliseconds we spent on eager execution per round.",
-    "Padding saves 3 milliseconds each round. It catches up in 6 rounds and starts saving time in round 7.",
-    "Separate graphs save 6 milliseconds per round. The larger startup bill takes 9 rounds to recover. Which graph plan wins after that?"
+    "Each graph plan earns back its setup a little every round, by beating the 21 milliseconds that eager execution takes.",
+    "Padding saves 3 milliseconds a round, so it catches up after 6 rounds and comes out ahead from round 7.",
+    "Separate graphs save 6 milliseconds a round, but their larger setup takes 9 rounds to win back. So which of the two graph plans wins after that?"
   ],
   svg() {
     let s=formulas({m:0,my:-257,md:.2})+baseline({s:0,d:.8,fx:'rise'});
@@ -192,10 +192,10 @@ scene({
 scene({
   cont: true, id: "crossover", act: 1, title: "Separate graphs overtake padding after twelve rounds",
   steps: [
-    "Plot total time above or below eager execution. At 6 rounds, padding ties eager execution. The padded graph starts saving time next round.",
-    "Separate graphs catch eager execution at 9 rounds, when padding is already ahead.",
-    "Comparing the graph plans directly, separate graphs cost 36 milliseconds more to prepare but save 3 each round. They tie at 12 rounds.",
-    "At 15 rounds, separate graphs finish in 279 milliseconds and padding takes 288. Now check whether the faster plan fits."
+    "Plot how much more or less time each plan has taken than eager execution. Padding ties eager at 6 rounds and saves time from the next round on.",
+    "Separate graphs catch up with eager at 9 rounds, by which time padding is already ahead.",
+    "Against padding, separate graphs cost 36 milliseconds more to prepare but save 3 every round, so the two tie at 12 rounds.",
+    "By 15 rounds, separate graphs have taken 279 milliseconds and padding 288. But the faster plan only counts if it fits in memory."
   ],
   svg() {
     // Plot net time vs eager. A negative ordinate means time saved over the whole job.
@@ -230,9 +230,9 @@ scene({
 scene({
   cont: true, id: "memory", act: 2, title: "A memory limit can rule out the faster plan",
   steps: [
-    "At that same run length, suppose each graph reserves its own extra buffer, at 1 mebibyte per token of capacity.",
-    "The separate buffers add up to 288 mebibytes. With only 192 available beyond the model's needs, they won't fit.",
-    "The padded graph needs just 128 mebibytes. It fits and still beats eager execution by 27 milliseconds."
+    "So say each graph reserves its own extra buffer, 1 mebibyte for every token it can hold.",
+    "The separate graphs' buffers add up to 288 mebibytes, but only 192 are free beyond what the model itself needs, so they won't fit.",
+    "The padded graph needs only 128 mebibytes, so it fits, and it still finishes 27 milliseconds ahead of eager execution."
   ],
   svg() {
     let s=sampleTotal({m:0,my:-408,md:.25});
@@ -259,8 +259,8 @@ scene({
 scene({
   cont: true, id: "verify", act: 2, title: "Check valid outputs and random state before switching",
   steps: [
-    "Even if the padded graph fits, test the shortest batch. Mask the padding and compare the outputs at real positions with an eager reference, within a chosen tolerance.",
-    "If the graph uses randomness, control it for the comparison. Then check that successive replays advance the generator as intended."
+    "Fitting isn't enough, though. Run the shortest batch, which carries the most padding, mask that padding, and compare the outputs at the real positions with an eager reference, within a tolerance you choose.",
+    "If the graph uses randomness, fix the random state for that comparison. Then check that successive replays move the generator forward as intended."
   ],
   svg() {
     let s=pick({m:0,my:-392,md:.25});
@@ -278,11 +278,11 @@ scene({
 });
 
 scene({
-  id: "answer", act: 2, title: "Replay pays only when enough valid work reuses the graphs",
+  id: "answer", act: 2, title: "Replay pays off once enough rounds reuse it",
   steps: [
-    "With this workload, eager execution is fastest on short runs. Padding pulls ahead after 6 rounds.",
-    "Separate graphs pull ahead after 12 rounds, provided there's enough memory.",
-    "For a real decision, replay the actual length mix. Include fresh compilations, memory limits and correctness checks before choosing a plan."
+    "So for this workload, eager execution is fastest on short runs, and padding pulls ahead after 6 rounds.",
+    "Separate graphs overtake padding after 12 rounds, but only if there's memory for them.",
+    "Before you choose for your own server, run the mix of lengths it sees, and count every new compile, the memory each graph holds and whether the outputs still match."
   ],
   svg() {
     const facts=[

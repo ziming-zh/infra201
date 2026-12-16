@@ -36,8 +36,8 @@ return T(78,209,["Does FP8 KV cache", "make prefill twice as fast?"],{f:'disp',s
   }
 });
 scene({
-  id: "bytes", act: 0, title: "FP8 halves the bytes in the KV values",
-  steps: ["What FP8 surely changes is the size of what prefill writes. Suppose one prompt's keys and values fill 1 GiB in BF16, at 2 bytes per number.", "Store each number in a single byte with FP8. The same entries take 512 MiB, before scales and padding."],
+  id: "bytes", act: 0, title: "FP8 halves the size of the cache",
+  steps: ["One thing FP8 certainly changes is how much prefill writes. Say one prompt's keys and values fill 1 GiB in BF16, which spends 2 bytes on every number.", "FP8 stores each number in a single byte, so the same keys and values take 512 MiB, before you count scales and padding."],
   svg() {
 function stripe(y,size,i){
  const count=16*size/unit;
@@ -49,8 +49,8 @@ return mid(600,68,"Same keys and values",33)+stripe(173,unit,0)+stripe(304,small
   }
 });
 scene({
-  cont: true, id: "setup", act: 0, title: "Set the cache format and check its scales",
-  steps: ["To select that cache format in vLLM, set the KV cache data type to FP8 on a supported setup.", "A scale maps values into the available range. Calibrate with representative prompts, load the calibrated model, then verify that the scales were picked up."],
+  cont: true, id: "setup", act: 0, title: "An FP8 cache needs calibrated scales",
+  steps: ["In vLLM, you pick that format by setting the KV cache data type to FP8, as long as your model and hardware support it.", "FP8 holds only a limited range, so the values need scales that map them into it. You estimate those scales by running prompts like your real traffic, load the calibrated model, and then check that the server picked the scales up."],
   svg() {
 return cache()+reveal(0,setting())+
  reveal(1,tile(211,275,289,96,"Calibration prompts",'blue',25))+
@@ -59,8 +59,8 @@ return cache()+reveal(0,setting())+
   }
 });
 scene({
-  cont: true, id: "paths", act: 1, title: "Cache storage and attention math can differ",
-  steps: ["That flag tells us how to store the cache. One implementation could still compute attention in BF16 and convert only on the way to the cache.", "With the FlashAttention 3 backend in vLLM, FP8 cache can also mean FP8 attention. It quantizes the queries too. Check which kernel actually ran."],
+  cont: true, id: "paths", act: 1, title: "Storing in FP8 doesn't mean computing in FP8",
+  steps: ["But that flag only says how the cache is stored. An implementation could still compute attention in BF16 and convert to FP8 only when it writes the cache.", "With vLLM's FlashAttention 3 backend, an FP8 cache can mean FP8 attention as well, with the queries quantized too. The two paths can run at very different speeds, so check which kernel ran."],
   svg() {
 function branch(x,i){
  return reveal(i,tile(x,234,424,66,i?'vLLM · FlashAttention 3':"Storage only · example",i?'green':'blue',26)+
@@ -71,8 +71,8 @@ return setting()+cache()+branch(341,0)+branch(859,1);
   }
 });
 scene({
-  cont: true, id: "base", act: 1, title: "Time the full prompt pass",
-  steps: ["How much could that change matter? Prefill processes the prompt before generation. Imagine it takes 100 milliseconds, with no prefix reuse.", "Give attention including cache writes 20 milliseconds. The other 80 go to work such as projections and the feedforward network."],
+  cont: true, id: "base", act: 1, title: "Attention is only part of prefill",
+  steps: ["So how much can either path save? Prefill runs the whole prompt through the model before the first token comes out. Say it takes 100 milliseconds, with no cached prefix to reuse.", "Of that, attention and the cache writes take 20 milliseconds. The other 80 go to everything else, like the projections and the feed-forward layers."],
   svg() {
 return G(cache(),{m:0,my:-354,x:1})+
  reveal(0,mid(600,212,"Simulated prefill",31)+tile(600,332,845,87,total+' ms','blue',37),.32,1)+
@@ -83,14 +83,14 @@ return G(cache(),{m:0,my:-354,x:1})+
 });
 scene({
   cont: true, id: "timing", act: 2, title: "The same cache size can give different times",
-  steps: ["Keep the other 80 milliseconds fixed. The baseline attention path takes 20, for a total of 100.", "Suppose conversion adds 2 milliseconds with no other saving. Storing FP8 alone now takes the total to 102.", "Now suppose the faster attention kernel takes 10 milliseconds plus those 2 for conversion. The total falls to 92. Both cases use the same FP8 cache."],
+  steps: ["The other 80 milliseconds stay the same on every path. In BF16, attention takes its 20, and the whole pass takes 100.", "If FP8 only changes how the cache is stored, converting the values adds 2 milliseconds and saves nothing, so the pass now takes 102.", "If attention also runs in FP8 and a faster kernel does it in 10, plus the same 2 for conversion, the pass drops to 92. Both paths store exactly the same cache."],
   svg() {
 return legend()+timing(0,att,0)+reveal(1,timing(1,att,extra),.15)+reveal(2,timing(2,fast,extra),.15)+reveal(2,compare(),.62);
   }
 });
 scene({
   cont: true, id: "gain", act: 2, title: "Eight milliseconds saved on the whole pass",
-  steps: ["Going from 100 to 92 milliseconds cuts latency by 8 percent. The speedup is about 1.09 times in this simulation.", "The answer depends on attention’s share of the original time, its actual speedup and the extra work that remains visible."],
+  steps: ["Going from 100 to 92 milliseconds cuts prefill time by 8 percent, a speedup of about 1.09 times in this simulation.", "How much you gain depends on how much of the time attention took to begin with, how much faster its kernel got, and how much extra work is left over."],
   svg() {
 return G(compare(),{m:0,my:-418})+reveal(0,mid(600,221,"Latency reduction"+'     ('+total+' − '+optimized+') / '+total+' = '+cut+'%',32,'blue-ink')+
  mid(600,317,"Speedup"+'     '+total+' / '+optimized+' ≈ '+factor+'×',32),.44)+
@@ -99,8 +99,8 @@ return G(compare(),{m:0,my:-418})+reveal(0,mid(600,221,"Latency reduction"+'    
   }
 });
 scene({
-  cont: true, id: "measure", act: 2, title: "Benchmark the same prompts on both paths",
-  steps: ["Replay identical token batches on the same device and software. Warm up both runs, control prefix reuse and check the kernel trace.", "Time prefill apart from queueing and decode, and check peak memory and answer quality. FP8 halves the cache, not the prefill: in this simulation the whole pass is only 8 percent faster."],
+  cont: true, id: "measure", act: 2, title: "A fair test runs the same tokens twice",
+  steps: ["To measure this on your own system, send the same batches of tokens through both paths, on the same device and software. Warm both up first, keep prefix reuse the same, and read the kernel trace to see which attention ran.", "Time prefill on its own, without queueing or decode, and check peak memory and answer quality as well. FP8 halved the cache, but here the whole prefill got only 8 percent faster, because attention was the only part it could speed up."],
   svg() {
 return G(tile(600,450,947,84,"Attention share   ·   kernel speed   ·   extra cost",'orange',30),{m:0,my:-364})+
  reveal(0,tile(225,282,269,117,"Same tokens",'blue',28),.34)+

@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Model training · Overview · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Check the targets and gradients behind an update, including the path through a frozen language model.">
+<meta name="description" content="Follow one training step from the batch to the optimizer update, and see what changes the gradient, what slows the step and what fills the memory.">
 <meta property="og:title" content="Model training · Overview · Infra 201">
-<meta property="og:description" content="Check the targets and gradients behind an update, including the path through a frozen language model.">
+<meta property="og:description" content="Follow one training step from the batch to the optimizer update, and see what changes the gradient, what slows the step and what fills the memory.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -342,22 +342,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .stage.zooming svg.active{transform:scale(1.55) !important;opacity:0 !important;transition:transform .5s cubic-bezier(.55,0,.8,.3),opacity .45s ease-in .05s !important}
 .stage.zooming .narr,.stage.zooming .zoomin{opacity:0;transition:opacity .2s}
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -402,7 +386,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -592,8 +699,8 @@ function pointer(x, y) { // mouse cursor, tip at (x, y)
 }
 /* ---------- the story ---------- */
 /* generated by scripts/topic.py from sources/topics/model-training.json: edit the spec, not this page */
-const ACTS = ["Loss reduction", "Patch imbalance", "Gradient weighting", "Fine-tuning parity", "Frozen weights", "Peak training memory", "GPU memory fragmentation"];
-const RAIL = ["Loss reduction", "Patch imbalance", "Gradient weighting", "Fine-tuning parity", "Frozen weights", "Peak training memory", "GPU memory fragmentation"];
+const ACTS = ["Reducing the loss twice", "Patch imbalance", "Gradient weighting", "Fine-tuning parity", "Frozen weights", "Peak training memory", "GPU memory fragmentation"];
+const RAIL = ["Reducing the loss twice", "Patch imbalance", "Gradient weighting", "Fine-tuning parity", "Frozen weights", "Peak training memory", "GPU memory fragmentation"];
 const SCENES = [];
 const scene = o => SCENES.push(o);
 const SRC = [
@@ -630,7 +737,7 @@ function losses(o={}){
  return G(twins(109,loss,"blue")+mid(600,152,"Local loss",22,"blue-ink"),o);
 }
 function deriv(vs,y,o={}){
- return G(twins(y,vs,"green")+mid(600,y+41,"Derivative",22,"green-ink"),o);
+ return G(twins(y,vs,"green")+mid(600,y+41,"Local gradient",22,"green-ink"),o);
 }
 function down(y1,y2,k,o={}) {
  return slopes.map((_,i)=>AR(xpos(i),y1,xpos(i),y2,{col:k,sw:2.5,...o})).join("");
@@ -665,12 +772,12 @@ function twiceFrame(){
  return workersRow()+gradBadge()+G(op(266,loss,"SUM"),{m:0,my:-140})+
    down(204,254,"amber",{s:0,d:.58})+op(268,once,"SUM",{s:1,fx:"pop"})+
    B(320,381,560,73,"Reported mean"+"     "+twice[0]+" ÷ "+workers+" = "+twice[0]/workers,{s:1,d:.54,size:28,k:"red"})+
-   mid(600,522,"Display only  ·  no training feedback",23,"green-ink",{s:2,fx:"rise"});
+   mid(600,522,"Shown in the log, never fed back to training",23,"green-ink",{s:2,fx:"rise"});
 }
 function meanFrame(){
  return workersRow()+gradBadge()+G(op(126,loss,"SUM")+op(268,once,"SUM"),{x:0})+
    op(126,loss,"MEAN",{s:0,fx:"rise"})+down(204,254,"amber",{s:1})+op(268,correct,"MEAN",{s:1,d:.35})+
-   mid(600,445,"Same metric, another collective",29,"ink",{s:1,d:.67,fx:"rise"});
+   mid(600,445,"Same number, but one more collective",29,"ink",{s:1,d:.67,fx:"rise"});
 }
 function scaleFrame(){
  return workersRow()+G(gradBadge(),{x:0})+losses({s:0})+
@@ -708,7 +815,7 @@ function answerFrame(){
 scene( {
   id: "start", act : 0, title: "Does reducing the loss twice change the gradient?",
   steps: [
-    "If we run another all-reduce on the loss, will the model update change?"
+    "What happens to the model's update when the training code all-reduces the loss one extra time?"
   ],
   svg() { return startFrame(); }
 });
@@ -716,9 +823,9 @@ scene( {
 scene( {
   id: "local", act : 0, title: "Shrink the model to one weight",
   steps: [
-    "To check every number by hand, shrink the model to a single weight, w, equal to two. Both workers hold it and see the same number of examples.",
-    "Say worker A's loss works out to w, and worker B's to three times w. Their losses are two and six.",
-    "Their derivatives with respect to w are one and three. Those are gradients, not losses: keep the two pairs apart."
+    "To check every number by hand, shrink the model to a single weight, w, set to two, and give it two workers, A and B. Both hold the same weight and see the same number of examples.",
+    "Say worker A's loss comes out as w, and worker B's as three times w. With w at two, their losses are two and six.",
+    "Their gradients with respect to w are one and three. Keep those apart from the losses, two and six, because from here on the losses and the gradients take different paths."
   ],
   svg() { return localFrame(); }
 });
@@ -726,47 +833,47 @@ scene( {
 scene( {
   cont: true, id: "baseline", act : 0, title: "The optimizer receives the mean gradient",
   steps: [
-    "Use ordinary data parallel training that averages the parameter gradients. Each worker backpropagates its own loss.",
-    "One plus three, divided by two, gives a gradient of two on both workers. This is our baseline."
+    "In ordinary data parallel training, each worker backpropagates its own loss, and then the workers average their gradients.",
+    "One plus three, divided by two, gives two, so both workers step with a gradient of two. That two is the number to watch from here on."
   ],
   svg() { return baselineFrame(); }
 });
 
 scene( {
-  cont: true, id: "log", act : 1, title: "Make a separate copy for logging",
+  cont: true, id: "log", act : 1, title: "The log reads a detached copy",
   steps: [
-    "Keep that backward path intact. For logging, detach and copy each loss into a separate buffer.",
-    "A sum all-reduce adds two and six and returns eight to each worker. Dividing once by two gives the mean loss of four.",
-    "The logger has no path back to the parameter. The gradient is still two."
+    "Training also logs the loss. So, leaving the backward path alone, each worker detaches a copy of its loss into a separate buffer.",
+    "A sum all-reduce adds two and six and hands eight back to each worker. Divide that once by two, and the log shows the mean loss, four.",
+    "Because the logged copy has no path back to the weight, nothing on this branch touches the gradient. It's still two."
   ],
   svg() { return logFrame(); }
 });
 
 scene( {
-  cont: true, id: "twice", act : 1, title: "A second sum counts replicas again",
+  cont: true, id: "twice", act : 1, title: "A second sum counts the replicas again",
   steps: [
-    "Go back to the two copies of eight, before division. Suppose a second logger sums them again on the same group.",
-    "Both workers now get sixteen. Dividing only once reports eight, double the correct mean.",
-    "The gradient is still two, as long as the logged value never feeds back into training decisions."
+    "Now go back to the two eights, before anything was divided. Suppose a second piece of logging code sums them again over the same group of workers.",
+    "Each worker now holds sixteen, and dividing once by two reports eight, double the true mean of four.",
+    "The gradient is still two, and it stays two as long as no training decision is made from that logged number."
   ],
   svg() { return twiceFrame(); }
 });
 
 scene( {
-  cont: true, id: "mean", act : 1, title: "A repeated mean keeps the same value",
+  cont: true, id: "mean", act : 1, title: "Averaging twice leaves the number alone",
   steps: [
-    "What if both operations compute a mean? The first returns four on each worker.",
-    "Averaging four and four gives four again. This second collective costs communication even though the number stays put."
+    "What if both all-reduces take a mean instead of a sum? Then the first one already hands four to each worker.",
+    "Averaging four and four gives four again, so this time the log is right. But the second collective still sends data between the workers, and the number doesn't change."
   ],
   svg() { return meanFrame(); }
 });
 
 scene( {
-  cont: true, id: "scale", act : 2, title: "Follow the scalar that drives backward",
+  cont: true, id: "scale", act : 2, title: "Scaling the loss before backward halves the gradient",
   steps: [
-    "Now change the training path itself. Suppose we divide each original local loss by two before backward, expecting a sum of gradients.",
-    "The local derivatives fall to one half and one and a half. Our data parallel reducer still averages them.",
-    "The optimizer now gets one instead of two. The extra division changed the gradient, though an adaptive optimizer may respond differently."
+    "Now change the training path itself. Suppose someone expects the gradients to be summed, so they divide each worker's loss by two before backward.",
+    "The local gradients fall to one half and one and a half. But data parallel training averages them anyway, as it did before.",
+    "So the optimizer gets one instead of two, and the extra division has halved the gradient. How far the weight moves still depends on the optimizer, because an adaptive one like Adam rescales its step."
   ],
   svg() { return scaleFrame(); }
 });
@@ -774,18 +881,18 @@ scene( {
 scene( {
   cont: true, id: "cost", act : 2, title: "A small scalar can still make a worker wait",
   steps: [
-    "Return to the logging branch. Suppose one worker reaches the collective early. It cannot use the final result until the other contributes.",
-    "Independent work can overlap that wait. Reading the result on the host immediately can put the wait on the critical path.",
-    "Compare timelines with logging on and off. Check the gradients on an identical batch as a separate test."
+    "Back on the logging branch, the extra collective can cost time too. If worker A reaches it first, A can't use the result until worker B has sent its share.",
+    "Work that doesn't need the result can run during that wait. But if the host reads the result right away, the step can't move on until the collective is done, and the wait lands on the critical path.",
+    "Time and gradients answer different questions, so test them apart. Compare the step's timeline with logging on and off, and check the gradients on one fixed batch as a separate test."
   ],
   svg() { return costFrame(); }
 });
 
 scene( {
-  id: "answer", act : 2, title: "Check the path, the group and the divisor",
+  id: "answer", act : 2, title: "Only the loss behind backward moves the gradient",
   steps: [
-    "Reducing a detached logging copy again can distort a metric or delay the step. By itself it leaves the current gradient alone.",
-    "If the result drives backward or controls training, trace every sum and divisor. For a differentiable collective, check its backward rule too."
+    "So reducing a detached logging copy a second time can put a wrong number in the log or slow the step down. On its own, though, it leaves the gradient where it was.",
+    "Once a reduced value feeds backward or steers training, trace every sum and every divisor it goes through. And if the collective itself is differentiable, check what its backward pass does as well."
   ],
   svg() { return answerFrame(); }
 });
@@ -839,7 +946,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Each GPU computes a loss on its share of the batch, and backward turns that loss into the gradients for the update.", "The loss is also all-reduced for the logs. If the code reduces it a second time, does the update change?"],
+  steps: ["Each GPU computes a loss on its share of the batch, and backward turns it into gradients for the update.", "The loss is also all-reduced for the log. If the code does that twice, does the update change, or only the log?"],
   svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -847,8 +954,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["A reduction on a logged copy changes the metric; only the loss behind backward changes the update."],
-  svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "take", ["A reduction on a logged copy changes the metric;", "only the loss behind backward changes the update."], "TAKEAWAY"); }
+  steps: ["An extra reduction on a logged copy only spoils the log, so when an update looks wrong, trace the loss behind backward."],
+  svg() { return jobMap(WHERE_JOB, ["loss", "bwd"], "take", ["An extra reduction on a logged copy only spoils the", "log, so when an update looks wrong, trace the loss", "behind backward."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -866,13 +973,13 @@ function chapter(n) { return ""; }
 scene( {
   id: "start", act : 0, title: "Can equal patch counts still leave one GPU waiting?",
   steps: [
-    "Can equal patch counts still leave one GPU waiting?"
+    "If two GPUs get the same number of image patches, can one of them still end up waiting for the other?"
   ],
   svg() {
     const button = B(80, 440, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       '<path d="M104 457v24l20-12z" class="c-paper"/>';
     return T(80, 211, ["Can equal patch counts", "still leave one GPU waiting?"], { f: "disp", size: 60, w: 750, lh: 1.19, s: 0, d: 0.1, fx: "rise" }) +
-      T(83, 363, "Infra 201 · training systems", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 }) +
+      T(83, 363, "Infra 201 · model training", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 }) +
       G(button, { s: 0, d: 0.6, act: "play", c: "cta" });
   }
 });
@@ -880,9 +987,9 @@ scene( {
 scene( {
   id: "split", act : 0, title: "Both GPUs get the same number of patches",
   steps: [
-    "Each patch is a small square of an image that the model reads as one token. Shrink the batch until every patch fits on screen: GPUs A and B, 8 patches each.",
-    "On GPU A, 7 patches belong to the same image. The remaining image has just 1 patch.",
-    "GPU B has 2 images with 4 patches each. Does that split change the work?"
+    "A vision model cuts each image into patches, small squares that it reads as one token each. So that every patch fits on screen, shrink the batch to two GPUs, A and B, with 8 patches each.",
+    "On GPU A, 7 of those patches come from one image, and the other image has only 1.",
+    "GPU B holds 2 images of 4 patches each. The patch counts match, but does the way they're split change how much work each GPU has?"
   ],
   svg() {
     return drawSplit();
@@ -892,9 +999,9 @@ scene( {
 scene( {
   cont: true, id: "row", act : 0, title: "A query sees every key in its own image",
   steps: [
-    "Take the larger image on GPU A. In a single attention head, each patch supplies a query and a key.",
-    "Follow the first query. It scores every key in this image, including its own. That gives 7 pairs.",
-    "Each image runs dense, bidirectional attention independently. The key across the image boundary is out of reach."
+    "Start with the larger image on GPU A. In any one attention head, each patch brings both a query and a key.",
+    "Follow the first query. It scores every key in its image, its own included, so that's 7 pairs.",
+    "Each image runs its own dense attention, where every patch looks both ways but only within its image. So the key on the far side of the boundary never gets scored."
   ],
   svg() {
     return drawRow();
@@ -904,9 +1011,9 @@ scene( {
 scene( {
   cont: true, id: "square", act : 0, title: "Each image contributes a square of pairs",
   steps: [
-    "That row represents a single query. Every other query in this image gets a row just as long.",
-    "The square has 7 rows and 7 columns. That makes 49 query and key pairs.",
-    "The tiny image contributes 1 pair of its own. GPU A has 50 pairs in all."
+    "That row belongs to a single query, and every other query in the image gets a row of the same length.",
+    "So the image makes a square, 7 rows by 7 columns, which is 49 query and key pairs.",
+    "The tiny image adds 1 pair, its one patch scored against itself, so GPU A has 50 pairs in all."
   ],
   svg() {
     return drawSquare();
@@ -916,8 +1023,8 @@ scene( {
 scene( {
   cont: true, id: "compare", act : 1, title: "Equal totals can hide different square sizes",
   steps: [
-    "Keep those squares on the left. On GPU B, each image has 4 queries and 4 keys.",
-    "Each square holds 16 pairs. Together they give GPU B 32 pairs."
+    "Now put GPU B beside it. Each of B's images has 4 queries and 4 keys.",
+    "So each of its squares holds 16 pairs, and the two together give GPU B 32."
   ],
   svg() {
     return drawCompare();
@@ -927,9 +1034,9 @@ scene( {
 scene( {
   cont: true, id: "gap", act : 1, title: "The larger image adds work in both directions",
   steps: [
-    "Compare the larger square on A with a square on B. Each extra patch adds a query row.",
-    "It also adds a key column for the earlier queries. That extra work outweighs the savings on the tiny image.",
-    "Across the whole batch, GPU A has 18 more pairs to score per head."
+    "Where does the gap come from? Compare the big square on A with one of B's. Each extra patch on A brings another query, and with it a whole new row.",
+    "It brings another key as well, which every earlier query has to score, so a new column too. Together they outweigh what A saves on its tiny image.",
+    "Across the whole batch, that leaves GPU A with 18 more pairs to score in every head."
   ],
   svg() {
     return drawGap();
@@ -939,8 +1046,8 @@ scene( {
 scene( {
   cont: true, id: "sync", act : 1, title: "A GPU that finishes early can wait at a barrier",
   steps: [
-    "These pair counts tell us how much attention work the inputs call for. Actual time also depends on padding and how the kernel runs.",
-    "Suppose A takes longer and both GPUs have to synchronize. Once B finishes, it waits for A."
+    "The pair counts tell you how much attention work each GPU's inputs ask for. How long that work takes also depends on padding and on how well the kernel runs.",
+    "So suppose A does take longer, and the GPUs have to synchronize at the end of the step. B finishes first and sits idle until A gets there."
   ],
   svg() {
     return drawSync();
@@ -948,10 +1055,10 @@ scene( {
 });
 
 scene( {
-  id: "takeaways", act : 2, title: "Yes. Equal patch counts can hide unequal attention work",
+  id: "takeaways", act : 2, title: "Equal patch counts can hide unequal attention work",
   steps: [
-    "Yes. Even with 8 patches each, the GPUs can reach the same barrier at different times.",
-    "For independent dense attention, square each image’s patch count, then add the squares on each GPU. Use that estimate to balance batches and check it against measured times."
+    "So yes. Even with 8 patches each, one GPU can reach the barrier well before the other.",
+    "When each image runs its own dense attention, its work grows with the square of its patch count. So add up those squares on each GPU to balance the batch, then check the estimate against measured times."
   ],
   svg() {
     return drawTakeaways();
@@ -1151,7 +1258,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Before any loss, the batch is split across the GPUs, and each runs the forward pass on its share. The slowest GPU sets the pace.", "Cut a batch of images into patches and give every GPU the same number of them. One GPU still waits for the other. Why?"],
+  steps: ["Before any loss, the batch is split across the GPUs and each runs the forward pass on its share, so the slowest GPU sets the pace.", "Say you cut the images into patches and give every GPU the same number. One GPU still waits for the other. Why?"],
   svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1159,8 +1266,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Balance GPUs by the work each input costs, not by how many inputs they hold."],
-  svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "take", ["Balance GPUs by the work each input costs, not by", "how many inputs they hold."], "TAKEAWAY"); }
+  steps: ["When you split images across GPUs, add up the square of each image's patch count, because that's how attention work grows."],
+  svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "take", ["When you split images across GPUs, add up the square", "of each image's patch count, because that's how", "attention work grows."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1180,7 +1287,7 @@ function startFrame() {
   const btn=B(80,465,238,58,"Play the story",{k:"solid-blue",r:29,a:"start",pad:58,size:20})+
     '<path d="M104 482v24l20-12z" class="c-paper"/>';
   return T(78,192,["Do two local averages", "give the right gradient?"],{size:62,lh:1.12,f:"disp",w:760,s:0,fx:"rise"})+
-    T(82,411,"Infra 201 · Training systems",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
+    T(82,411,"Infra 201 · model training",{size:18,f:"mono",col:"ink3",s:0,d:.3})+
     G(btn,{s:0,d:.52,act:"play",c:"cta"});
 }
 
@@ -1303,7 +1410,7 @@ function answerFrame() {
 scene( {
   id: "start", act : 0, title: "Do two local averages give the right gradient?",
   steps: [
-    "If we average the mean gradients from two GPUs, do we get the gradient of the whole batch?"
+    "Each GPU averages the gradient over its own tokens. If you then average those two means, do you get the gradient of the whole batch?"
   ],
   svg() { return startFrame(); }
 });
@@ -1311,17 +1418,17 @@ scene( {
 scene( {
   id: "tokens", act : 0, title: "One gradient component, six tokens",
   steps: [
-    "The right result is the mean over every valid token in the batch, each counting equally. Six tokens are enough to test it.",
-    "Follow just one component of the gradient. The six contributions are 9, 5, 4, 3, 2 and 1."
+    "The gradient you want is a mean over every valid token in the batch, with each token counting the same. To check that by hand, six tokens are enough.",
+    "Follow a single component of the gradient, one number. The six tokens contribute 9, 5, 4, 3, 2 and 1 to it."
   ],
   svg() { return tokensFrame(); }
 });
 
 scene( {
-  cont: true, id: "target", act : 0, title: "The full batch gives 4",
+  cont: true, id: "target", act : 0, title: "The whole batch averages to 4",
   steps: [
-    "Add the six contributions and the sum is 24.",
-    "Divide by 6 to get 4. Keep this value in view as we split the work."
+    "Added up, the six contributions come to 24.",
+    "Divided by 6, that gives a batch mean of 4, the number any split of the work has to get back."
   ],
   svg() { return targetFrame(); }
 });
@@ -1329,19 +1436,19 @@ scene( {
 scene( {
   cont: true, id: "even", act : 0, title: "Equal counts give the right answer",
   steps: [
-    "Can we recover that 4 on two GPUs? Give each one three tokens.",
-    "The first three average 6. The last three average 2.",
-    "Average those two results and we get 4, just as we hoped."
+    "Can two GPUs get that 4 back? Start by giving each of them three tokens.",
+    "GPU A's three tokens average 6, and GPU B's average 2.",
+    "Average those two means and you get 4, the batch mean, so this split works."
   ],
   svg() { return evenFrame(); }
 });
 
 scene( {
-  cont: true, id: "shift", act : 1, title: "Move only the boundary",
+  cont: true, id: "shift", act : 1, title: "Moving the boundary changes the answer",
   steps: [
-    "Slide the split past two tokens. Keep every contribution fixed.",
-    "One GPU is left with just the 9. The five tokens on the other GPU average 3.",
-    "Averaging the two means now gives 6. What changed?"
+    "Now move the boundary two tokens to the left, and leave every contribution as it was.",
+    "GPU A is left holding only the 9, while GPU B's five tokens average 3.",
+    "Averaging the two means now gives 6, even though no token changed. So what did?"
   ],
   svg() { return shiftFrame(); }
 });
@@ -1349,38 +1456,38 @@ scene( {
 scene( {
   cont: true, id: "weights", act : 1, title: "Half the weight goes to one token",
   steps: [
-    "That 6 gives each GPU half the vote, so the lone token gets a half all to itself.",
-    "On the right, five tokens share the other half. Each gets just one tenth.",
-    "The target was one sixth for every token, regardless of where it landed."
+    "That 6 comes from giving each GPU half the weight, so the lone token on A gets a whole half to itself.",
+    "The five tokens on B share the other half, which leaves each of them only one tenth.",
+    "But the batch mean gives every token one sixth, no matter which GPU it landed on."
   ],
   svg() { return weightsFrame(); }
 });
 
 scene( {
-  cont: true, id: "combine", act : 2, title: "Reduce the sums and counts separately",
+  cont: true, id: "combine", act : 2, title: "Add the sums and counts, then divide once",
   steps: [
-    "To give each token that same share, add up the contributions on each GPU. The sums are 9 and 15.",
-    "Keep their counts too. One plus five gives six valid tokens.",
-    "Now divide once. The total of 24 divided by 6 takes us back to 4."
+    "To give every token that same share, each GPU adds up its contributions instead of averaging them. That gives sums of 9 and 15.",
+    "Each GPU also counts its valid tokens, one and five, which makes six in all.",
+    "Then divide, once, at the end. The total of 24 over 6 brings us back to 4."
   ],
   svg() { return combineFrame(); }
 });
 
 scene( {
-  cont: true, id: "empty", act : 2, title: "An empty GPU can still participate",
+  cont: true, id: "empty", act : 2, title: "An empty GPU can still take part",
   steps: [
-    "The same rule works if all six valid tokens move to the right.",
-    "The empty GPU contributes zero to the sum and zero to the count. It never has to divide by zero.",
-    "If neither GPU has valid tokens, there is no mean. Handle the empty batch separately."
+    "The same rule holds up when one GPU ends up with no valid tokens, say when all six move over to B.",
+    "GPU A sends zero for its sum and zero for its count, so it never has to work out zero divided by zero.",
+    "But if no GPU has a valid token, the batch has no mean at all, and your code has to handle that case on its own."
   ],
   svg() { return emptyFrame(); }
 });
 
 scene( {
-  id: "answer", act : 2, title: "Weight each mean by its valid token count",
+  id: "answer", act : 2, title: "Dividing once gives the batch mean for any split",
   steps: [
-    "A plain average of local means can give the wrong gradient when the counts differ.",
-    "For equal weight per token, add the local sums and divide by the global count. Both splits now give 4."
+    "So a plain average of the local means can give the wrong gradient whenever the GPUs hold different numbers of tokens.",
+    "If every token should count the same, add up the local sums and divide by the total count, and both splits give 4."
   ],
   svg() { return answerFrame(); }
 });
@@ -1438,7 +1545,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["After backward, the GPUs all-reduce their gradients, so every GPU steps with the gradient of the whole batch.", "Each GPU averages the loss over its own tokens, and the all-reduce averages those means. Is that right when token counts differ?"],
+  steps: ["After backward, the GPUs all-reduce their gradients so that every GPU steps with the whole batch's gradient.", "Each GPU averages its loss over its own tokens, and the all-reduce averages those means. Is that right when counts differ?"],
   svg() { return jobMap(WHERE_JOB, ["sync"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1446,8 +1553,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["To average across GPUs, add the sums and the counts separately, then divide once."],
-  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["To average across GPUs, add the sums and the counts", "separately, then divide once."], "TAKEAWAY"); }
+  steps: ["When token counts differ across GPUs, all-reduce the sums and the counts, then divide once, so each token weighs the same."],
+  svg() { return jobMap(WHERE_JOB, ["sync"], "take", ["When token counts differ across GPUs, all-reduce the", "sums and the counts, then divide once, so each token", "weighs the same."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1571,23 +1678,23 @@ function startBtn(){
 }
 
 scene( {
-  id: "start", act : 0, title: "Can the same loss hide opposite fine-tuning updates?",
+  id: "start", act : 0, title: "Can a matching loss still give the opposite update?",
   steps: [
-    "Can the same loss hide opposite fine-tuning updates?"
+    "Can two fine-tuning loops report the same loss and still move the model in opposite directions?"
   ],
   svg() {
-    return T(78,212,["Can the same loss hide","opposite fine-tuning updates?"],{f:'disp',size:63,w:750,lh:1.2,s:0,fx:'rise'})+
-      T(82,381,"Infra 201 · supervised fine-tuning",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
+    return T(78,212,["Can a matching loss still","give the opposite update?"],{f:'disp',size:63,w:750,lh:1.2,s:0,fx:'rise'})+
+      T(82,381,"Infra 201 · model training",{size:19,f:'mono',col:'ink3',ls:1,s:0,d:.3})+
       startBtn();
   }
 });
 
 scene( {
-  id: "pack", act : 0, title: "Start both implementations on the same tiny batch",
+  id: "pack", act : 0, title: "Both loops get the same tiny batch",
   steps: [
-    "Both loops are fed the same examples, each a prompt and then an answer, the only part scored. Keep them small enough that every probability can be read off.",
-    "Use a tiny vocabulary with just two tokens. Pack examples A and B into one row. Each has a short prompt and a single answer token.",
-    "Freeze this batch for comparison. Check the token IDs, reset positions at the boundary and keep the two examples from attending to each other."
+    "In fine-tuning, each example is a prompt followed by an answer, and only the answer gets scored. Both loops get the same examples here, kept small enough that every probability can be read straight off the screen.",
+    "The vocabulary has only two tokens. Examples A and B are packed into one row, each a short prompt followed by a single answer token.",
+    "For a fair comparison, freeze this batch. Both loops should see the same token IDs, positions that restart at the boundary, and attention that stays inside each example."
   ],
   svg() {
     let s=G(pill(322,257,326,"Prompt","card")+AR(506,257,685,257,{sw:3,col:'ink2',fx:""})+
@@ -1609,9 +1716,9 @@ scene( {
 scene( {
   cont: true, id: "shift", act : 0, title: "A prediction is scored against the next token",
   steps: [
-    "In this packed row, each prediction targets the token to its right. Slide a copy of that next token under the position that predicts it.",
-    "At the end of A there is no next token within A. Never score B's first token as a continuation of A. Leave the last position of B empty too.",
-    "Each example now has two targets. The first is still part of the prompt. The second is the answer we want to learn."
+    "Each position in the row predicts the token to its right. So its label is a copy of that next token, written underneath it.",
+    "A's last token has nothing after it inside A, and B's first token doesn't continue A, so that position gets no label. The last position of B gets none either.",
+    "That leaves each example with two targets. The first still belongs to the prompt, and only the second is the answer the model should learn."
   ],
   svg() {
     let s=packed()+T(40,211,"Input",{size:23,col:'ink2',w:650})+
@@ -1632,9 +1739,9 @@ scene( {
 scene( {
   cont: true, id: "mask", act : 0, title: "An extra shift selects the last prompt token",
   steps: [
-    "A loss mask marks which targets count. Align it with those shifted targets. The reference selects the answer token, 1, in each example.",
-    "Imagine the new loop shifts that mask left once more. It selects the final prompt token, 0, in each example.",
-    "Count the selected positions. Both loops still select two. A count check alone would miss this bug."
+    "A loss mask marks which of those targets count, so it has to line up with the shifted labels. The reference loop's mask picks the answer token, 1, in each example.",
+    "Now suppose the new loop shifts the mask left one more time. Then it picks the last prompt token, 0, in each example instead.",
+    "Both loops still pick two positions, so a check that only counts them would miss this bug."
   ],
   svg() {
     return targetRow({m:0,my:-258,md:.2})+
@@ -1647,9 +1754,9 @@ scene( {
 scene( {
   cont: true, id: "forward", act : 1, title: "The model can still produce identical scores",
   steps: [
-    "To see why this matters, keep those different targets and simplify the model to one trainable bias. Both loops start with w equal to 0.",
-    "At every position, the first token gets a raw score of zero. The second gets w. Both implementations produce the same scores.",
-    "Softmax converts these scores into probabilities. Equal scores give each token a probability of 0.5."
+    "To see why it matters, keep those two sets of targets and shrink the model to one trainable bias, w. Both loops start with w at 0.",
+    "At every position, the first token gets a raw score of zero and the second gets w, so both loops compute exactly the same scores.",
+    "Softmax turns those scores into probabilities, and since the two scores are equal, each token gets 0.5."
   ],
   svg() {
     return pairTag({m:0,my:-400,md:.25})+
@@ -1670,9 +1777,9 @@ function modInit() {
 scene( {
   cont: true, id: "loss", act : 1, title: "Different targets can have exactly the same loss",
   steps: [
-    "With these equal probabilities, look up the probability of each selected target. The reference and the new loop both find 0.5.",
-    "Cross-entropy for one target is the negative natural log of its probability. That gives about 0.693 at every selected position.",
-    "Average over each loop's selected targets. The losses agree exactly. Will the first parameter update agree too?"
+    "Each loop now looks up the probability of its own targets. Because both tokens are equally likely, the reference and the new loop both find 0.5.",
+    "The cross-entropy for one target is minus the natural log of its probability, which comes to about 0.693 at every selected position.",
+    "Averaged over each loop's targets, the two losses agree exactly. But will the first update of the weight agree too?"
   ],
   svg() {
     let s=gauge({m:0,my:-310,md:.22});
@@ -1688,9 +1795,9 @@ scene( {
 scene( {
   cont: true, id: "gradient", act : 1, title: "The slope depends on which token was selected",
   steps: [
-    "Equal loss values can have different slopes. Let y be the target and p the probability of token 1. Increasing w raises that probability.",
-    "Write the loss as the log of the softmax denominator minus the target score. Differentiating with respect to w gives p minus y.",
-    "The reference targets are both 1. Their mean gradient is negative 0.5. The misplaced mask picks two zeros, giving positive 0.5."
+    "Not necessarily, because two equal losses can still have different slopes. Call the target y, and call p the probability of token 1, which rises as w grows.",
+    "Written out, the loss is the log of the softmax denominator minus the target's score. Its derivative with respect to w is p minus y.",
+    "The reference's targets are both 1, so its mean gradient is negative 0.5. The shifted mask picks two zeros instead, which gives positive 0.5."
   ],
   svg() {
     return lossPair({m:0,my:-362,md:.2})+
@@ -1704,9 +1811,9 @@ scene( {
 scene( {
   cont: true, id: "update", act : 2, title: "The first step moves the same weight in opposite directions",
   steps: [
-    "Apply plain gradient descent to those gradients. Start at 0 and subtract the gradient times a learning rate of 0.2.",
-    "The reference subtracts a negative number. The weight moves right to positive 0.1, making the answer more likely.",
-    "The new loop moves left to negative 0.1. Matching forward scores, counts and losses hid an update in the wrong direction."
+    "Now take one step of plain gradient descent. Each loop starts at 0 and subtracts its gradient times a learning rate of 0.2.",
+    "The reference subtracts a negative number, so its weight moves right to positive 0.1, and the answer becomes more likely.",
+    "The new loop moves left, to negative 0.1. The scores, the counts and the loss all matched, and still its update went the wrong way."
   ],
   svg() {
     let s=gradPair({m:0,my:-342,md:.25})+
@@ -1723,11 +1830,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "repair", act : 2, title: "Fix the first mismatch and rerun from the same weights",
+  cont: true, id: "repair", act : 2, title: "Fixing the mask makes the updates agree",
   steps: [
-    "Trace that split back to the first mismatch. The token IDs and shifted labels agree. The mask in the new loop starts one position too early.",
-    "Remove the extra shift. Restore the initial weights and optimizer state before repeating the step. Both loops now reach positive 0.1.",
-    "Run the next forward pass. Both now give the answer a probability of about 0.525. Before the repair, the new loop would have given about 0.475."
+    "To find the cause, walk back to the first place where the two loops differ. The token IDs and the shifted labels agree, but the new loop's mask starts one position too early.",
+    "Remove the extra shift, then restore the starting weights and optimizer state, so the step repeats from the same place. This time both loops reach positive 0.1.",
+    "On the next forward pass, both give the answer a probability of about 0.525. Before the fix, the new loop would have given it about 0.475."
   ],
   svg() {
     let s=axis()+marker(ref.weight,0)+marker(port.weight,1,{m:1,mx:wx(fixed.weight)-wx(port.weight),my:-73,md:.82},true)+
@@ -1749,15 +1856,15 @@ scene( {
 });
 
 scene( {
-  id: "answer", act : 2, title: "Compare the update as well as the loss",
+  id: "answer", act : 2, title: "A matching loss doesn't prove a matching update",
   steps: [
-    "For a real port, pin the initial state and randomness. Compare token IDs, boundaries, target positions and scores before checking gradients and the updated weights.",
-    "Agree on numerical tolerances up front, and repeat with different lengths and a short training run before scaling up.",
-    "So yes: at equal starting probabilities, changing which token is scored can reverse the update while leaving the loss unchanged."
+    "When you port a real training loop, fix the starting weights and the randomness first, so that any difference comes from the code. Then compare the inputs, labels and masks, and the scores the model gives them, before moving on to gradients and updated weights.",
+    "Agree up front on how much numerical difference you'll accept. Then repeat the check with other sequence lengths and a short training run before you scale up.",
+    "So yes. When the probabilities start out equal, scoring the wrong token can leave the loss unchanged and still reverse the update."
   ],
   svg() {
     const rows=[
-      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs, boundaries, labels, masks and logits",'blue'],
+      ["y = ["+ref.labels.join(', ')+"]","Find the first mismatch","Inputs and boundaries, labels and masks, then logits",'blue'],
       ["w′ = "+signed(fixed.weight),"Retest before scaling up","More lengths, a short run, agreed tolerances",'green'],
       ["loss ≈ "+round3(ref.loss),"Compare the first update","A shifted mask can reverse the gradient",'orange']
     ];
@@ -1835,7 +1942,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["The loss scores each prediction against the next token, and a mask picks which targets count: in fine-tuning, the answers.", "A new training loop matches the reference loop's loss exactly. Can its first update still differ?"],
+  steps: ["The loss scores each prediction against the next token, and in fine-tuning a mask counts only the answers.", "A new training loop matches the old one's loss exactly. Can its first update still differ?"],
   svg() { return jobMap(WHERE_JOB, ["loss"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -1843,8 +1950,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["A matching loss is not enough: compare the scored targets and the first update."],
-  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["A matching loss is not enough: compare the scored", "targets and the first update."], "TAKEAWAY"); }
+  steps: ["After a port, compare the scored targets and the first update, since the loss can match while the step goes the wrong way."],
+  svg() { return jobMap(WHERE_JOB, ["loss"], "take", ["After a port, compare the scored targets and the", "first update, since the loss can match while the", "step goes the wrong way."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -1922,11 +2029,11 @@ const numbers=(o={})=>G(mid(loc[1],321,'h = '+h,{col:'green-ink'})+
 scene( {
   id: "start", act : 0, title: "Why backpropagate through a frozen language model?",
   steps: [
-    "Why backpropagate through a frozen language model?"
+    "If the language model is frozen and only a small adapter trains, why does backward still have to go through it?"
   ],
   svg() {
     return T(77,210,["Why backpropagate through", "a frozen language model?"],{f:'disp',size:59,w:760,lh:1.15,s:0,fx:'rise'})+
-      T(80,392,"Infra 201 · simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
+      T(80,392,"Infra 201 · model training  /  simulated case",{f:'mono',size:19,col:'ink3',s:0,d:.35})+
       G(B(80,452,242,62,"Play the story",{k:'solid-blue',r:31,size:21,a:'start',pad:60})+
       '<path d="M105 470v25l20-12.5z" class="c-paper"/>',{s:0,d:.6,act:'play',c:'cta'});
   }
@@ -1935,9 +2042,9 @@ scene( {
 scene( {
   id: "path", act : 0, title: "Only the adapter learns from this picture",
   steps: [
-    "An image encoder turns a picture into features. Freeze its weights and leave the image itself unchanged.",
-    "A small adapter learns to turn those features into inputs the language model can use.",
-    "Freeze the language model too. Its prediction still determines the loss that trains the adapter."
+    "In this vision-language model, an image encoder turns a picture into features. Its weights are frozen, and nothing changes the image itself.",
+    "Next comes a small adapter, the only part that trains. It learns to turn those features into inputs the language model can use.",
+    "The language model is frozen too. But its prediction is what the loss scores, and that loss is what trains the adapter."
   ],
   svg() {
     return part(0,{s:0,fx:'rise'})+photo(loc[0],381,{s:0,d:.32})+
@@ -1952,9 +2059,9 @@ scene( {
 scene( {
   cont: true, id: "forward", act : 0, title: "A frozen weight still shapes the prediction",
   steps: [
-    "Follow one feature through a copy of that system with one number per part, so each step is plain arithmetic. The encoder gives 2.",
-    "The adapter multiplies it by a trainable weight that starts at 1. Its output is still 2.",
-    "Our frozen language model just multiplies by 3. Its prediction is 6."
+    "To check each step by hand, shrink every part to a single number and follow one feature through. The encoder gives 2.",
+    "The adapter multiplies it by its trainable weight, which starts at 1, so its output is still 2.",
+    "The frozen language model, in miniature, multiplies by 3, which makes the prediction 6."
   ],
   svg() {
     return chain()+photo(loc[0],381,{m:0,my:51,md:.05,x:1})+
@@ -1969,9 +2076,9 @@ scene( {
 scene( {
   cont: true, id: "loss", act : 0, title: "The prediction error gives the first gradient",
   steps: [
-    "Compare the prediction of 6 with a target of 4. The error is 2.",
-    "Use half the squared error as the loss. Its value here is 2.",
-    "The slope of that curve at the prediction equals the error, 2. This slope is the gradient we send back."
+    "The prediction is 6 and the target is 4, so the error is 2.",
+    "The loss is half the squared error, which here also comes to 2.",
+    "At the prediction, the slope of that curve equals the error, 2, and that slope is the gradient sent back through the model."
   ],
   svg() {
     return chain()+row(initial,{s:0})+
@@ -1987,9 +2094,9 @@ scene( {
 scene( {
   cont: true, id: "input", act : 1, title: "The frozen model scales the gradient at its input",
   steps: [
-    "Send that gradient of 2 back to the language model. How much does the loss change if its input moves a little?",
-    "The model multiplies every change in its input by 3, even with its weight fixed.",
-    "Multiply those slopes. The gradient at the model input is 6. That input came from the adapter."
+    "That gradient of 2 now reaches the language model, and the question there is how much the loss changes when the model's input moves a little.",
+    "Even with its weight fixed, the model multiplies every change in its input by 3.",
+    "So the two slopes multiply, and the gradient at the model's input is 6. That input is the adapter's output."
   ],
   svg() {
     return forward()+seed({s:0,fx:'draw'})+backwards(3,0)+
@@ -2000,9 +2107,9 @@ scene( {
 scene( {
   cont: true, id: "chain", act : 1, title: "The adapter receives a gradient through the frozen model",
   steps: [
-    "Trace the whole path. The loss sends back 2. Crossing the frozen multiplier gives 6 at the adapter output.",
-    "The adapter multiplies its weight by the feature, 2. So the slope with respect to its weight is 2.",
-    "The adapter weight gets a gradient of 12. Only this weight needs an update."
+    "Put the whole path together. The loss sends back 2, and crossing the frozen multiplier turns it into 6 at the adapter's output.",
+    "The adapter multiplies its weight by the feature, 2, so the slope of its output with respect to that weight is 2.",
+    "Multiplying the two gives the adapter's weight a gradient of 12, and that's the only weight that needs updating."
   ],
   svg() {
     return forward()+seed()+backwards(3,null)+turn(2,weight)+backwards(2,null)+
@@ -2016,9 +2123,9 @@ scene( {
 scene( {
   cont: true, id: "update", act : 1, title: "One small update lowers the loss",
   steps: [
-    "Use that gradient of 12 for a single step of gradient descent. Set the learning rate to 0.05.",
-    "Subtract the scaled gradient. The adapter weight falls from 1 to 0.4.",
-    "Run the same picture again. The prediction moves to 2.4 and the loss falls to 1.28. The frozen weights never moved."
+    "To check that this gradient of 12 points the right way, take one step of gradient descent with a learning rate of 0.05.",
+    "Subtracting the scaled gradient takes the adapter's weight from 1 down to 0.4.",
+    "Run the same picture again, and the prediction moves to 2.4 while the loss falls to 1.28. The frozen weights never moved."
   ],
   svg() {
     return chain()+row()+gradBox({m:0,mx:-283,my:-78,md:.24})+
@@ -2031,9 +2138,9 @@ scene( {
 scene( {
   cont: true, id: "cut", act : 2, title: "Turning off recording can leave the same prediction",
   steps: [
-    "Reset the adapter to 1. In PyTorch, try running the entire language model under no grad.",
-    "The prediction is still 6 and the loss is still 2. Forward tests pass.",
-    "That multiplication left no backward path. The loss here has no gradient function. Calling backward on it fails."
+    "What if you freeze the model by turning off recording instead? Reset the adapter to 1, and in PyTorch, run the whole language model under no grad.",
+    "The prediction is still 6 and the loss is still 2, so any test of the forward pass passes.",
+    "But under no grad, that multiplication left nothing for backward to go through. Here the loss has no gradient function at all, so calling backward on it fails."
   ],
   svg() {
     return chain()+numbers({s:1,d:.23,fx:'rise'})+
@@ -2049,9 +2156,9 @@ scene( {
 scene( {
   cont: true, id: "edge", act : 2, title: "The encoder can stop recording earlier",
   steps: [
-    "Restore recording through the language model. The adapter gradient returns.",
-    "Look upstream of the adapter. Neither the image nor the encoder needs gradients, so the encoder can run without recording.",
-    "Keep its output available. That feature still enters the adapter weight gradient."
+    "Turn recording back on through the language model, and the adapter's gradient comes back.",
+    "Upstream of the adapter it's a different story. Neither the image nor the encoder needs a gradient, so the encoder can run without recording.",
+    "Its output still has to be kept, though, because that feature is part of the adapter's weight gradient."
   ],
   svg() {
     return chain()+row()+seed({s:0})+backwards(3,0)+backwards(2,0,{d:.7})+
@@ -2064,11 +2171,11 @@ scene( {
 });
 
 scene( {
-  id: "answer", act : 2, title: "Freeze the weights and preserve the path back to the adapter",
+  id: "answer", act : 2, title: "The adapter learns only through the frozen model",
   steps: [
-    "In a real model, check the adapter gradient and the weight changes after a step: a matching forward result can hide a broken path.",
-    "Measure peak memory on the actual batch. Computing input gradients can still require saved activations inside the frozen model.",
-    "So backpropagate through it: the adapter needs the language model's input gradient, and freezing the model's weights still lets that gradient flow."
+    "A forward pass that matches can still hide a broken backward path. So in a real model, check that the adapter gets a gradient, and see which weights changed after one step.",
+    "That backward pass has a cost. To compute the gradient at its input, the frozen model may still have to keep activations, so measure peak memory on a real batch.",
+    "So backward has to go through the frozen model, because that's the only way the adapter gets its gradient. Freezing stops the model's weights from changing, and the gradient still flows through them."
   ],
   svg() {
     return chain()+seed({s:2})+backwards(3,2)+backwards(2,2,{d:.6})+
@@ -2133,7 +2240,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["From the loss, backward carries the gradient back through every layer to the weights that will be updated.", "In a vision-language model, only a small adapter trains; the language model after it is frozen. Why backpropagate through it?"],
+  steps: ["From the loss, backward carries the gradient through every layer to the weights being trained.", "In a vision-language model, only a small adapter trains, and the language model after it is frozen. Why backpropagate through it?"],
   svg() { return jobMap(WHERE_JOB, ["bwd"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -2141,8 +2248,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["Freezing a model stops its weights from changing, not the gradients that pass through it."],
-  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["Freezing a model stops its weights from changing,", "not the gradients that pass through it."], "TAKEAWAY"); }
+  steps: ["When you freeze part of a network, keep its operations recorded, because the layers before it learn through it."],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["When you freeze part of a network, keep its", "operations recorded, because the layers before it", "learn through it."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -2200,11 +2307,11 @@ const labels=()=>txt(98,250,"Before",{size:22})+txt(98,361,"After",{size:22});
 scene( {
   id: "start", act : 0, title: "Why did saving less for backward barely lower peak memory?",
   steps: [
-    "Why did saving less for backward barely lower peak memory?"
+    "You cut the activations saved for backward, and yet the step's peak memory hardly moved. Why?"
   ],
   svg() {
     return T(80,204,["Why did saving less for backward", "barely lower peak memory?"],{f:'disp',size:57,lh:1.22,w:760,...rise()})+
-      T(81,365,"Infra 201 · Simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
+      T(81,365,"Infra 201 · model training  /  simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
   }
@@ -2213,9 +2320,9 @@ scene( {
 scene( {
   id: "state", act : 0, title: "This Adam setup keeps 16 bytes per parameter",
   steps: [
-    "The step's peak is the most memory live at any one moment, across forward, backward and the Adam update. Add it up on one simulated GPU with no sharding, so every byte sits on that one device.",
-    "Start with what stays all step. Each parameter has a 2 byte weight and a preallocated gradient of the same size.",
-    "Our Adam implementation also keeps a full precision master weight and two moment estimates. Each uses 4 bytes. The total is 16 bytes per parameter. Different layouts change that number."
+    "A training step runs forward, then backward, then the Adam update, and its peak is the most memory in use at any one moment along the way. To add it up, take one simulated GPU with no sharding, so every byte sits on that one device.",
+    "Start with what stays for the whole step. Each parameter has a 2 byte weight, plus a gradient of the same size that's allocated ahead of time.",
+    "This Adam setup also keeps a full precision master copy of the weight and two moment estimates, at 4 bytes each, which brings the total to 16 bytes per parameter. Other precision setups store different things, so that total belongs to this layout."
   ],
   svg() {
     return topLine("One training step",rise(0,0,1))+
@@ -2232,8 +2339,8 @@ scene( {
 scene( {
   cont: true, id: "floor", act : 0, title: "Persistent buffers already use 16 GiB",
   steps: [
-    "Choose 2 to the power of 30 parameters to make the conversion easy. Multiply by 16 bytes. The model state occupies 16 gibibytes throughout this step.",
-    "What else is live during training? Backward needs some tensors from the forward pass. We call those saved activations."
+    "To keep the conversion easy, give the model 2 to the power of 30 parameters. At 16 bytes each, the model state takes 16 gibibytes for the whole step.",
+    "What else is in memory during the step? Backward needs some of the tensors that forward computed, so forward keeps them around, and those are the saved activations."
   ],
   svg() {
     return state()+floorLine()+txt(600,345,'2³⁰ × '+byteCount+' B   =   '+baseMem+' GiB',{size:40,...rise()})+
@@ -2245,8 +2352,8 @@ scene( {
 scene( {
   cont: true, id: "tensor", act : 1, title: "One saved tensor takes 16 MiB",
   steps: [
-    "Our microbatch holds 2 sequences of 2048 tokens. Each token has 2048 hidden features.",
-    "At 2 bytes per feature, one tensor takes 16 mebibytes. That is one shape. A layer can save several tensors of different shapes."
+    "Each microbatch holds 2 sequences of 2048 tokens, and each token carries 2048 hidden features.",
+    "At 2 bytes per feature, one such tensor takes 16 mebibytes. A layer can save several tensors, though, and not all of them have this shape."
   ],
   svg() {
     return floorLine()+seq(b).map(i=>G(B(289+i*74,137+i*55,537,198,'',{k:'blue'})+
@@ -2258,24 +2365,24 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "live", act : 1, title: "Only count tensors that coexist",
+  cont: true, id: "live", act : 1, title: "Only tensors alive at once add up",
   steps: [
-    "Suppose each of 32 layers keeps 4 distinct tensors of this size until backward starts. The saved activations total 2 gibibytes.",
-    "Check which tensors really share storage. Attention implementations may avoid saving the full score matrix, so a fixed multiplier will not fit every model."
+    "Suppose each of the 32 layers keeps 4 separate tensors of this size until backward starts. Then the saved activations come to 2 gibibytes.",
+    "In a real model, some saved tensors share storage, and some attention implementations never save the full score matrix. So count the storage that's live at the same time, instead of multiplying by a fixed number of tensors per layer."
   ],
   svg() {
     return floorLine()+ladder(copies,true)+
       foot(layers+' × '+copies+' × '+single+' MiB   =   '+acts+' GiB',0,.75,'blue-ink',1)+
-      foot("Count distinct live storage",1);
+      foot("Count storage that's live at the same time",1);
   }
 });
 
 scene( {
   cont: true, id: "peak", act : 2, title: "Peak memory depends on when temporary buffers appear",
   steps: [
-    "At the end of forward, the model and saved activations use 2 gibibytes above the resident state. The bars show just that extra memory.",
-    "At the start of backward, allow another 1 gibibyte for temporary buffers. That brings the total to 19.",
-    "By the update, activations have been released. Adam uses 2.5 gibibytes of temporary space. Take the largest simultaneous total, never the sum of these separate peaks."
+    "At the end of forward, the saved activations sit 2 gibibytes above the resident state. Each bar shows only the memory above that floor.",
+    "Say backward's temporary buffers take another 1 gibibyte when it starts, which brings the total to 19.",
+    "By the update, the activations have been freed, but Adam needs 2.5 gibibytes of temporary space. The step's peak is the largest of these totals at any one moment, so don't add the three peaks together."
   ],
   svg() {
     return floorLine()+phasesPlot(old,367)+
@@ -2287,8 +2394,8 @@ scene( {
 scene( {
   cont: true, id: "recompute", act : 2, title: "Checkpointing cuts saved activations by 1.5 GiB",
   steps: [
-    "Try activation checkpointing. Keep each layer input and regenerate intermediate values during backward. Here the saved set falls from 2 to 0.5 gibibytes.",
-    "Suppose the recomputation fits in the same 1 gibibyte temporary budget. Backward now peaks at 17.5 gibibytes. Check the update before claiming that whole saving."
+    "Now turn on activation checkpointing. Each layer keeps only its input and recomputes the rest during backward, so the saved activations fall from 2 to 0.5 gibibytes.",
+    "If the recomputation fits in the same 1 gibibyte of temporary space, backward now peaks at 17.5 gibibytes. But before counting on the whole saving, look at the update."
   ],
   svg() {
     return floorLine()+G(ladder(copies),{x:0,xd:.46})+G(ladder(1),rise(0,.46))+
@@ -2300,9 +2407,9 @@ scene( {
 scene( {
   cont: true, id: "shift", act : 2, title: "The update sets the new peak",
   steps: [
-    "Before the change the highest total was 19 gibibytes at the start of backward. Now that stage takes 17.5.",
-    "The update still takes 18.5 gibibytes. It now sets the peak for the whole step.",
-    "So saving 1.5 gibibytes of activations saves only 0.5 gibibytes at peak. Recomputing also costs time."
+    "Before the change, the highest total was 19 gibibytes, at the start of backward. Now that stage takes 17.5.",
+    "But the update didn't change, and at 18.5 gibibytes it now sets the peak for the whole step.",
+    "So saving 1.5 gibibytes of activations lowers the peak by only 0.5, and the recomputation costs time on top."
   ],
   svg() {
     return floorLine()+labels()+compare(0,rise())+compare(1,rise(0,.2))+compare(2,rise(1))+
@@ -2311,11 +2418,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "answer", act : 3, title: "Measure the entire step, including the update",
+  cont: true, id: "answer", act : 3, title: "Only a whole-step measurement shows the new peak",
   steps: [
-    "Warm up until the optimizer state exists. Synchronize the device, reset the peak counter, run a full step, then synchronize again.",
-    "Read the peak allocated tensor memory and compare with the allocator’s reserved peak. Check a memory snapshot for the peak phase. Device totals can include allocations outside PyTorch.",
-    "Measured over the whole step, the peak falls only from 19 to 18.5 gibibytes: the Adam update, not backward, now sets it."
+    "To measure this on a real run, warm up first, because the optimizer state doesn't exist until the first update. Then synchronize the device, reset the peak counter, run one full step and synchronize again.",
+    "Read the peak memory held by tensors and compare it with the peak the allocator reserved. A memory snapshot then shows which phase hit the peak. The device's own total can be higher still, because it includes memory that PyTorch didn't allocate.",
+    "Measured over the whole step, the peak falls only from 19 to 18.5 gibibytes, because the Adam update now sets it instead of backward."
   ],
   svg() {
     return floorLine()+tile(600,179,880,72,'torch.cuda.reset_peak_memory_stats()','card',{f:'mono',size:26,...rise()})+
@@ -2387,7 +2494,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["Backward needs the activations that forward saved, and the optimizer step after it needs scratch memory of its own.", "Recomputing activations instead of saving them cuts what backward holds, yet the step's peak memory barely drops. Why?"],
+  steps: ["Backward reads the activations forward saved, and the optimizer step after it needs scratch memory of its own.", "Recomputing activations instead of saving them shrinks what backward holds, yet the step's peak barely drops. Why?"],
   svg() { return jobMap(WHERE_JOB, ["bwd", "opt"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -2395,8 +2502,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 3, title: "Back to the whole job",
-  steps: ["Peak memory is the highest point of the whole step: lower one stage, and the next highest sets the peak."],
-  svg() { return jobMap(WHERE_JOB, ["bwd", "opt"], "take", ["Peak memory is the highest point of the whole step:", "lower one stage, and the next highest sets the peak."], "TAKEAWAY"); }
+  steps: ["Measure the whole step, update included, because lowering one stage only helps until the next highest one sets the peak."],
+  svg() { return jobMap(WHERE_JOB, ["bwd", "opt"], "take", ["Measure the whole step, update included, because", "lowering one stage only helps until the next highest", "one sets the peak."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -2460,23 +2567,23 @@ const native="Native allocator · fixed segments";
 scene( {
   id: "start", act : 0, title: "Why can a 3 GiB request fail with 4 GiB in the cache?",
   steps: [
-    "Why can a 3 GiB request fail with 4 GiB in the cache?"
+    "How can a request for 3 GiB run out of memory while PyTorch's cache still has 4 GiB free?"
   ],
   svg() {
     return T(80,204,["Why can a 3 GiB request fail", "with 4 GiB in the cache?"],{f:'disp',size:61,lh:1.22,w:760,...rise()})+
-      T(81,365,"Infra 201 · Simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
+      T(81,365,"Infra 201 · model training  /  simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
   }
 });
 
 scene( {
-  id: "ledger", act : 0, title: "Two peaks and one sample",
+  id: "ledger", act : 0, title: "Three memory readings from one GPU",
   steps: [
-    "The allocator takes memory from the driver in segments, serves each request from one unbroken free block, and keeps freed blocks for reuse. Follow one simulated GPU to find those 4 free gibibytes.",
-    "During backward, live tensors reach 19 gibibytes. That is the peak allocated by this process on this GPU since we reset the counters.",
-    "Later, only 18 remain. Yet the allocator now holds 22 gibibytes, including the live tensors. That is its reserved peak.",
-    "The device reads 24 gibibytes right now. This sample covers the whole GPU, including other processes."
+    "PyTorch's allocator takes memory from the driver in large segments and keeps freed blocks for reuse, but every request has to come from one unbroken free block. To find those 4 free gibibytes, follow one simulated GPU.",
+    "During backward, live tensors reach 19 gibibytes, the most this process has allocated on this GPU since the counters were reset.",
+    "Later only 18 are still live, yet the allocator now holds 22 gibibytes, live tensors included. That's its reserved peak.",
+    "Meanwhile the device itself reports 24 gibibytes in use. That's a single reading of the whole GPU, and it counts other processes too."
   ],
   svg() {
     return ledger()+foot("Each request needs one unbroken free block",0,1.1,'ink2',1)+
@@ -2487,10 +2594,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "compare", act : 0, title: "Compare readings from the same instant",
+  cont: true, id: "compare", act : 0, title: "Only readings from one moment can be subtracted",
   steps: [
-    "The peaks differ by 3 gibibytes, but they happened at different times. How much is free now?",
-    "Take the current readings together. Of the 22 gibibytes reserved, tensors occupy 18. In this example all 4 remaining gibibytes are idle."
+    "Subtracting one peak from the other gives 3 gibibytes, but the two peaks happened at different times, so that difference doesn't tell you what's free now.",
+    "For that, take readings from the same moment. Of the 22 gibibytes reserved, tensors occupy 18, and in this example the other 4 are all free."
   ],
   svg() {
     return ledger(true)+
@@ -2501,10 +2608,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "outside", act : 0, title: "Look outside the allocator",
+  cont: true, id: "outside", act : 0, title: "Some memory lives outside the allocator",
   steps: [
-    "That leaves another 2 gibibytes on the device. PyTorch’s allocator snapshot cannot show who owns them.",
-    "Check other processes. Then sample before and after the first collective. CUDA contexts and direct allocations by communication libraries can both contribute."
+    "The device, though, shows another 2 gibibytes beyond what this process reserved, and PyTorch's allocator snapshot can't tell you who owns them.",
+    "They might belong to another process, to the CUDA context, or to a communication library that allocates directly. So check the other processes first, then take readings before and after the first collective."
   ],
   svg() {
     return topLine("Whole GPU"+'    '+giB(t.d))+
@@ -2518,10 +2625,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "split", act : 1, title: "Zoom in on a split segment",
+  cont: true, id: "split", act : 1, title: "A live buffer splits the free space",
   steps: [
-    "The driver has no free space. Elsewhere 16 gibibytes are in use. Zoom in on the last 6 held by the native allocator.",
-    "A live prefetch buffer separates two free blocks. Each has 2 gibibytes. All previous stream work on those free blocks has finished."
+    "Tensors elsewhere use 16 gibibytes, and the driver has nothing left to give. That leaves the last 6, a segment that PyTorch's native allocator holds, so zoom in on it.",
+    "Inside that segment, a prefetch buffer that's still in use sits between two free blocks of 2 gibibytes each. Every stream that used those free blocks has finished with them."
   ],
   svg() {
     return topLine(native)+
@@ -2535,11 +2642,11 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "fit", act : 1, title: "Test the largest free block",
+  cont: true, id: "fit", act : 1, title: "The largest free block decides the request",
   steps: [
-    "We need a single block of 3 gibibytes. The largest free block holds only 2. The request fails.",
-    "Change the allocation order in a fresh run. The free neighbors merge into 4 gibibytes. The same request now fits.",
-    "The totals stayed the same. The layout made the difference."
+    "The request needs a single block of 3 gibibytes, but the largest free block holds only 2, so it fails.",
+    "Now run again with a different allocation order. This time the free blocks sit side by side and merge into 4 gibibytes, so the same request fits.",
+    "Both runs had the same amount of free memory. What changed was where the free blocks sat."
   ],
   svg() {
     return topLine(need+'    '+giB(ask)+'      ·      '+"Driver free"+'    0 GiB')+
@@ -2549,10 +2656,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "evidence", act : 1, title: "Inspect the allocation that failed",
+  cont: true, id: "evidence", act : 1, title: "The snapshot shows the failed request",
   steps: [
-    "Record allocation history and inspect the snapshot at the out of memory event. Check the request size, free blocks and driver headroom.",
-    "Both layouts have 4 gibibytes of inactive split space. Track allocation retries too. Neither counter alone proves fragmentation."
+    "To see this on a real job, record the allocation history. The snapshot at the out of memory error then shows the request size, the free blocks and how much the driver had left.",
+    "Both layouts show 4 gibibytes of inactive split memory, even the one where the request fit, so that number alone doesn't prove fragmentation. Track the allocator's retries as well, and read the two together."
   ],
   svg() {
     return topLine("Memory snapshot · OOM event")+
@@ -2565,10 +2672,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "release", act : 2, title: "Shorten the buffer lifetime",
+  cont: true, id: "release", act : 2, title: "Freeing the buffer early lets the segment merge",
   steps: [
-    "As long as that middle block stays in use, clearing the cache cannot free the entire segment.",
-    "Limit prefetch. After the last consumer finishes, release the buffer before requesting scratch space. Now all 6 gibibytes can merge."
+    "So how do you fix it? Clearing the cache won't help, because as long as the middle block is in use, the segment can't go back to the driver.",
+    "Instead, prefetch less, and free the buffer as soon as its last user finishes, before asking for scratch space. Then all 6 gibibytes merge into one block."
   ],
   svg() {
     return topLine('empty_cache()')+strip(islands,127)+
@@ -2580,10 +2687,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "chunk", act : 2, title: "What if the buffer must stay?",
+  cont: true, id: "chunk", act : 2, title: "Smaller chunks fit the free blocks",
   steps: [
-    "If the operation can run in chunks, process 2 gibibytes first, then reuse the same space for the last 1.",
-    "Peak scratch demand falls from 3 to 2 gibibytes. Check the output and time the extra work."
+    "If the buffer has to stay, split the work instead. When the operation can run in chunks, do 2 gibibytes of it first, then reuse the same space for the last 1.",
+    "The most scratch space it needs at once drops from 3 to 2 gibibytes. Chunking changes how the work is done, though, so check the output and time the extra passes."
   ],
   svg() {
     return topLine("Process smaller chunks in sequence")+B(108,143,324,84,'',{k:'green',dash:true})+
@@ -2598,10 +2705,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "shapes", act : 2, title: "Reduce size variation",
+  cont: true, id: "shapes", act : 2, title: "Fewer distinct sizes leave fewer gaps",
   steps: [
-    "If request sizes keep changing, group similar lengths into buckets and reuse buffers. Count the extra padding too.",
-    "On supported systems, test expandable segments separately. Reserve split limits for persistent failures with large inactive splits."
+    "When every batch asks for a different size, freed blocks often don't fit the next request. Padding similar lengths up to a few bucket sizes lets buffers be reused, at the cost of the padding itself.",
+    "Where it's supported, try expandable segments, and test that change on its own. Capping the split size is a last resort, for failures that keep coming back with large inactive splits."
   ],
   svg() {
     return topLine("Bucket by sequence length")+
@@ -2613,10 +2720,10 @@ scene( {
 });
 
 scene( {
-  cont: true, id: "retest", act : 2, title: "Replay the same allocations",
+  cont: true, id: "retest", act : 2, title: "Replaying the batches confirms the fix",
   steps: [
-    "Replay the same batches in order, counting failures and allocator retries. The largest free block grew from 2 to 4 gibibytes, and the request succeeded.",
-    "So the request failed with 4 gibibytes free because they lay in two blocks of 2, and 3 must fit in one block."
+    "To confirm a fix, replay the same batches in the same order and count failures and allocator retries. Here the largest free block grew from 2 to 4 gibibytes, and the request went through.",
+    "So the request failed with 4 gibibytes free because the free space lay in two blocks of 2, and a request for 3 has to fit in one."
   ],
   svg() {
     return topLine("Replay the same batches in order")+
@@ -2690,7 +2797,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene( {
   id: "where", act : 0, title: "Start from the whole job",
-  steps: ["In backward, activations, gradients and scratch buffers are live at once, served by PyTorch's caching allocator from memory it keeps reserved.", "Then a 3 gibibyte request fails with 4 gibibytes free in the cache. How?"],
+  steps: ["During backward, activations, gradients and scratch buffers are live at once, served by PyTorch's caching allocator from memory it keeps.", "Then a request for 3 gibibytes fails with 4 free in the cache. How?"],
   svg() { return jobMap(WHERE_JOB, ["bwd"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -2698,8 +2805,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene( {
   id: "take", act : 2, title: "Back to the whole job",
-  steps: ["A request needs one block big enough: watch the largest free block, not the free total."],
-  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["A request needs one block big enough: watch the", "largest free block, not the free total."], "TAKEAWAY"); }
+  steps: ["When memory runs out with space to spare, check the largest free block, since a request must fit in one piece."],
+  svg() { return jobMap(WHERE_JOB, ["bwd"], "take", ["When memory runs out with space to spare, check the", "largest free block, since a request must fit in one", "piece."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 
@@ -2826,149 +2933,149 @@ function jobMap(M, hi, mode, take, kicker) {
 
 scene({
   id: "start", act: 0, title: "Model training",
-  steps: ["Does reducing the loss twice change the gradient?", "Can equal patch counts still leave one GPU waiting?", "Do two local averages give the right gradient?", "Can the same loss hide opposite fine-tuning updates?", "Why backpropagate through a frozen language model?", "Why did saving less for backward barely lower peak memory?", "Why can a 3 GiB request fail with 4 GiB in the cache?"],
-  svg() { return openCard("INFRA 201 · OVERVIEW", ["Model training"], [["Does reducing the loss twice", "change the gradient?"], ["Can equal patch counts still leave", "one GPU waiting?"], ["Do two local averages give the", "right gradient?"], ["Can the same loss hide opposite", "fine-tuning updates?"], ["Why backpropagate through a frozen", "language model?"], ["Why did saving less for backward", "barely lower peak memory?"], ["Why can a 3 GiB request fail with", "4 GiB in the cache?"]], "Play the overview", [["medium", "Medium"], ["easy", "Easy"], ["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"], ["medium", "Medium"], ["medium", "Medium"]], false); }
+  steps: ["Does reducing the loss twice change the gradient?", "Can equal patch counts still leave one GPU waiting?", "Do two local averages give the right gradient?", "Can a matching loss still give the opposite update?", "Why backpropagate through a frozen language model?", "Why did saving less for backward barely lower peak memory?", "Why can a 3 GiB request fail with 4 GiB in the cache?"],
+  svg() { return openCard("INFRA 201 · OVERVIEW", ["Model training"], [["Does reducing the loss twice", "change the gradient?"], ["Can equal patch counts still leave", "one GPU waiting?"], ["Do two local averages give the", "right gradient?"], ["Can a matching loss still give the", "opposite update?"], ["Why backpropagate through a frozen", "language model?"], ["Why did saving less for backward", "barely lower peak memory?"], ["Why can a 3 GiB request fail with", "4 GiB in the cache?"]], "Play the overview", [["medium", "Medium"], ["easy", "Easy"], ["easy", "Easy"], ["medium", "Medium"], ["medium", "Medium"], ["medium", "Medium"], ["medium", "Medium"]], false); }
 });
 const JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene({
   id: "q1", act: 0, title: "Does reducing the loss twice change the gradient?",
-  steps: ["Each GPU computes a loss on its share of the batch, and backward turns that loss into the gradients for the update.", "The loss is also all-reduced for the logs. If the code reduces it a second time, does the update change?"],
+  steps: ["Each GPU computes a loss on its share of the batch, and backward turns it into gradients for the update.", "The loss is also all-reduced for the log. If the code does that twice, does the update change, or only the log?"],
   svg() { return jobMap(JOB, ["loss", "bwd"], "where"); }
 });
 scene({
   id: "q1-setup", act: 0, title: "Does reducing the loss twice change the gradient?",
-  steps: ["Here GPU workers A and B have losses of two and six. A detached copy for the logs is summed to eight, then divided by two: four.", "Backward uses the losses themselves, and the averaged gradient is two."],
+  steps: ["Here workers A and B have losses of two and six. For the log, a detached copy is summed to eight and divided by two, giving four.", "Backward uses the losses themselves, and the averaged gradient is two."],
   svg() { return atFrame(SRC[0].find(s => s.id === "log").svg(), [1, 2]); }
 });
 scene({
   id: "q1-answer", act: 0, title: "Does reducing the loss twice change the gradient?",
-  steps: ["Summing that copy again gives sixteen, so the log reads eight, twice the true mean. The gradient stays two: the copy never reaches backward.", "Divide the training loss by two before backward, though, and the gradient drops to one."],
+  steps: ["Sum that copy again and the log reads eight, twice the true mean. The gradient stays two, because the copy never reaches backward.", "But divide the loss behind backward by two, and the gradient drops to one."],
   svg() { return atFrame(SRC[0].find(s => s.id === "answer").svg(), null); }
 });
 scene({
   id: "q1-take", act: 0, title: "Does reducing the loss twice change the gradient?",
-  steps: ["A reduction on a logged copy changes the metric; only the loss behind backward changes the update."],
-  svg() { return jobMap(JOB, ["loss", "bwd"], "take", ["A reduction on a logged copy changes the metric;", "only the loss behind backward changes the update."], "TAKEAWAY"); }
+  steps: ["An extra reduction on a logged copy only spoils the log, so when an update looks wrong, trace the loss behind backward."],
+  svg() { return jobMap(JOB, ["loss", "bwd"], "take", ["An extra reduction on a logged copy only spoils the", "log, so when an update looks wrong, trace the loss", "behind backward."], "TAKEAWAY"); }
 });
 scene({
   id: "q2", act: 1, title: "Can equal patch counts still leave one GPU waiting?",
-  steps: ["Before any loss, the batch is split across the GPUs, and each runs the forward pass on its share. The slowest GPU sets the pace.", "Cut a batch of images into patches and give every GPU the same number of them. One GPU still waits for the other. Why?"],
+  steps: ["Before any loss, the batch is split across the GPUs and each runs the forward pass on its share, so the slowest GPU sets the pace.", "Say you cut the images into patches and give every GPU the same number. One GPU still waits for the other. Why?"],
   svg() { return jobMap(JOB, ["batch", "fwd"], "where"); }
 });
 scene({
   id: "q2-setup", act: 1, title: "Can equal patch counts still leave one GPU waiting?",
-  steps: ["Here GPUs A and B get 8 patches each.", "On A, 7 patches come from one image, and 1 from another.", "B holds two images of 4 patches each."],
+  steps: ["Here GPUs A and B each get 8 patches.", "On A, 7 come from one image and 1 from another.", "B holds two images of 4 patches each."],
   svg() { return atFrame(SRC[1].find(s => s.id === "split").svg(), null); }
 });
 scene({
   id: "q2-answer", act: 1, title: "Can equal patch counts still leave one GPU waiting?",
-  steps: ["Attention pairs every patch with every patch of its own image: 7 times 7 is 49 pairs, so A has 50.", "B's images make 16 pairs each, 32 in all. So B finishes first and waits for A."],
+  steps: ["Attention pairs each patch with every patch of its own image, so A's big image makes 7 times 7, or 49 pairs, and A has 50.", "B's images make 16 pairs each, 32 in all. So B finishes first and waits for A."],
   svg() { return atFrame(SRC[1].find(s => s.id === "compare").svg(), null); }
 });
 scene({
   id: "q2-take", act: 1, title: "Can equal patch counts still leave one GPU waiting?",
-  steps: ["Balance GPUs by the work each input costs, not by how many inputs they hold."],
-  svg() { return jobMap(JOB, ["batch", "fwd"], "take", ["Balance GPUs by the work each input costs, not by", "how many inputs they hold."], "TAKEAWAY"); }
+  steps: ["When you split images across GPUs, add up the square of each image's patch count, because that's how attention work grows."],
+  svg() { return jobMap(JOB, ["batch", "fwd"], "take", ["When you split images across GPUs, add up the square", "of each image's patch count, because that's how", "attention work grows."], "TAKEAWAY"); }
 });
 scene({
   id: "q3", act: 2, title: "Do two local averages give the right gradient?",
-  steps: ["After backward, the GPUs all-reduce their gradients, so every GPU steps with the gradient of the whole batch.", "Each GPU averages the loss over its own tokens, and the all-reduce averages those means. Is that right when token counts differ?"],
+  steps: ["After backward, the GPUs all-reduce their gradients so that every GPU steps with the whole batch's gradient.", "Each GPU averages its loss over its own tokens, and the all-reduce averages those means. Is that right when counts differ?"],
   svg() { return jobMap(JOB, ["sync"], "where"); }
 });
 scene({
   id: "q3-setup", act: 2, title: "Do two local averages give the right gradient?",
-  steps: ["Here six tokens add 9, 5, 4, 3, 2 and 1 to one gradient entry, so the batch mean is 4. GPU A gets just the first token.", "A's mean is then 9, and B's five tokens average 3."],
+  steps: ["Here six tokens add 9, 5, 4, 3, 2 and 1 to one gradient entry, a mean of 4. GPU A gets only the first.", "So A's mean is 9, and B's five average 3."],
   svg() { return atFrame(SRC[2].find(s => s.id === "shift").svg(), [0, 1]); }
 });
 scene({
   id: "q3-answer", act: 2, title: "Do two local averages give the right gradient?",
-  steps: ["Averaging those means gives 6, because the lone token gets half the weight. Instead, add the sums: 9 and 15.", "Add the token counts too: 1 and 5.", "Then divide once: 24 over 6 is 4, the batch mean, however the tokens are split."],
+  steps: ["Averaging those means gives 6, because the lone token gets half the weight. So add up the sums instead, 9 and 15.", "Add the token counts too, 1 and 5.", "Then divide once. 24 over 6 is 4, the batch mean, however the tokens are split."],
   svg() { return atFrame(SRC[2].find(s => s.id === "combine").svg(), null); }
 });
 scene({
   id: "q3-take", act: 2, title: "Do two local averages give the right gradient?",
-  steps: ["To average across GPUs, add the sums and the counts separately, then divide once."],
-  svg() { return jobMap(JOB, ["sync"], "take", ["To average across GPUs, add the sums and the counts", "separately, then divide once."], "TAKEAWAY"); }
+  steps: ["When token counts differ across GPUs, all-reduce the sums and the counts, then divide once, so each token weighs the same."],
+  svg() { return jobMap(JOB, ["sync"], "take", ["When token counts differ across GPUs, all-reduce the", "sums and the counts, then divide once, so each token", "weighs the same."], "TAKEAWAY"); }
 });
 scene({
-  id: "q4", act: 3, title: "Can the same loss hide opposite fine-tuning updates?",
-  steps: ["The loss scores each prediction against the next token, and a mask picks which targets count: in fine-tuning, the answers.", "A new training loop matches the reference loop's loss exactly. Can its first update still differ?"],
+  id: "q4", act: 3, title: "Can a matching loss still give the opposite update?",
+  steps: ["The loss scores each prediction against the next token, and in fine-tuning a mask counts only the answers.", "A new training loop matches the old one's loss exactly. Can its first update still differ?"],
   svg() { return jobMap(JOB, ["loss"], "where"); }
 });
 scene({
-  id: "q4-setup", act: 3, title: "Can the same loss hide opposite fine-tuning updates?",
-  steps: ["Here each answer is token 1, but the new loop's mask, one position early, picks prompt token 0. A one-weight model gives each token one half.", "Either way, each target costs about 0.693.", "So both loops report the same loss."],
+  id: "q4-setup", act: 3, title: "Can a matching loss still give the opposite update?",
+  steps: ["Here each answer is token 1, but the new mask, one position early, picks the prompt's token 0. Both tokens start equally likely.", "Either way, each target costs about 0.693.", "So both loops report the same loss."],
   svg() { return atFrame(SRC[3].find(s => s.id === "loss").svg(), null); }
 });
 scene({
-  id: "q4-answer", act: 3, title: "Can the same loss hide opposite fine-tuning updates?",
-  steps: ["But the gradient is the probability minus the target: minus 0.5 for the answers, plus 0.5 for the prompts.", "At a learning rate of 0.2, the reference loop's weight moves from 0 up to 0.1.", "The new loop's moves down to minus 0.1: the same loss, the opposite update."],
+  id: "q4-answer", act: 3, title: "Can a matching loss still give the opposite update?",
+  steps: ["But the gradient is probability minus target, minus 0.5 for the answers and plus 0.5 for the prompts.", "At a learning rate of 0.2, the reference weight moves from 0 up to 0.1.", "The new loop's weight moves down to minus 0.1, the opposite way."],
   svg() { return atFrame(SRC[3].find(s => s.id === "update").svg(), null); }
 });
 scene({
-  id: "q4-take", act: 3, title: "Can the same loss hide opposite fine-tuning updates?",
-  steps: ["A matching loss is not enough: compare the scored targets and the first update."],
-  svg() { return jobMap(JOB, ["loss"], "take", ["A matching loss is not enough: compare the scored", "targets and the first update."], "TAKEAWAY"); }
+  id: "q4-take", act: 3, title: "Can a matching loss still give the opposite update?",
+  steps: ["After a port, compare the scored targets and the first update, since the loss can match while the step goes the wrong way."],
+  svg() { return jobMap(JOB, ["loss"], "take", ["After a port, compare the scored targets and the", "first update, since the loss can match while the", "step goes the wrong way."], "TAKEAWAY"); }
 });
 scene({
   id: "q5", act: 4, title: "Why backpropagate through a frozen language model?",
-  steps: ["From the loss, backward carries the gradient back through every layer to the weights that will be updated.", "In a vision-language model, only a small adapter trains; the language model after it is frozen. Why backpropagate through it?"],
+  steps: ["From the loss, backward carries the gradient through every layer to the weights being trained.", "In a vision-language model, only a small adapter trains, and the language model after it is frozen. Why backpropagate through it?"],
   svg() { return jobMap(JOB, ["bwd"], "where"); }
 });
 scene({
   id: "q5-setup", act: 4, title: "Why backpropagate through a frozen language model?",
-  steps: ["Here in miniature, the image encoder gives a feature of 2, the adapter's weight is 1, and the frozen model multiplies by 3. It predicts 6, against a target of 4.", "Its slope there, 2, is the gradient sent back."],
+  steps: ["In miniature, the encoder gives a feature of 2, the adapter's weight is 1, and the frozen model multiplies by 3, predicting 6 against a target of 4.", "The loss's slope there, 2, is the gradient sent back."],
   svg() { return atFrame(SRC[4].find(s => s.id === "loss").svg(), [0, 2]); }
 });
 scene({
   id: "q5-answer", act: 4, title: "Why backpropagate through a frozen language model?",
-  steps: ["That 2 crosses the frozen model, which multiplies it by 3: 6 arrives at the adapter's output.", "The adapter multiplied its weight by the feature, 2.", "So its weight gets 6 times 2, a gradient of 12. Cut the frozen model's path, and it gets none."],
+  steps: ["That 2 crosses the frozen model, which multiplies it by 3, so 6 arrives at the adapter's output.", "The adapter multiplied its weight by the feature, 2.", "So its weight gets 6 times 2, a gradient of 12. Cut the frozen model's path, and it gets none."],
   svg() { return atFrame(SRC[4].find(s => s.id === "chain").svg(), null); }
 });
 scene({
   id: "q5-take", act: 4, title: "Why backpropagate through a frozen language model?",
-  steps: ["Freezing a model stops its weights from changing, not the gradients that pass through it."],
-  svg() { return jobMap(JOB, ["bwd"], "take", ["Freezing a model stops its weights from changing,", "not the gradients that pass through it."], "TAKEAWAY"); }
+  steps: ["When you freeze part of a network, keep its operations recorded, because the layers before it learn through it."],
+  svg() { return jobMap(JOB, ["bwd"], "take", ["When you freeze part of a network, keep its", "operations recorded, because the layers before it", "learn through it."], "TAKEAWAY"); }
 });
 scene({
   id: "q6", act: 5, title: "Why did saving less for backward barely lower peak memory?",
-  steps: ["Backward needs the activations that forward saved, and the optimizer step after it needs scratch memory of its own.", "Recomputing activations instead of saving them cuts what backward holds, yet the step's peak memory barely drops. Why?"],
+  steps: ["Backward reads the activations forward saved, and the optimizer step after it needs scratch memory of its own.", "Recomputing activations instead of saving them shrinks what backward holds, yet the step's peak barely drops. Why?"],
   svg() { return jobMap(JOB, ["bwd", "opt"], "where"); }
 });
 scene({
   id: "q6-setup", act: 5, title: "Why did saving less for backward barely lower peak memory?",
-  steps: ["Here weights, gradients and Adam state hold 16 gibibytes all step. With saved activations, forward ends at 18.", "Backward starts at 19, with temporary buffers on top.", "The Adam update frees the activations but takes 2.5 of scratch space: 18.5."],
+  steps: ["Here the weights, gradients and Adam state hold 16 gibibytes all step, and with saved activations, forward ends at 18.", "Backward starts at 19, with temporary buffers on top.", "The Adam update frees the activations but takes 2.5 of scratch space, so it reaches 18.5."],
   svg() { return atFrame(SRC[5].find(s => s.id === "peak").svg(), null); }
 });
 scene({
   id: "q6-answer", act: 5, title: "Why did saving less for backward barely lower peak memory?",
-  steps: ["Recomputing activations saves 1.5 gibibytes, so backward now peaks at 17.5.", "But the Adam update still needs 18.5, and that is now the step's peak.", "So the peak falls from 19 to 18.5: saving 1.5 gibibytes bought only 0.5."],
+  steps: ["Recomputing activations saves 1.5 gibibytes, so backward now peaks at 17.5.", "But the Adam update still needs 18.5, so it becomes the peak.", "So the peak falls from 19 to 18.5, and saving 1.5 gibibytes bought back only 0.5."],
   svg() { return atFrame(SRC[5].find(s => s.id === "shift").svg(), null); }
 });
 scene({
   id: "q6-take", act: 5, title: "Why did saving less for backward barely lower peak memory?",
-  steps: ["Peak memory is the highest point of the whole step: lower one stage, and the next highest sets the peak."],
-  svg() { return jobMap(JOB, ["bwd", "opt"], "take", ["Peak memory is the highest point of the whole step:", "lower one stage, and the next highest sets the peak."], "TAKEAWAY"); }
+  steps: ["Measure the whole step, update included, because lowering one stage only helps until the next highest one sets the peak."],
+  svg() { return jobMap(JOB, ["bwd", "opt"], "take", ["Measure the whole step, update included, because", "lowering one stage only helps until the next highest", "one sets the peak."], "TAKEAWAY"); }
 });
 scene({
   id: "q7", act: 6, title: "Why can a 3 GiB request fail with 4 GiB in the cache?",
-  steps: ["In backward, activations, gradients and scratch buffers are live at once, served by PyTorch's caching allocator from memory it keeps reserved.", "Then a 3 gibibyte request fails with 4 gibibytes free in the cache. How?"],
+  steps: ["During backward, activations, gradients and scratch buffers are live at once, served by PyTorch's caching allocator from memory it keeps.", "Then a request for 3 gibibytes fails with 4 free in the cache. How?"],
   svg() { return jobMap(JOB, ["bwd"], "where"); }
 });
 scene({
   id: "q7-setup", act: 6, title: "Why can a 3 GiB request fail with 4 GiB in the cache?",
-  steps: ["Here 16 gibibytes are in use and the driver has nothing left. The allocator holds one more segment of 6.", "Inside it, a live prefetch buffer of 2 sits between two free blocks of 2: 4 free in all."],
+  steps: ["Here 16 gibibytes are in use, the driver has nothing left, and the allocator holds one more segment of 6.", "Inside it, a live prefetch buffer of 2 sits between two free blocks of 2, 4 free in all."],
   svg() { return atFrame(SRC[6].find(s => s.id === "split").svg(), null); }
 });
 scene({
   id: "q7-answer", act: 6, title: "Why can a 3 GiB request fail with 4 GiB in the cache?",
-  steps: ["The request needs 3 gibibytes in one block. The largest free block holds 2, so it fails.", "Run again with another allocation order: the free blocks sit side by side, merge into 4, and the request fits.", "The free total was 4 both times; only the layout changed."],
+  steps: ["The request needs 3 gibibytes in one block, but the largest free block holds 2, so it fails.", "With another allocation order, the free blocks sit side by side, merge into 4, and the request fits.", "Both times 4 were free. Only the layout changed."],
   svg() { return atFrame(SRC[6].find(s => s.id === "fit").svg(), null); }
 });
 scene({
   id: "q7-take", act: 6, title: "Why can a 3 GiB request fail with 4 GiB in the cache?",
-  steps: ["A request needs one block big enough: watch the largest free block, not the free total."],
-  svg() { return jobMap(JOB, ["bwd"], "take", ["A request needs one block big enough: watch the", "largest free block, not the free total."], "TAKEAWAY"); }
+  steps: ["When memory runs out with space to spare, check the largest free block, since a request must fit in one piece."],
+  svg() { return jobMap(JOB, ["bwd"], "take", ["When memory runs out with space to spare, check the", "largest free block, since a request must fit in one", "piece."], "TAKEAWAY"); }
 });
 const ZOOM = {"q1": "../../episodes/loss-all-reduce/#where", "q1-setup": "../../episodes/loss-all-reduce/#log", "q1-answer": "../../episodes/loss-all-reduce/#answer", "q1-take": "../../episodes/loss-all-reduce/#take", "q2": "../../episodes/patch-count-imbalance/#where", "q2-setup": "../../episodes/patch-count-imbalance/#split", "q2-answer": "../../episodes/patch-count-imbalance/#compare", "q2-take": "../../episodes/patch-count-imbalance/#take", "q3": "../../episodes/token-weighted-gradients/#where", "q3-setup": "../../episodes/token-weighted-gradients/#shift", "q3-answer": "../../episodes/token-weighted-gradients/#combine", "q3-take": "../../episodes/token-weighted-gradients/#take", "q4": "../../episodes/finetune-parity/#where", "q4-setup": "../../episodes/finetune-parity/#loss", "q4-answer": "../../episodes/finetune-parity/#update", "q4-take": "../../episodes/finetune-parity/#take", "q5": "../../episodes/frozen-backward/#where", "q5-setup": "../../episodes/frozen-backward/#loss", "q5-answer": "../../episodes/frozen-backward/#chain", "q5-take": "../../episodes/frozen-backward/#take", "q6": "../../episodes/training-memory-peak/#where", "q6-setup": "../../episodes/training-memory-peak/#peak", "q6-answer": "../../episodes/training-memory-peak/#shift", "q6-take": "../../episodes/training-memory-peak/#take", "q7": "../../episodes/allocator-fragmentation/#where", "q7-setup": "../../episodes/allocator-fragmentation/#split", "q7-answer": "../../episodes/allocator-fragmentation/#fit", "q7-take": "../../episodes/allocator-fragmentation/#take"};
 const LVL = {"q1": ["medium", "Medium"], "q1-setup": ["medium", "Medium"], "q1-answer": ["medium", "Medium"], "q1-take": ["medium", "Medium"], "q2": ["easy", "Easy"], "q2-setup": ["easy", "Easy"], "q2-answer": ["easy", "Easy"], "q2-take": ["easy", "Easy"], "q3": ["easy", "Easy"], "q3-setup": ["easy", "Easy"], "q3-answer": ["easy", "Easy"], "q3-take": ["easy", "Easy"], "q4": ["medium", "Medium"], "q4-setup": ["medium", "Medium"], "q4-answer": ["medium", "Medium"], "q4-take": ["medium", "Medium"], "q5": ["medium", "Medium"], "q5-setup": ["medium", "Medium"], "q5-answer": ["medium", "Medium"], "q5-take": ["medium", "Medium"], "q6": ["medium", "Medium"], "q6-setup": ["medium", "Medium"], "q6-answer": ["medium", "Medium"], "q6-take": ["medium", "Medium"], "q7": ["medium", "Medium"], "q7-setup": ["medium", "Medium"], "q7-answer": ["medium", "Medium"], "q7-take": ["medium", "Medium"]};

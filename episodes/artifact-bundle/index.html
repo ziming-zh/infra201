@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -682,7 +789,7 @@ scene({
   ],
   svg() {
     return T(78,216,["Why can rolling back only","the weights change the answer?"],{f:"disp",size:62,w:750,lh:1.15,s:0,fx:"rise"})+
-      T(82,383,"Infra 201 · simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
+      T(82,383,"Infra 201 · evaluation and release  /  simulated case",{f:"mono",size:18,col:"ink3",ls:1,s:0,d:0.35})+
       G(B(80,457,236,58,"Play the story",{k:"solid-blue",r:29,size:20,a:"start",pad:58})+
         `<path d="M104 474v24l20-12z" class="c-paper"/>`,{s:0,d:0.55,act:"play",c:"cta"});
   }
@@ -690,9 +797,9 @@ scene({
 scene({
   id: "lookup", act: 0, title: "The tokenizer picks a row in the weights",
   steps: [
-    "In a served model, the tokenizer turns each word into an ID, and that ID picks a row of the weights. The two ship as separate files of the release. To check every row by hand, shrink the model to a tiny classifier: give it cat or dog, and it returns the animal's sound.",
+    "In a served model, the tokenizer turns each word into an ID, and the ID picks a row of the weights. The tokenizer and the weights ship as separate files, so they can come apart. To follow every row by hand, shrink the model to a tiny classifier that takes cat or dog and answers with the animal's sound.",
     "In release A, the tokenizer gives cat the ID 0, so the model reads that row of A's weights.",
-    "The row holds a score of 2. A positive score means meow. Anything else means woof."
+    "That row holds a score of 2, and since a positive score means meow and anything else means woof, the model says meow."
   ],
   svg() {
     return G(headings()+wordAt(ya),{s:0,fx:"rise"})+rowTable('A',350,{s:0,d:0.45,fx:'rise'})+
@@ -704,11 +811,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "swap", act: 0, title: "A new vocabulary can change row assignments",
+  cont: true, id: "swap", act: 0, title: "Release B gives the words new IDs",
   steps: [
-    "Release B swaps the token IDs. Cat now has ID 1, while dog moves to ID 0.",
-    "The new weights follow that change. Row 1 holds a positive score of 3, so cat still gets meow.",
-    "Both weight tables have the same shape. That tells us how many rows we can read, but it says nothing about which animal each row represents."
+    "Release B swaps the IDs around, so cat now has ID 1 and dog has ID 0.",
+    "B's weights were built for that numbering, so row 1 holds cat's score, a positive 3, and cat still gets meow.",
+    "The two weight tables have the same shape. That tells you how many rows there are to read, but not which animal each row belongs to."
   ],
   svg() {
     return headings()+inference(old,ya)+rowTable('B',427,{s:0,fx:'rise'})+
@@ -721,9 +828,9 @@ scene({
 scene({
   cont: true, id: "mismatch", act: 0, title: "A valid row number can select the wrong animal",
   steps: [
-    "Both releases work on their own. Suppose we need to undo a deployment and replace just the weights.",
-    "The tokenizer from B still sends cat to row 1. In the weights from A, that row holds the score for dog, negative 2.",
-    "The lookup succeeds and the classifier says woof. A test that only checks whether the service responds would miss this failure."
+    "Each release works on its own. Now suppose B has to be undone, and only the weights get rolled back to A's.",
+    "B's tokenizer is still in place, so it sends cat to row 1. But in A's weights that row belongs to dog, and its score is negative 2.",
+    "Nothing fails to load and the lookup succeeds, yet the classifier says woof. A health check that only asks whether the service responds would never notice."
   ],
   svg() {
     return correct()+G(inference(mixed,ym,1),{s:0,d:0.45,fx:"rise"})+
@@ -734,11 +841,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "manifest", act: 1, title: "A release manifest binds the tested files together",
+  cont: true, id: "manifest", act: 1, title: "A manifest keeps the tested files together",
   steps: [
-    "To keep that pair together, give each tested release an immutable manifest. It names the tokenizer and weights that passed together.",
-    "Pin the runtime and its configuration too. A different decision threshold could change the answer even with the same score.",
-    "Record a digest of each file. Comparing digests with the trusted manifest detects changed bytes. We still need a test of the assembled model."
+    "To stop that pair from coming apart, give every tested release a manifest that can't be edited, naming the tokenizer and the weights that passed their tests together.",
+    "The runtime and its configuration belong in it too, because a different decision threshold could change the answer even when the score is the same.",
+    "The manifest also records a digest of each file, so if any bytes change, the digests stop matching. That catches a wrong file, but it doesn't prove the assembled model works, so the model still needs its own test."
   ],
   svg() {
     return G(inference(mixed,ym),{x:1,m:0,my:69,md:0.3})+stamp('A',{s:0,d:0.4,fx:"pop"})+
@@ -751,9 +858,9 @@ scene({
 scene({
   cont: true, id: "stage", act: 1, title: "Check the old bundle before routing traffic to it",
   steps: [
-    "Keep B serving requests while we prepare A separately. Our first attempt accidentally picks up the tokenizer from B.",
-    "Its digest differs from the one in the manifest for A. Stop here and fetch the matching file.",
-    "After all the digests match, load A and test both animal names. Only then mark this bundle ready to receive traffic."
+    "B keeps serving while A is prepared on the side, and the first attempt picks up B's tokenizer by mistake.",
+    "Its digest doesn't match the one in A's manifest, so the setup stops there until the right tokenizer is fetched and every digest matches.",
+    "Then A is loaded and tried on both animals. Cat gets meow and dog gets woof, so only now is A marked ready for traffic."
   ],
   svg() {
     return stamp('A',{x:2})+files('A',true)+badgeB({s:0,fx:"rise"})+
@@ -772,9 +879,9 @@ scene({
 scene({
   cont: true, id: "switch", act: 1, title: "New requests follow a single release pointer",
   steps: [
-    "A is ready, but the release pointer still selects B. A request already running has saved that choice for its entire lifetime.",
-    "At this router, switch the pointer to A in a single atomic operation. Each new request takes one complete release from that pointer.",
-    "A new request uses A. The earlier request stays on B until it finishes, so keep B available while it drains."
+    "A is ready, but the release pointer still points at B. A request that's already running took B when it started, and it keeps B until it's done.",
+    "The router then moves the pointer to A in one atomic step, so each new request gets one whole release from it, never a mix of two.",
+    "A new request now goes to A. The earlier one stays on B until it finishes, which is why B has to stay loaded until those requests drain."
   ],
   svg() {
     return header()+routing('B',{s:0,d:0.65,x:1,fx:'pop'})+
@@ -783,11 +890,11 @@ scene({
   }
 });
 scene({
-  cont: true, id: "probe", act: 1, title: "The right answer alone cannot confirm the rollback",
+  cont: true, id: "probe", act: 1, title: "A right answer can't confirm the rollback",
   steps: [
-    "Send cat through the live route. Both releases answer meow, so a correct response alone cannot tell us which version handled it.",
-    "Read the loaded release identity from the serving worker and match it to A's manifest. Check each serving pool as the rollback propagates.",
-    "Here the trace also shows row 0 and score 2. We can now confirm that the request followed the old path all the way through."
+    "Now send cat through the live route. Both releases answer meow, so a correct answer can't tell you which one handled the request.",
+    "So ask the serving worker which release it has loaded, and match that against A's manifest. The rollback spreads pool by pool, so check each serving pool as it gets there.",
+    "Here the trace also shows row 0 and a score of 2, so the request took A's path all the way through."
   ],
   svg() {
     return G(ticket('B')+ticket('A'),{x:0})+header()+routing('A',{x:0})+
@@ -802,9 +909,9 @@ scene({
 scene({
   id: "answer", act: 2, title: "Roll back the complete serving bundle",
   steps: [
-    "Rolling back just the weights can give a token a different meaning even when the files load cleanly.",
-    "A correct answer cannot show which release served it. After any switch, check the served version on the live path as well as the result.",
-    "So roll back the complete release: stage it, verify its files, test it, and keep each request on the release it started with."
+    "Rolling back only the weights can give a token a different meaning, and every file still loads cleanly.",
+    "And since a correct answer can't show which release served it, check the version on the live path after every switch, as well as the answer.",
+    "So roll back the whole release that was tested together. Check its files and test it before it takes traffic, and let each request finish on the release it started with."
   ],
   svg() {
     let v='';
@@ -872,7 +979,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE MODEL RELEASE", "back": [["gate", "bundle", "roll back"]], "nodes": [{"id": "train", "label": ["Train a", "candidate"]}, {"id": "eval", "label": ["Held-out", "evaluation"]}, {"id": "bundle", "label": ["Release", "bundle"]}, {"id": "canary", "label": ["Canary", "traffic"]}, {"id": "gate", "label": ["Release", "gate"]}, {"id": "full", "label": ["Full", "traffic"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["A rollback returns serving to the previous release: its tokenizer, weights, runtime and configuration, which were tested together.", "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."],
+  steps: ["A rollback returns serving to the previous release, whose tokenizer, weights and setup were tested together.", "Suppose only the weights roll back. Everything loads and answers, yet the answers are wrong."],
   svg() { return jobMap(WHERE_JOB, ["bundle"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -880,8 +987,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Roll back the whole release that was tested together, never one file of it."],
-  svg() { return jobMap(WHERE_JOB, ["bundle"], "take", ["Roll back the whole release that was tested", "together, never one file of it."], "TAKEAWAY"); }
+  steps: ["To undo a release, bring back everything that was tested with it, tokenizer and configuration included."],
+  svg() { return jobMap(WHERE_JOB, ["bundle"], "take", ["To undo a release, bring back everything that was", "tested with it, tokenizer and configuration", "included."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

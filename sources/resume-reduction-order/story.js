@@ -56,7 +56,7 @@ scene({
   ],
   svg() {
     return T(78,212,["Why can the same checkpoint", "give a different first update?"],{f:'disp',size:60,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · hardware portability",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · state and recovery",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -65,8 +65,8 @@ scene({
 scene({
   id: "restore", act: 0, title: "The saved state matches in both runs",
   steps: [
-    "Resume a training run twice. Keep the original machines for one run and move the other run to a different set. Compare just the first update.",
-    "Inspect the state right after loading. The model weights, optimizer state and random state match. Both runs read the same batch with the same masks."
+    "Resume the same run twice, once on the original machines and once on a new set, and look only at the first update each one computes.",
+    "Right after loading, the two runs agree on everything. The weights, the optimizer state and the random state match, and both read the same batch with the same masks."
   ],
   svg() {
     return lineTitle("One checkpoint",appear())+
@@ -77,10 +77,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "local", act: 0, title: "Compare contributions before communication",
+  cont: true, id: "local", act: 0, title: "Each worker's gradient matches before communication",
   steps: [
-    "Pick one weight. For this weight, each of 4 workers computes a contribution to the gradient. Compare each contribution with its counterpart before any communication.",
-    "All four match. To make a rounding effect easy to see, use a large positive number, a small positive number, the opposite large number and zero."
+    "Now pick one weight. Each of 4 workers computes its own piece of that weight's gradient, so compare each piece with its counterpart in the other run before anything is sent between workers.",
+    "All four match. And to make rounding easy to see, the pieces are two large numbers that cancel, a small one and a zero."
   ],
   svg() {
     return titlePair()+G(leaves(0,false)+leaves(1,false),appear())+
@@ -92,8 +92,8 @@ scene({
 scene({
   cont: true, id: "trees", act: 1, title: "The same values can meet in a different order",
   steps: [
-    "Our example sums the contributions in pairs. On the first run the large positive number meets the small one first.",
-    "A communication library can choose a different reduction tree when the connections change. In our second tree the large numbers meet first. What can pairing change?"
+    "The pieces are summed in pairs. In the original run, the large positive number is added to the small one first.",
+    "On new machines with different connections, the communication library can pick a different reduction tree, and in this one the two large numbers meet first. Can the pairing alone change the sum?"
   ],
   svg() {
     return titlePair()+tree(0)+tree(1)+
@@ -106,8 +106,8 @@ scene({
 scene({
   cont: true, id: "round", act: 1, title: "The halfway value rounds to the even neighbor",
   steps: [
-    "Call the large number M. It is 2 to the power of 24. In single precision the next larger representable number is M plus 2.",
-    "Adding 1 lands exactly halfway. We round to the nearest value, breaking ties toward an even last bit. Here that selects M, so the small contribution disappears."
+    "Call the large number M, which is 2 to the power of 24. At that size, the next number single precision can hold above M is M plus 2.",
+    "So M plus 1 lands exactly halfway between them. Rounding goes to the nearest value, and a tie goes to the one whose last bit is even, which is M, so the small piece disappears."
   ],
   svg() {
     const pitch=Math.fround(M+2)-M;
@@ -125,10 +125,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "order", act: 1, title: "One tree loses the unit and the other keeps it",
+  cont: true, id: "order", act: 1, title: "Only one tree keeps the small piece",
   steps: [
-    "Now finish the first tree. The rounded value M cancels with negative M. The sum is 0.",
-    "In the other tree the large numbers cancel before the small number enters. The sum is 1. Every addition used the same rounding rule."
+    "Now finish the first tree. The rounded M cancels against negative M, and the sum comes out as 0.",
+    "In the other tree, the large numbers cancel before the small one comes in, so the sum is 1, even though every addition followed the same rounding rule."
   ],
   svg() {
     return titlePair()+tree(0,true)+tree(1,true)+note("Same local values, different sums",appear(1,1.7));
@@ -138,8 +138,8 @@ scene({
 scene({
   cont: true, id: "update", act: 2, title: "The first difference reaches a weight",
   steps: [
-    "Follow that sum into a simple update. Start the weight at 5 and subtract the sum times a learning rate of 0.25.",
-    "One run leaves the weight at 5. The other gives 4.75. The first difference was in the reduction, after loading had already succeeded."
+    "Now follow that sum into a plain gradient step. The weight starts at 5, and the step subtracts the sum times a learning rate of 0.25.",
+    "One run leaves the weight at 5 and the other moves it to 4.75. So the runs first parted in the reduction, well after loading had succeeded."
   ],
   svg() {
     return titlePair()+routes.map((r,i)=>{
@@ -153,8 +153,8 @@ scene({
 scene({
   cont: true, id: "isolate", act: 2, title: "Replay the first operation that disagrees",
   steps: [
-    "Save the local contributions. Replay both orders using the same arithmetic. If the discrepancy follows the order, you have isolated a cause for this example.",
-    "On a real job, check the actual communication plan. If local gradients already differ, look earlier at inputs, random draws and kernels."
+    "To prove the order is the cause, save the local pieces and replay both orders with the same arithmetic. If the difference follows the order, you've found the cause in this example.",
+    "On a real job, read the reduction plan the communication library chose. And if the local gradients already differ, the cause is earlier, in the inputs, the random draws or the kernels."
   ],
   svg() {
     const tests=["State","Inputs","Local gradients","Sum","Update"];
@@ -171,10 +171,10 @@ scene({
 });
 
 scene({
-  id: "answer", act: 3, title: "Matching a checkpoint and matching an update are separate tests",
+  id: "answer", act: 3, title: "The checkpoint matched, but the sum didn't",
   steps: [
-    "Both runs loaded identical state. The first disagreement was the sum: 0 on the original machines, 1 on the new ones.",
-    "A checkpoint restores the state, not the order of the arithmetic. The new machines added the same values in another order, and rounding after each addition changed the update."
+    "Both runs loaded identical state, and the first place they disagreed was the sum, 0 on the original machines and 1 on the new ones.",
+    "That's because a checkpoint restores the state but says nothing about the order of the arithmetic. The new machines added the same values in another order, and rounding after each addition changed the update."
   ],
   svg() {
     return lineTitle("One checkpoint  ·  two sums",appear())+

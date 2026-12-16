@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -585,13 +692,13 @@ function chapter(n) { return ""; }
 scene({
   id: "start", act: 0, title: "Can equal patch counts still leave one GPU waiting?",
   steps: [
-    "Can equal patch counts still leave one GPU waiting?"
+    "If two GPUs get the same number of image patches, can one of them still end up waiting for the other?"
   ],
   svg() {
     const button = B(80, 440, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       '<path d="M104 457v24l20-12z" class="c-paper"/>';
     return T(80, 211, ["Can equal patch counts", "still leave one GPU waiting?"], { f: "disp", size: 60, w: 750, lh: 1.19, s: 0, d: 0.1, fx: "rise" }) +
-      T(83, 363, "Infra 201 · training systems", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 }) +
+      T(83, 363, "Infra 201 · model training", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 }) +
       G(button, { s: 0, d: 0.6, act: "play", c: "cta" });
   }
 });
@@ -599,9 +706,9 @@ scene({
 scene({
   id: "split", act: 0, title: "Both GPUs get the same number of patches",
   steps: [
-    "Each patch is a small square of an image that the model reads as one token. Shrink the batch until every patch fits on screen: GPUs A and B, 8 patches each.",
-    "On GPU A, 7 patches belong to the same image. The remaining image has just 1 patch.",
-    "GPU B has 2 images with 4 patches each. Does that split change the work?"
+    "A vision model cuts each image into patches, small squares that it reads as one token each. So that every patch fits on screen, shrink the batch to two GPUs, A and B, with 8 patches each.",
+    "On GPU A, 7 of those patches come from one image, and the other image has only 1.",
+    "GPU B holds 2 images of 4 patches each. The patch counts match, but does the way they're split change how much work each GPU has?"
   ],
   svg() {
     return drawSplit();
@@ -611,9 +718,9 @@ scene({
 scene({
   cont: true, id: "row", act: 0, title: "A query sees every key in its own image",
   steps: [
-    "Take the larger image on GPU A. In a single attention head, each patch supplies a query and a key.",
-    "Follow the first query. It scores every key in this image, including its own. That gives 7 pairs.",
-    "Each image runs dense, bidirectional attention independently. The key across the image boundary is out of reach."
+    "Start with the larger image on GPU A. In any one attention head, each patch brings both a query and a key.",
+    "Follow the first query. It scores every key in its image, its own included, so that's 7 pairs.",
+    "Each image runs its own dense attention, where every patch looks both ways but only within its image. So the key on the far side of the boundary never gets scored."
   ],
   svg() {
     return drawRow();
@@ -623,9 +730,9 @@ scene({
 scene({
   cont: true, id: "square", act: 0, title: "Each image contributes a square of pairs",
   steps: [
-    "That row represents a single query. Every other query in this image gets a row just as long.",
-    "The square has 7 rows and 7 columns. That makes 49 query and key pairs.",
-    "The tiny image contributes 1 pair of its own. GPU A has 50 pairs in all."
+    "That row belongs to a single query, and every other query in the image gets a row of the same length.",
+    "So the image makes a square, 7 rows by 7 columns, which is 49 query and key pairs.",
+    "The tiny image adds 1 pair, its one patch scored against itself, so GPU A has 50 pairs in all."
   ],
   svg() {
     return drawSquare();
@@ -635,8 +742,8 @@ scene({
 scene({
   cont: true, id: "compare", act: 1, title: "Equal totals can hide different square sizes",
   steps: [
-    "Keep those squares on the left. On GPU B, each image has 4 queries and 4 keys.",
-    "Each square holds 16 pairs. Together they give GPU B 32 pairs."
+    "Now put GPU B beside it. Each of B's images has 4 queries and 4 keys.",
+    "So each of its squares holds 16 pairs, and the two together give GPU B 32."
   ],
   svg() {
     return drawCompare();
@@ -646,9 +753,9 @@ scene({
 scene({
   cont: true, id: "gap", act: 1, title: "The larger image adds work in both directions",
   steps: [
-    "Compare the larger square on A with a square on B. Each extra patch adds a query row.",
-    "It also adds a key column for the earlier queries. That extra work outweighs the savings on the tiny image.",
-    "Across the whole batch, GPU A has 18 more pairs to score per head."
+    "Where does the gap come from? Compare the big square on A with one of B's. Each extra patch on A brings another query, and with it a whole new row.",
+    "It brings another key as well, which every earlier query has to score, so a new column too. Together they outweigh what A saves on its tiny image.",
+    "Across the whole batch, that leaves GPU A with 18 more pairs to score in every head."
   ],
   svg() {
     return drawGap();
@@ -658,8 +765,8 @@ scene({
 scene({
   cont: true, id: "sync", act: 1, title: "A GPU that finishes early can wait at a barrier",
   steps: [
-    "These pair counts tell us how much attention work the inputs call for. Actual time also depends on padding and how the kernel runs.",
-    "Suppose A takes longer and both GPUs have to synchronize. Once B finishes, it waits for A."
+    "The pair counts tell you how much attention work each GPU's inputs ask for. How long that work takes also depends on padding and on how well the kernel runs.",
+    "So suppose A does take longer, and the GPUs have to synchronize at the end of the step. B finishes first and sits idle until A gets there."
   ],
   svg() {
     return drawSync();
@@ -667,10 +774,10 @@ scene({
 });
 
 scene({
-  id: "takeaways", act: 2, title: "Yes. Equal patch counts can hide unequal attention work",
+  id: "takeaways", act: 2, title: "Equal patch counts can hide unequal attention work",
   steps: [
-    "Yes. Even with 8 patches each, the GPUs can reach the same barrier at different times.",
-    "For independent dense attention, square each image’s patch count, then add the squares on each GPU. Use that estimate to balance batches and check it against measured times."
+    "So yes. Even with 8 patches each, one GPU can reach the barrier well before the other.",
+    "When each image runs its own dense attention, its work grows with the square of its patch count. So add up those squares on each GPU to balance the batch, then check the estimate against measured times."
   ],
   svg() {
     return drawTakeaways();
@@ -870,7 +977,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE TRAINING STEP", "back": [["opt", "batch", "next step"]], "nodes": [{"id": "batch", "label": ["Batch per", "GPU"]}, {"id": "fwd", "label": ["Forward", "pass"]}, {"id": "loss", "label": ["Loss"]}, {"id": "bwd", "label": ["Backward", "pass"]}, {"id": "sync", "label": ["Gradient", "all-reduce"]}, {"id": "opt", "label": ["Optimizer", "step"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Before any loss, the batch is split across the GPUs, and each runs the forward pass on its share. The slowest GPU sets the pace.", "Cut a batch of images into patches and give every GPU the same number of them. One GPU still waits for the other. Why?"],
+  steps: ["Before any loss, the batch is split across the GPUs and each runs the forward pass on its share, so the slowest GPU sets the pace.", "Say you cut the images into patches and give every GPU the same number. One GPU still waits for the other. Why?"],
   svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -878,8 +985,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Balance GPUs by the work each input costs, not by how many inputs they hold."],
-  svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "take", ["Balance GPUs by the work each input costs, not by", "how many inputs they hold."], "TAKEAWAY"); }
+  steps: ["When you split images across GPUs, add up the square of each image's patch count, because that's how attention work grows."],
+  svg() { return jobMap(WHERE_JOB, ["batch", "fwd"], "take", ["When you split images across GPUs, add up the square", "of each image's patch count, because that's how", "attention work grows."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

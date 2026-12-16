@@ -12,8 +12,8 @@ TITLE="How can two rollouts from the same policy have different version lags?"
 rep=[
  ("<title>TALK TITLE</title>",f"<title>{TITLE} · Infra 201</title>"),
  ('<meta property="og:title" content="TALK TITLE">',f'<meta property="og:title" content="{TITLE}">'),
- ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="A tool call keeps one rollout waiting while the trainer advances, so the same sampling version yields different lags at selection."'),
- ('content="ONE SENTENCE: what the talk shows."','content="A tool call keeps one rollout waiting while the trainer advances, so the same sampling version yields different lags at selection."'),
+ ('content="ONE SENTENCE for link previews. A narrated, animated story."','content="One rollout waits for a tool while the trainer keeps updating, so two rollouts sampled with the same policy version lag differently when the trainer picks them."'),
+ ('content="ONE SENTENCE: what the talk shows."','content="One rollout waits for a tool while the trainer keeps updating, so two rollouts sampled with the same policy version lag differently when the trainer picks them."'),
  ('<a href="/">← home</a>','<a href="../../">← Infra 201</a>'),
  ('<span class="date">MONTH YEAR</span>','<span class="date">December 13, 2026</span>'),
  ('aria-label="TALK TITLE: an animated story"',f'aria-label="{TITLE} An animated story"'),

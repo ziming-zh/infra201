@@ -39,7 +39,7 @@ scene({
   ],
   svg() {
     return T(80,204,["What can speed up a short", "chain of PyTorch operations?"],{f:'disp',size:62,lh:1.22,w:760,...rise()})+
-      T(81,365,"Infra 201 · Simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
+      T(81,365,"Infra 201 · kernels and numerics  /  simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
   }
@@ -48,8 +48,8 @@ scene({
 scene({
   id: "ops", act: 0, title: "Python dispatches operations on whole tensors",
   steps: [
-    "Such chains are common: a normalization's scale and shift, then an activation, each its own small kernel. To follow every value by hand, take a tensor of just 4 values: double each value, add 1, then replace negative results with zero. That last operation is ReLU.",
-    "In eager PyTorch, each call dispatches a tensor operation. Here a compiled GPU kernel handles the elements in parallel. Python does not loop over each value."
+    "Chains like this are everywhere, such as the scale and shift after a normalization followed by an activation, each one its own small kernel. To follow every value by hand, take a tensor of only 4 values. Double each one, add 1, and then set anything negative to zero, which is what ReLU does.",
+    "In eager PyTorch, each of those calls goes from Python through ATen to a compiled GPU kernel, which handles all the elements in parallel. Python never loops over the values itself."
   ],
   svg() {
     return formula()+pipe(162,input,'card',rise())+
@@ -61,8 +61,8 @@ scene({
 scene({
   cont: true, id: "eager", act: 0, title: "Small kernels can leave gaps between launches",
   steps: [
-    "Look closely at the 3 kernels. The host must submit each one. If the next launch is late, the GPU runs out of work.",
-    "Use Nsight Systems to check whether the gaps reach the critical path. Long kernels may already hide the host work."
+    "Each of these 3 kernels has to be launched by the host, one after another. So if the host is late with the next launch, the GPU runs out of work and sits idle.",
+    "Whether those gaps matter depends on the kernels around them, because long kernels give the host time to catch up. Nsight Systems shows whether the gaps sit on the critical path, where they cost time."
   ],
   svg() {
     return formula()+kernels(279)+
@@ -77,8 +77,8 @@ scene({
 scene({
   cont: true, id: "memory", act: 1, title: "Intermediate tensors add reads and writes",
   steps: [
-    "There is a second cost. Each kernel reads a full array and writes another one. The next kernel reads that intermediate result back.",
-    "That makes 6 array accesses for the chain. These are logical reads and writes. Cache hits can reduce actual traffic to device memory."
+    "There's a second cost. Each kernel reads a whole array and writes out another, which the next kernel then reads right back.",
+    "So the chain reads or writes a full array 6 times. Those are the accesses the code asks for, and cache hits can make the real traffic to device memory smaller."
   ],
   svg() {
     return formula()+kernels(279)+
@@ -92,8 +92,8 @@ scene({
 scene({
   cont: true, id: "fuse", act: 1, title: "One fused kernel can keep intermediates in registers",
   steps: [
-    "Try torch.compile. For compatible pointwise operations, TorchInductor can generate one kernel. Each thread can keep its intermediate values in registers.",
-    "Now the fused kernel reads the input and writes the output. Logical accesses fall from 6 array lengths to 2. Check the generated code and kernel count to confirm fusion."
+    "If that traffic is the problem, try torch.compile. For pointwise operations like these, TorchInductor can generate a single kernel, in which each thread keeps its intermediate values in registers.",
+    "Now the kernel reads the input once and writes the output once, so the array traffic falls from 6 passes to 2. To be sure the fusion happened, look at the generated code and count the kernels."
   ],
   svg() {
     return formula()+G(kernels(279),{m:0,my:-92,md:.22})+
@@ -105,8 +105,8 @@ scene({
 scene({
   cont: true, id: "tvm", act: 1, title: "TVM can target a different processor",
   steps: [
-    "What if we want to run this expression on another processor? TVM offers a separate compiler path. It can optimize a graph and decide how to implement its operators for the target.",
-    "For example, compare a vectorized CPU loop with GPU threads for the same elements. Tune the schedule on the target and verify the result. PyTorch does not require TVM for the previous fusion."
+    "If the same expression has to run on another processor, TVM offers a separate compiler path. It optimizes the graph and then decides how to implement each operator for that target.",
+    "On a CPU the chain might become a vectorized loop, and on a GPU a grid of threads over the same elements. Either way, tune the schedule on the target and check the result. The fusion before this didn't need TVM, though, because PyTorch does that on its own."
   ],
   svg() {
     return formula()+G(fusedBox(),{x:0,xd:.5})+
@@ -119,10 +119,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "replay", act: 2, title: "CUDA Graph replay can keep all 3 kernels",
+  cont: true, id: "replay", act: 2, title: "Graph replay keeps all three kernels",
   steps: [
-    "Go back to the original GPU version. Suppose its kernels are already efficient but the host keeps submitting them too late. Warm up on a side stream, then capture the fixed sequence.",
-    "Replay the CUDA Graph with a single graph launch. The same 3 kernels still run. This change tackles submission overhead and leaves intermediate arrays in place."
+    "Now go back to the original three kernels, and suppose they're already efficient but the host keeps launching them too late. Then warm them up on a side stream and capture the fixed sequence as a CUDA Graph.",
+    "Replaying the graph takes a single launch, and the same 3 kernels still run. So replay removes the launch overhead but leaves the intermediate arrays where they were."
   ],
   svg() {
     return formula()+kernels(339,rise())+
@@ -135,9 +135,9 @@ scene({
 scene({
   cont: true, id: "shape", act: 2, title: "New values can reuse the same addresses",
   steps: [
-    "Standard PyTorch graph replay uses the same addresses and shapes. Copy fresh input into a long-lived buffer. Keep the control flow fixed and use only operations safe to capture.",
-    "Our buffer fits 4 values. For 3 values, pad the last slot and ignore its output. This works for independent elements. Attention needs a correct mask.",
-    "For larger inputs, use another captured size or fall back to eager execution. Include padding, copies, capture time and graph memory in the comparison."
+    "A replayed graph in PyTorch reads from the same addresses, with the same shapes, every time. So you copy each new input into a buffer that lives as long as the graph, keep the control flow fixed, and use only operations that are safe to capture.",
+    "This buffer holds 4 values. To run 3, pad the last slot and ignore what comes out of it. That works here because each element is computed on its own, but attention would need a correct mask.",
+    "An input larger than the buffer needs another captured size, or a fallback to eager execution. And when you compare against eager, count what replay brings with it, like the padding and copies, the capture time and the memory the graph holds."
   ],
   svg() {
     return formula()+tile(600,185,352,69,"One graph launch",'orange')+
@@ -152,9 +152,9 @@ scene({
 scene({
   cont: true, id: "timing", act: 3, title: "Fewer launches and less traffic save different amounts",
   steps: [
-    "Compare two separate changes. Suppose each exposed launch costs 3 microseconds and each original kernel takes 4. Eager execution takes 21 microseconds with no overlap.",
-    "With one graph launch and the original kernels, replay takes 15 microseconds in steady state.",
-    "Suppose the fused kernel runs in 6 microseconds. With its launch, the total is 9. These are illustrative times. Measure both paths after warmup with the same input already on the device."
+    "Now put numbers on the two changes. Say each launch the GPU has to wait for costs 3 microseconds, and each original kernel runs for 4. With nothing overlapping, eager execution takes 21 microseconds.",
+    "Replay keeps the original kernels but pays for only one launch, so once it's warmed up it takes 15 microseconds.",
+    "Say the fused kernel runs in 6 microseconds, because it skips the intermediate arrays. With its launch, that's 9 in all. These times are made up, so measure both paths yourself, after warmup and with the input already on the device."
   ],
   svg() {
     return topLine("Exposed launch"+'   '+us(submit)+'      ·      '+"GPU work"+'   '+us(each)+' / kernel')+
@@ -166,8 +166,8 @@ scene({
 scene({
   cont: true, id: "answer", act: 3, title: "Choose the change that matches the trace",
   steps: [
-    "If intermediate traffic dominates, test fusion and check the bytes. If host gaps dominate, test graph replay and check the timeline. You can combine them if capture is safe.",
-    "Time enough repetitions to include setup costs. Synchronize around the measured region, check valid outputs, and retest at the original request lengths."
+    "So which one helps depends on what your trace shows. If the time goes to moving intermediate arrays, try fusion and check the bytes moved. If it goes to gaps between launches, try graph replay and check the timeline. And if capture is safe, you can do both.",
+    "Either way, time enough runs to cover the setup costs, synchronize around the region you measure, and check the outputs. Then test again at the lengths your real requests have."
   ],
   svg() {
     return topLine('Eager    ·    '+us(eagerTime))+

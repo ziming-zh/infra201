@@ -129,10 +129,10 @@ scene({
 });
 
 scene({
-  id: "request", act: 0, title: "The request includes a condition",
+  id: "request", act: 0, title: "The user wants to be asked first",
   steps: [
-    "Tasks like this take several turns and tool calls, and carry rules the assistant must keep; the reward has to judge all of it. The meeting is on Tuesday, the user wants Friday, and nothing may change until the user approves the new slot.",
-    "The assistant checks the calendar, proposes Friday morning, and waits. Only after the user agrees should it update the meeting."
+    "A task like this takes several turns and tool calls, and it comes with a rule the assistant has to keep, so the reward has to judge all of that. The meeting is on Tuesday and the user wants Friday, but nothing may change until the user approves the new slot.",
+    "So the assistant checks the calendar, proposes Friday morning and waits. Only after the user agrees should it update the meeting."
   ],
   svg() {
     return calendar(250,172,0,'blue',{s:0,fx:'pop'})+
@@ -145,8 +145,8 @@ scene({
 scene({
   cont: true, id: "sparse", act: 0, title: "A final score gives little feedback along the way",
   steps: [
-    "Start with a simple reward. Give 1 point if the meeting ends up in the agreed slot, and 0 otherwise.",
-    "A good proposal followed by a failed update gets 0. So does a run that never checked the calendar. This sparse reward makes it hard to tell which step helped."
+    "Start with the simplest reward. The run gets 1 point if the meeting ends up in the agreed slot, and 0 otherwise.",
+    "A good proposal followed by a failed update gets 0, and so does a run that never even checked the calendar. With a reward this sparse, it's hard to tell which step helped."
   ],
   svg() {
     return lift(sequence,-250,.87)+trails(true);
@@ -156,9 +156,9 @@ scene({
 scene({
   cont: true, id: "proxy", act: 0, title: "A shortcut can earn points without moving the meeting",
   steps: [
-    "To get more feedback, suppose we add 1 point whenever the assistant says the meeting has moved.",
-    "Repeat that claim 3 times and leave the calendar untouched. That earns 3 points. A real update with a single confirmation earns only 2.",
-    "The claim is a proxy for success. A policy that learns to repeat it can earn more while completing fewer tasks. That’s reward hacking."
+    "To give more feedback along the way, say you add 1 point every time the assistant says the meeting has moved.",
+    "Now an assistant that repeats that claim 3 times and leaves the calendar alone earns 3 points, while a real update with one confirmation earns only 2.",
+    "The claim was standing in for success, and a policy that learns to repeat it can score more while finishing fewer tasks. That’s called reward hacking."
   ],
   svg() {
     return lift(trails,-255,.77)+
@@ -170,10 +170,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "verify", act: 1, title: "Check the calendar and the action record",
+  cont: true, id: "verify", act: 1, title: "The calendar and the action log show what happened",
   steps: [
-    "Replace that claim with a check on the original event. Did its time change to the approved slot? Are the guests intact, with no duplicate meeting?",
-    "The action record can also tell us where a run stopped. Log a valid availability check separately, so repeating it earns no extra points."
+    "So instead of trusting the claim, check the original event. Did its time move to the approved slot, are the guests unchanged, and is there still only one copy of the meeting?",
+    "The action log also shows where a run stopped. A valid lookup of free slots can be logged as a step of its own, and looking again earns nothing extra."
   ],
   svg() {
     return lift(claims)+checks(true);
@@ -183,8 +183,8 @@ scene({
 scene({
   cont: true, id: "gate", act: 1, title: "Permission belongs in the tool",
   steps: [
-    "Even a correct time change can happen too soon. Have the calendar tool check for approval tied to this meeting and this slot before it writes.",
-    "If approval is missing, block the write. A penalty alone would still let the assistant trade permission for other rewards."
+    "Even the right change can happen too early. So before the calendar tool writes anything, have it check that the user approved this meeting and this slot.",
+    "If there's no approval, the tool blocks the write. A penalty alone wouldn't be enough, because the assistant could still make up the lost points with other rewards."
   ],
   svg() {
     return lift(checks,-270,.76)+gate(true);
@@ -192,10 +192,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "quality", act: 1, title: "Separate verified success from user preference",
+  cont: true, id: "quality", act: 1, title: "Clarity earns a bonus only after success",
   steps: [
-    "For an approved change, compare two accurate replies. One buries the new time in a long recap. The other leads with Friday morning. Which is easier to use?",
-    "In this example, raters prefer the shorter reply. Give verified success 5 points and allow a 1 point clarity bonus only after success."
+    "For an approved change, compare two replies that are both accurate. One buries the new time in a long recap, and the other leads with Friday morning. Which one is easier to use?",
+    "In this example, raters prefer the shorter reply. So verified success earns 5 points, and a clarity bonus of 1 point counts only when the change succeeded."
   ],
   svg() {
     return lift(gate,-257,.83)+quality(true);
@@ -203,10 +203,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "cost", act: 1, title: "Count tool calls separately",
+  cont: true, id: "cost", act: 1, title: "Each tool call costs a little",
   steps: [
-    "Now charge 0.25 points per tool call. A lookup and an update cost 0.5 points together. With the clarity bonus the total is 5.5.",
-    "Repeat the lookup twice and the same result earns 5 points. Merely claiming success without calling a tool earns 0. These weights are examples."
+    "Now charge 0.25 points for every tool call. A lookup and an update cost 0.5 points together, so with the clarity bonus the total is 5.5.",
+    "Look up the slot two more times and the same result earns 5 points. Claiming success without calling any tool earns 0. These weights are only examples."
   ],
   svg() {
     return lift(quality,-275,.69)+table(true)+
@@ -217,8 +217,8 @@ scene({
 scene({
   cont: true, id: "controls", act: 1, title: "Change one detail at a time",
   steps: [
-    "Test that ranking on fresh conversations. Hold the calendar fixed and repeat the success message. The score should never rise just for repeating it.",
-    "Now change the user’s approval to a refusal. The right outcome flips to leaving the calendar alone. Test that case separately, or a useful refusal can look like failure."
+    "Then test that ranking on conversations it wasn't tuned on. Keep the calendar fixed and repeat the success message, and the score should never go up for the repetition alone.",
+    "Now turn the user’s approval into a refusal. The right outcome flips to leaving the calendar alone, so test this case on its own, or a useful refusal can look like a failure."
   ],
   svg() {
     return lift(table,-266,.78)+pair(i=>{
@@ -234,8 +234,8 @@ scene({
 scene({
   id: "answer", act: 2, title: "Reward the requested outcome and enforce permission",
   steps: [
-    "Reward the outcome the user authorized. Verify it against the calendar, enforce permission at the tool, and use the action record to locate failed steps.",
-    "Clarity and tool cost only adjust that score. The points still come from what the calendar shows, not from what the assistant says."
+    "So reward the outcome the user authorized. Check it against the calendar, enforce permission in the tool, and use the action log to find where a run went wrong.",
+    "Clarity and tool cost only adjust that score. The points still come from what the calendar shows, whatever the assistant says."
   ],
   svg() {
     return calendar(212,183,0,'blue',{s:0,fx:'pop'})+

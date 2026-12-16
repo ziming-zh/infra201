@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good? · Infra 201</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="How to judge a kernel’s effective bandwidth: against a measured copy, only when memory-bound, and with the gap pointing to bytes moved, fixed costs or bytes in flight.">
+<meta name="description" content="To judge a kernel’s bandwidth, compare it with a copy measured on the same GPU, but only when memory is the limit, and then let the gap show you where to look.">
 <meta property="og:title" content="A kernel moves 400 MB in 2 ms on a 500 GB/s GPU. Is that good?">
-<meta property="og:description" content="200 GB/s is 40% of the rated peak; whether that is good depends on what a copy reaches on the same GPU, on whether the kernel is memory-bound, and on the bytes it keeps in flight. A narrated, animated story.">
+<meta property="og:description" content="200 GB/s is 40% of the rated peak. Whether that’s good depends on what a copy reaches on the same GPU, whether the kernel is memory-bound, and how many bytes it keeps in flight. A narrated, animated story.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500&display=swap">
@@ -328,22 +328,6 @@ html.fs-lock,html.fs-lock body{overflow:hidden}
 .bar .lang a:not([aria-current]):hover{color:var(--accent)}
 @media (max-width:720px){ .bar .meta{display:inline-flex !important;align-items:center} .bar .date{display:none} .lang{margin-left:0;padding-left:0;border-left:0} }
 </style>
-<script id="infra201-music">
-/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
-function infra201Music(own) {
-  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
-  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
-  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
-  if (i < 0 || !T.length) return fetch(own);
-  /* never the same loop twice in a row: remember the last one in this browser */
-  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
-  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
-  const url = p.slice(0, i + 1) + "assets/music/" + pick;
-  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
-}
-</script>
 <style id="infra201-theme">
 /* Infra 201 site palette: warm notebook paper by day, a green chalkboard by night.
    scripts/theme.py inlines this file into every episode and overview page (between the
@@ -388,7 +372,130 @@ function infra201Music(own) {
 }
 .narr{background:var(--narr-bg);color:var(--narr-fg)}
 .stage{box-shadow:0 1px 0 rgba(60,40,10,.03), 0 18px 50px -30px rgba(60,40,10,.35)}
-</style><!-- /infra201 theme -->
+/* light / dark switch (assets/theme.js puts it in the top bar) */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:transparent;color:var(--ink-2);font:15px/1 ui-monospace,Menlo,monospace;cursor:pointer;transition:color .15s,border-color .15s}
+.theme-toggle:hover{color:var(--ink);border-color:var(--ink-3)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header.bar>.meta{margin-left:auto}
+header.bar>.theme-toggle,.top>.theme-toggle{margin-left:14px}
+.theme-toggle.floating{position:fixed;top:12px;right:12px;z-index:50;background:var(--paper)}
+/* the player's rail: when the act names would be cut to a few letters, number the acts instead (assets/theme.js adds
+   .nums). The current act's name is under the picture, and every number keeps its name as a tooltip. */
+@media (min-width:721px){
+  .rail.nums{gap:8px}
+  .rail.nums .act-name{font-size:0;text-overflow:clip}
+  .rail.nums .act-name::before{content:attr(data-n);font-size:11px}
+}
+/* phones: the six controls fit in the column (the play button gives way first, then the counter) */
+@media (max-width:720px){
+  .below>*{min-width:0}
+  .ctrl{gap:6px}
+  .ctrl button{min-width:38px;padding:0 10px}
+  .ctrl #play{min-width:0;padding:0 14px 0 12px}
+  .ctrl .count{min-width:0;font-size:12px;white-space:nowrap}
+}
+</style><!-- /infra201 theme --><script id="infra201-theme-js">
+/* Infra 201 light / dark switch, and the player rail's fit (end of file). By default a page follows the system setting (theme.css);
+   the button pins light or dark for the whole site (localStorage "infra201-theme").
+   scripts/theme.py inlines this file into every episode and overview page; the home pages and
+   the field guide load it from assets/. It runs in <head> so a pinned theme paints without a flash. */
+(function () {
+  var KEY = "infra201-theme", root = document.documentElement;
+  var sys = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function saved() { try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; } }
+  function current() { return saved() || (sys && sys.matches ? "dark" : "light"); }
+  function zh() { return /^zh/i.test(root.lang || ""); }
+
+  /* <picture><source media="(prefers-color-scheme: dark)"> only knows the system setting: follow the pinned one */
+  function pictures() {
+    var s = saved();
+    document.querySelectorAll("source[media*='prefers-color-scheme'], source[data-media]").forEach(function (el) {
+      if (!el.dataset.media) el.dataset.media = el.getAttribute("media");
+      var dark = /dark/.test(el.dataset.media);
+      el.setAttribute("media", s ? ((s === "dark") === dark ? "all" : "not all") : el.dataset.media);
+    });
+  }
+  function label(b) {
+    var dark = current() === "dark";
+    b.textContent = dark ? "☀" : "☾";
+    var t = zh() ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode");
+    b.setAttribute("aria-label", t); b.title = t;
+  }
+  function apply() {
+    var s = saved();
+    if (s) root.setAttribute("data-theme", s); else root.removeAttribute("data-theme");
+    pictures();
+    var b = document.getElementById("theme-toggle"); if (b) label(b);
+  }
+  apply();
+  if (sys && sys.addEventListener) sys.addEventListener("change", apply);
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(); });
+
+  function mount() {
+    if (document.getElementById("theme-toggle")) return;
+    var b = document.createElement("button");
+    b.id = "theme-toggle"; b.type = "button"; b.className = "theme-toggle";
+    b.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      /* back to "follow the system" when the choice matches it */
+      try {
+        if (next === (sys && sys.matches ? "dark" : "light")) localStorage.removeItem(KEY); else localStorage.setItem(KEY, next);
+        apply();
+      } catch (e) { root.setAttribute("data-theme", next); b.textContent = next === "dark" ? "☀" : "☾"; }   /* storage off: this page only */
+    });
+    /* episode and overview pages: in the top bar; home: beside the language switch; field guide: its top row */
+    var bar = document.querySelector("header.bar"), links = document.querySelector(".top-links"), top = document.querySelector(".top"),
+        nav = document.querySelector("body > nav");   /* experiment and notes pages */
+    if (bar) bar.appendChild(b);
+    else if (links) links.appendChild(b);
+    else if (top) top.appendChild(b);
+    else if (nav) nav.appendChild(b);
+    else { b.classList.add("floating"); document.body.appendChild(b); }
+    label(b); pictures();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
+
+  /* The player's rail: with many acts (a chapter overview has one per question), the names would be cut to a few
+     letters. Then number the acts instead; the current act's name is shown under the picture, and the title keeps
+     each name as a tooltip. Phones show no names at all (the template's own CSS). */
+  function rail() {
+    var r = document.getElementById("rail");
+    if (!r || r.dataset.fit) return;
+    var names = r.querySelectorAll(".act-name");
+    if (!names.length) return;
+    r.dataset.fit = "1";
+    names.forEach(function (n, i) { n.dataset.n = (i < 9 ? "0" : "") + (i + 1); if (!n.title) n.title = n.textContent; });
+    var wide = window.matchMedia ? matchMedia("(min-width:721px)") : null;
+    function fit() {
+      r.classList.remove("nums");
+      if (wide && !wide.matches) return;
+      var cut = false;
+      names.forEach(function (n) { if (n.offsetWidth && n.scrollWidth > n.clientWidth + 1) cut = true; });
+      if (cut) r.classList.add("nums");
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", rail); else rail();
+})();
+</script><!-- /infra201 theme js -->
+<script id="infra201-music">
+/* each visit plays one of the study loops in assets/music/, at random, never the one played last */
+function infra201Music(own) {
+  const T = ["evening.m4a", "library.m4a", "notebook.m4a", "study.m4a"], p = location.pathname;
+  own = /\/zh\/[^/]*$/.test(p) ? "../music.m4a" : "music.m4a";   /* the page's own loop, also after make_zh copies the page */
+  const i = Math.max(p.lastIndexOf("/episodes/"), p.lastIndexOf("/topics/"));
+  if (i < 0 || !T.length) return fetch(own);
+  /* never the same loop twice in a row: remember the last one in this browser */
+  let last = null; try { last = localStorage.getItem("infra201-music"); } catch (e) {}
+  const pool = T.length > 1 ? T.filter(t => t !== last) : T;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem("infra201-music", pick); } catch (e) {}
+  const url = p.slice(0, i + 1) + "assets/music/" + pick;
+  return fetch(url).then(r => r.ok ? r : fetch(own), () => fetch(own));
+}
+</script>
 </head>
 <body>
 <header class="bar">
@@ -726,7 +833,7 @@ scene({
   svg() {
     let s = "";
     s += T(80, 190, ["A kernel moves 400 MB", "in 2 ms on a 500 GB/s GPU.", "Is that good?"], { f: "disp", size: 58, w: 750, lh: 1.14, s: 0, d: 0.1, fx: "rise" });
-    s += T(84, 420, "Infra 201 · kernels and memory", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
+    s += T(84, 420, "Infra 201 · kernels and numerics", { f: "mono", size: 17, col: "ink3", ls: 1.2, s: 0, d: 0.4 });
     const btn = B(80, 480, 236, 58, "Play the story", { k: "solid-blue", r: 29, size: 20, a: "start", pad: 58 }) +
       `<path d="M104 497v24l20-12z" class="c-paper"/>`;
     s += G(btn, { s: 0, d: 0.6, act: "play", c: "cta" });
@@ -736,11 +843,11 @@ scene({
 
 /* 1 · the arithmetic */
 scene({
-  id: "rate", act: 0, title: "400 MB in 2 ms is 200 GB/s: 40% of the rated 500",
+  id: "rate", act: 0, title: "The kernel streams 200 GB/s, 40% of the rated 500",
   steps: [
-    "Norms and activations do almost no math per byte, so memory alone sets their speed: they are memory-bound. Take the core of a norm, the sum of the squares of 100 million FP32 values. It reads 400 MB from memory and writes back a single number.",
-    "400 MB is 0.4 GB, and 2 ms is 0.002 seconds. Divided, that is 200 GB/s: 40% of the 500 on the spec sheet.",
-    "Check the units first. If your tool's 400 MB really means 400 MiB, the kernel read 419 million bytes, and the rate is about 210 GB/s. Bandwidth specs count in decimal gigabytes."
+    "Kernels like norms and activations do almost no math on each byte they read, so the memory decides how fast they run, which is what memory-bound means. The core of a norm is a good example. It sums the squares of 100 million FP32 values, so it reads 400 MB from memory and writes back a single number.",
+    "Its rate is the bytes divided by the time. 400 MB is 0.4 GB and 2 ms is 0.002 seconds, which gives 200 GB/s, or 40% of the 500 on the spec sheet.",
+    "Bandwidth specs count in decimal gigabytes, but your tool may count in binary units. If its 400 MB is really 400 MiB, the kernel read 419 million bytes and the rate is about 210 GB/s, so check the units before you compare."
   ],
   svg() {
     let s = "";
@@ -758,11 +865,11 @@ scene({
 
 /* 2 · the peak */
 scene({
-  cont: true, id: "peak", act: 0, title: "500 GB/s is a peak that no real access pattern reaches",
+  cont: true, id: "peak", act: 0, title: "Even a plain copy can't reach the rated 500",
   steps: [
-    "So the kernel runs at 40% of 500. But where does 500 come from? It is the bus width times the data rate, here 320 pins at 12.5 Gb/s each: what the pins could carry if every cycle moved data.",
-    "Real memory loses cycles to refresh, to switching rows, and to turning around between reads and writes. So even a plain copy kernel reaches only part of the peak, often 85 to 95%, depending on the device.",
-    "Measure that figure on your own GPU, with a streaming copy. Say it gives 450 GB/s here. Against that, our kernel's 200 is 44%: less than half of what the memory can actually deliver."
+    "40% sounds poor, but that depends on where the 500 comes from. It's the bus width times the data rate, here 320 pins at 12.5 Gb/s each, which is what the pins could carry if every cycle moved data.",
+    "Real memory can't move data on every cycle. It loses some to refresh, some to switching rows, and some to turning the bus around between reads and writes. So even a plain copy reaches only part of the peak, often 85 to 95%, depending on the device.",
+    "So measure the real ceiling on your own GPU, with a streaming copy. Say the copy reaches 450 GB/s here. Then our kernel's 200 is 44% of what this memory can deliver, less than half."
   ],
   svg() {
     let s = gauge(1);
@@ -782,11 +889,11 @@ scene({
 
 /* 3 · the roofline */
 scene({
-  cont: true, id: "roofline", act: 1, title: "Judge by bandwidth only if the kernel is memory-bound",
+  cont: true, id: "roofline", act: 1, title: "Bandwidth matters only when memory is the limit",
   steps: [
-    "That comparison assumes memory is what limits the kernel. The roofline shows both limits: a kernel can't run faster than the GPU's peak FLOPs, or than its bandwidth times the kernel's arithmetic intensity, the FLOPs it does per byte.",
-    "Say this GPU peaks at 20 TFLOP/s. Divided by 500 GB/s, the two lines meet at 40 FLOPs per byte: the ridge point. Left of it, memory sets the limit.",
-    "Our kernel does a multiply and an add per 4-byte value: 0.5 FLOPs per byte, far left of the ridge. It is memory-bound, so bandwidth is the right yardstick. A large matrix multiply sits right of the ridge, and is judged by its FLOPs instead."
+    "That comparison only makes sense if memory is what holds the kernel back. The roofline shows the two limits a kernel runs into. It can't go faster than the GPU's peak FLOPs, and it can't go faster than the bandwidth times its arithmetic intensity, the FLOPs it does per byte.",
+    "Say this GPU peaks at 20 TFLOP/s. Divide that by 500 GB/s, and the two lines meet at 40 FLOPs per byte, the ridge point. A kernel that does less work per byte than that is held back by memory.",
+    "Our kernel does one multiply and one add for each 4-byte value, which is 0.5 FLOPs per byte, far to the left of the ridge. So it's memory-bound, and bandwidth is the right way to judge it. A large matrix multiply sits right of the ridge, so you'd judge that one by its FLOPs."
   ],
   svg() {
     let s = moveAway(gauge(2), R_GAUGE);
@@ -802,12 +909,12 @@ scene({
 
 /* 4 · the bytes */
 scene({
-  cont: true, id: "bytes", act: 1, title: "Check that memory moved only the bytes the kernel needs",
+  cont: true, id: "bytes", act: 1, title: "This kernel moves only the bytes it needs",
   steps: [
-    "Both the rate and the intensity assume the kernel moved 400 MB. That is the logical count, the bytes the kernel needs. But memory moves data in whole 32-byte sectors.",
-    "When a warp's 32 threads read 32 neighbouring floats, that is 128 bytes in 4 sectors: every byte moved is used.",
-    "When each thread reads from a different place, each 4-byte float pulls in its own sector: 1,024 bytes moved for 128 used, 8 times the traffic. A cache can go the other way, serving reads so that memory moves fewer bytes.",
-    "A profiler such as Nsight Compute counts the bytes that actually crossed the memory bus. Say it reports about 400 MB here: no bytes are wasted."
+    "The rate and the intensity both assume the kernel moved 400 MB. That's what it needs, but memory doesn't move single bytes. It moves whole 32-byte sectors, so the real traffic can be larger.",
+    "When the 32 threads of a warp read 32 neighbouring floats, they need 128 bytes, which fill exactly 4 sectors. Every byte that moves gets used.",
+    "But if each thread reads from a different place, every 4-byte float drags in a sector of its own. Then 1,024 bytes move for the 128 that get used, 8 times the traffic. A cache can push the other way, because every read it serves is one that memory doesn't have to.",
+    "To see which way it went, ask a profiler such as Nsight Compute how many bytes crossed the memory bus. Say it reports about 400 MB here, which means no bytes are wasted."
   ],
   svg() {
     let s = moveAway(roof(), R_ROOF) + chips(1);
@@ -825,8 +932,8 @@ scene({
 scene({
   cont: true, id: "launch", act: 1, title: "At 2 ms, the fixed costs are a rounding error",
   steps: [
-    "The other half of the division is the time. Every kernel pays fixed costs: launching, and a tail when the last blocks run on a mostly idle GPU. They are on the order of microseconds; at 5 µs, that is 0.25% of 2 ms.",
-    "For a small kernel they would decide the answer. Reading 4 MB at 450 GB/s takes about 9 µs; add 5 more, and the best possible rate is 288 GB/s. Our kernel is long enough that this isn't the gap."
+    "The other half of the division is the time. Every kernel pays some fixed costs, for its launch and for its tail, when the last few blocks run on a mostly idle GPU. These take microseconds, so even at 5 µs they're only 0.25% of 2 ms.",
+    "In a small kernel, they'd decide the answer. Reading 4 MB at 450 GB/s takes about 9 µs, and with 5 more on top, the best it could reach is 288 GB/s. Our kernel runs long enough that the gap doesn't come from here."
   ],
   svg() {
     let s = moveAway(sectors(), R_SECT) + chips(2);
@@ -838,11 +945,11 @@ scene({
 
 /* 6 · Little's law */
 scene({
-  cont: true, id: "inflight", act: 1, title: "Bandwidth = bytes in flight ÷ latency",
+  cont: true, id: "inflight", act: 1, title: "Bandwidth is bytes in flight divided by latency",
   steps: [
-    "So the bytes and the time are right, and the kernel still reaches only 44%. The next suspect is latency. A load takes several hundred nanoseconds to come back from memory; say 500 ns.",
-    "Little's law ties these together: bandwidth equals bytes in flight divided by latency. To stream 450 GB/s with 500 ns of latency, the GPU must keep 225 KB of loads in flight at every moment.",
-    "Run it backwards on our kernel. 200 GB/s at 500 ns means only about 100 KB in flight. So the first thing to check is whether the kernel keeps enough loads in flight."
+    "So the bytes and the time are right, and the kernel still reaches only 44%. That leaves latency. A load takes several hundred nanoseconds to come back from memory, say 500 ns here.",
+    "Little's law connects the two. Bandwidth equals the bytes in flight divided by the latency, so to stream 450 GB/s when each load takes 500 ns, the GPU has to keep 225 KB of loads in flight at every moment.",
+    "Run the law backwards on our kernel. At 200 GB/s and 500 ns, it keeps only about 100 KB in flight, less than half of what it needs. So the place to look is how many loads the kernel has waiting at once."
   ],
   svg() {
     let s = moveAway(timeline(), R_TIME) + chips(3);
@@ -857,9 +964,9 @@ const smx = i => 80 + (i % 10) * 40, smy = i => 200 + Math.floor(i / 10) * 40, t
 scene({
   cont: true, id: "per-sm", act: 1, title: "Wider loads put more bytes in flight per thread",
   steps: [
-    "Those bytes in flight come from threads waiting on loads, spread over the GPU's SMs. Say it has 40: each SM then needs about 5.6 KB in flight.",
-    "With one 4-byte load per thread, that is about 1,400 threads per SM, all waiting at once. An SM holds at most 2,048 threads, fewer on many GPUs, and registers or shared memory often allow fewer still.",
-    "Load 16 bytes at a time, four floats per instruction, and about 350 threads are enough. So: wider loads, several loads issued before the first is used, and enough occupancy. Latency grows as memory gets busy, so treat these counts as a lower bound."
+    "Those bytes come from threads that are waiting on loads, and the threads are spread over the GPU's SMs. Say the GPU has 40 of them. Then each SM needs about 5.6 KB in flight.",
+    "If each thread waits on one 4-byte load, that's about 1,400 threads per SM, all waiting at once. An SM holds at most 2,048 threads, fewer on many GPUs, and the registers or shared memory a kernel uses often cut that further.",
+    "Load 16 bytes at a time instead, four floats per instruction, and about 350 threads are enough. Issuing several loads before using the first helps the same way, and so does higher occupancy. Latency grows as memory gets busy, so treat these counts as a lower bound."
   ],
   svg() {
     let s = moveAway(pipe({}, {}, {}, true), R_PIPE) + chips(4);
@@ -874,23 +981,23 @@ scene({
     s += B(560, 372, tw(THR4), 34, "", { k: "amber", r: 6, s: 1, d: 0.6, fx: "grow-x" });
     s += T(560, 438, "one 16-byte load each: ≈ " + nice(Math.round(THR16 / 10) * 10) + " threads", { size: 18, w: 600, s: 2 });
     s += B(560, 448, tw(THR16), 34, "", { k: "green", r: 6, s: 2, d: 0.3, fx: "grow-x" });
-    s += T(80, 540, "latency grows as memory gets busy: treat these as lower bounds", { size: 16, col: "ink3", s: 2, d: 1.6 });
+    s += T(80, 540, "latency grows as memory gets busy, so these are lower bounds", { size: 16, col: "ink3", s: 2, d: 1.6 });
     return s;
   }
 });
 
 /* 8 · the answer */
 scene({
-  id: "takeaways", act: 2, title: "Not yet: 44% of what this GPU can actually stream",
+  id: "takeaways", act: 2, title: "Not yet, only 44% of what a copy reaches",
   steps: [
-    "So, is 200 GB/s good? It is 40% of the rated 500, and 44% of the 450 a copy reaches. For a memory-bound kernel, that leaves more than half of the deliverable bandwidth unused.",
-    "Judge a kernel's bandwidth against a measured copy on the same GPU, and only when the kernel is memory-bound. Right of the ridge, count FLOPs instead.",
-    "Then use the gap to decide where to look: bytes moved against bytes needed, fixed costs against the kernel's length, and bytes in flight against what Little's law asks for."
+    "So, is 200 GB/s good? Not yet. It's 40% of the rated 500, but the fair comparison is the 450 a copy reaches, and against that it's 44%. For a memory-bound kernel, that leaves more than half of what this GPU can deliver unused.",
+    "Bandwidth only tells you something when memory is the limit, so first place the kernel on the roofline. Left of the ridge, compare it with a copy measured on the same GPU. Right of the ridge, count its FLOPs instead.",
+    "Then let the gap tell you where to look. Ask whether memory moves more bytes than the kernel needs, whether fixed costs matter at its length, and whether it keeps as many bytes in flight as Little's law asks for."
   ],
   svg() {
     let s = "";
     [
-      ["Not yet: " + f0(PCT_ACH) + "% of what this GPU can stream.", f0(PCT_NOM) + "% of the rated " + f0(NOM) + " GB/s; " + f0(PCT_ACH) + "% of a measured copy's " + f0(ACH) + ".", "orange"],
+      ["Not yet, only " + f0(PCT_ACH) + "% of what this GPU can stream.", f0(PCT_NOM) + "% of the rated " + f0(NOM) + " GB/s, " + f0(PCT_ACH) + "% of the " + f0(ACH) + " a copy reaches.", "orange"],
       ["Judge bandwidth only for memory-bound kernels.", AI + " FLOPs per byte, far left of the ridge at " + f0(RIDGE) + ".", "blue"],
       ["Let the gap tell you where to look.", "bytes moved vs needed · fixed costs · bytes in flight", "green"]
     ].forEach(([t, sub, col], i) => {
@@ -946,7 +1053,7 @@ function jobMap(M, hi, mode, take, kicker) {
 const WHERE_JOB = {"caption": "ONE KERNEL IN A MODEL STEP", "back": [["output", "launch", "next kernel"]], "nodes": [{"id": "format", "label": ["Number", "format"]}, {"id": "launch", "label": ["Kernel", "launch"]}, {"id": "memory", "label": ["Memory", "traffic"]}, {"id": "tiles", "label": ["Tiles and", "threads"]}, {"id": "combine", "label": ["Combine", "partials"]}, {"id": "output", "label": ["Write", "output"]}]};
 scene({
   id: "where", act: 0, title: "Start from the whole job",
-  steps: ["Each kernel in a model step reads its inputs from GPU memory, and moving those bytes often takes longer than the math.", "Here a kernel reads 400 megabytes in 2 milliseconds, on a GPU rated at 500 gigabytes per second. Is that good?"],
+  steps: ["Each kernel in a model step reads its inputs from GPU memory, and moving the bytes often takes longer than the math.", "Say one reads 400 megabytes in 2 milliseconds, on a GPU rated at 500 gigabytes per second. Is that good?"],
   svg() { return jobMap(WHERE_JOB, ["memory"], "where"); }
 });
 SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
@@ -954,8 +1061,8 @@ SCENES.splice(SCENES.findIndex(s => s.id === "start") + 1, 0, SCENES.pop());
 /* ---------- take (scripts/where.py) ---------- */
 scene({
   id: "take", act: 2, title: "Back to the whole job",
-  steps: ["Judge a kernel's bandwidth against a copy measured on the same GPU, not the spec sheet."],
-  svg() { return jobMap(WHERE_JOB, ["memory"], "take", ["Judge a kernel's bandwidth against a copy measured", "on the same GPU, not the spec sheet."], "TAKEAWAY"); }
+  steps: ["Judge a kernel's bandwidth against a copy on the same GPU, because even a copy falls short of the spec sheet."],
+  svg() { return jobMap(WHERE_JOB, ["memory"], "take", ["Judge a kernel's bandwidth against a copy on the", "same GPU, because even a copy falls short of the", "spec sheet."], "TAKEAWAY"); }
 });
 /* ---------- /take ---------- */
 

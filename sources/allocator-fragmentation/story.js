@@ -54,23 +54,23 @@ const native="Native allocator · fixed segments";
 scene({
   id: "start", act: 0, title: "Why can a 3 GiB request fail with 4 GiB in the cache?",
   steps: [
-    "Why can a 3 GiB request fail with 4 GiB in the cache?"
+    "How can a request for 3 GiB run out of memory while PyTorch's cache still has 4 GiB free?"
   ],
   svg() {
     return T(80,204,["Why can a 3 GiB request fail", "with 4 GiB in the cache?"],{f:'disp',size:61,lh:1.22,w:760,...rise()})+
-      T(81,365,"Infra 201 · Simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
+      T(81,365,"Infra 201 · model training  /  simulated case",{f:'mono',size:21,col:'ink3',s:0,d:.28})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
         '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.45,act:'play',c:'cta'});
   }
 });
 
 scene({
-  id: "ledger", act: 0, title: "Two peaks and one sample",
+  id: "ledger", act: 0, title: "Three memory readings from one GPU",
   steps: [
-    "The allocator takes memory from the driver in segments, serves each request from one unbroken free block, and keeps freed blocks for reuse. Follow one simulated GPU to find those 4 free gibibytes.",
-    "During backward, live tensors reach 19 gibibytes. That is the peak allocated by this process on this GPU since we reset the counters.",
-    "Later, only 18 remain. Yet the allocator now holds 22 gibibytes, including the live tensors. That is its reserved peak.",
-    "The device reads 24 gibibytes right now. This sample covers the whole GPU, including other processes."
+    "PyTorch's allocator takes memory from the driver in large segments and keeps freed blocks for reuse, but every request has to come from one unbroken free block. To find those 4 free gibibytes, follow one simulated GPU.",
+    "During backward, live tensors reach 19 gibibytes, the most this process has allocated on this GPU since the counters were reset.",
+    "Later only 18 are still live, yet the allocator now holds 22 gibibytes, live tensors included. That's its reserved peak.",
+    "Meanwhile the device itself reports 24 gibibytes in use. That's a single reading of the whole GPU, and it counts other processes too."
   ],
   svg() {
     return ledger()+foot("Each request needs one unbroken free block",0,1.1,'ink2',1)+
@@ -81,10 +81,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "compare", act: 0, title: "Compare readings from the same instant",
+  cont: true, id: "compare", act: 0, title: "Only readings from one moment can be subtracted",
   steps: [
-    "The peaks differ by 3 gibibytes, but they happened at different times. How much is free now?",
-    "Take the current readings together. Of the 22 gibibytes reserved, tensors occupy 18. In this example all 4 remaining gibibytes are idle."
+    "Subtracting one peak from the other gives 3 gibibytes, but the two peaks happened at different times, so that difference doesn't tell you what's free now.",
+    "For that, take readings from the same moment. Of the 22 gibibytes reserved, tensors occupy 18, and in this example the other 4 are all free."
   ],
   svg() {
     return ledger(true)+
@@ -95,10 +95,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "outside", act: 0, title: "Look outside the allocator",
+  cont: true, id: "outside", act: 0, title: "Some memory lives outside the allocator",
   steps: [
-    "That leaves another 2 gibibytes on the device. PyTorch’s allocator snapshot cannot show who owns them.",
-    "Check other processes. Then sample before and after the first collective. CUDA contexts and direct allocations by communication libraries can both contribute."
+    "The device, though, shows another 2 gibibytes beyond what this process reserved, and PyTorch's allocator snapshot can't tell you who owns them.",
+    "They might belong to another process, to the CUDA context, or to a communication library that allocates directly. So check the other processes first, then take readings before and after the first collective."
   ],
   svg() {
     return topLine("Whole GPU"+'    '+giB(t.d))+
@@ -112,10 +112,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "split", act: 1, title: "Zoom in on a split segment",
+  cont: true, id: "split", act: 1, title: "A live buffer splits the free space",
   steps: [
-    "The driver has no free space. Elsewhere 16 gibibytes are in use. Zoom in on the last 6 held by the native allocator.",
-    "A live prefetch buffer separates two free blocks. Each has 2 gibibytes. All previous stream work on those free blocks has finished."
+    "Tensors elsewhere use 16 gibibytes, and the driver has nothing left to give. That leaves the last 6, a segment that PyTorch's native allocator holds, so zoom in on it.",
+    "Inside that segment, a prefetch buffer that's still in use sits between two free blocks of 2 gibibytes each. Every stream that used those free blocks has finished with them."
   ],
   svg() {
     return topLine(native)+
@@ -129,11 +129,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "fit", act: 1, title: "Test the largest free block",
+  cont: true, id: "fit", act: 1, title: "The largest free block decides the request",
   steps: [
-    "We need a single block of 3 gibibytes. The largest free block holds only 2. The request fails.",
-    "Change the allocation order in a fresh run. The free neighbors merge into 4 gibibytes. The same request now fits.",
-    "The totals stayed the same. The layout made the difference."
+    "The request needs a single block of 3 gibibytes, but the largest free block holds only 2, so it fails.",
+    "Now run again with a different allocation order. This time the free blocks sit side by side and merge into 4 gibibytes, so the same request fits.",
+    "Both runs had the same amount of free memory. What changed was where the free blocks sat."
   ],
   svg() {
     return topLine(need+'    '+giB(ask)+'      ·      '+"Driver free"+'    0 GiB')+
@@ -143,10 +143,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "evidence", act: 1, title: "Inspect the allocation that failed",
+  cont: true, id: "evidence", act: 1, title: "The snapshot shows the failed request",
   steps: [
-    "Record allocation history and inspect the snapshot at the out of memory event. Check the request size, free blocks and driver headroom.",
-    "Both layouts have 4 gibibytes of inactive split space. Track allocation retries too. Neither counter alone proves fragmentation."
+    "To see this on a real job, record the allocation history. The snapshot at the out of memory error then shows the request size, the free blocks and how much the driver had left.",
+    "Both layouts show 4 gibibytes of inactive split memory, even the one where the request fit, so that number alone doesn't prove fragmentation. Track the allocator's retries as well, and read the two together."
   ],
   svg() {
     return topLine("Memory snapshot · OOM event")+
@@ -159,10 +159,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "release", act: 2, title: "Shorten the buffer lifetime",
+  cont: true, id: "release", act: 2, title: "Freeing the buffer early lets the segment merge",
   steps: [
-    "As long as that middle block stays in use, clearing the cache cannot free the entire segment.",
-    "Limit prefetch. After the last consumer finishes, release the buffer before requesting scratch space. Now all 6 gibibytes can merge."
+    "So how do you fix it? Clearing the cache won't help, because as long as the middle block is in use, the segment can't go back to the driver.",
+    "Instead, prefetch less, and free the buffer as soon as its last user finishes, before asking for scratch space. Then all 6 gibibytes merge into one block."
   ],
   svg() {
     return topLine('empty_cache()')+strip(islands,127)+
@@ -174,10 +174,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "chunk", act: 2, title: "What if the buffer must stay?",
+  cont: true, id: "chunk", act: 2, title: "Smaller chunks fit the free blocks",
   steps: [
-    "If the operation can run in chunks, process 2 gibibytes first, then reuse the same space for the last 1.",
-    "Peak scratch demand falls from 3 to 2 gibibytes. Check the output and time the extra work."
+    "If the buffer has to stay, split the work instead. When the operation can run in chunks, do 2 gibibytes of it first, then reuse the same space for the last 1.",
+    "The most scratch space it needs at once drops from 3 to 2 gibibytes. Chunking changes how the work is done, though, so check the output and time the extra passes."
   ],
   svg() {
     return topLine("Process smaller chunks in sequence")+B(108,143,324,84,'',{k:'green',dash:true})+
@@ -192,10 +192,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "shapes", act: 2, title: "Reduce size variation",
+  cont: true, id: "shapes", act: 2, title: "Fewer distinct sizes leave fewer gaps",
   steps: [
-    "If request sizes keep changing, group similar lengths into buckets and reuse buffers. Count the extra padding too.",
-    "On supported systems, test expandable segments separately. Reserve split limits for persistent failures with large inactive splits."
+    "When every batch asks for a different size, freed blocks often don't fit the next request. Padding similar lengths up to a few bucket sizes lets buffers be reused, at the cost of the padding itself.",
+    "Where it's supported, try expandable segments, and test that change on its own. Capping the split size is a last resort, for failures that keep coming back with large inactive splits."
   ],
   svg() {
     return topLine("Bucket by sequence length")+
@@ -207,10 +207,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "retest", act: 2, title: "Replay the same allocations",
+  cont: true, id: "retest", act: 2, title: "Replaying the batches confirms the fix",
   steps: [
-    "Replay the same batches in order, counting failures and allocator retries. The largest free block grew from 2 to 4 gibibytes, and the request succeeded.",
-    "So the request failed with 4 gibibytes free because they lay in two blocks of 2, and 3 must fit in one block."
+    "To confirm a fix, replay the same batches in the same order and count failures and allocator retries. Here the largest free block grew from 2 to 4 gibibytes, and the request went through.",
+    "So the request failed with 4 gibibytes free because the free space lay in two blocks of 2, and a request for 3 has to fit in one."
   ],
   svg() {
     return topLine("Replay the same batches in order")+

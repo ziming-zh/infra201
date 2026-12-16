@@ -62,7 +62,7 @@ scene({
   ],
   svg() {
     return T(78,212,["How many requests meet both", "latency targets on this budget?"],{f:'disp',size:62,w:760,lh:1.17,s:0,fx:'rise'})+
-      T(81,380,"Infra 201 · simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
+      T(81,380,"Infra 201 · serving  /  simulated case",{f:'mono',size:20,col:'ink3',s:0,d:.32})+
       G(B(80,446,244,66,"Play the story",{k:'solid-blue',r:33,size:21,a:'start',pad:62})+
       '<path d="M105 467v24l20-12z" class="c-paper"/>',{s:0,d:.54,act:'play',c:'cta'});
   }
@@ -71,9 +71,9 @@ scene({
 scene({
   id: "window", act: 0, title: "Start with a fixed bill and a fixed window",
   steps: [
-    "A service turns those two waits into targets: a limit on the time to the first token, and on the average gap between later tokens. A reply is good only if it meets both.",
-    "Goodput is counted over a window of time and the bill for it. In one simulated window, an assistant completes 20 different requests in 10 seconds, and the window costs 8 credits, idle time and retries included.",
-    "Every request returns an answer. At 2 completions a second, how many of them meet both targets?"
+    "To judge that, a service turns those two waits into targets. One limits the time until the first token, the other limits the average gap between the tokens after it, and a reply only counts as good if it meets both.",
+    "Goodput counts the good replies in a window of time, and the bill for that window tells you what each one cost. In one simulated window, an assistant finishes 20 different requests in 10 seconds, and the window costs 8 credits, counting idle time and retries.",
+    "Every one of those requests gets an answer, so on paper the service finishes 2 a second. But how many of them meet both targets?"
   ],
   svg() {
     let s=G(title("Two targets per reply")+
@@ -87,10 +87,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "first", act: 1, title: "The queue consumes the first-token budget",
+  cont: true, id: "first", act: 1, title: "The queue eats into the first-token target",
   steps: [
-    "Take the first reply. It waits 240 milliseconds in a queue. Processing the prompt and producing the first token takes another 100 milliseconds.",
-    "The user waits 340 milliseconds in all. Our first target allows up to 500 milliseconds from arrival to the first token."
+    "Take the first reply. It sits in a queue for 240 milliseconds, and then reading the prompt and producing the first token takes another 100.",
+    "So the user waits 340 milliseconds in all. That's inside the first target, which allows up to 500 milliseconds from arrival to the first token."
   ],
   svg() {
     return tickets()+G(card(0),{m:0,my:-35,mx:-16,x:0,xd:.5})+G(title("Time to first token"),{s:0})+
@@ -100,10 +100,10 @@ scene({
 });
 
 scene({
-  cont: true, id: "later", act: 1, title: "A quick start can still lead to a slow reply",
+  cont: true, id: "later", act: 1, title: "A quick start doesn't make a fast reply",
   steps: [
-    "After that first token, measure the average time per remaining token. Our second target is at most 50 milliseconds. This reply averages 40.",
-    "Now look at request 5. Its first token arrives in 400 milliseconds, but later tokens average 65. It misses the second target."
+    "After the first token, what matters is the average gap between the tokens that follow. The second target allows at most 50 milliseconds, and this reply averages 40, so it passes both.",
+    "Now look at request 5. Its first token arrives in 400 milliseconds, well in time, but the tokens after it come 65 apart on average, so it misses the second target."
   ],
   svg() {
     return tickets()+G(title("Time to first token"),{x:1})+firstBar(a[0],{x:1})+
@@ -115,9 +115,9 @@ scene({
 scene({
   cont: true, id: "intersection", act: 1, title: "Both tests must pass on the same request",
   steps: [
-    "Line up all 20 replies. Each successive prompt adds 15 milliseconds before its first token. With the same queue delay, 11 pass the first test.",
-    "Every fifth reply streams too slowly. That leaves 16 passing the second test.",
-    "Match the two rows by request. Only 9 pass both. The smaller of the two totals would still overcount."
+    "Line up all 20 replies by request. Each one takes 15 milliseconds longer than the one before to reach its first token, so with the same queue in front of them, 11 pass the first test.",
+    "On the second test, every fifth reply streams too slowly, so 16 pass.",
+    "Match the two rows request by request, and only 9 pass both. Even the smaller of the two totals would overcount, because different replies fail each test."
   ],
   svg() {
     return tickets()+G(title("By request ID"),{s:0})+
@@ -129,8 +129,8 @@ scene({
 scene({
   cont: true, id: "cost", act: 2, title: "The entire bill is spread over 9 passing requests",
   steps: [
-    "Those 9 passing replies over 10 seconds give a goodput of 0.9 requests a second.",
-    "Spread all 8 credits across them. Each passing reply costs about 0.89 credits. Dividing by every completion would give just 0.4."
+    "So the goodput is 9 good replies in 10 seconds, or 0.9 requests a second.",
+    "Now spread all 8 credits across them, and each good reply costs about 0.89 credits. Dividing by every completion would have made it look like 0.4."
   ],
   svg() {
     return tickets()+G(ids()+row(a,0)+row(a,1),{x:0,xd:.54})+
@@ -143,8 +143,8 @@ scene({
 scene({
   cont: true, id: "queue", act: 2, title: "Removing the queue still leaves four slow streams",
   steps: [
-    "Keep the same bill and replies. Remove only the queue delay. Even the slowest first token now arrives in 385 milliseconds.",
-    "The slow streams remain. At most 16 replies pass, so the cost falls to 0.5 credits per passing request."
+    "What if the queue went away? Keep the same bill and the same replies, and take out only the queue delay. Then even the slowest first token arrives in 385 milliseconds.",
+    "But the slow streams are still there, so at most 16 replies pass, and the cost falls to 0.5 credits per good reply."
   ],
   svg() {
     return tickets()+G(title("Queue · "+ms(waitTime)+' → '+ms(0)),{s:0})+
@@ -155,11 +155,11 @@ scene({
 });
 
 scene({
-  cont: true, id: "cache", act: 2, title: "Longer prompts can leave fewer slots for active requests",
+  cont: true, id: "cache", act: 2, title: "Longer prompts leave room for fewer requests",
   steps: [
-    "Can we keep the queue empty? Imagine a separate capacity check on the same service. The cache has 12 blocks. Each active request reserves 3 to hold its keys and values.",
-    "With a batch limit of 4, all 4 fit. Double the reservation for longer prompts and only 2 fit. The others have to wait.",
-    "Replay the arrival times to measure that wait. Capacity alone cannot tell us its duration."
+    "Can the queue stay empty, though? Picture a separate capacity check on the same service. Its KV cache has 12 blocks, and each active request reserves 3 of them for its keys and values.",
+    "With a batch limit of 4, all 4 requests fit. But if longer prompts double the reservation, only 2 fit, and the others have to wait in the queue.",
+    "How long they wait depends on when requests arrive, and capacity alone can't tell you that. So replay the real arrival times to measure the wait."
   ],
   svg() {
     return tickets()+G(title("KV cache"),{s:0})+
@@ -172,8 +172,8 @@ scene({
 scene({
   id: "answer", act: 3, title: "Count the replies that meet both targets",
   steps: [
-    "The original budget bought 9 replies that met both targets. A quick first token alone would have counted 11.",
-    "Divide the full bill by those 9, not by all 20: about 0.89 credits for each reply that meets both targets."
+    "So the original budget bought 9 replies that met both targets. Counting a quick first token alone would have said 11.",
+    "Divide the whole bill by those 9 rather than by all 20, and each reply that meets both targets costs about 0.89 credits."
   ],
   svg() {
     return tickets()+title("Original queue")+G(ids()+row(a,0)+row(a,1),{s:0,fx:'rise'})+
