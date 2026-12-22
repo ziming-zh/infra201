@@ -26,6 +26,7 @@ Overview: [English](topics/data-pipeline/) · [中文](topics/data-pipeline/zh/)
 
 Overview: [English](topics/model-training/) · [中文](topics/model-training/zh/)
 
+- 🟡 [Why does the same 3B model reach 50% MFU on B300 and 30% on MI355X?](episodes/mfu-across-gpus/) · [中文](episodes/mfu-across-gpus/zh/) — Change the BF16 peak at fixed throughput, then trace the extra milliseconds in a simulated training step.
 - 🟡 [Why backpropagate through a frozen language model?](episodes/frozen-backward/) · [中文](episodes/frozen-backward/zh/) — Follow the gradient from the loss through a frozen language model back to the adapter, and see what breaks when recording is switched off instead.
 - 🟡 [Why did saving less for backward barely lower peak memory?](episodes/training-memory-peak/) · [中文](episodes/training-memory-peak/zh/) — Recomputing activations saves 1.5 GiB in backward, but the Adam update still needs 18.5, so the step's peak drops by only 0.5.
 - 🟡 [Why can a 3 GiB request fail with 4 GiB in the cache?](episodes/allocator-fragmentation/) · [中文](episodes/allocator-fragmentation/zh/) — A 3 GiB request fails with 4 GiB free because a live buffer splits the free space into two blocks of 2.
