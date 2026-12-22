@@ -1,0 +1,151 @@
+{
+  "title": [
+    "同一道矩阵乘法，",
+    "NVIDIA 和 AMD GPU",
+    "怎样搬运、计算和累加？"
+  ],
+  "description": "从显存出发，跟着同一个 11 走过线程束和波前，再看四个结果怎样写回。",
+  "steps": [
+    [
+      "同一道题",
+      "跟踪左上角的 11 是怎么来的",
+      "我们用和第二讲完全相同的矩阵。绿色是输入，蓝色是权重，黄色用来记录部分和。先看结果的左上角，算它需要哪些数？",
+      "从绿色矩阵取第一行，一和二。从蓝色矩阵取第一列，三和四。一乘三加上二乘四，得到十一。下面跟着这四个数走一遍显卡。"
+    ],
+    [
+      "分两轮",
+      "先把四个累加位置清零",
+      "先把四个输出都设成零。第一轮只用绿色的第一列和蓝色的第一行。每个输出先收到一项乘积，依次是三、五、九、十五。",
+      "第二轮再加上八、十二、十六和二十四。这两轮是为了看清算式。真实矩阵指令一次可以处理多个乘积，不要把两轮当成两个时钟周期。"
+    ],
+    [
+      "NV 搬入",
+      "从全局内存搬到 SM 的共享内存",
+      "先看英伟达的 A100。选一组线程负责这块结果。绿色和蓝色的数据起初都在显存里，离计算单元还有一段距离。",
+      "这个例子用异步拷贝，把两块输入搬到流式多处理器的共享内存。等拷贝完成，参与计算的线程同步好，才能安全读取同伴搬来的数。"
+    ],
+    [
+      "NV 分发",
+      "32 个线程怎样拿到自己的片段？",
+      "现在放大共享内存。看绿色的一，它既要乘三，又要乘五。在片上保留这一块，就有机会重复使用它，省去再次向显存要数。",
+      "一个线程束有三十二个线程。它们协作读取小块，把输入片段放进各自的寄存器。图中拼起来显示整个小块，真实的数据分散在不同线程中。"
+    ],
+    [
+      "NV 乘加",
+      "Tensor Core 如何把 3 累加成 11？",
+      "线程束共同执行矩阵乘加。先放慢看第一项。绿色的一乘蓝色的三，和初值零相加，得到三。另外三个位置也各有一份部分和。",
+      "第二项是二乘四。把八加到原来的三上，得到十一。四个位置同时更新。黄色代表累加器的逻辑值，指令内部的中间值不一定能单独读出来。"
+    ],
+    [
+      "NV 写回",
+      "把分散在寄存器里的结果写回显存",
+      "算完以后，输出片段还在不同线程的累加寄存器里。为了让相邻线程写入相邻地址，这个例子先借用共享内存重新排列结果。",
+      "接着合并写回全局内存。左上角十一，右上角十七，下一行二十五和三十九。现在记住这四个位置，接下来换一张显卡，输入保持不变。"
+    ],
+    [
+      "AMD 搬入",
+      "在 AMD 上把同一块数据搬进 LDS",
+      "现在换到 AMD 的 MI300X。输出重新清零。计算单元里的线程也需要一块可以共享的片上存储，这里叫作局部数据共享存储，简称 LDS。",
+      "我们选一条直接装入这块存储的路径。绿色和蓝色的输入从显存过来。等数据到齐，参与协作的线程就可以读取。留意和刚才共享内存相同的位置。"
+    ],
+    [
+      "AMD 分发",
+      "64 条执行通道怎样协作？",
+      "看下方的小格子。刚才英伟达的一个线程束有三十二个线程。这里一个波前有六十四条执行通道，每条通道都只拿一部分输入。",
+      "波前从共享区域读出两块输入，送入向量寄存器。通道数翻倍不代表这道题快一倍。实际的矩阵指令形状、数据排布和硬件吞吐都要一起看。"
+    ],
+    [
+      "AMD 乘加",
+      "Matrix Core 在哪里接上已有的部分和？",
+      "整个波前一起执行矩阵融合乘加。为了和刚才对齐，仍把算式展开。第一轮，一乘三得到三，一乘五得到五，下面两个数是九和十五。",
+      "第二轮，二乘四加三得到十一。再看右下角，四乘六加十五，得到三十九。整块结果仍然分布在波前各条通道的累加寄存器里。"
+    ],
+    [
+      "AMD 写回",
+      "从各通道把四个结果写回原位",
+      "这一次，假设线程持有的输出位置已经适合写回。各条通道从寄存器取出自己的结果，按照输出矩阵的地址，发出写请求。",
+      "核对两张卡的结果，四个数完全相同。是否需要借用共享内存重排，取决于具体程序和数据布局。两家的程序都可以有不同写法。"
+    ],
+    [
+      "谁在等待",
+      "输入还没到，计算单元只能空等吗？",
+      "回到两张卡刚才搬数的那一刻。假设负责这道题的线程组，在等一块尚未到达的数据。依赖它的下一条乘加就得等。",
+      "同一个计算单元上，如果还有别的线程组已经拿齐输入，调度器可以先发出它们的指令。等原来的输入到齐，再继续算十一。没有就绪的组，就填不上这段空档。"
+    ],
+    [
+      "四路对照",
+      "同一个 11，三和八分别在哪里合并？",
+      "回看两张显卡。三十二个线程的线程束，或者六十四条通道的波前，共同执行矩阵乘加。程序看到的是寄存器里的一块累加结果。",
+      "第二讲把同一道题换了两种安排。一个把两个处理单元的部分和合并，另一个把三向下传给下一格，再做乘加。比较时要分清线程、处理单元和阵列中的乘加格。"
+    ]
+  ],
+  "links": [
+    [
+      "NVIDIA · Warp MMA 数据流",
+      "https://docs.nvidia.com/cutlass/4.8.1/media/docs/pythonDSL/mma_docs/wmma_programming.html"
+    ],
+    [
+      "AMD · CDNA 3 / 4 与 MFMA",
+      "https://rocm.blogs.amd.com/software-tools-optimization/cdna4-gemm-kernels/README.html"
+    ],
+    [
+      "AMD · CDNA 执行单元",
+      "https://rocm.docs.amd.com/projects/rocprofiler-compute/en/latest/conceptual/cdna/pipeline-descriptions.html"
+    ]
+  ],
+  "labels": {
+    "Input A": "输入 A",
+    "Weights B": "权重 B",
+    "Partial sum ": "部分和 ",
+    "Output C": "结果 C",
+    "C₁₁  =  Row 1 of A  ·  Column 1 of B": "C₁₁  =  A 的第一行  ·  B 的第一列",
+    "Each output combines two products. Follow the green row and the blue column.": "绿色看行，蓝色看列。每个输出都要把两项乘积相加。",
+    "Inputs": "选出输入",
+    "Four running sums": "四个位置分别做乘加",
+    "Partial sums": "当前部分和",
+    "Accumulator tile": "寄存器视角 · 累加块",
+    "Term ": "第 ",
+    " added": " 项已累加",
+    "Previous value": "保留原值",
+    "Dot product": "点积拆解",
+    "3 + 2 × 4 = 11": "第 2 项　3 + 2 × 4 = 11",
+    "0 + 1 × 3 = 3": "第 1 项　0 + 1 × 3 = 3",
+    "   ·   Arithmetic only": "　·　算式展开，非硬件时序",
+    "Global memory": "全局内存 C",
+    "Vector registers": "向量寄存器 · VGPR",
+    "Register fragments": "线程寄存器 · fragments",
+    "Direct to LDS": "直达 LDS",
+    "Read LDS": "LDS 读取",
+    "ldmatrix": "ldmatrix 等",
+    "Initial sum": "累加初值",
+    "Wait for the copies and synchronize before sharing the tile.": "等待拷贝完成，协作线程同步后再读取",
+    "Both input tiles move on chip. The accumulator still holds zeros.": "两块输入从显存进入片上共享区，累加器仍为 0",
+    "Each square is a lane. The diagram gathers the register fragments for readability.": "小格代表执行通道 · 右侧把各通道的寄存器片段拼在一起展示",
+    "Accumulators": "累加寄存器",
+    "Output addresses": "按输出地址写入",
+    "Reorder in shared memory": "共享内存重排",
+    "The layout changes. Each value keeps its place in the product.": "改变存放布局，矩阵坐标保持不变",
+    "This layout lets the lanes store their results directly.": "示例选择直接写回 · 能否省去重排取决于数据布局",
+    "Reordering lets neighbors write adjacent addresses.": "示例借共享内存重排，方便相邻线程合并写入",
+    "Waiting": "等输入",
+    "Ready for 11": "就绪，继续算 11",
+    "Ready": "准备就绪",
+    "Other tile": "执行另一块任务",
+    "Issued": "已发出指令",
+    "Scheduler → ": "调度器 → ",
+    "find work": "寻找就绪组",
+    "group 1": "组 1",
+    "group 0": "组 0",
+    "The scheduler can cover a wait only if another group has work ready.": "只有存在独立、就绪的任务，才有机会用计算覆盖等待。",
+    "Example": "示例路径",
+    "Top left entry": "左上角的乘加",
+    "Where do they meet?": "在哪里合并？",
+    "MTIA · two PEs": "MTIA · 两个 PE",
+    "TPU · two cells": "TPU · 两个乘加格",
+    "MMA accumulator": "MMA 累加块",
+    "MFMA accumulator": "MFMA 累加块",
+    "Reduction across PEs": "PE 间归约",
+    "Next cell down": "阵列的下一格",
+    "Same output in every case. Talk 2 traces the last two paths.": "输出一致　C = [ 11, 17 ; 25, 39 ]　·　后两行对应第二讲的教学映射"
+  }
+}
